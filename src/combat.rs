@@ -1,0 +1,259 @@
+//! Hack and slash: the three-hit combo, what hits and deaths feel like,
+//! monsters shoving each other, and smashing props.
+
+use macroquad::prelude::*;
+
+use crate::actors::Foe;
+use crate::enemy::hurt_enemy;
+use crate::fx::{burst, Corpse, Decal, Effect, FloatText, Gib, Shape};
+use crate::game::{clamp_world, Game, TAU};
+use crate::loot::Orb;
+use crate::player::{class_def, SWING};
+use crate::skills::Projectile;
+
+/// How long after a swing the next one still counts as part of the combo.
+pub const COMBO_GRACE: f32 = 0.5;
+
+/// Screen shake, hit-stop and the other things that only affect how it feels.
+/// Hit-stop is the one that touches play: it slows the whole game briefly.
+#[derive(Default)]
+pub struct Feel {
+    hitstop: f32,
+    hitstop_rest: f32,
+    pub shake: f32,
+    /// Real seconds, unaffected by hit-stop.
+    clock: f32,
+    pub hurt: f32,
+    pub streak: u32,
+    pub streak_left: f32,
+}
+
+impl Feel {
+    /// Advances by a real frame and returns how much game time passes.
+    pub fn tick(&mut self, dt: f32) -> f32 {
+        self.clock += dt;
+        self.hitstop_rest = (self.hitstop_rest - dt).max(0.0);
+        self.shake *= (1.0 - dt * 11.0).max(0.0);
+        self.hurt = (self.hurt - dt * 2.5).max(0.0);
+        self.streak_left = (self.streak_left - dt).max(0.0);
+        if self.streak_left == 0.0 {
+            self.streak = 0;
+        }
+        if self.hitstop > 0.0 {
+            self.hitstop -= dt;
+            dt * 0.12
+        } else {
+            dt
+        }
+    }
+    /// Slow motion for a moment. Rests between uses so it cannot chain forever.
+    pub fn stop(&mut self, secs: f32) {
+        if self.hitstop_rest <= 0.0 {
+            self.hitstop = secs;
+            self.hitstop_rest = secs + 0.22;
+        }
+    }
+    pub fn quake(&mut self, pixels: f32) {
+        self.shake = self.shake.max(pixels);
+    }
+    /// How far the camera is knocked off centre right now.
+    pub fn offset(&self) -> Vec2 {
+        vec2((self.clock * 83.0).sin(), (self.clock * 101.0).cos()) * self.shake
+    }
+}
+
+fn turned(v: Vec2, angle: f32) -> Vec2 {
+    let (s, c) = angle.sin_cos();
+    vec2(v.x * c - v.y * s, v.x * s + v.y * c)
+}
+
+impl Game {
+    /// One swing or shot of the combo: two quick ones, then a heavy finisher.
+    /// `nearest` is the distance to the closest monster worth stepping towards.
+    pub fn primary_attack(&mut self, aim: Vec2, nearest: Option<f32>) {
+        let def = class_def(self.player.class);
+        let haste = 1.25;
+        let rate = def.attacks_per_sec * haste * if self.player.ult_timer > 0.0 { 1.7 } else { 1.0 };
+        let step = if self.player.combo_timer > 0.0 { self.player.combo } else { 0 };
+        let finisher = step == 2;
+        self.player.attack_cd = if finisher { 1.35 } else { 1.0 } / rate;
+        self.player.combo = (step + 1) % 3;
+        self.player.combo_timer = self.player.attack_cd + COMBO_GRACE;
+        self.player.step = step;
+        self.player.swing = SWING;
+        self.player.charge_ult(3.0);
+        let dmg = self.player.damage();
+
+        if !def.melee {
+            let spread: &[f32] = if finisher { &[-0.17, 0.0, 0.17] } else { &[0.0] };
+            for &angle in spread {
+                let dir = turned(aim, angle);
+                self.projectiles.push(Projectile {
+                    pos: self.player.pos + dir * 24.0,
+                    vel: dir * 680.0,
+                    damage: dmg * if finisher { 0.9 } else { 1.0 },
+                    life: def.range / 680.0 + 0.15,
+                    color: def.color,
+                    pierce: false,
+                    hit_boss: false,
+                });
+            }
+            return;
+        }
+
+        let reach = def.range * if finisher { 1.35 } else { 1.1 };
+        // Step into the swing to close a gap, unless the player is walking.
+        if !self.player.moving {
+            if let Some(d) = nearest.filter(|&d| d > 60.0 && d < reach + 60.0) {
+                let stride = (d - 60.0).min(if finisher { 36.0 } else { 20.0 });
+                self.player.pos = clamp_world(self.player.pos + aim * stride);
+            }
+        }
+        let ppos = self.player.pos;
+        let cone = if finisher { -0.3 } else { 0.15 };
+        self.effects.push(Effect::new(Shape::Swing { dir: aim, reach, step }, ppos, def.color));
+        burst(&mut self.particles, ppos + aim * 55.0, def.color, if finisher { 16 } else { 5 }, 220.0);
+
+        let mut hits = 0;
+        for e in self.enemies.iter_mut() {
+            let to = e.pos - ppos;
+            let d = to.length();
+            let in_arc = d < e.radius + 14.0 || to.normalize_or_zero().dot(aim) > cone;
+            if d < reach + e.radius && in_arc {
+                let (mult, knock) = if finisher { (1.8, 430.0) } else { (1.0, 150.0) };
+                hurt_enemy(e, dmg * mult, ppos, knock, &mut self.texts, &mut self.particles);
+                if !e.boss {
+                    e.stagger = e.stagger.max(if finisher { 0.45 } else { 0.12 });
+                }
+                self.effects.push(Effect::new(Shape::Impact { heavy: finisher }, e.pos, def.color));
+                hits += 1;
+            }
+        }
+        self.smash(|at| {
+            let to = at - ppos;
+            to.length() < reach + 18.0 && (to.length() < 40.0 || to.normalize_or_zero().dot(aim) > cone)
+        });
+        if finisher {
+            self.effects.push(Effect::new(Shape::Nova { radius: reach }, ppos, def.color));
+            if hits > 0 {
+                self.feel.stop(0.07);
+                self.feel.quake(8.0);
+            }
+        } else if hits >= 3 {
+            self.feel.quake(3.0);
+        }
+    }
+
+    /// Removes the dead and pays out XP, loot, orbs and plenty of mess.
+    pub fn reap(&mut self) {
+        let dead: Vec<(Vec2, bool, bool, Vec2, Foe, f32)> = self
+            .enemies
+            .iter()
+            .filter(|e| e.hp <= 0.0)
+            .map(|e| (e.pos, e.elite, e.boss, e.knockback, Foe::of(e.boss, e.elite, e.speed), e.radius))
+            .collect();
+        if dead.is_empty() {
+            return;
+        }
+        self.enemies.retain(|e| e.hp > 0.0);
+        for (pos, elite, boss, knock, kind, radius) in dead {
+            self.kills += 1;
+            self.feel.streak += 1;
+            self.feel.streak_left = 2.5;
+            self.bleed(pos, knock, kind, radius);
+            let soul = if boss { MAGENTA } else { Color::new(1.0, 0.45, 0.25, 1.0) };
+            self.effects.push(Effect::new(Shape::Soul, pos, soul));
+            self.gain_xp(if boss { 220.0 } else if elite { 55.0 } else { 9.0 });
+            self.player.charge_ult(if elite || boss { 10.0 } else { 1.0 });
+            if boss || elite || self.rng.chance(0.13) {
+                self.drop_loot(pos, elite, boss);
+            }
+            if self.rng.chance(0.09) {
+                self.orbs.push(Orb { pos });
+            }
+            if boss {
+                self.feel.stop(0.3);
+                self.feel.quake(18.0);
+                self.effects.push(Effect::new(Shape::Slam { radius: 220.0 }, pos, MAGENTA));
+            } else if elite {
+                self.feel.stop(0.09);
+                self.feel.quake(9.0);
+            } else {
+                self.feel.quake(2.5);
+            }
+        }
+    }
+
+    /// The corpse, the chunks and the stains. Purely for show.
+    fn bleed(&mut self, pos: Vec2, knock: Vec2, kind: Foe, radius: f32) {
+        let push = knock.normalize_or_zero();
+        let (stain, chunk) = match kind {
+            Foe::Imp => (Color::new(0.46, 0.01, 0.02, 0.85), Color::new(0.80, 0.10, 0.08, 1.0)),
+            Foe::Ghoul => (Color::new(0.16, 0.34, 0.02, 0.85), Color::new(0.45, 0.72, 0.18, 1.0)),
+            Foe::Skeleton => (Color::new(0.30, 0.27, 0.22, 0.55), Color::new(0.93, 0.89, 0.76, 1.0)),
+            Foe::Brute => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
+            Foe::Guardian => (Color::new(0.30, 0.00, 0.26, 0.90), Color::new(0.70, 0.12, 0.62, 1.0)),
+        };
+        self.add_decal(Decal { pos, size: radius * 0.85, color: stain, age: 0.0 });
+        for n in 1..3 {
+            let far = push * (radius * 1.5 * n as f32);
+            let size = radius * (0.55 - 0.15 * n as f32);
+            self.add_decal(Decal { pos: clamp_world(pos + far), size, color: stain, age: 0.0 });
+        }
+        let count = if kind == Foe::Guardian { 34 } else if kind == Foe::Brute { 16 } else { 8 };
+        let seed = self.kills.wrapping_mul(2654435761);
+        Gib::spray(&mut self.gibs, pos, push, chunk, kind == Foe::Skeleton, count, seed);
+        burst(&mut self.particles, pos, chunk, 20, 300.0);
+        if self.corpses.len() >= Corpse::MAX {
+            self.corpses.remove(0);
+        }
+        self.corpses.push(Corpse::new(pos, kind, radius, push, seed));
+    }
+
+    /// Keeps monsters from standing inside one another.
+    pub fn crowd(&mut self) {
+        for i in 0..self.enemies.len() {
+            let (done, rest) = self.enemies.split_at_mut(i + 1);
+            let a = &mut done[i];
+            for b in rest {
+                let gap = (a.radius + b.radius) * 0.9;
+                let between = b.pos - a.pos;
+                let d = between.length();
+                if d >= gap {
+                    continue;
+                }
+                let dir = if d > 0.01 { between / d } else { turned(vec2(1.0, 0.0), i as f32 % TAU) };
+                // The bigger one gives way less.
+                let (ma, mb) = (a.radius * a.radius, b.radius * b.radius);
+                let push = dir * (gap - d) * 0.6;
+                a.pos = clamp_world(a.pos - push * (mb / (ma + mb)));
+                b.pos = clamp_world(b.pos + push * (ma / (ma + mb)));
+            }
+        }
+    }
+
+    /// Breaks every intact prop for which `hit` is true and pays out its gold.
+    pub fn smash(&mut self, hit: impl Fn(Vec2) -> bool) {
+        let mut broken = Vec::new();
+        for p in self.props.iter_mut() {
+            if !p.broken && hit(p.pos) {
+                p.broken = true;
+                broken.push((p.pos, p.kind));
+            }
+        }
+        for (pos, kind) in broken {
+            let gold = 2 + self.rng.below(6) as u32 + self.wave;
+            self.player.gold += gold;
+            self.texts.push(FloatText {
+                pos: pos + vec2(0.0, -30.0),
+                text: format!("+{} gold", gold),
+                life: 0.9,
+                color: GOLD,
+            });
+            let seed = (pos.x as u32).wrapping_mul(7919) ^ (pos.y as u32);
+            Gib::spray(&mut self.gibs, pos, Vec2::ZERO, kind.color(), false, 11, seed);
+            burst(&mut self.particles, pos, kind.color(), 10, 190.0);
+            self.feel.quake(3.0);
+        }
+    }
+}
