@@ -7,7 +7,8 @@
 use macroquad::prelude::*;
 
 use crate::art::{hash, unit, Batch};
-use crate::player::Class;
+use crate::look::Look;
+use crate::player::{Class, CLASSES};
 
 /// How a figure is standing this frame.
 #[derive(Clone, Copy)]
@@ -52,7 +53,10 @@ struct Sheet {
 
 impl Sheet {
     fn new(png: &[u8], index: &[u8], flashes: bool) -> Self {
-        let image = Image::from_file_with_format(png, Some(ImageFormat::Png)).expect("a sprite sheet is damaged");
+        Self::of(&decode(png), index, flashes)
+    }
+
+    fn of(image: &Image, index: &[u8], flashes: bool) -> Self {
         let n = |i: usize| u16::from_le_bytes([index[i * 2], index[i * 2 + 1]]);
         let count = n(7) as usize;
         let frames = (0..count)
@@ -121,11 +125,53 @@ impl Sheet {
     }
 }
 
-/// Every sprite sheet, loaded once at start-up.
+fn decode(png: &[u8]) -> Image {
+    Image::from_file_with_format(png, Some(ImageFormat::Png)).expect("a sprite sheet is damaged")
+}
+
+/// A hero's sheet, and how large this hero is drawn.
+struct Costume {
+    sheet: Sheet,
+    bulk: Vec2,
+}
+
+/// The files for one form of a hero: picture, index, and which pixel is which part.
+type HeroArt = [&'static [u8]; 3];
+
+macro_rules! hero_art {
+    ($name:literal) => {
+        [
+            include_bytes!(concat!("../assets/sprites/", $name, ".png")) as &[u8],
+            include_bytes!(concat!("../assets/sprites/", $name, ".idx")),
+            include_bytes!(concat!("../assets/sprites/", $name, ".mask.png")),
+        ]
+    };
+}
+
+/// Each class in its first form, and as it looks once fully evolved.
+static HERO_ART: [[HeroArt; 2]; 6] = [
+    [hero_art!("barbarian"), hero_art!("barbarian2")],
+    [hero_art!("wizard"), hero_art!("wizard2")],
+    [hero_art!("monk"), hero_art!("monk2")],
+    [hero_art!("necromancer"), hero_art!("necromancer2")],
+    [hero_art!("hunter"), hero_art!("hunter2")],
+    [hero_art!("crusader"), hero_art!("crusader2")],
+];
+
+impl Costume {
+    fn new(class: Class, look: &Look, form: usize) -> Self {
+        let [png, index, mask] = HERO_ART[class as usize][usize::from(form >= 2)];
+        let mut image = decode(png);
+        look.paint(&mut image.bytes, &decode(mask).bytes);
+        Self { sheet: Sheet::of(&image, index, false), bulk: look.bulk() * (1.0 + 0.045 * form as f32) }
+    }
+}
+
+/// Every sprite sheet.
 pub struct Cast {
-    heroes: [Sheet; 6],
+    heroes: [Costume; 6],
     foes: [Sheet; 5],
-    props: [Sheet; 4],
+    props: [Sheet; 10],
 }
 
 macro_rules! sheet {
@@ -141,42 +187,38 @@ macro_rules! sheet {
 impl Cast {
     pub fn new() -> Self {
         Self {
-            heroes: [
-                sheet!("barbarian", false), sheet!("wizard", false), sheet!("monk", false),
-                sheet!("necromancer", false), sheet!("hunter", false), sheet!("crusader", false),
-            ],
+            heroes: CLASSES.map(|c| Costume::new(c, &Look::default(), 0)),
             foes: [
                 sheet!("imp", true), sheet!("ghoul", true), sheet!("skeleton", true),
                 sheet!("brute", true), sheet!("guardian", true),
             ],
             props: [
                 sheet!("barrel", false), sheet!("crate", false), sheet!("urn", false), sheet!("brazier", false),
+                sheet!("column", false), sheet!("statue", false), sheet!("tomb", false),
+                sheet!("chest", false), sheet!("bones", false), sheet!("rack", false),
             ],
         }
     }
 
-    fn hero_sheet(&self, class: Class) -> &Sheet {
-        &self.heroes[match class {
-            Class::Barbarian => 0,
-            Class::Wizard => 1,
-            Class::Monk => 2,
-            Class::Necromancer => 3,
-            Class::DemonHunter => 4,
-            Class::Crusader => 5,
-        }]
+    /// Repaints a hero after a change of looks or form.
+    pub fn dress(&mut self, class: Class, look: &Look, form: usize) {
+        self.heroes[class as usize] = Costume::new(class, look, form);
     }
 
     /// Draws one of the six heroes with its feet at `feet`.
-    pub fn hero(&self, class: Class, feet: Vec2, s: f32, light: [f32; 3], pose: Pose) {
-        let sheet = self.hero_sheet(class);
+    #[allow(clippy::too_many_arguments)]
+    pub fn hero(&self, class: Class, feet: Vec2, s: f32, light: [f32; 3], pose: Pose, fade: f32) {
+        let Costume { sheet, bulk } = &self.heroes[class as usize];
         let (f, flip) = sheet.pick(&pose);
-        let k = s * HERO_SCALE;
-        sheet.draw(&sheet.texture, f, flip, lit(light), |o| feet + o * k);
+        let k = *bulk * (s * HERO_SCALE);
+        let mut c = lit(light);
+        c.a = fade;
+        sheet.draw(&sheet.texture, f, flip, c, |o| feet + o * k);
     }
 
     pub fn hero_shadow(&self, class: Class, feet: Vec2, s: f32, pose: Pose) {
-        let sheet = self.hero_sheet(class);
-        cast_shadow(sheet, feet, s * HERO_SCALE, &pose, 1.0);
+        let Costume { sheet, bulk } = &self.heroes[class as usize];
+        cast_shadow(sheet, feet, s * bulk.y * HERO_SCALE, &pose, 1.0);
     }
 
     /// Draws a monster with its feet at `feet`. `flash` whitens it when hit.
@@ -196,11 +238,13 @@ impl Cast {
         cast_shadow(&self.foes[kind as usize], feet, kind.scale(radius), &pose, fade);
     }
 
-    pub fn prop(&self, kind: Scenery, feet: Vec2, s: f32, light: [f32; 3]) {
+    pub fn prop(&self, kind: Scenery, feet: Vec2, s: f32, light: [f32; 3], fade: f32) {
         let sheet = &self.props[kind as usize];
         cast_shadow(sheet, feet, s, &STILL, 1.0);
         let (f, _) = sheet.pick(&STILL);
-        sheet.draw(&sheet.texture, f, false, lit(light), |o| feet + o * s);
+        let mut c = lit(light);
+        c.a = fade;
+        sheet.draw(&sheet.texture, f, false, c, |o| feet + o * s);
     }
 }
 
@@ -239,6 +283,12 @@ pub enum Scenery {
     Crate,
     Urn,
     Brazier,
+    Column,
+    Statue,
+    Tomb,
+    Chest,
+    Bones,
+    Rack,
 }
 
 // ---------------------------------------------------------------- monsters

@@ -8,9 +8,11 @@ use crate::art::{alpha, glow, mix, ring, scale, Batch};
 use crate::combat::turned;
 use crate::dungeon::{Lights, View};
 use crate::enemy::hurt_enemy;
-use crate::fx::{burst, Decal, Effect, Shape};
+use crate::evolve::Perk;
+use crate::fx::{burst, Decal, Effect, FloatText, Shape};
 use crate::game::{clamp_world, Game, TAU};
-use crate::player::{class_def, Class, SWING};
+use crate::player::{Class, SWING};
+use crate::scenery::keep_out;
 use crate::sound::Sfx;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -170,16 +172,22 @@ impl Game {
         }
         let def = &skills(self.player.class)[idx];
         self.player.skill_cds[idx] = self.player.cooldown(def.cooldown);
+        if self.player.has(Perk::Echo) && self.rng.chance(0.25) {
+            self.player.skill_cds[idx] = 0.4;
+            self.texts.push(FloatText { pos: self.player.pos + vec2(0.0, -76.0), text: "ECHO".to_owned(), life: 0.8, color: self.player.color() });
+        }
+        let area = if self.player.has(Perk::WideReach) { 1.2 } else { 1.0 };
         let hit = self.player.damage() * def.mult;
         let crit = self.player.crit();
         let ppos = self.player.pos;
-        let color = class_def(self.player.class).color;
+        let color = self.player.color();
         self.player.swing = SWING;
         let ahead = (target - ppos).normalize_or_zero();
         let ahead = if ahead == Vec2::ZERO { self.player.facing } else { ahead };
         let spot = clamp_world(ppos + (target - ppos).clamp_length_max(520.0));
         match def.kind {
             Kind::Nova { radius, slow } => {
+                let radius = radius * area;
                 self.sfx.push(Sfx::Nova);
                 self.effects.push(Effect::new(Shape::Nova { radius }, ppos, color));
                 burst(&mut self.particles, ppos, color, 36, 340.0);
@@ -193,8 +201,9 @@ impl Game {
                 self.feel.quake(6.0);
             }
             Kind::Dash { reach, width } => {
+                let width = width * area;
                 self.sfx.push(Sfx::Dash);
-                let end = clamp_world(ppos + ahead * reach);
+                let end = keep_out(&self.monuments, clamp_world(ppos + ahead * reach), 18.0);
                 self.player.pos = end;
                 self.player.move_target = None;
                 burst(&mut self.particles, ppos, color, 22, 200.0);
@@ -226,6 +235,7 @@ impl Game {
                 }
             }
             Kind::Slam { radius } => {
+                let radius = radius * area;
                 self.sfx.push(Sfx::Slam);
                 self.effects.push(Effect::new(Shape::Slam { radius }, spot, ORANGE));
                 self.add_decal(Decal { pos: spot, size: 58.0, color: Color::new(0.10, 0.05, 0.03, 0.75), age: 0.0 });
@@ -240,10 +250,12 @@ impl Game {
                 self.feel.quake(13.0);
             }
             Kind::Whirl { radius, secs } => {
+                let radius = radius * area;
                 self.sfx.push(Sfx::Heavy);
                 self.works.fields.push(Field { pos: ppos, radius, follows: true, left: secs, tick: 0.0, heal: 0.0, mult: def.mult });
             }
             Kind::Storm { radius, secs, heal } => {
+                let radius = radius * area;
                 self.sfx.push(Sfx::Nova);
                 // Healing ground belongs under the hero, a storm on the monsters.
                 let pos = if heal > 0.0 { ppos } else { spot };
@@ -263,6 +275,7 @@ impl Game {
                 }
             }
             Kind::Trap { count, radius } => {
+                let radius = radius * area;
                 self.sfx.push(Sfx::Click);
                 for i in 0..count {
                     let a = (i as f32 - (count as f32 - 1.0) / 2.0) * 0.8;
@@ -291,7 +304,7 @@ impl Game {
             vel,
             damage,
             life,
-            color: class_def(self.player.class).color,
+            color: self.player.color(),
             pierce: true,
             hit_boss: false,
         });
@@ -303,7 +316,7 @@ impl Game {
         let damage = self.player.damage();
         let crit = self.player.crit();
         let ppos = self.player.pos;
-        let color = class_def(self.player.class).color;
+        let color = self.player.color();
 
         for f in works.fields.iter_mut() {
             f.left -= dt;
@@ -401,6 +414,7 @@ impl Game {
                 m.pos = clamp_world(m.pos + (to.normalize_or_zero() + crowd * 0.6) * speed * dt);
                 m.walk += dt * speed / 17.0;
             }
+            m.pos = keep_out(&self.monuments, m.pos, 14.0);
             if to != Vec2::ZERO {
                 m.look = to.normalize_or_zero();
             }

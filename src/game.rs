@@ -7,11 +7,14 @@ use crate::art::{alpha, glow, ring, scale, shadow_text, centered_text, Art, Batc
 use crate::combat::Feel;
 use crate::dungeon::{self, Lights, View};
 use crate::enemy::{hurt_enemy, Enemy};
+use crate::foes::{Danger, Mood, Shot};
 use crate::fx::{burst, Corpse, Decal, Effect, FloatText, Gib, Particle, Shape};
 use crate::loot::{Loot, Orb, Rarity};
-use crate::player::{class_def, Class, Player, SWING, ULT_SECS};
+use crate::panes::Tab;
+use crate::player::{class_def, Class, Player, ROLL, ROLL_SPEED, SWING};
 use crate::props::{self, Prop};
 use crate::rng::Rng;
+use crate::scenery::{self, keep_out, Monument};
 use crate::bag::Pick;
 use crate::save::Hero;
 use crate::skills::{skills, Kind, Projectile, Works};
@@ -43,6 +46,7 @@ enum Figure {
     Prop(usize),
     Brazier(Vec2, u32),
     Minion(usize),
+    Monument(usize),
 }
 
 pub struct Game {
@@ -68,6 +72,29 @@ pub struct Game {
     pub rng: Rng,
     pub props: Vec<Prop>,
     pub feel: Feel,
+    pub monuments: Vec<Monument>,
+    pub dangers: Vec<Danger>,
+    pub shots: Vec<Shot>,
+    /// Dust off the floor: place, drift and age.
+    pub dust: Vec<(Vec2, Vec2, f32)>,
+    /// Fading afterimages of a dodge.
+    trail: Vec<(Vec2, Pose, f32)>,
+    step_timer: f32,
+    /// A skill pressed a moment too early, and how long to remember it.
+    queued: Option<(usize, f32)>,
+    /// Second Wind has been used this Rift.
+    pub wind_spent: bool,
+    pub tab: Tab,
+    /// A brand new hero, still being customised.
+    pub fresh: bool,
+    /// The hero's sprites need repainting.
+    pub dress_wanted: bool,
+    /// Counts down after a level up before the choice of power appears.
+    evolve_wait: f32,
+    /// Real seconds the choice has been on screen.
+    pub evolve_age: f32,
+    /// Seconds left of saying that the game was saved.
+    pub saved_for: f32,
     pub works: Works,
     pub bag_open: bool,
     pub pick: Option<Pick>,
@@ -118,6 +145,20 @@ impl Game {
             rng: Rng::new(u64::from(rand::rand())),
             props: props::place(),
             feel: Feel::default(),
+            monuments: scenery::place(),
+            dangers: Vec::new(),
+            shots: Vec::new(),
+            dust: Vec::new(),
+            trail: Vec::new(),
+            step_timer: 0.0,
+            queued: None,
+            wind_spent: false,
+            tab: Tab::Gear,
+            fresh: false,
+            dress_wanted: true,
+            evolve_wait: 0.0,
+            evolve_age: 0.0,
+            saved_for: 0.0,
             works: Works::default(),
             bag_open: false,
             pick: None,
@@ -152,13 +193,14 @@ impl Game {
         let p = &self.player;
         Hero {
             class: p.class, level: p.level, xp: p.xp, gold: p.gold, rift: self.wave, kills: self.kills,
-            gear: p.gear.clone(), bag: p.bag.clone(),
+            gear: p.gear.clone(), bag: p.bag.clone(), look: p.look, attrs: p.attrs, perks: p.perks.clone(),
         }
     }
 
     fn next_wave(&mut self) {
         self.wave += 1;
         self.save_wanted = true;
+        self.wind_spent = false;
         self.to_spawn = 10 + self.wave * 6;
         // Smashed props come back, but only out of sight.
         for p in self.props.iter_mut() {
@@ -186,6 +228,7 @@ impl Game {
             self.player.xp_next *= 1.45;
             self.player.refresh();
             self.player.heal(35.0);
+            self.evolve_wait = 1.4;
             self.banner = format!("LEVEL {}", self.player.level);
             self.banner_timer = 2.0;
             self.sfx.push(Sfx::Level);
@@ -219,12 +262,32 @@ impl Game {
         self.decals.push(decal);
     }
 
+    /// Whether the game is waiting for the player to choose a power.
+    pub fn evolving(&self) -> bool {
+        self.player.can_evolve() && self.evolve_wait <= 0.0 && !self.dead && !self.bag_open && !self.paused
+    }
+
+    /// Casts a skill, or remembers it if it is about to be ready.
+    fn try_skill(&mut self, slot: usize, at: Vec2) {
+        if (0.001..0.35).contains(&self.player.skill_cds[slot]) || self.player.roll > 0.0 {
+            self.queued = Some((slot, 0.4));
+        } else {
+            self.cast_skill(slot, at);
+        }
+    }
+
     pub fn update(&mut self, dt: f32) {
+        self.saved_for = (self.saved_for - dt).max(0.0);
         if self.dead {
             self.fallen += dt;
             return;
         }
         if self.paused || self.bag_open {
+            return;
+        }
+        self.evolve_wait -= dt;
+        if self.evolving() {
+            self.evolve_age += dt;
             return;
         }
         // Hit-stop: game time crawls for a moment after a heavy blow.
@@ -236,6 +299,8 @@ impl Game {
         self.player.attack_cd = (self.player.attack_cd - dt).max(0.0);
         self.player.potion_cd = (self.player.potion_cd - dt).max(0.0);
         self.player.ult_timer = (self.player.ult_timer - dt).max(0.0);
+        self.evolve_age = 0.0;
+        self.player.roll_cd = (self.player.roll_cd - dt).max(0.0);
         self.player.ward = (self.player.ward - dt).max(0.0);
         self.player.tick_ult(dt);
         self.player.swing = (self.player.swing - dt).max(0.0);
@@ -264,32 +329,62 @@ impl Game {
             dir = thumbs.stick;
             pace = (thumbs.stick.length() * 1.25).min(1.0);
         }
+        let mut want = Vec2::ZERO;
         if dir != Vec2::ZERO {
             self.player.move_target = None;
-            dir = dir.normalize();
-            self.player.facing = dir;
-            self.player.pos = clamp_world(self.player.pos + dir * speed * pace * dt);
+            want = dir.normalize() * pace;
         } else if is_mouse_button_down(MouseButton::Right) {
             self.player.move_target = Some(clamp_world(mouse_world));
         }
         if let Some(target) = self.player.move_target {
             let to = target - self.player.pos;
-            if to.length() < 8.0 {
+            if to.length() < 10.0 {
                 self.player.move_target = None;
             } else {
-                let d = to.normalize();
-                self.player.facing = d;
-                self.player.pos = clamp_world(self.player.pos + d * speed * dt);
+                // Slow down over the last few steps instead of stopping dead.
+                want = to.normalize() * (to.length() / 40.0).clamp(0.35, 1.0);
             }
         }
-
-        self.player.moving = self.player.pos != before;
+        if want != Vec2::ZERO {
+            self.player.facing = want.normalize();
+        }
+        if thumbs.pressed[touch::DODGE] || is_key_pressed(KeyCode::LeftShift) || is_key_pressed(KeyCode::C) {
+            self.dodge(want);
+        }
+        if self.player.roll > 0.0 {
+            self.player.roll = (self.player.roll - dt).max(0.0);
+            // Fast off the mark, easing out at the end.
+            let k = 0.45 + 0.75 * (self.player.roll / ROLL);
+            self.player.vel = self.player.roll_dir * ROLL_SPEED * k;
+            self.player.facing = self.player.roll_dir;
+            if self.trail.last().is_none_or(|t| t.0.distance(self.player.pos) > 26.0) {
+                let pose = self.hero_pose();
+                self.trail.push((self.player.pos, pose, 0.0));
+            }
+        } else {
+            // Quick to start, quicker to stop: weighty, but never sluggish.
+            let grip = if want == Vec2::ZERO { 18.0 } else { 13.0 };
+            let goal = want * speed;
+            let v = self.player.vel;
+            self.player.vel = v + (goal - v) * (dt * grip).min(1.0);
+        }
+        let next = clamp_world(self.player.pos + self.player.vel * dt);
+        self.player.pos = keep_out(&self.monuments, next, 18.0);
+        let pace = self.player.vel.length();
+        self.player.moving = pace > 28.0 && self.player.pos != before;
         self.wake_timer -= dt;
+        self.step_timer -= dt;
         if self.player.moving {
-            self.player.anim += dt * speed / 17.0;
-            if self.wake_timer <= 0.0 && dungeon::in_water(self.player.pos) {
-                self.wake_timer = 0.16;
-                self.wakes.push((self.player.pos, 0.0));
+            self.player.anim += dt * pace / 17.0;
+            if dungeon::in_water(self.player.pos) {
+                if self.wake_timer <= 0.0 {
+                    self.wake_timer = 0.16;
+                    self.wakes.push((self.player.pos, 0.0));
+                }
+            } else if self.step_timer <= 0.0 {
+                self.step_timer = 0.22;
+                let back = self.player.vel.normalize_or_zero() * -18.0;
+                self.puff(self.player.pos + back * 0.5, back);
             }
         }
 
@@ -314,27 +409,35 @@ impl Game {
         }
 
         // ---- primary attack (hold LMB or J)
-        let attacking = thumbs.attack
+        let attacking = self.player.roll <= 0.0 && (thumbs.attack
             || is_key_down(KeyCode::J)
-            || (!thumbs.active && is_mouse_button_down(MouseButton::Left));
+            || (!thumbs.active && is_mouse_button_down(MouseButton::Left)));
         if attacking && self.player.attack_cd <= 0.0 {
             self.primary_attack(aim, nearest.map(|(d, _)| d));
         }
 
         // ---- skills / ultimate / potion
-        if is_key_pressed(KeyCode::Q) { self.cast_skill(0, mouse_world); }
-        if is_key_pressed(KeyCode::E) { self.cast_skill(1, mouse_world); }
-        if is_key_pressed(KeyCode::R) { self.cast_skill(2, mouse_world); }
-        if is_key_pressed(KeyCode::F) { self.cast_skill(3, mouse_world); }
+        if is_key_pressed(KeyCode::Q) { self.try_skill(0, mouse_world); }
+        if is_key_pressed(KeyCode::E) { self.try_skill(1, mouse_world); }
+        if is_key_pressed(KeyCode::R) { self.try_skill(2, mouse_world); }
+        if is_key_pressed(KeyCode::F) { self.try_skill(3, mouse_world); }
         for slot in 0..4 {
             if thumbs.pressed[slot + 1] {
                 let at = self.thumb_target(slot);
+                self.try_skill(slot, at);
+            }
+        }
+        if let Some((slot, left)) = self.queued.take() {
+            if self.player.skill_cds[slot] <= 0.0 && self.player.roll <= 0.0 {
+                let at = if thumbs.active { self.thumb_target(slot) } else { mouse_world };
                 self.cast_skill(slot, at);
+            } else if left > dt {
+                self.queued = Some((slot, left - dt));
             }
         }
         if (is_key_pressed(KeyCode::Space) || thumbs.pressed[touch::ULT]) && self.player.ult >= 100.0 {
             self.player.ult = 0.0;
-            self.player.ult_timer = ULT_SECS;
+            self.player.ult_timer = self.player.ult_secs();
             self.sfx.push(Sfx::Ultimate);
             self.banner = "ULTIMATE!".to_owned();
             self.banner_timer = 1.5;
@@ -412,7 +515,7 @@ impl Game {
                     hurt_enemy(e, pdmg, crit, ppos - self.projectiles[i].vel.normalize_or_zero() * 10.0,
                         knock, &mut self.texts, &mut self.particles);
                     self.sfx.push(Sfx::Hit);
-                    if !e.boss {
+                    if !e.boss && !e.elite {
                         e.stagger = e.stagger.max(0.1);
                     }
                     if !pierce {
@@ -427,51 +530,13 @@ impl Game {
         }
         self.projectiles.retain(|p| p.life > 0.0);
 
-        // ---- enemies chase + hit player
-        let ppos = self.player.pos;
-        let mut player_damage = 0.0;
-        for e in self.enemies.iter_mut() {
-            e.attack_cd = (e.attack_cd - dt).max(0.0);
-            e.slow = (e.slow - dt).max(0.0);
-            e.flash = (e.flash - dt).max(0.0);
-            e.stagger = (e.stagger - dt).max(0.0);
-            e.pos = clamp_world(e.pos + e.knockback * dt);
-            e.knockback *= (1.0 - dt * 8.0).max(0.0);
-            if e.stagger > 0.0 {
-                continue;
-            }
-            let to = ppos - e.pos;
-            let dist = to.length();
-            if dist > e.radius + 22.0 {
-                let slow_mult = if e.slow > 0.0 { 0.45 } else { 1.0 };
-                e.pos = clamp_world(e.pos + to.normalize_or_zero() * e.speed * slow_mult * dt);
-            } else if e.attack_cd <= 0.0 {
-                // The boss hits harder than the pack, but less often.
-                e.attack_cd = if e.boss { 1.8 } else { 0.85 };
-                player_damage += e.damage;
-            }
-        }
+        self.update_foes(dt);
         self.crowd();
-        if player_damage > 0.0 {
-            self.sfx.push(Sfx::Hurt);
-            self.feel.hurt = 1.0;
-            self.feel.quake(3.0);
-            if self.player.ward > 0.0 {
-                player_damage *= 0.5;
-            }
-            self.player.hp -= player_damage;
-            self.texts.push(FloatText {
-                pos: self.player.pos + vec2(0.0, -42.0),
-                text: format!("-{}", player_damage as i32),
-                life: 0.8,
-                color: RED,
-            });
-            if self.player.hp <= 0.0 {
-                self.player.hp = 0.0;
-                self.dead = true;
-                self.save_wanted = true;
-                self.sfx.push(Sfx::Fallen);
-            }
+        for e in self.enemies.iter_mut() {
+            e.pos = keep_out(&self.monuments, e.pos, e.radius * 0.7);
+        }
+        if self.dead {
+            return;
         }
 
         // ---- deaths -> xp / loot / orbs
@@ -517,6 +582,15 @@ impl Game {
             f.age += dt;
         }
         self.effects.retain(|f| f.age < f.life);
+        for d in self.dust.iter_mut() {
+            d.0 += d.1 * dt;
+            d.2 += dt;
+        }
+        self.dust.retain(|d| d.2 < 0.6);
+        for t in self.trail.iter_mut() {
+            t.2 += dt;
+        }
+        self.trail.retain(|t| t.2 < 0.28);
         self.gibs.retain_mut(|g| g.update(dt));
         self.corpses.retain_mut(|c| c.update(dt));
         for d in self.decals.iter_mut() {
@@ -534,6 +608,9 @@ impl Game {
         let mut lights = Lights::default();
         lights.add(self.player.pos, Color::new(0.58, 0.45, 0.32, 1.0), 360.0);
         dungeon::light_scene(view, &mut lights);
+        for p in self.shots.iter().take(10) {
+            lights.add(p.pos, Color::new(0.75, 0.30, 0.08, 1.0), 130.0);
+        }
         for p in self.projectiles.iter().take(16) {
             lights.add(p.pos, scale(p.color, 0.70), 150.0);
         }
@@ -550,7 +627,7 @@ impl Game {
         for e in self.enemies.iter().filter(|e| e.boss) {
             lights.add(e.pos, Color::new(0.85, 0.15, 0.70, 1.0), 290.0);
         }
-        self.works.lights(&mut lights, class_def(self.player.class).color, self.player.pos);
+        self.works.lights(&mut lights, self.player.color(), self.player.pos);
         if self.player.ult_timer > 0.0 {
             lights.add(self.player.pos, Color::new(0.90, 0.66, 0.18, 1.0), 320.0);
         }
@@ -580,8 +657,17 @@ impl Game {
         for f in &self.effects {
             f.draw_floor(&view);
         }
-        let color = class_def(self.player.class).color;
+        let color = self.player.color();
         self.works.draw_floor(&view, color);
+        for d in &self.dangers {
+            d.draw(&view);
+        }
+        for &(p, _, age) in &self.dust {
+            let k = age / 0.6;
+            let s = view.screen(p) + vec2(0.0, 12.0 - k * 9.0);
+            let c = lights.lit(Color::new(0.75, 0.68, 0.60, 0.34 * (1.0 - k)), p);
+            draw_ellipse(s.x, s.y, 6.0 + k * 13.0, 4.0 + k * 8.0, 0.0, c);
+        }
 
         // move target marker
         if let Some(t) = self.player.move_target {
@@ -608,6 +694,9 @@ impl Game {
         for p in &self.projectiles {
             p.draw(self.player.class, &view);
         }
+        for s in &self.shots {
+            s.draw(&view);
+        }
         for p in &self.particles {
             p.draw(&view);
         }
@@ -620,7 +709,9 @@ impl Game {
         self.draw_nameplates(&view);
         self.draw_hud();
         if self.bag_open {
-            self.draw_bag();
+            self.draw_bag(&art.cast);
+        } else if self.evolving() {
+            self.draw_powers();
         }
     }
 
@@ -641,7 +732,13 @@ impl Game {
         let to = self.player.pos - e.pos;
         // An attack lasts 0.35 seconds from the moment it lands.
         let since = if e.boss { 1.8 } else { 0.85 } - e.attack_cd;
-        let swing = if e.attack_cd > 0.0 && since < 0.35 { (since / 0.35).clamp(0.01, 1.0) } else { 0.0 };
+        let swing = match e.mood {
+            // Weapon drawn back while winding up, then thrown forward.
+            Mood::Wind(_) => 0.12,
+            Mood::Rush { .. } => 0.55,
+            Mood::Chase if e.attack_cd > 0.0 && since < 0.35 => (since / 0.35).clamp(0.01, 1.0),
+            Mood::Chase => 0.0,
+        };
         Pose {
             look: to.normalize_or_zero(),
             walk: self.time * e.speed / 13.0 + e.speed,
@@ -704,6 +801,12 @@ impl Game {
         for (p, h) in dungeon::braziers(view) {
             order.push((p.y, Figure::Brazier(p, h)));
         }
+        for (i, m) in self.monuments.iter().enumerate() {
+            if view.sees(m.pos, 190.0) {
+                // Flat things go under anyone standing on them.
+                order.push((m.pos.y - if m.radius > 0.0 { 0.0 } else { 40.0 }, Figure::Monument(i)));
+            }
+        }
         order.extend(self.works.minions.iter().enumerate().map(|(i, m)| (m.pos.y, Figure::Minion(i))));
         order.push((player.pos.y, Figure::Hero));
         order.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -715,6 +818,10 @@ impl Game {
                     p.draw(cast, view, lights.at(p.pos));
                 }
                 Figure::Brazier(p, h) => dungeon::brazier(cast, view, lights, p, h),
+                Figure::Monument(i) => {
+                    let m = &self.monuments[i];
+                    m.draw(cast, view, lights.at(m.pos), player.pos);
+                }
                 Figure::Minion(i) => self.works.minions[i].draw(cast, view, lights, self.time),
                 Figure::Hero => {
                     let pose = self.hero_pose();
@@ -722,7 +829,17 @@ impl Game {
                     // Lean into the blow.
                     let heave = if player.step == 2 { 13.0 } else { 7.0 };
                     let lean = vec2(player.facing.x, player.facing.y * 0.82) * ((pose.swing * std::f32::consts::PI).sin() * heave);
-                    cast.hero(player.class, hero_feet + lean, HERO_SIZE, light, pose);
+                    for (at, pose, age) in &self.trail {
+                        let feet = view.screen(*at) + vec2(0.0, 18.0);
+                        let c = player.color();
+                        cast.hero(player.class, feet, HERO_SIZE, [c.r, c.g, c.b], *pose, 0.45 * (1.0 - age / 0.28));
+                    }
+                    self.draw_aura(hero_feet, false);
+                    // Low and stretched while rolling.
+                    let tuck = if player.roll > 0.0 { vec2(0.0, 6.0) } else { Vec2::ZERO };
+                    let size = if player.roll > 0.0 { HERO_SIZE * 0.86 } else { HERO_SIZE };
+                    cast.hero(player.class, hero_feet + lean + tuck, size, light, pose, 1.0);
+                    self.draw_aura(hero_feet, true);
                     if player.ward > 0.0 {
                         let shell = hero_feet + vec2(0.0, -40.0);
                         let a = player.ward.min(1.0);
@@ -747,6 +864,39 @@ impl Game {
                     let kind = Foe::of(e.boss, e.elite, e.speed);
                     cast.monster(kind, feet, e.radius * FOE_SCALE, light, flash, pose, 1.0);
                 }
+            }
+        }
+    }
+
+    /// The marks of an evolved hero: a ring of light, then rising motes, then wings of flame.
+    fn draw_aura(&self, feet: Vec2, front: bool) {
+        let form = self.player.form();
+        if form == 0 || self.dead {
+            return;
+        }
+        let c = self.player.color();
+        let t = self.time;
+        if !front {
+            glow(feet, 62.0 + 9.0 * form as f32, 34.0 + 5.0 * form as f32, alpha(c, 0.20 + 0.06 * form as f32));
+            let mut b = Batch::new(None);
+            let r = vec2(38.0, 21.0) * (1.0 + 0.10 * form as f32);
+            ring(&mut b, feet, r, r + vec2(2.5, 1.6), alpha(c, 0.75), alpha(c, 0.15));
+            b.flush();
+            for i in 0..form * 3 {
+                let a = t * 1.2 + i as f32 * TAU / (form * 3) as f32;
+                let p = feet + vec2(a.cos() * r.x, a.sin() * r.y);
+                draw_poly(p.x, p.y, 4, 4.5, 0.0, alpha(WHITE, 0.85));
+            }
+            if form >= 3 {
+                glow(feet + vec2(0.0, -62.0), 74.0, 86.0, alpha(c, 0.32 + 0.08 * (t * 3.0).sin()));
+            }
+        } else if form >= 2 {
+            for i in 0..8 * (form - 1) {
+                let h = crate::art::hash(i as i32, 77);
+                let u = |n| crate::art::unit(h, n);
+                let k = (t * (0.5 + u(1) * 0.5) + u(2)).fract();
+                let x = (u(3) - 0.5) * 66.0 + (t * 2.0 + u(4) * 6.0).sin() * 5.0;
+                draw_circle(feet.x + x, feet.y - k * 112.0, 2.6 * (1.0 - k) + 0.6, alpha(c, 0.9 * (1.0 - k)));
             }
         }
     }

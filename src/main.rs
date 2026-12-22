@@ -15,15 +15,20 @@ mod bag;
 mod combat;
 mod dungeon;
 mod enemy;
+mod evolve;
+mod foes;
 mod fx;
 mod game;
 mod gear;
 mod hud;
+mod look;
 mod loot;
+mod panes;
 mod player;
 mod props;
 mod rng;
 mod save;
+mod scenery;
 mod skills;
 mod sound;
 mod touch;
@@ -35,6 +40,8 @@ use actors::Pose;
 use art::{alpha, centered_text, glow, shadow_text, Art};
 use dungeon::{Lights, View};
 use game::{Game, WORLD};
+use look::Look;
+use panes::{pause_click, Pause, Tab};
 use player::{class_def, Class, CLASSES};
 use save::Save;
 use sound::{Audio, Sfx, Tune};
@@ -126,8 +133,8 @@ fn draw_menu(art: &Art, muted: bool, save: &Save, sure: &mut Option<Class>) -> O
             fallen: 0.0,
         };
         art.cast.hero_shadow(*class, stand, 1.22, pose);
-        art.cast.hero(*class, stand, 1.22, [1.0, 0.96, 1.0], pose);
-        shadow_text(&format!("{}. {}", i + 1, d.name), x + 16.0, y + 130.0, 22.0, WHITE);
+        art.cast.hero(*class, stand, 1.22, [1.0, 0.96, 1.0], pose, 1.0);
+        shadow_text(&format!("{}. {}", i + 1, d.name), x + 15.0, y + 130.0, 20.0, WHITE);
         shadow_text(&format!("HP {:.0}  DMG {:.0}", d.hp, d.damage), x + 16.0, y + 158.0, 17.0, LIGHTGRAY);
         shadow_text(if d.melee { "Melee" } else { "Ranged" }, x + 16.0, y + 180.0, 17.0, LIGHTGRAY);
         shadow_text(d.primary, x + 16.0, y + 208.0, 16.0, GOLD);
@@ -171,10 +178,17 @@ fn draw_menu(art: &Art, muted: bool, save: &Save, sure: &mut Option<Class>) -> O
 #[macroquad::main(window_conf)]
 async fn main() {
     rand::srand(0x4845_4c4c); // deterministic-ish start; remove for true randomness per run
-    let art = Art::new();
+    // Lettering: Crimson Text, under the Open Font License (assets/fonts/OFL.txt).
+    if let Ok(font) = load_ttf_font_from_bytes(include_bytes!("../assets/fonts/CrimsonText-SemiBold.ttf")) {
+        set_default_font(font);
+    }
+    let mut art = Art::new();
     let mut game: Option<Game> = None;
     let mut audio = Audio::new().await;
     let mut save = Save::load();
+    for h in &save.heroes {
+        art.cast.dress(h.class, &h.look, h.perks.len());
+    }
     let mut sure = None;
     let mut fingers = touch::Tracker::default();
 
@@ -203,9 +217,20 @@ async fn main() {
                     match choice {
                         Choice::Play(class) => {
                             sure = None;
-                            game = Some(save.hero(class).map_or_else(|| Game::new(class), Game::resume));
+                            game = Some(save.hero(class).map_or_else(
+                                || {
+                                    // A new hero starts in front of the mirror.
+                                    let mut g = Game::new(class);
+                                    (g.bag_open, g.tab, g.fresh) = (true, Tab::Look, true);
+                                    g
+                                },
+                                Game::resume,
+                            ));
                         }
-                        Choice::Erase(class) => save.erase(class),
+                        Choice::Erase(class) => {
+                            save.erase(class);
+                            art.cast.dress(class, &Look::default(), 0);
+                        }
                     }
                 }
             }
@@ -213,7 +238,7 @@ async fn main() {
                 let click = is_mouse_button_pressed(MouseButton::Left);
                 if g.bag_open {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                    if is_key_pressed(KeyCode::Tab) || is_key_pressed(KeyCode::Escape) {
+                    if !g.fresh && (is_key_pressed(KeyCode::Tab) || is_key_pressed(KeyCode::Escape)) {
                         g.bag_open = false;
                     } else if click {
                         g.click_bag(vec2(mouse_position().0, mouse_position().1));
@@ -222,12 +247,39 @@ async fn main() {
                     g.bag_open = true;
                     g.pick = None;
                 }
-                if g.paused && thumbs.tap.is_some() {
-                    g.paused = false;
-                    // The tap that resumes must not also press what is under it.
+                let mut quit = false;
+                if g.paused {
+                    thumbs.pressed = [false; touch::BUTTONS];
+                    let choice = click.then(|| pause_click(vec2(mouse_position().0, mouse_position().1))).flatten();
+                    match choice {
+                        Some(Pause::Resume) => g.paused = false,
+                        Some(Pause::Save) => {
+                            g.save_wanted = true;
+                            g.saved_for = 2.5;
+                        }
+                        Some(Pause::Quit) => {
+                            save.put(g.to_save());
+                            quit = true;
+                        }
+                        None if is_key_pressed(KeyCode::P) => g.paused = false,
+                        None => {}
+                    }
+                    if choice.is_some() {
+                        audio.play(Sfx::Click);
+                    }
+                } else if g.evolving() {
+                    let tap = click.then(|| vec2(mouse_position().0, mouse_position().1));
+                    if let Some(i) = g.picked_power(tap) {
+                        g.evolve(i);
+                    }
                     thumbs.pressed = [false; touch::BUTTONS];
                 } else if (is_key_pressed(KeyCode::P) || thumbs.pressed[touch::PAUSE]) && !g.dead {
-                    g.paused = !g.paused;
+                    g.paused = true;
+                }
+                if quit {
+                    game = None;
+                    next_frame().await;
+                    continue;
                 }
                 let tapped = |which: usize| {
                     let area = touch::death_button(which, screen_width(), screen_height());
@@ -241,6 +293,9 @@ async fn main() {
                 } else {
                     g.thumbs = thumbs;
                     g.muted = audio.muted;
+                    if std::mem::take(&mut g.dress_wanted) {
+                        art.cast.dress(g.player.class, &g.player.look, g.player.form());
+                    }
                     let dt = get_frame_time().min(1.0 / 30.0);
                     g.update(dt);
                     for s in std::mem::take(&mut g.sfx) {

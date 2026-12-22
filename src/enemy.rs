@@ -2,6 +2,7 @@
 
 use macroquad::prelude::*;
 
+use crate::foes::Mood;
 use crate::fx::{burst, FloatText, Particle};
 use crate::game::{clamp_world, Game, TAU};
 
@@ -21,6 +22,14 @@ pub struct Enemy {
     pub flash: f32,
     /// Seconds left reeling from a blow: no walking or attacking.
     pub stagger: f32,
+    pub vel: Vec2,
+    pub mood: Mood,
+    /// Seconds until the next special attack.
+    pub special_cd: f32,
+    /// Counts special attacks, so a boss takes its patterns in turn.
+    pub pattern: u32,
+    /// The way a charge is aimed.
+    pub aim: Vec2,
 }
 
 impl Game {
@@ -49,18 +58,19 @@ impl Game {
     fn spawn_at(&mut self, pos: Vec2, boss: bool, elite: bool) {
         let scale = 1.0 + (self.wave as f32 - 1.0) * 0.28
             + (self.player.level as f32 - 1.0) * 0.10;
-        // Heroes gear up faster than the waves grow, so each later boss gets 45% more.
+        // Heroes gear up faster than the waves grow, so each later boss gets 58% more.
         let rank = (self.wave / 5).saturating_sub(1) as f32;
         let (hp, dmg, speed, radius) = if boss {
-            (12500.0 * scale * (1.0 + 0.45 * rank), 5.8 * scale.sqrt(), 95.0, 46.0)
+            (12500.0 * scale * (1.0 + 0.58 * rank), 5.8 * scale.sqrt(), 95.0, 46.0)
         } else if elite {
-            (1300.0 * scale, 5.5 * scale.sqrt(), 125.0, 28.0)
+            (4200.0 * scale, 4.8 * scale.sqrt(), 125.0, 28.0)
         } else {
-            (55.0 * scale, 3.2 * scale.sqrt(), self.rng.range(105.0, 155.0), 20.0)
+            (55.0 * scale, 2.7 * scale.sqrt(), self.rng.range(105.0, 155.0), 20.0)
         };
         self.enemies.push(Enemy {
             pos, hp, max_hp: hp, speed, damage: dmg, radius,
             elite, boss, attack_cd: 0.0, knockback: Vec2::ZERO, slow: 0.0, flash: 0.0, stagger: 0.0,
+            vel: Vec2::ZERO, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, pattern: 0, aim: Vec2::ZERO,
         });
     }
 }
