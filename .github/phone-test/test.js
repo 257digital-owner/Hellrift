@@ -116,6 +116,22 @@ async function measure(page, tag) {
   await pc.keyboard.up('d');
   await shot(pc, 'desktop');
   await desk.close();
+
+  const old = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const live = await old.newPage();
+  const before = [];
+  live.on('pageerror', e => before.push(`pageerror: ${e.message}`));
+  live.on('console', m => { if (m.type() === 'error') before.push(`console: ${m.text()}`); });
+  await live.goto('http://127.0.0.1:8001/');
+  await live.waitForTimeout(6000);
+  await live.mouse.click(1280 / 2 - 555 + 185 + 92, 720 / 2);
+  await live.waitForTimeout(1500);
+  await live.keyboard.down('d');
+  await live.waitForTimeout(2000);
+  await live.keyboard.up('d');
+  await live.waitForTimeout(500);
+  before.forEach(p => console.log(`LIVE-NOW ${p}`));
+  await old.close();
   await browser.close();
 
   console.log(`PROBLEMS ${problems.length}`);

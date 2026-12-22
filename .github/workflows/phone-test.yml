@@ -12,6 +12,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          path: live
       - name: Build the web version
         run: |
           rustup target add wasm32-unknown-unknown
@@ -20,10 +24,18 @@ jobs:
           cp web/index.html target/wasm32-unknown-unknown/release/hellrift.wasm site/
           js=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path '*/macroquad-*/js/mq_js_bundle.js' | head -n 1)
           cp "$js" site/
+      - name: Build the version that is live now
+        run: |
+          (cd live && cargo build --release --target wasm32-unknown-unknown)
+          mkdir -p site_live
+          cp live/web/index.html live/target/wasm32-unknown-unknown/release/hellrift.wasm site_live/
+          cp site/mq_js_bundle.js site_live/
       - name: Play it as a phone
         run: |
           mkdir -p /tmp/pt && cp .github/phone-test/test.js /tmp/pt/
           (cd /tmp/pt && npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1)
           (cd site && python3 -m http.server 8000 --bind 127.0.0.1 >/tmp/http.log 2>&1 &)
+          sleep 1
+          (cd site_live && python3 -m http.server 8001 --bind 127.0.0.1 >/tmp/live.log 2>&1 &)
           sleep 1
           node /tmp/pt/test.js
