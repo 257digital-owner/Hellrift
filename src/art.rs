@@ -1,13 +1,16 @@
-//! Drawing helpers: colour maths, stable hashing, mesh batching and the one
-//! texture the game needs. Everything is generated in code, with no asset files.
+//! Drawing helpers: colour maths, stable hashing, mesh batching and textures.
 //!
 //! Nothing here calls `rand`, so visuals can never change spawns or loot.
 
 use macroquad::prelude::*;
 
+use crate::actors::Cast;
+
 /// Textures built at start-up.
 pub struct Art {
     pub grain: Texture2D,
+    /// Heroes, monsters and props.
+    pub cast: Cast,
 }
 
 impl Art {
@@ -20,11 +23,14 @@ impl Art {
                 let n = noise(fx / 32.0, fy / 32.0) * 0.45
                     + noise(fx / 8.0, fy / 8.0) * 0.35
                     + noise(fx / 2.0, fy / 2.0) * 0.20;
-                let v = (128.0 + n * 127.0) as u8;
+                // Fine pits, and a few hairline scratches.
+                let pit = ((noise(fx / 3.0 + 40.0, fy / 3.0) - 0.68).max(0.0) * 2.4).min(0.36);
+                let vein = (1.0 - (noise(fx / 22.0, fy / 22.0 + 90.0) - 0.5).abs() * 38.0).max(0.0) * 0.28;
+                let v = ((92.0 + n * 163.0) * (1.0 - pit) * (1.0 - vein)) as u8;
                 px[(y * N + x) * 4..][..4].copy_from_slice(&[v, v, v, 255]);
             }
         }
-        Self { grain: Texture2D::from_rgba8(N as u16, N as u16, &px) }
+        Self { grain: Texture2D::from_rgba8(N as u16, N as u16, &px), cast: Cast::new() }
     }
 }
 

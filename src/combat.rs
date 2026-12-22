@@ -10,6 +10,7 @@ use crate::game::{clamp_world, Game, TAU};
 use crate::loot::Orb;
 use crate::player::{class_def, SWING};
 use crate::skills::Projectile;
+use crate::sound::Sfx;
 
 /// How long after a swing the next one still counts as part of the combo.
 pub const COMBO_GRACE: f32 = 0.5;
@@ -84,6 +85,12 @@ impl Game {
         self.player.charge_ult(3.0);
         let dmg = self.player.damage();
 
+        self.sfx.push(match (def.melee, finisher) {
+            (false, _) => Sfx::Bolt,
+            (true, false) => Sfx::Swing,
+            (true, true) => Sfx::Heavy,
+        });
+
         if !def.melee {
             let spread: &[f32] = if finisher { &[-0.17, 0.0, 0.17] } else { &[0.0] };
             for &angle in spread {
@@ -129,6 +136,9 @@ impl Game {
                 hits += 1;
             }
         }
+        if hits > 0 {
+            self.sfx.push(if finisher { Sfx::Crunch } else { Sfx::Hit });
+        }
         self.smash(|at| {
             let to = at - ppos;
             to.length() < reach + 18.0 && (to.length() < 40.0 || to.normalize_or_zero().dot(aim) > cone)
@@ -161,6 +171,13 @@ impl Game {
             self.feel.streak += 1;
             self.feel.streak_left = 2.5;
             self.bleed(pos, knock, kind, radius);
+            self.sfx.push(match kind {
+                Foe::Guardian => Sfx::Roar,
+                Foe::Imp => Sfx::Death3,
+                Foe::Ghoul => Sfx::Death1,
+                Foe::Skeleton => Sfx::Smash,
+                Foe::Brute => Sfx::Death2,
+            });
             let soul = if boss { MAGENTA } else { Color::new(1.0, 0.45, 0.25, 1.0) };
             self.effects.push(Effect::new(Shape::Soul, pos, soul));
             self.gain_xp(if boss { 220.0 } else if elite { 55.0 } else { 9.0 });
@@ -254,6 +271,7 @@ impl Game {
             Gib::spray(&mut self.gibs, pos, Vec2::ZERO, kind.color(), false, 11, seed);
             burst(&mut self.particles, pos, kind.color(), 10, 190.0);
             self.feel.quake(3.0);
+            self.sfx.push(Sfx::Smash);
         }
     }
 }

@@ -2,10 +2,10 @@
 
 use macroquad::prelude::*;
 
-use crate::art::{alpha, glow, hash, mix, rgb, scale, unit};
+use crate::actors::{shadow, Cast, Scenery};
+use crate::art::{hash, rgb, unit};
 use crate::dungeon::{self, View};
 use crate::game::WORLD;
-use crate::zones::{self, theme};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PropKind {
@@ -64,51 +64,14 @@ impl PropKind {
 }
 
 impl Prop {
-    pub fn draw(&self, view: &View, light: [f32; 3]) {
-        let s = view.screen(self.pos) + vec2(0.0, 8.0);
-        let tint = light.map(|l| (l * 0.62 + 0.45).clamp(0.6, 1.3));
-        let lit = |c: Color| {
-            Color::new((c.r * tint[0]).min(1.0), (c.g * tint[1]).min(1.0), (c.b * tint[2]).min(1.0), 1.0)
+    pub fn draw(&self, cast: &Cast, view: &View, light: [f32; 3]) {
+        let feet = view.screen(self.pos) + vec2(0.0, 8.0);
+        let (kind, size) = match self.kind {
+            PropKind::Barrel => (Scenery::Barrel, 0.74),
+            PropKind::Crate => (Scenery::Crate, 0.78),
+            PropKind::Urn => (Scenery::Urn, 0.80),
         };
-        let ink = Color::new(0.07, 0.03, 0.08, 1.0);
-        let wood = lit(self.kind.color());
-        draw_ellipse(s.x, s.y, 22.0, 10.0, 0.0, Color::new(0.0, 0.0, 0.0, 0.45));
-        match self.kind {
-            PropKind::Barrel => {
-                draw_ellipse(s.x, s.y - 4.0, 17.0, 8.0, 0.0, ink);
-                draw_rectangle(s.x - 17.0, s.y - 30.0, 34.0, 26.0, ink);
-                draw_rectangle(s.x - 15.0, s.y - 30.0, 30.0, 26.0, scale(wood, 0.8));
-                draw_rectangle(s.x - 9.0, s.y - 30.0, 14.0, 26.0, wood);
-                draw_rectangle(s.x - 7.0, s.y - 30.0, 4.0, 26.0, scale(wood, 1.3));
-                draw_ellipse(s.x, s.y - 4.0, 15.0, 6.0, 0.0, scale(wood, 0.7));
-                for y in [s.y - 25.0, s.y - 9.0] {
-                    draw_line(s.x - 17.0, y, s.x + 17.0, y, 4.0, lit(rgb(0.45, 0.45, 0.55)));
-                }
-                draw_ellipse(s.x, s.y - 30.0, 17.0, 8.0, 0.0, ink);
-                draw_ellipse(s.x, s.y - 30.0, 14.0, 6.0, 0.0, scale(wood, 1.15));
-                draw_line(s.x - 10.0, s.y - 30.0, s.x + 10.0, s.y - 30.0, 1.5, ink);
-            }
-            PropKind::Crate => {
-                draw_rectangle(s.x - 19.0, s.y - 39.0, 38.0, 42.0, ink);
-                draw_rectangle(s.x - 17.0, s.y - 37.0, 34.0, 13.0, scale(wood, 1.25));
-                draw_rectangle(s.x - 17.0, s.y - 23.0, 34.0, 24.0, scale(wood, 0.85));
-                for (a, b) in [((-15.0, -21.0), (15.0, -1.0)), ((15.0, -21.0), (-15.0, -1.0))] {
-                    draw_line(s.x + a.0, s.y + a.1, s.x + b.0, s.y + b.1, 4.0, scale(wood, 1.15));
-                }
-                draw_rectangle_lines(s.x - 17.0, s.y - 23.0, 34.0, 24.0, 5.0, scale(wood, 0.6));
-            }
-            PropKind::Urn => {
-                let zone = theme(zones::at(self.pos));
-                draw_ellipse(s.x, s.y - 14.0, 17.0, 17.0, 0.0, ink);
-                draw_ellipse(s.x, s.y - 14.0, 15.0, 15.0, 0.0, scale(wood, 0.8));
-                draw_ellipse(s.x - 3.0, s.y - 17.0, 10.0, 10.0, 0.0, wood);
-                draw_ellipse(s.x - 6.0, s.y - 21.0, 3.5, 3.5, 0.0, scale(wood, 1.4));
-                draw_line(s.x - 15.0, s.y - 13.0, s.x + 15.0, s.y - 13.0, 5.0, zone.mote);
-                draw_rectangle(s.x - 7.0, s.y - 36.0, 14.0, 9.0, scale(wood, 0.9));
-                draw_ellipse(s.x, s.y - 36.0, 11.0, 4.5, 0.0, ink);
-                draw_ellipse(s.x, s.y - 36.0, 8.0, 3.0, 0.0, mix(zone.mote, WHITE, 0.3));
-                glow(s + vec2(0.0, -38.0), 20.0, 16.0, alpha(zone.mote, 0.35));
-            }
-        }
+        shadow(feet, 20.0, 9.0);
+        cast.prop(kind, feet, size, light);
     }
 }
