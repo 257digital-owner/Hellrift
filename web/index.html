@@ -47,7 +47,16 @@
     ["AudioContext", "webkitAudioContext"].forEach(function (name) {
       var Real = window[name];
       if (!Real) { return; }
-      window[name] = function () { var c = new Real(); hrAudio.push(c); return c; };
+      window[name] = function () {
+        var c = new Real(), make = c.createBufferSource;
+        // The theme is the first thing the game plays, once everything has loaded.
+        c.createBufferSource = function () {
+          document.getElementById("loading").style.display = "none";
+          return make.call(c);
+        };
+        hrAudio.push(c);
+        return c;
+      };
     });
     function hrWake() {
       if (!document.hidden) { hrAudio.forEach(function (c) { if (c.state !== "running") { c.resume(); } }); }
