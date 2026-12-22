@@ -1,80 +1,103 @@
-"""Packs the renderer's raw frames into one trimmed PNG sheet and a small index per character.
-Usage: python3 pack.py <raw folder> <assets folder> [masks]
-With "masks", the raw frames say which part of the hero each pixel belongs to, and
-are laid out like the sheet that is already there."""
-import glob, os, struct, sys
+"""Packs the renderer's raw frames into one trimmed sheet per character.
+Usage: python3 pack.py <raw folder> <assets folder>
+The raw folder holds color/, mask/ and joints/. Each character becomes three files:
+NAME.jpg    the colours, carried on past every outline so that JPEG leaves no fringe
+NAME.a.png  one byte a pixel: cover (0 to 4 quarters) in the low three bits, part of the look above
+NAME.idx    a header, where each frame lies, and for heroes the joints of each frame
+A hero without headgear (NAME_b) is only stored where it differs from the hero with it: NAME_b.idx
+then says for each frame where the patch lies and where on the frame it belongs."""
+import glob, io, os, struct, sys
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 src, out = sys.argv[1:3]
-masks = len(sys.argv) > 3
 os.makedirs(out, exist_ok=True)
-SHAPE = {"imp": (1, 8, 5, 1, 5), "ghoul": (1, 8, 5, 1, 5), "skeleton": (1, 8, 5, 1, 5), "brute": (1, 8, 5, 1, 5), "guardian": (1, 6, 5, 1, 5)}
+SHAPE = {"imp": (1, 8, 5, 1, 5), "ghoul": (1, 8, 5, 1, 5), "skeleton": (1, 8, 5, 1, 5), "brute": (1, 8, 5, 1, 5), "guardian": (1, 6, 5, 1, 5), "headgear": (32, 0, 0, 0, 0), "companions": (20, 0, 0, 0, 0)}
 for n, steps in dict(barbarian=3, wizard=1, monk=3, necromancer=1, hunter=1, crusader=3).items():
-    SHAPE[n] = SHAPE[n + "2"] = (4, 8, 5, steps, 4)
+    for form in ("", "2", "_b", "2_b"):
+        SHAPE[n + form] = (4, 8, 5, steps, 4)
 PAD = 2
+SMALL = ("headgear", "companions")
 
 
-def quantise(rgba):
-    """At most 256 colours with alpha: clusters found on a sample, then dithered lightly."""
-    px = rgba.reshape(-1, 4).astype(np.float32)
-    solid = px[:, 3] > 0
-    data = px[solid].copy()
-    data[:, 3] *= 0.8
-    rng = np.random.default_rng(1)
-    sample = data[rng.choice(len(data), min(40000, len(data)), replace=False)]
-    cent = sample[rng.choice(len(sample), 255, replace=False)]
-    near = lambda d, c: np.concatenate([((x[:, None] - c[None]) ** 2).sum(2).argmin(1) for x in np.array_split(d, len(d) // 8000 + 1)])
-    for _ in range(14):
-        k = near(sample, cent)
-        for i in range(255):
-            m = sample[k == i]
-            cent[i] = m.mean(0) if len(m) else sample[rng.integers(len(sample))]
-    idx = np.full(len(px), 255, np.uint8)
-    idx[solid] = near(data + rng.uniform(-3, 3, data.shape).astype(np.float32), cent)
-    pal = np.zeros((256, 4), np.uint8)
-    pal[:255] = np.clip(cent / [1, 1, 1, 0.8], 0, 255)
-    return idx.reshape(rgba.shape[:2]), pal
-
-
-for path in sorted(glob.glob(f"{src}/*.raw")):
-    name = os.path.basename(path)[:-4]
+def load(path):
     with open(path, "rb") as f:
-        W, H, ax, ay, dirs, nf, ppu, _ = struct.unpack("<8i", f.read(32))
-        frames = np.frombuffer(f.read(), np.uint8).reshape(dirs * nf, H, W, 4)
-    if masks:
-        index = open(f"{out}/{name}.idx", "rb").read()
-        sheet = np.zeros(Image.open(f"{out}/{name}.png").size[::-1], np.uint8)
-        for i, fr in enumerate(frames):
-            x, y, w, h, left, top = struct.unpack_from("<4H2h", index, 16 + 12 * i)
-            sheet[y:y + h, x:x + w] = fr[ay + top:ay + top + h, ax + left:ax + left + w, 0]
-        Image.fromarray(sheet).save(f"{out}/{name}.mask.png")
-        print(name, "mask", os.path.getsize(f"{out}/{name}.mask.png") // 1024, "KB")
-        continue
-    boxes = []
-    for fr in frames:
-        a = fr[..., 3] > 8
-        ys, xs = np.nonzero(a.any(1))[0], np.nonzero(a.any(0))[0]
-        boxes.append((xs[0], ys[0], xs[-1] + 1, ys[-1] + 1))
-        assert xs[0] > 0 and ys[0] > 0 and xs[-1] < W - 1 and ys[-1] < H - 1, f"{name} is cut off by its frame"
-    width = 2048 if len(frames) > 1 else 256
-    order = sorted(range(len(frames)), key=lambda i: boxes[i][1] - boxes[i][3])
+        head = struct.unpack("<8i", f.read(32))
+        W, H, dirs, nf = head[0], head[1], head[4], head[5]
+        return head, np.frombuffer(f.read(), np.uint8).reshape(dirs * nf, H, W, 4)
+
+
+def box(there):
+    ys, xs = np.nonzero(there.any(1))[0], np.nonzero(there.any(0))[0]
+    return (int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1) if len(xs) else (0, 0, 1, 1)
+
+
+def shelves(boxes, width):
+    """Places boxes in rows, tallest first. Returns each one's corner and the height used."""
     x = y = PAD; row = 0; place = {}
-    for i in order:
+    for i in sorted(range(len(boxes)), key=lambda i: boxes[i][1] - boxes[i][3]):
         w, h = boxes[i][2] - boxes[i][0], boxes[i][3] - boxes[i][1]
         if x + w + PAD > width:
             x, y, row = PAD, y + row + PAD, 0
         place[i] = (x, y); x += w + PAD; row = max(row, h)
-    sheet = np.zeros((y + row + PAD, width, 4), np.uint8)
-    idle, walk, atk, steps, death = SHAPE.get(name, (1, 0, 0, 0, 0))
-    assert idle + walk + atk * steps + death == nf
-    index = struct.pack("<8H", dirs, idle, walk, atk, steps, death, ppu, len(frames))
+    return place, y + row + PAD
+
+
+def write(name, frames, parts, boxes, width, index, tail=b""):
+    """Lays the boxes out, writes the two pictures, and the index with one record per frame."""
+    place, height = shelves(boxes, width)
+    size = (height, width)
+    rgb, cover, marks = np.zeros(size + (3,), np.uint8), np.zeros(size, np.uint8), np.zeros(size, np.uint8)
     for i, (l, t, r, b) in enumerate(boxes):
         px, py = place[i]
-        sheet[py:py + b - t, px:px + r - l] = frames[i][t:b, l:r]
-        index += struct.pack("<4H2h", px, py, r - l, b - t, l - ax, t - ay)
-    idx, pal = quantise(sheet)
-    im = Image.fromarray(idx, "P"); im.putpalette(pal[:, :3].tobytes())
-    im.save(f"{out}/{name}.png", transparency=pal[:, 3].tobytes())
-    open(f"{out}/{name}.idx", "wb").write(index)
-    print(name, sheet.shape[1::-1], os.path.getsize(f"{out}/{name}.png") // 1024, "KB")
+        at = (slice(py, py + b - t), slice(px, px + r - l))
+        rgb[at], cover[at], marks[at] = frames[i][t:b, l:r, :3], (frames[i][t:b, l:r, 3].astype(int) * 4 + 127) // 255, parts[i][t:b, l:r]
+    head = index(place)
+    fine = name in SMALL
+    Image.fromarray(bleed(rgb, cover)).save(f"{out}/{name}.jpg", quality=88 if fine else 77, subsampling=0 if fine else 2, optimize=True)
+    Image.fromarray(np.where(cover > 0, marks * 8 + cover, 0).astype(np.uint8)).save(f"{out}/{name}.a.png", optimize=True)
+    open(f"{out}/{name}.idx", "wb").write(head + tail)
+    a, b = (os.path.getsize(f"{out}/{name}{e}") // 1024 for e in (".jpg", ".a.png"))
+    print(name, size[::-1], a, "+", b, "KB", "parts", {int(k): int(v) for k, v in zip(*np.unique(marks[cover > 0], return_counts=True)) if v > 400}, flush=True)
+    return a + b
+
+
+def bleed(rgb, cover):
+    """Carries colour from the figure out into the empty parts, ever smoother."""
+    solid = cover > 0
+    near = ndimage.distance_transform_edt(~solid, return_distances=False, return_indices=True)
+    full = rgb[near[0], near[1]]
+    soft = np.stack([ndimage.uniform_filter(full[..., c].astype(np.float32), 9) for c in range(3)], -1)
+    return np.where(solid[..., None], rgb, soft.astype(np.uint8))
+
+
+only = sys.argv[3].split() if len(sys.argv) > 3 else None
+total = 0
+for path in sorted(glob.glob(f"{src}/color/*.raw")):
+    name = os.path.basename(path)[:-4]
+    if name.endswith("_b") or only and name not in only:
+        continue
+    (W, H, ax, ay, dirs, nf, ppu, _), frames = load(path)
+    marks = lambda n: load(f"{src}/mask/{n}.raw")[1][..., 0] if os.path.exists(f"{src}/mask/{n}.raw") else np.zeros(frames.shape[:3], np.uint8)
+    boxes = [box(fr[..., 3] > 8) for fr in frames]
+    for l, t, r, b in boxes:
+        assert l > 0 and t > 0 and r < W and b < H, f"{name} is cut off by its frame"
+    bare = f"{src}/color/{name}_b.raw"
+    if os.path.exists(bare):
+        # Frames are cut large enough for both, so the patches always fit.
+        other = load(bare)[1]
+        for i, fr in enumerate(other):
+            l, t, r, b = box(fr[..., 3] > 8)
+            p, q, u, v = boxes[i]
+            boxes[i] = (min(l, p), min(t, q), max(r, u), max(b, v))
+        patches = [box((np.abs(a.astype(int) - b.astype(int)) > 10).any(2)) for a, b in zip(frames, other)]
+        where = lambda place: b"".join(struct.pack("<6H", *place[i], r - l, b - t, l - boxes[i][0], t - boxes[i][1]) for i, (l, t, r, b) in enumerate(patches))
+        total += write(name + "_b", other, marks(name + "_b"), patches, 1024, where)
+    idle, walk, atk, steps, death = SHAPE[name]
+    assert idle + walk + atk * steps + death == nf
+    head = struct.pack("<8H", dirs, idle, walk, atk, steps, death, ppu, len(frames))
+    where = lambda place: head + b"".join(struct.pack("<4H2h", *place[i], r - l, b - t, l - ax, t - ay) for i, (l, t, r, b) in enumerate(boxes))
+    joints = f"{src}/joints/{name}.joints"
+    total += write(name, frames, marks(name), boxes, 1024 if name in SMALL else 2048, where, open(joints, "rb").read() if os.path.exists(joints) else b"")
+print("total", total, "KB")

@@ -2,9 +2,52 @@
 
 use macroquad::prelude::*;
 
+use crate::actors::{vary, Foe};
+use crate::art::mix;
 use crate::foes::Mood;
 use crate::fx::{burst, FloatText, Particle};
-use crate::game::{clamp_world, Game, TAU};
+use crate::game::Game;
+use crate::zones::Zone;
+
+/// What sets one elite apart from the next.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Affix {
+    /// Fast on its feet.
+    Swift,
+    /// Leaves fire behind it and bursts when it falls.
+    Molten,
+    /// Calls lightning down on the hero.
+    Stormcaller,
+    /// Heals from the blows it lands.
+    Bloodfed,
+    /// Carries a shield that has to be broken first.
+    Warded,
+    /// Falls apart into imps.
+    Teeming,
+}
+
+impl Affix {
+    pub const ALL: [Affix; 6] = [Affix::Swift, Affix::Molten, Affix::Stormcaller, Affix::Bloodfed, Affix::Warded, Affix::Teeming];
+
+    pub fn name(self) -> &'static str {
+        ["Swift", "Molten", "Stormcaller", "Bloodfed", "Warded", "Teeming"][self as usize]
+    }
+    pub fn color(self) -> Color {
+        match self {
+            Affix::Swift => Color::new(0.55, 1.0, 0.65, 1.0),
+            Affix::Molten => Color::new(1.0, 0.50, 0.12, 1.0),
+            Affix::Stormcaller => Color::new(0.50, 0.75, 1.0, 1.0),
+            Affix::Bloodfed => Color::new(1.0, 0.20, 0.28, 1.0),
+            Affix::Warded => Color::new(1.0, 0.88, 0.45, 1.0),
+            Affix::Teeming => Color::new(0.85, 0.45, 1.0, 1.0),
+        }
+    }
+}
+
+/// The group a monster belongs to. Waking one wakes them all.
+pub const LONE: usize = usize::MAX;
+/// The group that guards a vault, one number per vault.
+pub const GUARDS: usize = 10_000;
 
 pub struct Enemy {
     pub pos: Vec2,
@@ -13,8 +56,19 @@ pub struct Enemy {
     pub speed: f32,
     pub damage: f32,
     pub radius: f32,
+    pub kind: Foe,
     pub elite: bool,
     pub boss: bool,
+    pub affixes: Vec<Affix>,
+    /// What is left of a shield, and how strong it was.
+    pub shield: (f32, f32),
+    /// The gilded imp: runs away, spilling gold.
+    pub thief: Option<f32>,
+    pub awake: bool,
+    pub pack: usize,
+    /// Which way a sleeper lies facing.
+    pub rest: Vec2,
+    pub tint: Color,
     pub attack_cd: f32,
     pub knockback: Vec2,
     pub slow: f32,
@@ -23,55 +77,153 @@ pub struct Enemy {
     /// Seconds left reeling from a blow: no walking or attacking.
     pub stagger: f32,
     pub vel: Vec2,
+    /// Where it is walking to, and when it next thinks about that.
+    pub step: Vec2,
+    pub think: f32,
     pub mood: Mood,
     /// Seconds until the next special attack.
     pub special_cd: f32,
+    /// Seconds until an affix acts.
+    pub affix_cd: f32,
     /// Counts special attacks, so a boss takes its patterns in turn.
     pub pattern: u32,
     /// The way a charge is aimed.
     pub aim: Vec2,
 }
 
+impl Enemy {
+    pub fn is(&self, a: Affix) -> bool {
+        self.affixes.contains(&a)
+    }
+    /// How much it adds to the Rift's progress.
+    pub fn worth(&self) -> f32 {
+        if self.boss { 0.0 } else if self.elite { 6.0 } else { 1.0 }
+    }
+    pub fn title(&self) -> String {
+        let names: Vec<&str> = self.affixes.iter().map(|a| a.name()).collect();
+        format!("{} Brute", names.join(" "))
+    }
+}
+
+/// Which lesser monsters haunt a region, as chances for imp and ghoul; the rest are skeletons.
+fn haunts(zone: Zone) -> (f32, f32) {
+    match zone {
+        Zone::Hall => (0.40, 0.30),
+        Zone::Crypt => (0.10, 0.28),
+        Zone::Forge => (0.62, 0.18),
+        Zone::Grotto => (0.20, 0.62),
+        Zone::Shrine => (0.34, 0.36),
+    }
+}
+
+/// How a region stains the monsters that live there.
+fn stain(zone: Zone) -> Color {
+    match zone {
+        Zone::Hall => Color::new(0.92, 0.80, 1.0, 1.0),
+        Zone::Crypt => Color::new(0.70, 1.0, 1.0, 1.0),
+        Zone::Forge => Color::new(1.0, 0.78, 0.62, 1.0),
+        Zone::Grotto => Color::new(0.80, 1.0, 0.70, 1.0),
+        Zone::Shrine => Color::new(1.0, 0.70, 0.72, 1.0),
+    }
+}
+
+/// Life on the first floor. A lesser monster takes three to five blows, an elite 20 to 30 seconds
+/// and a boss 60 to 90.
+const TRASH_HP: f32 = 140.0;
+const ELITE_HP: f32 = 4800.0;
+const BOSS_HP: f32 = 18500.0;
+
+/// How much tougher and how much stronger monsters are on a floor than on the first one. Heroes
+/// find more in the early Rifts than later on, so the curve is steep at first and then settles.
+fn depth(wave: u32) -> (f32, f32) {
+    let w = wave as f32 - 1.0;
+    (1.0 + 0.95 * w + 0.030 * w * w, 1.0 + 0.26 * w)
+}
+
 impl Game {
-    /// One monster somewhere off screen. Bosses arrive this way.
-    pub fn spawn_enemy(&mut self, boss: bool, elite: bool) {
-        let pos = self.spawn_point();
-        self.spawn_at(pos, boss, elite);
-    }
-
-    /// `n` monsters arriving together.
-    pub fn spawn_pack(&mut self, n: u32) {
-        let centre = self.spawn_point();
-        for _ in 0..n {
-            let jitter = vec2(self.rng.range(-70.0, 70.0), self.rng.range(-70.0, 70.0));
-            let elite = self.rng.chance(0.05);
-            self.spawn_at(clamp_world(centre + jitter), false, elite);
-        }
-    }
-
-    fn spawn_point(&mut self) -> Vec2 {
-        let a = self.rng.range(0.0, TAU);
-        let dist = self.rng.range(650.0, 900.0);
-        clamp_world(self.player.pos + vec2(a.cos(), a.sin()) * dist)
-    }
-
-    fn spawn_at(&mut self, pos: Vec2, boss: bool, elite: bool) {
-        let scale = 1.0 + (self.wave as f32 - 1.0) * 0.28
-            + (self.player.level as f32 - 1.0) * 0.10;
-        // Heroes gear up faster than the waves grow, so each later boss gets 58% more.
-        let rank = (self.wave / 5).saturating_sub(1) as f32;
-        let (hp, dmg, speed, radius) = if boss {
-            (12500.0 * scale * (1.0 + 0.58 * rank), 5.8 * scale.sqrt(), 95.0, 46.0)
+    /// Adds a monster and returns its place in the list.
+    pub fn spawn_at(&mut self, pos: Vec2, boss: bool, elite: bool, pack: usize) -> usize {
+        let (tough, strong) = depth(self.wave);
+        let (hp, dmg, mut speed, radius) = if boss {
+            (BOSS_HP * tough, 12.5 * strong, 95.0, 46.0)
         } else if elite {
-            (4200.0 * scale, 4.8 * scale.sqrt(), 125.0, 28.0)
+            (ELITE_HP * tough, 9.2 * strong, 125.0, 28.0)
         } else {
-            (55.0 * scale, 2.7 * scale.sqrt(), self.rng.range(105.0, 155.0), 20.0)
+            (TRASH_HP * tough, 3.8 * strong, self.rng.range(105.0, 155.0), 20.0)
         };
+        let zone = self.map.zone_at(pos);
+        let (imp, ghoul) = haunts(zone);
+        let luck = self.rng.unit();
+        let kind = if boss {
+            Foe::Guardian
+        } else if elite {
+            Foe::Brute
+        } else if luck < imp {
+            Foe::Imp
+        } else if luck < imp + ghoul {
+            Foe::Ghoul
+        } else {
+            Foe::Skeleton
+        };
+        let mut affixes = Vec::new();
+        if elite {
+            let n = if self.wave >= 6 { 2 } else { 1 };
+            let mut left = Affix::ALL.to_vec();
+            affixes = (0..n).map(|_| left.swap_remove(self.rng.below(left.len()))).collect();
+        }
+        if affixes.contains(&Affix::Swift) {
+            speed *= 1.32;
+        }
+        let ward = if affixes.contains(&Affix::Warded) { hp * 0.22 } else { 0.0 };
+        let tint = match affixes.first() {
+            Some(a) => mix(WHITE, a.color(), 0.45),
+            None if boss => WHITE,
+            None => {
+                let (a, b) = (vary(speed), stain(zone));
+                Color::new(a.r * b.r, a.g * b.g, a.b * b.b, 1.0)
+            }
+        };
+        let a = self.rng.range(0.0, crate::game::TAU);
         self.enemies.push(Enemy {
-            pos, hp, max_hp: hp, speed, damage: dmg, radius,
-            elite, boss, attack_cd: 0.0, knockback: Vec2::ZERO, slow: 0.0, flash: 0.0, stagger: 0.0,
-            vel: Vec2::ZERO, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, pattern: 0, aim: Vec2::ZERO,
+            pos: self.map.slide(pos, radius * 0.7), hp, max_hp: hp, speed, damage: dmg, radius, kind,
+            elite, boss, affixes, shield: (ward, ward), thief: None, awake: true, pack, rest: vec2(a.cos(), a.sin()), tint,
+            attack_cd: 0.0, knockback: Vec2::ZERO, slow: 0.0, flash: 0.0, stagger: 0.0,
+            vel: Vec2::ZERO, step: pos, think: 0.0, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, affix_cd: 2.0, pattern: 0, aim: Vec2::ZERO,
         });
+        self.enemies.len() - 1
+    }
+
+    /// `n` monsters around a place. Returns where the list of them begins.
+    pub fn spawn_group(&mut self, centre: Vec2, n: usize, elite: bool, pack: usize) -> usize {
+        let from = self.enemies.len();
+        for i in 0..n {
+            let spread = 34.0 + 15.0 * n as f32;
+            let jitter = vec2(self.rng.range(-spread, spread), self.rng.range(-spread, spread) * 0.8);
+            let pos = self.map.trace(self.map.slide(centre, 20.0), centre + jitter, 16.0);
+            self.spawn_at(pos, false, elite && i == 0, pack);
+        }
+        from
+    }
+
+    /// A place `lo` to `hi` steps' walk from the hero, out of sight if one can be found.
+    pub fn far_place(&mut self, lo: f32, hi: f32) -> Option<Vec2> {
+        let (w, h) = self.map.nav_size();
+        let mut second = None;
+        for _ in 0..160 {
+            let i = self.rng.below(w * h);
+            if !self.map.is_open(i) {
+                continue;
+            }
+            let p = self.map.cell_mid(i);
+            let Some(d) = self.map.trek(&self.flow, p) else { continue };
+            if (lo..hi).contains(&d) {
+                if !self.map.sight(p, self.player.pos) {
+                    return Some(p);
+                }
+                second = Some(p);
+            }
+        }
+        second
     }
 }
 
@@ -86,15 +238,19 @@ pub fn hurt_enemy(
     texts: &mut Vec<FloatText>, particles: &mut Vec<Particle>,
 ) {
     let (dmg, crit) = roll_damage(base, crit);
-    e.hp -= dmg;
+    e.awake = true;
     e.flash = 0.11;
     let dir = (e.pos - from).normalize_or_zero();
+    let spot = e.pos + vec2(rand::gen_range(-12.0, 12.0), -e.radius - 6.0);
+    if e.shield.0 > 0.0 {
+        // The shield takes the blow, and the push with it.
+        e.shield.0 -= dmg;
+        FloatText::put(texts, FloatText { pos: spot, text: format!("{}", dmg as i32), life: 0.8, color: Affix::Warded.color() });
+        burst(particles, e.pos, Affix::Warded.color(), if e.shield.0 <= 0.0 { 40 } else { 4 }, 240.0);
+        return;
+    }
+    e.hp -= dmg;
     e.knockback += dir * knock;
-    texts.push(FloatText {
-        pos: e.pos + vec2(rand::gen_range(-12.0, 12.0), -e.radius - 6.0),
-        text: format!("{}", dmg as i32),
-        life: 0.8,
-        color: if crit { ORANGE } else { WHITE },
-    });
+    FloatText::put(texts, FloatText { pos: spot, text: format!("{}", dmg as i32), life: 0.8, color: if crit { ORANGE } else { WHITE } });
     burst(particles, e.pos, Color::new(0.8, 0.15, 0.15, 1.0), if crit { 10 } else { 4 }, 160.0);
 }

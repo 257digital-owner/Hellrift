@@ -1,91 +1,14 @@
-//! The dungeon: flagstones, water, walls, torches, floor props and lighting.
-//!
-//! Purely visual. Nothing here blocks movement or touches gameplay state.
+//! Draws a floor of the Rift: slabs, carpets, pools, walls and everything that hangs on them.
 
-use macroquad::prelude::*;
+use macroquad::prelude::{Color, Vec2, Vec4, WHITE, screen_height, screen_width, vec2, vec4};
 
-use crate::actors::{Cast, Scenery};
-use crate::art::{alpha, glow, hash, mix, rgb, ring, scale, unit, Art, Batch};
-use crate::game::{to_screen, WORLD};
-use crate::zones::{self, theme, Zone};
+use crate::art::{alpha, decal, fire, glow, hash, noise, patch, scale, stamp, unit, Art, Batch, Ink, Region, draw_line, draw_rectangle, draw_triangle, BUBBLE, EMBER, GLOW, LEAF, MIST, RUNE, SHAFT, WISP};
+use crate::gpu::{Light, LAMPS};
+use crate::map::{Edge, Map, LOW, REPEAT, SLAB, TALL};
+use crate::zones::{self, theme, Liquid, Zone};
 
-const TILE: f32 = 96.0;
-const BRAZIER_SIZE: f32 = 0.86;
-/// Height of the coals above the brazier's place on the floor.
-const BRAZIER_TOP: f32 = 54.0;
-const NO_UV: (f32, f32, f32, f32) = (0.0, 0.0, 0.1, 0.1);
-
-/// Still water as (centre x, centre y, radius x, radius y) in world units.
-pub const POOLS: [(f32, f32, f32, f32); 10] = [
-    (810.0, 1160.0, 180.0, 122.0),
-    (1875.0, 1500.0, 215.0, 138.0),
-    (650.0, 600.0, 250.0, 165.0),
-    (1930.0, 640.0, 210.0, 150.0),
-    (620.0, 1920.0, 265.0, 175.0),
-    (1990.0, 2030.0, 250.0, 170.0),
-    (1370.0, 770.0, 215.0, 105.0),
-    (330.0, 1330.0, 130.0, 200.0),
-    (2280.0, 1060.0, 140.0, 205.0),
-    (1270.0, 1900.0, 250.0, 120.0),
-];
-
-/// Irregular shoreline: radius multiplier at angle `a` for pool `i`.
-fn shore(i: usize, a: f32) -> f32 {
-    1.0 + 0.11 * (3.0 * a + i as f32 * 1.7).sin() + 0.06 * (5.0 * a + i as f32 * 2.9).sin()
-}
-
-pub fn in_water(p: Vec2) -> bool {
-    POOLS.iter().enumerate().any(|(i, &(x, y, rx, ry))| {
-        let d = vec2((p.x - x) / rx, (p.y - y) / ry);
-        d.length() < shore(i, d.y.atan2(d.x))
-    })
-}
-
-#[derive(Clone, Copy)]
-struct Light {
-    pos: Vec2,
-    color: Color,
-    radius: f32,
-}
-
-/// Every light in view this frame. Surfaces are shaded per vertex on the CPU.
-#[derive(Default)]
-pub struct Lights(Vec<Light>);
-
-impl Lights {
-    pub fn add(&mut self, pos: Vec2, color: Color, radius: f32) {
-        self.0.push(Light { pos, color, radius });
-    }
-
-    pub fn at(&self, p: Vec2) -> [f32; 3] {
-        let mut sum = zones::ambient(p);
-        for l in &self.0 {
-            let d = p - l.pos;
-            let d2 = d.x * d.x + d.y * d.y;
-            let r2 = l.radius * l.radius;
-            if d2 < r2 {
-                let f = (1.0 - d2 / r2) * (1.0 - d2 / r2);
-                sum[0] += l.color.r * f;
-                sum[1] += l.color.g * f;
-                sum[2] += l.color.b * f;
-            }
-        }
-        sum
-    }
-
-    /// The colour a surface of colour `c` shows at world point `p`: muted, like
-    /// real stone, and never fully blown out.
-    pub fn lit(&self, c: Color, p: Vec2) -> Color {
-        let l = self.at(p);
-        let v = [c.r * l[0], c.g * l[1], c.b * l[2]];
-        let grey = v[0] * 0.32 + v[1] * 0.52 + v[2] * 0.16;
-        let v = v.map(|x| {
-            let x = (x + (grey - x) * 0.50) * 0.94;
-            x / (1.0 + x * 0.22)
-        });
-        Color::new(v[0].min(1.0), v[1].min(1.0), v[2].min(1.0), c.a)
-    }
-}
+/// Slight vertical squash = cheap isometric feel without breaking WASD.
+pub const SQUASH: f32 = 0.82;
 
 /// The part of the world the camera can see.
 pub struct View {
@@ -97,878 +20,511 @@ pub struct View {
 
 impl View {
     pub fn new(cam: Vec2, time: f32) -> Self {
-        let half = vec2(screen_width() / 2.0, screen_height() / 2.0 / 0.82);
+        let half = vec2(screen_width() / 2.0, screen_height() / 2.0 / SQUASH);
         Self { cam, min: cam - half, max: cam + half, time }
     }
     pub fn sees(&self, p: Vec2, pad: f32) -> bool {
-        p.x > self.min.x - pad
-            && p.x < self.max.x + pad
-            && p.y > self.min.y - pad
-            && p.y < self.max.y + pad
+        p.x > self.min.x - pad && p.x < self.max.x + pad && p.y > self.min.y - pad && p.y < self.max.y + pad
     }
     pub fn screen(&self, p: Vec2) -> Vec2 {
-        to_screen(p, self.cam)
+        let d = p - self.cam;
+        vec2(screen_width() / 2.0 + d.x, screen_height() / 2.0 + d.y * SQUASH)
+    }
+    pub fn world(&self, s: Vec2) -> Vec2 {
+        let d = s - vec2(screen_width() / 2.0, screen_height() / 2.0);
+        self.cam + vec2(d.x, d.y / SQUASH)
     }
 }
 
-#[derive(Clone, Copy)]
-enum Fixture {
-    Grate,
-    Candles,
-    Crystal(Color),
+/// Every light near the view this frame.
+pub struct Lights<'a> {
+    pub list: Vec<Light>,
+    map: &'a Map,
 }
 
-/// Light-giving floor fixtures: four around the start, the rest on a loose grid.
-fn fixtures() -> Vec<(Vec2, Fixture, u32)> {
-    let mid = vec2(WORLD / 2.0, WORLD / 2.0);
-    let mut out: Vec<(Vec2, Fixture, u32)> = [(-265.0, -205.0), (265.0, -205.0), (-265.0, 205.0), (265.0, 205.0)]
-        .iter()
-        .enumerate()
-        .map(|(i, &(x, y))| (mid + vec2(x, y), Fixture::Grate, i as u32 * 97))
-        .collect();
-    for iy in 0..7 {
-        for ix in 0..7 {
-            let h = hash(ix * 31 + 5, iy * 17 + 3);
-            let p = vec2(
-                ix as f32 * 390.0 + 90.0 + unit(h, 1) * 210.0,
-                iy as f32 * 390.0 + 90.0 + unit(h, 2) * 210.0,
-            );
-            let wet = [vec2(0.0, 0.0), vec2(50.0, 0.0), vec2(-50.0, 0.0), vec2(0.0, 45.0), vec2(0.0, -45.0)]
-                .iter()
-                .any(|&o| in_water(p + o));
-            if wet || p.distance(mid) < 420.0 || p.x > WORLD - 60.0 || p.y > WORLD - 60.0 {
-                continue;
+impl<'a> Lights<'a> {
+    pub fn new(map: &'a Map) -> Self {
+        Self { list: Vec::new(), map }
+    }
+    /// A light at about head height that casts no shadows: spells, loot and the like.
+    pub fn add(&mut self, pos: Vec2, color: Color, radius: f32) {
+        self.list.push(Light { pos, high: 46.0, color, radius, shadow: false });
+    }
+    /// A light that walls and pillars block.
+    pub fn lamp(&mut self, pos: Vec2, high: f32, color: Color, radius: f32) {
+        self.list.push(Light { pos, high, color, radius, shadow: true });
+    }
+
+    /// Keeps the lights that matter most to the picture, strongest first.
+    pub fn choose(&mut self, view: &View) {
+        let worth = |l: &Light| {
+            let gap = vec2((l.pos.x - view.cam.x).abs() - (view.max.x - view.cam.x), (l.pos.y - view.cam.y).abs() - (view.max.y - view.cam.y));
+            let out = gap.max(Vec2::ZERO).length();
+            let near = 1.0 / (1.0 + l.pos.distance(view.cam) / 700.0);
+            (1.0 - out / l.radius) * near * (l.color.r + l.color.g + l.color.b) * l.radius
+        };
+        self.list.retain(|l| worth(l) > 0.0);
+        self.list.sort_by(|a, b| worth(b).total_cmp(&worth(a)));
+        self.list.truncate(LAMPS);
+    }
+
+    pub fn ambient(&self, p: Vec2) -> [f32; 3] {
+        zones::blend(self.map.weights(p), |t| t.ambient)
+    }
+
+    /// The light falling on a place, without shadows.
+    pub fn at(&self, p: Vec2) -> [f32; 3] {
+        let mut sum = self.ambient(p);
+        for l in &self.list {
+            let q = (p.distance_squared(l.pos) + l.high * l.high) / (l.radius * l.radius);
+            if q < 1.0 {
+                let f = (1.0 - q) * (1.0 - q) / (1.0 + 5.0 * q);
+                sum[0] += l.color.r * f;
+                sum[1] += l.color.g * f;
+                sum[2] += l.color.b * f;
             }
-            let kind = match h % 6 {
-                0 | 1 => Fixture::Grate,
-                2 | 3 => Fixture::Candles,
-                4 => Fixture::Crystal(match zones::at(p) {
-                    Zone::Hall => rgb(0.80, 0.35, 1.00),
-                    z => theme(z).mote,
-                }),
-                _ => continue,
-            };
-            out.push((p, kind, h));
+        }
+        sum
+    }
+
+    /// Which way a shadow falls at a place, longer the more slanted the light, and how dark it is.
+    pub fn away(&self, p: Vec2) -> (Vec2, f32) {
+        let (mut sum, mut all) = (vec2(0.10, -0.05), 0.55);
+        for l in &self.list {
+            let to = p - l.pos;
+            let flat = to.length();
+            let q = (flat * flat + l.high * l.high) / (l.radius * l.radius);
+            if q < 1.0 && flat > 6.0 {
+                let w = (1.0 - q) * (1.0 - q) / (1.0 + 5.0 * q) * (l.color.r + l.color.g + l.color.b) / 3.0;
+                sum += to / flat * w * (flat / (l.high + 40.0)).min(1.0);
+                all += w;
+            }
+        }
+        let lean = sum / all;
+        (lean.clamp_length_max(0.85), 0.34 + 0.30 * lean.length().min(1.0))
+    }
+
+    /// The colour a surface of colour `c` shows at world point `p`.
+    pub fn lit(&self, c: Color, p: Vec2) -> Color {
+        let l = self.at(p);
+        let f = |c: f32, l: f32| (c * c * l).sqrt().min(1.0);
+        Color::new(f(c.r, l[0]), f(c.g, l[1]), f(c.b, l[2]), c.a)
+    }
+}
+
+/// Adds the dungeon's own lights.
+pub fn light_scene(map: &Map, view: &View, lights: &mut Lights) {
+    for l in &map.lamps {
+        if view.sees(l.pos, l.radius) {
+            let k = if l.flame > 0.0 { flicker(view.time, l.salt) } else { 0.96 + 0.04 * (view.time * 1.3 + l.salt as f32).sin() };
+            let c = Color::new(l.color.r * k, l.color.g * k, l.color.b * k, 1.0);
+            lights.lamp(l.pos, l.high, c, l.radius);
         }
     }
-    out
+    for p in &map.pools {
+        let t = theme(p.zone);
+        let k = match t.liquid {
+            Liquid::Lava => 1.05,
+            Liquid::Venom => 0.55,
+            Liquid::Water => 0.34,
+            Liquid::Blood => 0.30,
+        };
+        if view.sees(p.mid, 420.0) {
+            let c = Color::new(t.pool.r * k, t.pool.g * k, t.pool.b * k, 1.0);
+            let n = if p.half.x > 200.0 { 2 } else { 1 };
+            for i in 0..n {
+                let x = if n == 2 { (i as f32 - 0.5) * p.half.x } else { 0.0 };
+                lights.list.push(Light { pos: p.mid + vec2(x, 0.0), high: 22.0, color: c, radius: p.half.x.max(p.half.y) + 190.0, shadow: false });
+            }
+        }
+    }
+    lights.lamp(map.gate, 95.0, Color::new(0.55, 0.40, 1.10, 1.0), 330.0);
 }
 
-/// Whether something placed at `p` would sit on top of a light fixture.
-pub fn near_fixture(p: Vec2) -> bool {
-    fixtures().iter().any(|&(at, _, _)| at.distance(p) < 75.0)
+fn flicker(time: f32, salt: u32) -> f32 {
+    let s = salt as f32;
+    1.0 + 0.07 * (time * 11.0 + s).sin() + 0.05 * (time * 17.3 + s * 2.7).sin() + 0.04 * (time * 5.1 + s * 0.9).sin()
 }
 
-fn flicker(time: f32, seed: u32) -> f32 {
-    let s = (seed % 628) as f32 / 100.0;
-    0.90 + 0.07 * (time * 11.0 + s).sin() + 0.05 * (time * 23.0 + s * 1.7).sin()
+const UP: Vec4 = vec4(1.0, 0.0, 0.0, 0.0);
+
+/// A rectangle of the painted sheet, given in its own pixels, as the ground shader wants it.
+fn cutout(x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+    ((x + 1.0) / 1024.0, (y + 1.0) / 1024.0, (w - 2.0) / 1024.0, (h - 2.0) / 1024.0)
 }
 
-/// Torch positions along the four walls, with the wall each one is on.
-fn torches() -> impl Iterator<Item = (Vec2, u32)> {
-    (0..7).flat_map(|k| {
-        let a = 180.0 + 360.0 * k as f32;
-        [
-            (vec2(a, 0.0), 0),
-            (vec2(a, WORLD), 1),
-            (vec2(0.0, a), 2),
-            (vec2(WORLD, a), 3),
-        ]
+/// One batch per region, so each painted sheet is bound once per layer.
+struct Layers<'a> {
+    art: &'a Art,
+    batch: [Option<Batch>; 5],
+}
+
+impl<'a> Layers<'a> {
+    fn new(art: &'a Art) -> Self {
+        Self { art, batch: [const { None }; 5] }
+    }
+    fn on(&mut self, zone: Zone) -> &mut Batch {
+        self.batch[zone as usize].get_or_insert_with(|| Batch::new(Ink::Ground, self.art.surface(zone)))
+    }
+    fn flush(self) {
+        for mut b in self.batch.into_iter().flatten() {
+            b.flush();
+        }
+    }
+}
+
+/// Where the shaders are missing, surfaces are shaded by hand and the sheet is only two thirds colour.
+fn by_hand(art: &Art, lights: &Lights, p: [Vec2; 4], c: [Color; 4], uv: Region) -> Option<([Color; 4], Region)> {
+    if art.gpu.on() {
+        return None;
+    }
+    let mut out = c;
+    for (o, p) in out.iter_mut().zip(p) {
+        let l = lights.at(p).map(|v| (v * 0.85).sqrt().min(1.0));
+        *o = Color::new(o.r * l[0], o.g * l[1], o.b * l[2], o.a);
+    }
+    Some((out, (uv.0 * 2.0 / 3.0, uv.1, uv.2 * 2.0 / 3.0, uv.3)))
+}
+
+/// Slabs, floor circles and carpets, then what polished stone mirrors and windows throw on it.
+pub fn floor(art: &Art, map: &Map, view: &View, lights: &Lights) {
+    let mut layers = Layers::new(art);
+    let put = |b: &mut Batch, w: [Vec2; 4], c: [Color; 4], uv, data: Vec4| {
+        let (c, uv) = by_hand(art, lights, w, c, uv).unwrap_or((c, uv));
+        b.quad(w.map(|p| view.screen(p)), c, uv, [data; 4]);
+    };
+    let cell = |v: f32| (v / SLAB).floor() as i32;
+    for y in cell(view.min.y)..=cell(view.max.y) {
+        for x in cell(view.min.x)..=cell(view.max.x) {
+            let Some(s) = map.slab(x, y) else { continue };
+            let (a, b) = (vec2(x as f32, y as f32) * SLAB, vec2(x as f32 + 1.0, y as f32 + 1.0) * SLAB);
+            let ring = [a, vec2(b.x, a.y), b, vec2(a.x, b.y)];
+            let t = s.turn as usize;
+            let corners = [0, 1, 2, 3].map(|i| ring[(i + t) % 4]);
+            // Broad stains, so no two stretches of floor look alike.
+            let c = corners.map(|p| {
+                let k = 0.80 + 0.20 * noise(p.x / 330.0, p.y / 330.0 + 40.0);
+                Color::new(k, k, k, 1.0)
+            });
+            let slot = f32::from(s.slot);
+            let uv = if s.slot < 16 {
+                cutout((slot % 8.0) * 128.0, 384.0 + (slot / 8.0).floor() * 128.0, 128.0, 128.0)
+            } else {
+                cutout(384.0 + ((slot - 16.0) % 5.0) * 128.0, 640.0 + ((slot - 16.0) / 5.0).floor() * 128.0, 128.0, 128.0)
+            };
+            let axis = [vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(-1.0, 0.0), vec2(0.0, -1.0)][t % 4];
+            put(layers.on(s.zone), corners, c, uv, vec4(axis.x, axis.y, 0.0, 0.0));
+        }
+    }
+    for &(p, zone) in &map.medals {
+        if view.sees(p, 160.0) {
+            let h = SLAB * 1.5;
+            put(layers.on(zone), [p + vec2(-h, -h), p + vec2(h, -h), p + vec2(h, h), p + vec2(-h, h)], [WHITE; 4], cutout(0.0, 640.0, 384.0, 384.0), UP);
+        }
+    }
+    const LONG: f32 = REPEAT * 1.125;
+    for r in &map.runners {
+        let long = r.a.distance(r.b);
+        if long < 20.0 || !(view.sees(r.a, 200.0) || view.sees(r.b, 200.0) || view.sees((r.a + r.b) * 0.5, 200.0)) {
+            continue;
+        }
+        let way = (r.b - r.a) / long;
+        let side = way.perp() * 54.0;
+        let mut t = 0.0;
+        while t < long {
+            let end = (t + LONG).min(long);
+            let (a, b) = (r.a + way * t, r.a + way * end);
+            let uv = cutout(0.0, 288.0, (end - t) / LONG * 1024.0, 96.0);
+            put(layers.on(r.zone), [a - side, b - side, b + side, a + side], [WHITE; 4], uv, vec4(way.x, way.y, 0.0, 0.0));
+            t = end;
+        }
+    }
+    // A sill of coping stone where one region gives way to the next.
+    for h in map.passages.iter().filter(|h| map.rooms[h.rooms.0].zone != map.rooms[h.rooms.1].zone) {
+        let mid = (h.doors.0 + h.doors.1) * 0.5;
+        if view.sees(mid, 200.0) {
+            let way = (h.b - h.a).normalize_or_zero();
+            let (side, deep) = (way.perp() * 124.0, way * 15.0);
+            put(layers.on(map.rooms[h.rooms.1].zone), [mid - side - deep, mid + side - deep, mid + side + deep, mid - side + deep], [WHITE; 4],
+                (0.0, 0.2515, 0.26, 0.0285), vec4(way.perp().x, way.perp().y, 0.0, 0.0));
+        }
+    }
+    if art.gpu.on() {
+        for e in map.edges.iter().filter(|e| e.faces() && e.high.0 > LOW && e.high.1 > LOW && view.sees((e.a + e.b) * 0.5, 700.0)) {
+            reflect(&mut layers, view, e);
+        }
+    }
+    layers.flush();
+}
+
+/// A place along the painting as a share of it, kept off its very edges so that nothing
+/// from the next picture on the sheet shows as a line.
+fn inside(at: f32) -> f32 {
+    (at / REPEAT).clamp(0.0008, 0.9992)
+}
+
+/// Splits a stretch of wall where its painting starts over, giving (from, to, u from, u to) in 0..1.
+fn spans(e: &Edge) -> impl Iterator<Item = (f32, f32, f32, f32)> {
+    let long = (e.u.1 - e.u.0).max(0.001);
+    let u0 = e.u.0;
+    let mut t = 0.0;
+    std::iter::from_fn(move || {
+        if t >= long - 0.01 {
+            return None;
+        }
+        let at = (u0 + t).rem_euclid(REPEAT);
+        let step = (REPEAT - at).min(long - t).max(0.5);
+        let out = (t / long, (t + step) / long, inside(at), inside(at + step));
+        t += step;
+        Some(out)
     })
 }
 
-/// Adds the dungeon's own lights to `lights`.
-pub fn light_scene(view: &View, lights: &mut Lights) {
-    for (p, kind, h) in fixtures() {
-        if !view.sees(p, 360.0) {
-            continue;
-        }
-        let k = flicker(view.time, h);
-        let fire = theme(zones::at(p)).light;
-        match kind {
-            Fixture::Grate => lights.add(p, scale(fire, 1.15 * k), 340.0),
-            Fixture::Candles => lights.add(p, scale(fire, 0.85 * k), 230.0),
-            Fixture::Crystal(c) => {
-                let pulse = 0.75 + 0.15 * (view.time * 1.8 + h as f32 % 6.0).sin();
-                lights.add(p, scale(c, pulse), 260.0);
-            }
-        }
-    }
-    for (i, (p, _)) in torches().enumerate() {
-        if view.sees(p, 360.0) {
-            let fire = theme(zones::at(p)).light;
-            lights.add(p, scale(fire, 1.1 * flicker(view.time, i as u32 * 41)), 350.0);
-        }
-    }
-    // Pools glow; lava glows hardest.
-    for (i, &(x, y, rx, ry)) in POOLS.iter().enumerate() {
-        let c = vec2(x, y);
-        if !view.sees(c, rx.max(ry) * 1.8) {
-            continue;
-        }
-        let zone = zones::at(c);
-        let k = match zone {
-            Zone::Forge => 0.85 + 0.12 * (view.time * 2.3 + i as f32).sin(),
-            _ => 0.30,
-        };
-        lights.add(c, scale(theme(zone).shallow, k), rx.max(ry) * 1.7);
-    }
-    let mid = vec2(WORLD / 2.0, WORLD / 2.0);
-    if view.sees(mid, 260.0) {
-        lights.add(mid, rgb(0.34, 0.14, 0.50), 250.0);
-    }
-}
-
-/// One chiselled flagstone covering the world rectangle from `a` to `b`.
-fn stone(batch: &mut Batch, view: &View, lights: &Lights, a: Vec2, b: Vec2, h: u32) {
-    let jit = |n: u32| (unit(h, n) - 0.5) * 6.0;
-    let outer = [
-        vec2(a.x + 2.0 + jit(10), a.y + 2.0 + jit(11)),
-        vec2(b.x - 2.0 + jit(12), a.y + 2.0 + jit(13)),
-        vec2(b.x - 2.0 + jit(14), b.y - 2.0 + jit(15)),
-        vec2(a.x + 2.0 + jit(16), b.y - 2.0 + jit(17)),
-    ];
-    let inset = [vec2(6.0, 6.0), vec2(-6.0, 6.0), vec2(-6.0, -6.0), vec2(6.0, -6.0)];
-    let inner = [
-        outer[0] + inset[0],
-        outer[1] + inset[1],
-        outer[2] + inset[2],
-        outer[3] + inset[3],
-    ];
-    let mid = (a + b) * 0.5;
-    let base = if (h >> 4) % 16 < 11 {
-        zones::blend(mid, |t| t.stone)
-    } else {
-        zones::blend(mid, |t| t.stone_alt)
+fn reflect(layers: &mut Layers, view: &View, e: &Edge) {
+    let (sa, sb) = (view.screen(e.a), view.screen(e.b));
+    let way = (e.b - e.a).normalize_or_zero();
+    // How polished the floor is there.
+    let shine = match e.zone {
+        Zone::Hall | Zone::Shrine => 0.34,
+        Zone::Crypt => 0.26,
+        Zone::Forge => 0.10,
+        Zone::Grotto => 0.0,
     };
-    let base = scale(base, 0.90 + unit(h, 2) * 0.28);
-    let shade = |k: f32, p: Vec2| lights.lit(scale(base, k), p);
-    // Where light wells up between the stones, it catches their edges too.
-    let seam = zones::blend(mid, |t| t.seam);
-    let pulse = 0.65 + 0.35 * (view.time * 1.7 + mid.x * 0.013 + mid.y * 0.019).sin();
-    let rim = (seam.a - 0.4).max(0.0) * pulse;
-    let edge = |k: f32, p: Vec2| mix(shade(k, p), alpha(seam, 1.0), rim);
-    let o = outer.map(|p| view.screen(p));
-    let n = inner.map(|p| view.screen(p));
-    let (u, v) = (unit(h, 3) * 0.55, unit(h, 4) * 0.55);
-    let uv = (u, v, (b.x - a.x) / 256.0, (b.y - a.y) / 256.0);
-    batch.quad(
-        n,
-        // Worn unevenly, so no slab is perfectly flat.
-        [0, 1, 2, 3].map(|i| shade(0.84 + 0.30 * unit(h, 40 + i as u32), inner[i])),
-        uv,
-    );
-    // Bevel: lit from the top left, shadowed bottom right.
-    for (i, k) in [1.45, 0.66, 0.52, 1.15].into_iter().enumerate() {
-        let j = (i + 1) % 4;
-        batch.quad(
-            [o[i], o[j], n[j], n[i]],
-            [edge(k, outer[i]), edge(k, outer[j]), shade(k, inner[j]), shade(k, inner[i])],
-            (u, v, 0.2, 0.05),
-        );
-    }
-}
-
-fn tiles(view: &View) -> impl Iterator<Item = (i32, i32)> {
-    let last = (WORLD / TILE).ceil() as i32;
-    let x0 = ((view.min.x / TILE).floor() as i32).max(0);
-    let x1 = ((view.max.x / TILE).floor() as i32 + 1).min(last);
-    let y0 = ((view.min.y / TILE).floor() as i32).max(0);
-    let y1 = ((view.max.y / TILE).floor() as i32 + 1).min(last);
-    (y0..y1).flat_map(move |y| (x0..x1).map(move |x| (x, y)))
-}
-
-pub fn floor(art: &Art, view: &View, lights: &Lights) {
-    let edge = vec2(WORLD, WORLD);
-    let mut mortar = Batch::new(None);
-    for (tx, ty) in tiles(view) {
-        let a = vec2(tx as f32, ty as f32) * TILE;
-        let b = (a + vec2(TILE, TILE)).min(edge);
-        let c = [a, vec2(b.x, a.y), b, vec2(a.x, b.y)];
-        let seams = c.map(|p| {
-            let rest = lights.lit(zones::blend(p, |t| t.mortar), p);
-            let seam = zones::blend(p, |t| t.seam);
-            let pulse = 0.65 + 0.35 * (view.time * 1.7 + p.x * 0.013 + p.y * 0.019).sin();
-            mix(rest, alpha(seam, 1.0), seam.a * pulse)
-        });
-        mortar.quad(c.map(|p| view.screen(p)), seams, NO_UV);
-    }
-    mortar.flush();
-
-    let mut stones = Batch::new(Some(art.grain.clone()));
-    for (tx, ty) in tiles(view) {
-        let a = vec2(tx as f32, ty as f32) * TILE;
-        let b = (a + vec2(TILE, TILE)).min(edge);
-        if b.x - a.x < 40.0 || b.y - a.y < 40.0 {
-            continue;
+    // Painted lights that fall through onto the floor: place, half width, top and bottom on the wall painting.
+    let panes: &[(f32, f32, f32, f32)] = match e.zone {
+        Zone::Hall => &[(48.0, 25.0, 45.0, 196.0), (240.0, 25.0, 45.0, 196.0), (432.0, 25.0, 45.0, 196.0), (624.0, 25.0, 45.0, 196.0)],
+        Zone::Forge => &[(48.0, 27.0, 90.0, 213.0), (432.0, 27.0, 90.0, 213.0)],
+        Zone::Shrine => &[(240.0, 19.0, 55.0, 199.0)],
+        _ => &[],
+    };
+    let b = layers.on(e.zone);
+    for (t0, t1, u0, u1) in spans(e) {
+        let (p, q) = (sa.lerp(sb, t0), sa.lerp(sb, t1));
+        if shine > 0.0 {
+            let down = vec2(0.0, 104.0);
+            let (c, d) = (alpha(WHITE, shine), alpha(WHITE, 0.0));
+            // Upside down: the foot of the wall touches its own image.
+            b.quad([p, q, q + down, p + down], [c, c, d, d], (u0, 0.249, u1 - u0, -0.137), [vec4(way.x, way.y, 1.0, 0.0); 4]);
         }
-        let m = (a + b) * 0.5;
-        let h = hash(tx, ty);
-        let parts: &[(Vec2, Vec2)] = &match h % 6 {
-            0..=2 => vec![(a, b)],
-            3 => vec![(a, vec2(b.x, m.y)), (vec2(a.x, m.y), b)],
-            4 => vec![(a, vec2(m.x, b.y)), (vec2(m.x, a.y), b)],
-            _ => vec![
-                (a, m),
-                (vec2(m.x, a.y), vec2(b.x, m.y)),
-                (vec2(a.x, m.y), vec2(m.x, b.y)),
-                (m, b),
-            ],
-        };
-        for (i, &(p, q)) in parts.iter().enumerate() {
-            stone(&mut stones, view, lights, p, q, hash(h as i32, i as i32));
-        }
-    }
-    stones.flush();
-
-    // Cracks, and whatever grows or pools on the stone here.
-    for (tx, ty) in tiles(view) {
-        let h = hash(tx * 7 + 1, ty * 13 + 9);
-        let a = vec2(tx as f32, ty as f32) * TILE;
-        if a.x + TILE >= WORLD || a.y + TILE >= WORLD {
-            continue;
-        }
-        let zone = zones::at(a + vec2(TILE, TILE) * 0.5);
-        let molten = zone == Zone::Forge;
-        if h % (if molten { 3 } else { 7 }) == 0 {
-            let mut p = a + vec2(20.0 + unit(h, 1) * 50.0, 16.0 + unit(h, 2) * 30.0);
-            for n in 0..4 {
-                let q = p + vec2((unit(h, 3 + n) - 0.4) * 30.0, unit(h, 9 + n) * 16.0);
-                let (s, e) = (view.screen(p), view.screen(q));
-                let w = 2.2 - n as f32 * 0.4;
-                if molten {
-                    let beat = 0.7 + 0.3 * (view.time * 2.0 + (h % 60) as f32).sin();
-                    draw_line(s.x, s.y, e.x, e.y, w * 4.5, Color::new(1.0, 0.35, 0.0, 0.35 * beat));
-                    draw_line(s.x, s.y, e.x, e.y, w * 1.6, Color::new(1.0, 0.80, 0.20, beat));
-                } else {
-                    draw_line(s.x, s.y, e.x, e.y, w, Color::new(0.05, 0.02, 0.07, 0.75));
-                }
-                p = q;
-            }
-        }
-        let (every, growth) = match zone {
-            Zone::Grotto => (5, Color::new(0.45, 0.95, 0.10, 0.55)),
-            Zone::Crypt => (9, Color::new(0.05, 0.75, 0.60, 0.45)),
-            Zone::Shrine => (7, Color::new(0.55, 0.00, 0.04, 0.70)),
-            Zone::Hall => (23, Color::new(0.90, 0.70, 0.20, 0.45)),
-            Zone::Forge => (0, WHITE),
-        };
-        if every > 0 && h % every == 3 {
-            for n in 0..14 {
-                let p = a + vec2(unit(h, 20 + n) * TILE, unit(h, 40 + n) * TILE * 0.5);
-                let s = view.screen(p);
-                let c = lights.lit(growth, p);
-                draw_ellipse(s.x, s.y, 3.0 + unit(h, 60 + n) * 6.0, 2.0 + unit(h, 80 + n) * 3.0, 0.0, c);
-            }
-        }
-    }
-}
-
-/// The summoning circle where every run starts, and a smaller seal in the
-/// far corner of each other area.
-pub fn rune_circles(view: &View) {
-    let mid = vec2(WORLD / 2.0, WORLD / 2.0);
-    let seals = [
-        (mid, 1.0, rgb(0.72, 0.42, 1.00)),
-        (vec2(330.0, 300.0), 0.75, CRYPT_SEAL),
-        (vec2(2270.0, 330.0), 0.75, FORGE_SEAL),
-        (vec2(260.0, 2330.0), 0.75, GROTTO_SEAL),
-        (vec2(2340.0, 2340.0), 0.75, SHRINE_SEAL),
-    ];
-    for (at, size, hue) in seals {
-        if view.sees(at, 240.0 * size) {
-            rune_circle(view, at, size, hue);
-        }
-    }
-}
-
-const CRYPT_SEAL: Color = Color::new(0.20, 0.95, 1.00, 1.0);
-const FORGE_SEAL: Color = Color::new(1.00, 0.55, 0.05, 1.0);
-const GROTTO_SEAL: Color = Color::new(0.55, 1.00, 0.15, 1.0);
-const SHRINE_SEAL: Color = Color::new(1.00, 0.12, 0.28, 1.0);
-
-fn rune_circle(view: &View, at_world: Vec2, size: f32, hue: Color) {
-    let s = view.screen(at_world);
-    let pulse = 0.5 + 0.5 * (view.time * 1.6).sin();
-    let c = alpha(hue, 0.42 + 0.28 * pulse);
-    glow(s, 240.0 * size, 240.0 * size * 0.82, alpha(hue, 0.13 + 0.07 * pulse));
-    let squash = vec2(size, 0.82 * size);
-    let mut b = Batch::new(None);
-    for (r, w) in [(188.0, 4.0), (156.0, 2.0), (62.0, 2.0)] {
-        ring(&mut b, s, squash * r, squash * (r + w), c, c);
-    }
-    b.flush();
-    let at = |a: f32, r: f32| s + vec2(a.cos(), a.sin() * 0.82) * (r * size);
-    for i in 0..16u32 {
-        let a = i as f32 / 16.0 * std::f32::consts::TAU + view.time * 0.05;
-        let h = hash(i as i32, 77);
-        let (p, q) = (at(a, 164.0), at(a + (unit(h, 1) - 0.5) * 0.14, 182.0));
-        draw_line(p.x, p.y, q.x, q.y, 2.0, c);
-        let (p, q) = (at(a - 0.05, 170.0 + unit(h, 2) * 8.0), at(a + 0.05, 170.0 + unit(h, 3) * 8.0));
-        draw_line(p.x, p.y, q.x, q.y, 2.0, c);
-    }
-    for i in 0..8 {
-        let a = i as f32 / 8.0 * std::f32::consts::TAU;
-        let (p, q) = (at(a, 62.0), at(a + std::f32::consts::TAU * 3.0 / 8.0, 62.0));
-        draw_line(p.x, p.y, q.x, q.y, 1.5, alpha(c, c.a * 0.7));
-    }
-}
-
-/// Bones, skulls, rubble and broken pots.
-pub fn debris(view: &View, lights: &Lights) {
-    const CELL: f32 = 170.0;
-    let x0 = (view.min.x / CELL).floor() as i32;
-    let x1 = (view.max.x / CELL).floor() as i32;
-    let y0 = (view.min.y / CELL).floor() as i32;
-    let y1 = (view.max.y / CELL).floor() as i32;
-    for cy in y0..=y1 {
-        for cx in x0..=x1 {
-            let h = hash(cx * 3 + 11, cy * 5 + 2);
-            let p = vec2(cx as f32 + unit(h, 1), cy as f32 + unit(h, 2)) * CELL;
-            if p.x < 40.0 || p.y < 40.0 || p.x > WORLD - 40.0 || p.y > WORLD - 40.0 || in_water(p) {
+        for &(mid, half, top, low) in panes {
+            let k = |u: f32| (u / REPEAT - u0) / (u1 - u0);
+            let (l, r) = (k(mid - half), k(mid + half));
+            if l < 0.0 || r > 1.0 || way.x < 0.5 {
                 continue;
             }
-            let s = view.screen(p);
-            let dark = Color::new(0.0, 0.0, 0.0, 0.35);
-            match h % 9 {
-                0 => {
-                    let bone = lights.lit(rgb(0.86, 0.80, 0.66), p);
-                    for n in 0..3 {
-                        let a = unit(h, 5 + n) * 6.3;
-                        let o = s + vec2((unit(h, 8 + n) - 0.5) * 26.0, (unit(h, 11 + n) - 0.5) * 14.0);
-                        let d = vec2(a.cos(), a.sin() * 0.6) * 10.0;
-                        draw_line(o.x - d.x, o.y - d.y + 2.0, o.x + d.x, o.y + d.y + 2.0, 4.0, dark);
-                        draw_line(o.x - d.x, o.y - d.y, o.x + d.x, o.y + d.y, 3.0, bone);
-                        draw_circle(o.x - d.x, o.y - d.y, 2.6, bone);
-                        draw_circle(o.x + d.x, o.y + d.y, 2.6, bone);
-                    }
-                }
-                1 => {
-                    let bone = lights.lit(rgb(0.90, 0.84, 0.70), p);
-                    draw_ellipse(s.x, s.y + 5.0, 10.0, 4.0, 0.0, dark);
-                    draw_circle(s.x, s.y - 2.0, 7.0, bone);
-                    draw_rectangle(s.x - 4.0, s.y + 2.0, 8.0, 5.0, bone);
-                    draw_circle(s.x - 2.8, s.y - 2.0, 2.0, BLACK);
-                    draw_circle(s.x + 2.8, s.y - 2.0, 2.0, BLACK);
-                }
-                2 | 3 => {
-                    for n in 0..6 {
-                        let o = s + vec2((unit(h, 5 + n) - 0.5) * 34.0, (unit(h, 15 + n) - 0.5) * 18.0);
-                        let r = 3.0 + unit(h, 25 + n) * 6.0;
-                        let c = lights.lit(rgb(0.50, 0.44, 0.50), p);
-                        draw_ellipse(o.x, o.y + r * 0.5, r * 1.1, r * 0.5, 0.0, dark);
-                        draw_poly(o.x, o.y, 5, r, unit(h, 35 + n) * 72.0, c);
-                        draw_poly(o.x - r * 0.2, o.y - r * 0.25, 5, r * 0.5, unit(h, 35 + n) * 72.0, scale(c, 1.35));
-                    }
-                }
-                4 => {
-                    let clay = lights.lit(rgb(0.72, 0.38, 0.22), p);
-                    draw_ellipse(s.x, s.y + 4.0, 16.0, 6.0, 0.0, dark);
-                    for n in 0..5 {
-                        let o = s + vec2((unit(h, 5 + n) - 0.5) * 30.0, (unit(h, 15 + n) - 0.5) * 14.0);
-                        draw_triangle(o + vec2(-6.0, 2.0), o + vec2(5.0, 3.0), o + vec2(unit(h, 25 + n) * 6.0 - 3.0, -6.0), clay);
-                    }
-                }
-                5 | 6 => local_prop(view, lights, p, s, h),
-                _ => {}
-            }
+            let (l, r) = (p.lerp(q, l) + vec2(8.0, 22.0), p.lerp(q, r) + vec2(8.0, 22.0));
+            let lean = if e.zone == Zone::Forge { vec2(0.0, 74.0) } else { vec2(56.0, 124.0) };
+            let bright = if e.zone == Zone::Forge { 0.55 } else { 0.80 };
+            let (near, far) = (alpha(WHITE, bright), alpha(WHITE, 0.10));
+            // The bottom of the window lands nearest the wall.
+            let uv = ((mid - half) / REPEAT, low / 1024.0, half * 2.0 / REPEAT, (top - low) / 1024.0);
+            b.quad([l, r, r + lean + vec2(10.0, 0.0), l + lean - vec2(6.0, 0.0)], [near, near, far, far], uv, [vec4(1.0, 0.0, 0.0, 2.0); 4]);
         }
     }
 }
 
-/// Dressing that only one area has.
-fn local_prop(view: &View, lights: &Lights, p: Vec2, s: Vec2, h: u32) {
-    let dark = Color::new(0.0, 0.0, 0.0, 0.40);
-    let beat = 0.75 + 0.25 * (view.time * 2.2 + (h % 63) as f32 * 0.1).sin();
-    match zones::at(p) {
-        Zone::Grotto => {
-            glow(s + vec2(0.0, -8.0), 48.0, 34.0, Color::new(0.45, 1.0, 0.15, 0.30 * beat));
-            for n in 0..4u32 {
-                let o = s + vec2((unit(h, 5 + n) - 0.5) * 36.0, (unit(h, 15 + n) - 0.5) * 16.0);
-                let tall = 6.0 + unit(h, 25 + n) * 11.0;
-                let cap = if n % 2 == 0 { rgb(0.75, 1.0, 0.15) } else { rgb(0.95, 0.35, 0.90) };
-                draw_ellipse(o.x, o.y + 1.0, 6.0, 2.5, 0.0, dark);
-                draw_line(o.x, o.y, o.x, o.y - tall, 3.0, rgb(0.85, 0.90, 0.70));
-                draw_ellipse(o.x, o.y - tall, 8.0, 5.0, 0.0, scale(cap, 0.7));
-                draw_ellipse(o.x - 1.5, o.y - tall - 1.5, 5.0, 3.0, 0.0, cap);
-                draw_circle(o.x - 2.0, o.y - tall - 2.0, 1.2, WHITE);
-            }
-        }
-        Zone::Crypt => {
-            glow(s, 44.0, 30.0, Color::new(0.10, 0.90, 1.0, 0.28 * beat));
-            for n in 0..4u32 {
-                let x = s.x + (n as f32 - 1.5) * 9.0;
-                let tall = 8.0 + unit(h, 25 + n) * 16.0;
-                let tip = vec2(x + (n as f32 - 1.5) * 3.0, s.y - tall);
-                draw_triangle(vec2(x - 4.0, s.y), vec2(x, s.y + 2.0), tip, rgb(0.70, 1.0, 1.0));
-                draw_triangle(vec2(x, s.y + 2.0), vec2(x + 4.0, s.y), tip, rgb(0.05, 0.55, 0.75));
-            }
-        }
-        Zone::Forge => {
-            glow(s, 40.0, 28.0, Color::new(1.0, 0.40, 0.0, 0.40 * beat));
-            for n in 0..4u32 {
-                let o = s + vec2((unit(h, 5 + n) - 0.5) * 34.0, (unit(h, 15 + n) - 0.5) * 16.0);
-                let r = 4.0 + unit(h, 25 + n) * 7.0;
-                draw_poly(o.x, o.y, 6, r + 1.5, unit(h, 35 + n) * 60.0, rgb(1.0, 0.55, 0.05));
-                draw_poly(o.x, o.y - 1.5, 6, r, unit(h, 35 + n) * 60.0, lights.lit(rgb(0.26, 0.16, 0.16), p));
-            }
-        }
-        Zone::Shrine => {
-            draw_ellipse(s.x, s.y + 4.0, 30.0, 16.0, 0.0, Color::new(0.45, 0.0, 0.03, 0.75));
-            let bone = lights.lit(rgb(0.92, 0.84, 0.72), p);
-            for (x, y) in [(-9.0, 1.0), (9.0, 2.0), (0.0, -7.0)] {
-                let o = s + vec2(x, y);
-                draw_circle(o.x, o.y, 6.5, bone);
-                draw_rectangle(o.x - 3.5, o.y + 3.0, 7.0, 4.5, bone);
-                draw_circle(o.x - 2.4, o.y, 1.8, rgb(1.0, 0.10, 0.20));
-                draw_circle(o.x + 2.4, o.y, 1.8, rgb(1.0, 0.10, 0.20));
-            }
-        }
-        Zone::Hall => {
-            for n in 0..7u32 {
-                let o = s + vec2((unit(h, 5 + n) - 0.5) * 32.0, (unit(h, 15 + n) - 0.5) * 16.0);
-                draw_ellipse(o.x, o.y + 1.5, 4.5, 3.0, 0.0, dark);
-                draw_ellipse(o.x, o.y, 4.0, 2.8, 0.0, lights.lit(rgb(1.0, 0.80, 0.25), p));
-            }
-            let glint = (view.time * 3.0 + (h % 40) as f32).sin().max(0.0).powi(6);
-            draw_line(s.x - 7.0 * glint, s.y - 2.0, s.x + 7.0 * glint, s.y - 2.0, 1.5, alpha(WHITE, glint));
-            draw_line(s.x, s.y - 2.0 - 7.0 * glint, s.x, s.y - 2.0 + 7.0 * glint, 1.5, alpha(WHITE, glint));
-        }
-    }
-}
-
-/// A flickering flame whose base is at `at`.
-pub fn flame(at: Vec2, size: f32, time: f32, seed: u32, outer: Color, inner: Color) {
-    let s = (seed % 100) as f32;
-    for (k, c) in [(1.0, alpha(outer, 0.85)), (0.66, mix(outer, inner, 0.5)), (0.36, inner)] {
-        let sway = (time * 9.0 + s).sin() * size * 0.25 * k;
-        let tall = size * k * (2.0 + 0.45 * (time * 14.0 + s * 2.0).sin());
-        let w = size * k * 0.72;
-        draw_ellipse(at.x, at.y - size * k * 0.45, w, size * k * 0.6, 0.0, c);
-        draw_triangle(
-            vec2(at.x - w * 0.96, at.y - size * k * 0.55),
-            vec2(at.x + w * 0.96, at.y - size * k * 0.55),
-            vec2(at.x + sway, at.y - tall),
-            c,
-        );
-    }
-}
-
-/// Where the braziers in view stand.
-pub fn braziers(view: &View) -> Vec<(Vec2, u32)> {
-    fixtures()
-        .into_iter()
-        .filter(|&(p, kind, _)| matches!(kind, Fixture::Grate) && view.sees(p, 120.0))
-        .map(|(p, _, h)| (p, h))
-        .collect()
-}
-
-/// A tall iron fire bowl on a stone foot.
-pub fn brazier(cast: &Cast, view: &View, lights: &Lights, p: Vec2, h: u32) {
-    let s = view.screen(p);
-    let look = theme(zones::at(p));
-    cast.prop(Scenery::Brazier, s + vec2(0.0, 10.0), BRAZIER_SIZE, lights.at(p), 1.0);
-    let bowl = s + vec2(0.0, -BRAZIER_TOP);
-    glow(bowl, 24.0, 15.0, alpha(look.flame, 0.80));
-    for n in 0..4 {
-        let off = vec2((n as f32 - 1.5) * 8.5, 5.0 - (n % 2) as f32 * 6.0);
-        flame(bowl + off, 8.0 + (n % 2) as f32 * 3.5, view.time, h.wrapping_add(n * 37), look.flame, look.core);
-    }
-    glow(bowl + vec2(0.0, -14.0), 95.0, 85.0, alpha(look.light, 0.26));
-}
-
-/// Candles, crystals and the stone rounds that braziers stand on.
-pub fn floor_fixtures(view: &View, lights: &Lights) {
-    for (p, kind, h) in fixtures() {
-        if !view.sees(p, 90.0) {
+pub fn pools(art: &Art, map: &Map, view: &View, lights: &Lights) {
+    let mut b = Batch::new(Ink::Liquid, art.surface(map.zone_at(view.cam)));
+    for p in &map.pools {
+        if !view.sees(p.mid, p.half.x + 60.0) {
             continue;
         }
-        let s = view.screen(p);
-        let t = view.time;
-        let look = theme(zones::at(p));
-        match kind {
-            Fixture::Grate => {
-                // The brazier itself is drawn with the figures, so they can pass behind it.
-                draw_ellipse(s.x, s.y, 46.0, 34.0, 0.0, lights.lit(rgb(0.30, 0.26, 0.27), p));
-                draw_ellipse(s.x, s.y - 1.5, 41.0, 30.0, 0.0, lights.lit(rgb(0.42, 0.37, 0.38), p));
-                glow(s, 90.0, 62.0, alpha(look.light, 0.22));
-            }
-            Fixture::Candles => {
-                draw_ellipse(s.x, s.y + 3.0, 22.0, 12.0, 0.0, lights.lit(rgb(0.80, 0.72, 0.55), p));
-                for n in 0..5u32 {
-                    let o = s + vec2((unit(h, 30 + n) - 0.5) * 34.0, (unit(h, 50 + n) - 0.5) * 14.0 + 3.0);
-                    let tall = 8.0 + unit(h, 70 + n) * 14.0;
-                    draw_rectangle(o.x - 3.0, o.y - tall, 6.0, tall, rgb(0.93, 0.86, 0.68));
-                    draw_rectangle(o.x + 1.0, o.y - tall, 2.0, tall, rgb(0.66, 0.56, 0.42));
-                    flame(o + vec2(0.0, -tall), 4.6, t, h.wrapping_add(n * 53), look.flame, look.core);
-                }
-                glow(s + vec2(0.0, -14.0), 58.0, 48.0, alpha(look.light, 0.26));
-            }
-            Fixture::Crystal(c) => {
-                draw_ellipse(s.x, s.y + 6.0, 24.0, 10.0, 0.0, Color::new(0.0, 0.0, 0.0, 0.45));
-                for n in 0..5u32 {
-                    let x = s.x + (n as f32 - 2.0) * 8.0 + (unit(h, 30 + n) - 0.5) * 5.0;
-                    let lean = (n as f32 - 2.0) * 5.0;
-                    let tall = 16.0 + unit(h, 50 + n) * 24.0 - (n as f32 - 2.0).abs() * 4.0;
-                    let y = s.y + 6.0 - (n % 2) as f32 * 5.0;
-                    let tip = vec2(x + lean, y - tall);
-                    draw_triangle(vec2(x - 6.0, y), vec2(x, y + 3.0), tip, mix(c, WHITE, 0.45));
-                    draw_triangle(vec2(x, y + 3.0), vec2(x + 6.0, y), tip, scale(c, 0.55));
-                }
-                glow(s + vec2(0.0, -12.0), 70.0, 58.0, alpha(c, 0.30));
-            }
-        }
-    }
-}
-
-/// Water pools with shoreline, moving highlights, ripples and wakes.
-pub fn water(view: &View, lights: &Lights, wakes: &[(Vec2, f32)]) {
-    const SIDES: usize = 36;
-    let t = view.time;
-    for (i, &(x, y, rx, ry)) in POOLS.iter().enumerate() {
-        let c = vec2(x, y);
-        if !view.sees(c, rx.max(ry) * 1.4) {
+        let t = theme(p.zone);
+        if !art.gpu.on() {
+            let s = view.screen(p.mid);
+            crate::art::draw_ellipse(s.x, s.y, p.half.x + 8.0, (p.half.y + 8.0) * SQUASH, 0.0, lights.lit(t.stone, p.mid));
+            crate::art::draw_ellipse(s.x, s.y + 6.0, p.half.x - 6.0, (p.half.y - 8.0) * SQUASH, 0.0, scale(t.pool, 0.85));
             continue;
         }
-        let point = |n: usize, f: f32| {
-            let a = (n % SIDES) as f32 / SIDES as f32 * std::f32::consts::TAU;
-            let k = shore(i, a) * f;
-            c + vec2(a.cos() * rx * k, a.sin() * ry * k)
+        let kind = match t.liquid {
+            Liquid::Water => 0.0,
+            Liquid::Lava => 1.0,
+            Liquid::Blood => 2.0,
+            Liquid::Venom => 3.0,
         };
-        let zone = zones::at(c);
-        let look = theme(zone);
-        let molten = zone == Zone::Forge;
-        let bright = mix(look.shallow, WHITE, 0.55);
-        let colour = |p: Vec2, f: f32| {
-            let base = mix(look.deep, look.shallow, f * f * f);
-            let wave = (p.x * 0.047 + t * 2.1 + (p.y * 0.031).sin() * 2.0).sin()
-                * (p.y * 0.063 - t * 1.6 + (p.x * 0.022).sin()).sin();
-            let shine = wave.max(0.0) * wave.max(0.0);
-            // Lava shines by itself; other liquids pick up nearby light.
-            let (mut r, mut g, mut b) = (base.r, base.g, base.b);
-            if molten {
-                g += shine * 0.30;
-            } else {
-                let (l, dim) = (lights.at(p), zones::ambient(p));
-                r += (l[0] - dim[0]).max(0.0) * 0.20 + shine * bright.r * 0.28;
-                g += (l[1] - dim[1]).max(0.0) * 0.16 + shine * bright.g * 0.28;
-                b += (l[2] - dim[2]).max(0.0) * 0.12 + shine * bright.b * 0.28;
-            }
-            // Murky liquid; only lava keeps its full colour.
-            let grey = if molten { 0.0 } else { 0.34 };
-            let mean = r * 0.32 + g * 0.52 + b * 0.16;
-            let [r, g, b] = [r, g, b].map(|x| (x + (mean - x) * grey) * (1.0 - grey * 0.55));
-            Color::new(r.min(1.0), g.min(1.0), b.min(1.0), 0.96)
-        };
-        let mut b = Batch::new(None);
-        // Raised stone lip around the edge.
-        for n in 0..SIDES {
-            let shade = if hash(n as i32, i as i32) % 2 == 0 { 1.0 } else { 0.82 };
-            let lip = scale(rgb(0.66, 0.58, 0.60), shade);
-            let q = [point(n, 1.15), point(n + 1, 1.15), point(n + 1, 0.99), point(n, 0.99)];
-            let cols = [
-                lights.lit(lip, q[0]),
-                lights.lit(lip, q[1]),
-                lights.lit(scale(lip, 0.35), q[2]),
-                lights.lit(scale(lip, 0.35), q[3]),
-            ];
-            b.quad(q.map(|p| view.screen(p)), cols, NO_UV);
-            let (s, e) = (view.screen(q[0]), view.screen(q[3]));
-            let joint = Color::new(0.05, 0.02, 0.07, 0.7);
-            b.quad([s, s + vec2(2.5, 0.0), e + vec2(2.5, 0.0), e], [joint; 4], NO_UV);
-        }
-        for (f0, f1) in [(0.0, 0.3), (0.3, 0.55), (0.55, 0.75), (0.75, 0.9), (0.9, 1.0)] {
-            for n in 0..SIDES {
-                let q = [point(n, f0), point(n + 1, f0), point(n + 1, f1), point(n, f1)];
-                let cols = [colour(q[0], f0), colour(q[1], f0), colour(q[2], f1), colour(q[3], f1)];
-                b.quad(q.map(|p| view.screen(p)), cols, NO_UV);
-            }
-        }
-        // Foam where the water meets the stone.
-        for n in 0..SIDES {
-            let a = 0.28 + 0.18 * (t * 2.0 + n as f32 * 0.9).sin();
-            let q = [point(n, 0.945), point(n + 1, 0.945), point(n + 1, 0.99), point(n, 0.99)];
-            let edge = alpha(bright, if molten { a + 0.35 } else { a });
-            b.quad(q.map(|p| view.screen(p)), [alpha(edge, 0.0), alpha(edge, 0.0), edge, edge], NO_UV);
-        }
-        // Drips making rings.
-        for k in 0..4 {
-            let h = hash(i as i32 * 9, k);
-            let phase = (t * 0.38 + unit(h, 1)).fract();
-            let a = unit(h, 2) * 6.3;
-            let p = c + vec2(a.cos() * rx, a.sin() * ry) * (unit(h, 3) * 0.55);
-            let r = vec2(1.0, 0.72) * (5.0 + phase * 34.0);
-            let col = alpha(bright, (1.0 - phase) * 0.45);
-            ring(&mut b, view.screen(p), r, r + vec2(2.0, 1.6), col, col);
-        }
-        b.flush();
-        if molten {
-            // Plates of cooling crust adrift on the lava.
-            for k in 0..20 {
-                let h = hash(i as i32 * 31 + 5, k);
-                let a = unit(h, 1) * 6.3;
-                let drift = vec2((t * 0.5 + unit(h, 3) * 6.3).sin() * 7.0, (t * 0.37 + unit(h, 4) * 6.3).sin() * 4.0);
-                let p = c + vec2(a.cos() * rx, a.sin() * ry) * (unit(h, 2).sqrt() * 0.78) + drift;
-                let q = view.screen(p);
-                let (size, turn) = (9.0 + unit(h, 5) * 17.0, unit(h, 6) * 72.0);
-                draw_poly(q.x, q.y, 5, size + 3.0, turn, Color::new(1.0, 0.55, 0.02, 0.85));
-                draw_poly(q.x, q.y, 5, size, turn, rgb(0.20, 0.06, 0.05));
-                draw_poly(q.x - size * 0.14, q.y - size * 0.16, 5, size * 0.55, turn, rgb(0.34, 0.11, 0.08));
-            }
-        }
-        for k in 0..14 {
-            let h = hash(i as i32 * 23, k);
-            let blink = (t * 2.2 + unit(h, 1) * 6.3).sin().max(0.0);
-            let a = unit(h, 2) * 6.3;
-            let p = view.screen(c + vec2(a.cos() * rx, a.sin() * ry) * (unit(h, 3).sqrt() * 0.82));
-            draw_line(p.x - 7.0 * blink, p.y, p.x + 7.0 * blink, p.y, 1.6, alpha(bright, 0.70 * blink));
-        }
-    }
-    let mut b = Batch::new(None);
-    for &(p, age) in wakes {
-        if !view.sees(p, 90.0) {
-            continue;
-        }
-        let r = vec2(1.0, 0.72) * (10.0 + age * 52.0);
-        let col = Color::new(0.80, 0.96, 1.0, (1.0 - age / 1.1).max(0.0) * 0.65);
-        ring(&mut b, view.screen(p) + vec2(0.0, 12.0), r, r + vec2(3.0, 2.4), col, col);
+        let h = p.half * 1.18 + vec2(20.0, 20.0);
+        let ring = [p.mid - h, p.mid + vec2(h.x, -h.y), p.mid + h, p.mid + vec2(-h.x, h.y)];
+        b.quad(ring.map(|p| view.screen(p)), [t.stone; 4], (0.0, 0.0, 1.0, 1.0), [vec4(kind, t.pool.r, t.pool.g, t.pool.b); 4]);
     }
     b.flush();
 }
 
-/// A block of wall seen from the front or from above.
-fn block(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, top: Color, bottom: Color, seed: u32) {
-    let p = [vec2(x, y), vec2(x + w, y), vec2(x + w, y + h), vec2(x, y + h)];
-    let uv = (unit(seed, 1) * 0.6, unit(seed, 2) * 0.6, w / 256.0, h / 256.0);
-    b.quad(p, [top, top, bottom, bottom], uv);
-    b.quad(
-        [p[0], p[1], p[1] + vec2(0.0, 3.0), p[0] + vec2(0.0, 3.0)],
-        [scale(top, 1.5); 4],
-        uv,
-    );
+/// Walls that stand behind the action, with the coping along their tops.
+pub fn walls(art: &Art, map: &Map, view: &View, lights: &Lights) {
+    let mut layers = Layers::new(art);
+    for e in map.edges.iter().filter(|e| view.sees((e.a + e.b) * 0.5, 700.0) && !in_front(e)) {
+        if e.faces() {
+            face(art, &mut layers, view, lights, e);
+        }
+        coping(art, &mut layers, view, lights, e);
+    }
+    layers.flush();
+    for l in map.lamps.iter().filter(|l| l.flame > 0.0 && l.hook != l.pos && view.sees(l.pos, 260.0)) {
+        torch(view, view.screen(l.hook) - vec2(0.0, l.high), map.zone_at(l.pos), l.salt, l.flame);
+    }
 }
 
-/// The walls around the edge of the world, outside the playable area.
-pub fn walls(art: &Art, view: &View, lights: &Lights) {
-    const FACE: f32 = 225.0;
-    // Walls take on the colour of the area they border.
-    let stone = |p: Vec2| mix(rgb(0.56, 0.44, 0.47), zones::blend(p, |t| t.stone), 0.70);
-    let cap = |p: Vec2| mix(rgb(0.62, 0.56, 0.68), zones::blend(p, |t| t.stone), 0.45);
-    let mut b = Batch::new(Some(art.grain.clone()));
+/// Low walls between the hero and the camera: drawn after the figures they stand before.
+pub fn front_walls(art: &Art, map: &Map, view: &View, lights: &Lights) {
+    let mut layers = Layers::new(art);
+    for e in map.edges.iter().filter(|e| view.sees((e.a + e.b) * 0.5, 700.0) && in_front(e)) {
+        let (sa, sb) = (view.screen(e.out.0) - vec2(0.0, e.high.0), view.screen(e.out.1) - vec2(0.0, e.high.1));
+        let way = (e.b - e.a).normalize_or_zero();
+        // The outside of the wall, sinking into the dark.
+        let (top, end) = (Color::new(0.62, 0.62, 0.62, 1.0), Color::new(0.0, 0.0, 0.0, 1.0));
+        for (t0, t1, u0, u1) in spans(e) {
+            let (p, q) = (sa.lerp(sb, t0), sa.lerp(sb, t1));
+            // The top of the wall painting, seen from outside.
+            let down = vec2(0.0, 84.0);
+            let c = [top, top, end, end];
+            let uv = (u0, 0.002, u1 - u0, 0.108);
+            let w = [e.a, e.b, e.b, e.a];
+            let (c, uv) = by_hand(art, lights, w, c, uv).unwrap_or((c, uv));
+            layers.on(e.zone).quad([p, q, q + down, p + down], c, uv, [vec4(-way.x, -way.y, 1.0, 0.0); 4]);
+        }
+        coping(art, &mut layers, view, lights, e);
+    }
+    layers.flush();
+}
 
-    // North wall, facing the camera.
-    if view.min.y < 40.0 {
-        let base = view.screen(vec2(0.0, 0.0)).y;
-        for row in 0..9 {
-            let mut x = -96.0 - (row % 2) as f32 * 32.0;
-            while x < WORLD + 96.0 {
-                if x + 64.0 > view.min.x && x < view.max.x {
-                    let p = vec2(x + 32.0, 12.0);
-                    let h = hash(x as i32, row);
-                    let k = 1.10 - row as f32 * 0.085;
-                    let c = scale(lights.lit(scale(stone(p), 0.82 + unit(h, 3) * 0.36), p), k);
-                    let sx = view.screen(vec2(x, 0.0)).x;
-                    block(&mut b, sx + 1.0, base - (row + 1) as f32 * 25.0 + 1.0, 62.0, 23.0, c, scale(c, 0.72), h);
-                }
-                x += 64.0;
-            }
-        }
-        let mut x = -96.0;
-        while x < WORLD + 96.0 {
-            if x + 96.0 > view.min.x && x < view.max.x {
-                let p = vec2(x + 48.0, 0.0);
-                let c = lights.lit(cap(p), p);
-                let sx = view.screen(vec2(x, 0.0)).x;
-                block(&mut b, sx + 1.0, base - FACE - 34.0, 94.0, 34.0, c, scale(c, 0.6), hash(x as i32, 99));
-            }
-            x += 96.0;
-        }
-        for k in 0..8 {
-            let x = 360.0 * k as f32;
-            if x + 40.0 > view.min.x && x - 40.0 < view.max.x {
-                let p = vec2(x, 20.0);
-                let c = lights.lit(cap(p), p);
-                let sx = view.screen(vec2(x, 0.0)).x;
-                block(&mut b, sx - 22.0, base - FACE - 40.0, 44.0, FACE + 40.0, c, scale(c, 0.55), k);
-                block(&mut b, sx - 28.0, base - 16.0, 56.0, 20.0, c, scale(c, 0.5), k + 50);
-            }
+fn in_front(e: &Edge) -> bool {
+    e.normal.y < -0.02 && e.high.0 <= LOW && e.high.1 <= LOW
+}
+
+fn face(art: &Art, layers: &mut Layers, view: &View, lights: &Lights, e: &Edge) {
+    let (sa, sb) = (view.screen(e.a), view.screen(e.b));
+    if sa.x.max(sb.x) < -20.0 || sa.x.min(sb.x) > screen_width() + 20.0 {
+        return;
+    }
+    let way = (e.b - e.a).normalize_or_zero();
+    let b = layers.on(e.zone);
+    for (t0, t1, u0, u1) in spans(e) {
+        let high = |t: f32| e.high.0 + (e.high.1 - e.high.0) * t;
+        let (p, q, hp, hq) = (sa.lerp(sb, t0), sa.lerp(sb, t1), high(t0), high(t1));
+        let v = |h: f32| (1.0 - h / TALL) * 0.25 + 0.001;
+        let uv = [vec2(u0, v(hp)), vec2(u1, v(hq)), vec2(u1, 0.249), vec2(u0, 0.249)];
+        let at = [p - vec2(0.0, hp), q - vec2(0.0, hq), q, p];
+        let base = [e.a, e.b, e.b, e.a];
+        match by_hand(art, lights, base, [WHITE; 4], (0.0, 0.0, 1.0, 1.0)) {
+            Some((c, _)) => b.shape(at, c, uv.map(|u| vec2(u.x * 2.0 / 3.0, u.y)), [UP; 4]),
+            None => b.shape(at, [WHITE; 4], uv, [vec4(way.x, way.y, 1.0, 0.0); 4]),
         }
     }
+}
 
-    // West, east and south walls, seen from above.
-    let side = |b: &mut Batch, x: f32, w: f32| {
-        let mut y = -96.0;
-        while y < WORLD {
-            if y + 64.0 > view.min.y && y < view.max.y {
-                let p = vec2(x + w / 2.0, y + 32.0);
-                let h = hash(x as i32, y as i32);
-                let c = lights.lit(scale(cap(p), 0.75 + unit(h, 3) * 0.3), p);
-                let s = view.screen(vec2(x, y));
-                block(b, s.x + 1.0, s.y + 1.0, w - 2.0, 64.0 * 0.82 - 2.0, c, scale(c, 0.75), h);
-            }
-            y += 64.0;
+fn coping(art: &Art, layers: &mut Layers, view: &View, lights: &Lights, e: &Edge) {
+    let lift = |p: Vec2, h: f32| view.screen(p) - vec2(0.0, h);
+    let (ia, ib) = (lift(e.a, e.high.0), lift(e.b, e.high.1));
+    let (oa, ob) = (lift(e.out.0, e.high.0), lift(e.out.1, e.high.1));
+    let way = (e.b - e.a).normalize_or_zero();
+    let b = layers.on(e.zone);
+    for (t0, t1, u0, u1) in spans(e) {
+        let at = [oa.lerp(ob, t0), oa.lerp(ob, t1), ia.lerp(ib, t1), ia.lerp(ib, t0)];
+        let (dark, c) = (Color::new(0.55, 0.55, 0.55, 1.0), WHITE);
+        let uv = (u0, 0.2515, u1 - u0, 0.0285);
+        let (c, uv) = by_hand(art, lights, [e.a, e.b, e.b, e.a], [dark, dark, c, c], uv).unwrap_or(([dark, dark, c, c], uv));
+        b.quad(at, c, uv, [vec4(way.x, way.y, 1.0, 0.0); 4]);
+    }
+}
+
+/// A burning iron bracket.
+fn torch(view: &View, at: Vec2, zone: Zone, salt: u32, size: f32) {
+    let iron = Color::new(0.16, 0.13, 0.15, 1.0);
+    let edge = Color::new(0.52, 0.44, 0.40, 1.0);
+    draw_rectangle(at.x - 3.0, at.y + 8.0, 6.0, 26.0, iron);
+    draw_line(at.x - 3.0, at.y + 8.0, at.x - 3.0, at.y + 33.0, 1.2, edge);
+    draw_triangle(at + vec2(-12.0, 4.0), at + vec2(12.0, 4.0), at + vec2(0.0, 20.0), iron);
+    draw_line(at.x - 12.0, at.y + 4.0, at.x + 12.0, at.y + 4.0, 2.4, edge);
+    flame(view, at + vec2(0.0, 6.0), zone, salt, size);
+}
+
+/// A flame standing on `base`.
+pub fn flame(view: &View, base: Vec2, zone: Zone, salt: u32, size: f32) {
+    let c = theme(zone).flame;
+    let k = flicker(view.time, salt);
+    let half = vec2(23.0, 46.0) * size;
+    glow(base - vec2(0.0, 24.0 * size), 88.0 * size * k, 84.0 * size * k, alpha(c, 0.34));
+    stamp(fire(view.time, salt), base - vec2(0.0, half.y - 5.0), half, 0.0, alpha(c, 1.0), 1.0, 1.0);
+    stamp(fire(view.time * 1.17 + 3.0, salt + 5), base - vec2(0.0, half.y * 0.72 - 4.0), half * 0.72, 0.0, alpha(c, 0.9), 1.0, 1.0);
+}
+
+/// Circles of light on the floor: where the hero arrived, and under the gate.
+pub fn circles(map: &Map, view: &View, open: bool, k: f32) {
+    let t = view.time;
+    let circle = |p: Vec2, r: f32, c: Color, spin: f32| {
+        if view.sees(p, r + 40.0) {
+            decal(RUNE, view.screen(p), vec2(r, r), t * spin, c, 1.0, 0.2);
+            decal(GLOW, view.screen(p), vec2(r, r) * 1.2, 0.0, alpha(c, c.a * 0.4), 1.0, 0.0);
         }
     };
-    if view.min.x < 0.0 {
-        side(&mut b, -88.0, 88.0);
-    }
-    if view.max.x > WORLD {
-        side(&mut b, WORLD, 88.0);
-    }
-    if view.max.y > WORLD {
-        let y = view.screen(vec2(0.0, WORLD)).y;
-        let mut x = -88.0;
-        while x < WORLD + 88.0 {
-            if x + 96.0 > view.min.x && x < view.max.x {
-                let h = hash(x as i32, 7);
-                let p = vec2(x + 48.0, WORLD);
-                let c = lights.lit(scale(cap(p), 0.75 + unit(h, 3) * 0.3), p);
-                let sx = view.screen(vec2(x, 0.0)).x;
-                block(&mut b, sx + 1.0, y + 1.0, 94.0, 56.0, c, scale(c, 0.6), h);
-                block(&mut b, sx + 1.0, y + 58.0, 94.0, 40.0, scale(c, 0.4), scale(c, 0.15), h);
-            }
-            x += 96.0;
-        }
-    }
-    b.flush();
-
-    if view.min.y < 40.0 {
-        banners(view, lights);
-    }
-
-    // Contact shadows where floor meets wall.
-    let mut s = Batch::new(None);
-    let dark = Color::new(0.0, 0.0, 0.0, 0.6);
-    let none = Color::new(0.0, 0.0, 0.0, 0.0);
-    for (a, c, inward) in [
-        (vec2(0.0, 0.0), vec2(WORLD, 0.0), vec2(0.0, 46.0)),
-        (vec2(0.0, 0.0), vec2(0.0, WORLD), vec2(36.0, 0.0)),
-        (vec2(WORLD, 0.0), vec2(WORLD, WORLD), vec2(-36.0, 0.0)),
-    ] {
-        let q = [a, c, c + inward, a + inward];
-        s.quad(q.map(|p| view.screen(p)), [dark, dark, none, none], NO_UV);
-    }
-    s.flush();
-
-    // Torches.
-    for (i, (p, wall)) in torches().enumerate() {
-        if !view.sees(p, 200.0) {
-            continue;
-        }
-        let foot = view.screen(p);
-        let at = match wall {
-            0 => foot + vec2(0.0, -86.0),
-            1 => foot + vec2(0.0, 24.0),
-            2 => foot + vec2(-40.0, -8.0),
-            _ => foot + vec2(40.0, -8.0),
-        };
-        draw_line(at.x, at.y + 22.0, at.x, at.y, 7.0, rgb(0.30, 0.18, 0.10));
-        draw_triangle(at + vec2(-13.0, -4.0), at + vec2(13.0, -4.0), at + vec2(0.0, 12.0), rgb(0.42, 0.34, 0.26));
-        draw_line(at.x - 14.0, at.y - 4.0, at.x + 14.0, at.y - 4.0, 4.0, rgb(0.72, 0.56, 0.30));
-        let look = theme(zones::at(p));
-        flame(at + vec2(0.0, -4.0), 12.0, view.time, i as u32 * 71, look.flame, look.core);
-        glow(at + vec2(0.0, -16.0), 100.0, 100.0, alpha(look.light, 0.34));
+    circle(map.start, 118.0, Color::new(0.35, 0.60, 1.0, (0.30 + 0.07 * (t * 1.4).sin()) * k), 0.10);
+    if open {
+        circle(map.gate + vec2(0.0, 26.0), 170.0, Color::new(0.80, 0.45, 1.0, 0.70 + 0.2 * (t * 3.0).sin()), -0.35);
     }
 }
 
-/// Cloth banners on the north wall, in the colour of the area below them.
-fn banners(view: &View, lights: &Lights) {
-    let base = view.screen(vec2(0.0, 0.0)).y;
-    for k in 0..15 {
-        let x = 90.0 + 180.0 * k as f32 + if k % 2 == 0 { 0.0 } else { -18.0 };
-        if x + 40.0 < view.min.x || x - 40.0 > view.max.x || k % 2 != 0 {
-            continue;
-        }
-        let p = vec2(x, 10.0);
-        let zone = zones::at(p);
-        let cloth = lights.lit(scale(theme(zone).mote, 0.62), p);
-        let sway = (view.time * 1.4 + x * 0.02).sin() * 3.0;
-        let sx = view.screen(vec2(x, 0.0)).x;
-        let (top, bottom) = (base - 142.0, base - 46.0);
-        draw_triangle(vec2(sx - 22.0, top), vec2(sx + 22.0, top), vec2(sx + 22.0 + sway, bottom), cloth);
-        draw_triangle(vec2(sx - 22.0, top), vec2(sx + 22.0 + sway, bottom), vec2(sx - 22.0 + sway, bottom), cloth);
-        draw_triangle(vec2(sx - 22.0 + sway, bottom), vec2(sx + sway, bottom), vec2(sx - 22.0 + sway, bottom + 20.0), cloth);
-        draw_triangle(vec2(sx + sway, bottom), vec2(sx + 22.0 + sway, bottom), vec2(sx + 22.0 + sway, bottom + 20.0), cloth);
-        draw_line(sx - 27.0, top, sx + 27.0, top, 6.0, rgb(0.80, 0.62, 0.28));
-        draw_line(sx - 15.0, top + 6.0, sx - 15.0 + sway, bottom - 2.0, 3.0, rgb(0.90, 0.72, 0.30));
-        draw_line(sx + 15.0, top + 6.0, sx + 15.0 + sway, bottom - 2.0, 3.0, rgb(0.90, 0.72, 0.30));
-        let mid = vec2(sx + sway * 0.5, top + 44.0);
-        draw_poly(mid.x, mid.y, 4, 13.0, 0.0, rgb(0.95, 0.80, 0.35));
-        draw_poly(mid.x, mid.y, 4, 7.0, 0.0, cloth);
-    }
-}
-
-/// Rising embers, drifting dust and darkened screen edges.
-pub fn atmosphere(view: &View) {
+/// Mist, drifting motes and shafts of light, over everything.
+pub fn atmosphere(map: &Map, view: &View) {
     let t = view.time;
-    for (p, kind, h) in fixtures() {
-        if !matches!(kind, Fixture::Grate) || !view.sees(p, 120.0) {
+    // Shafts falling from the coloured windows.
+    for e in map.edges.iter().filter(|e| e.zone == Zone::Hall && e.faces() && e.high.0 > LOW && e.high.1 > LOW && view.sees((e.a + e.b) * 0.5, 700.0)) {
+        let (sa, sb) = (view.screen(e.a), view.screen(e.b));
+        if (e.b - e.a).normalize_or_zero().x < 0.7 {
             continue;
         }
-        let s = view.screen(p);
-        let spark = theme(zones::at(p)).mote;
-        for n in 0..9u32 {
-            let phase = (t * (0.35 + unit(h, n) * 0.35) + unit(h, 100 + n)).fract();
-            let x = s.x + (unit(h, 200 + n) - 0.5) * 46.0 + (t * 2.0 + n as f32).sin() * 9.0 * phase;
-            let y = s.y - BRAZIER_TOP - phase * 110.0;
-            draw_circle(x, y, 2.4 * (1.0 - phase) + 0.6, alpha(spark, (1.0 - phase) * 0.95));
+        for (t0, t1, u0, u1) in spans(e) {
+            for (i, mid) in [48.0, 240.0, 432.0, 624.0].into_iter().enumerate() {
+                let k = (mid / REPEAT - u0) / (u1 - u0);
+                if (0.05..0.95).contains(&k) {
+                    let p = sa.lerp(sb, t0 + (t1 - t0) * k) - vec2(0.0, 104.0);
+                    let c = [Color::new(0.85, 0.40, 1.0, 0.26), Color::new(0.45, 0.55, 1.0, 0.24)][i % 2];
+                    let c = alpha(c, c.a * (0.82 + 0.18 * (t * 0.6 + mid).sin()));
+                    let end = p + vec2(62.0, 222.0);
+                    patch(SHAFT, [p - vec2(21.0, 34.0), p + vec2(21.0, -34.0), end + vec2(58.0, 0.0), end - vec2(48.0, 0.0)], [c; 4], 1.0, 0.0);
+                }
+            }
         }
     }
-    // Low banks of mist sliding over the floor, thicker where it is damp.
-    let here = zones::at(view.cam);
-    let thick = match here {
-        Zone::Crypt | Zone::Grotto => 0.15,
-        Zone::Forge => 0.07,
-        _ => 0.10,
-    };
-    let tone = mix(theme(here).mote, WHITE, 0.45);
-    for n in 0..9 {
-        let h = hash(n, 909);
-        let span = vec2(screen_width() + 700.0, screen_height() + 420.0);
-        let drift = vec2(t * (9.0 + unit(h, 1) * 12.0), (t * 0.11 + unit(h, 2) * 6.0).sin() * 26.0);
-        let at = vec2(unit(h, 3) * span.x - view.cam.x, unit(h, 4) * span.y - view.cam.y * 0.82) + drift;
-        let p = vec2(at.x.rem_euclid(span.x) - 350.0, at.y.rem_euclid(span.y) - 210.0);
-        glow(p, 300.0 + unit(h, 5) * 170.0, 100.0 + unit(h, 6) * 60.0, alpha(tone, thick));
-    }
-    // Pale shafts of light falling from cracks in the vault.
-    let mut shafts = Batch::new(None);
-    for n in 0..14 {
-        let h = hash(n, 5150);
-        let foot = vec2(unit(h, 1), unit(h, 2)) * WORLD;
-        if !view.sees(foot, 420.0) {
-            continue;
+    let (w, h) = (screen_width(), screen_height());
+    // Mist drifts in world space, a few wide sheets at a time.
+    const SPAN: Vec2 = vec2(520.0, 330.0);
+    let drift = vec2(t * 9.0, (t * 0.13).sin() * 20.0);
+    let first = ((view.min - drift) / SPAN).floor();
+    for j in 0..=((view.max.y - view.min.y) / SPAN.y) as i32 + 1 {
+        for i in 0..=((view.max.x - view.min.x) / SPAN.x) as i32 + 1 {
+            let c = first + vec2(i as f32, j as f32);
+            let id = hash(c.x as i32, c.y as i32);
+            let p = (c + vec2(unit(id, 1), unit(id, 2))) * SPAN + drift;
+            if map.wall(p) < 10.0 {
+                continue;
+            }
+            let m = theme(map.zone_at(p)).mist;
+            let k = (0.6 + 0.4 * (t * 0.35 + unit(id, 3) * 6.0).sin()) * (map.wall(p) / 130.0).min(1.0);
+            stamp(MIST, view.screen(p), vec2(300.0, 105.0) * (0.8 + 0.5 * unit(id, 4)), 0.0, alpha(m, m.a * k), 0.7, 0.0);
         }
-        let s = view.screen(foot);
-        let k = (0.13 + 0.03 * (t * 0.6 + n as f32).sin()) * (0.7 + unit(h, 3) * 0.6);
-        let w = 34.0 + unit(h, 4) * 34.0;
-        let top = s + vec2(-190.0, -520.0);
-        let c = mix(theme(zones::at(foot)).light, rgb(0.95, 0.92, 0.85), 0.6);
-        let (faint, none) = (alpha(c, k), alpha(c, 0.0));
-        shafts.quad([top, top + vec2(w * 0.5, 0.0), s + vec2(w * 0.2, 0.0), s + vec2(-w, 0.0)], [none, faint, faint, none], NO_UV);
-        shafts.quad([top + vec2(w * 0.5, 0.0), top + vec2(w, 0.0), s + vec2(w * 1.4, 0.0), s + vec2(w * 0.2, 0.0)], [faint, none, none, faint], NO_UV);
-        ring(&mut shafts, s, Vec2::ZERO, vec2(w * 1.5, w * 0.7), alpha(c, k * 1.3), none);
     }
-    shafts.flush();
-    // Embers, spores or mist drifting through whichever area this is.
-    let here = theme(zones::at(view.cam));
-    let (sw, sh) = (screen_width(), screen_height());
-    for n in 0..70 {
-        let h = hash(n, 4242);
-        let x = (unit(h, 1) * sw - view.cam.x * 0.9 + t * (4.0 + unit(h, 2) * 9.0)).rem_euclid(sw);
-        let y = (unit(h, 3) * sh - view.cam.y * 0.74 - t * (2.0 + unit(h, 4) * 7.0)).rem_euclid(sh);
-        let a = 0.10 + 0.14 * (t * 1.3 + n as f32).sin().abs();
-        draw_circle(x, y, 1.0 + unit(h, 5) * 1.8, alpha(here.mote, a * 1.8));
+    // Motes: a slowly moving field that wraps around the screen.
+    for i in 0..46i32 {
+        let r = |s: u32| unit(hash(i, 91), s);
+        let near = 0.55 + r(1) * 0.9;
+        let zone = map.zone_at(view.cam);
+        let rise = match zone {
+            Zone::Forge => 42.0,
+            Zone::Shrine => 16.0,
+            Zone::Grotto => 9.0,
+            _ => 6.0,
+        };
+        let x = (r(2) * 1700.0 - view.cam.x * near + (t * (0.4 + r(3)) + r(4) * 6.0).sin() * 24.0).rem_euclid(w + 60.0) - 30.0;
+        let y = (r(5) * 1100.0 - view.cam.y * near * SQUASH - t * rise * (0.5 + r(6))).rem_euclid(h + 60.0) - 30.0;
+        let k = (0.5 + 0.5 * (t * (0.7 + r(7)) + r(8) * 6.0).sin()) * 0.75;
+        let c = alpha(theme(zone).mote, k);
+        let s = (2.2 + 3.0 * r(9)) * near;
+        match zone {
+            Zone::Forge | Zone::Shrine => stamp(EMBER, vec2(x, y), vec2(s, s), 0.0, c, 1.0, 1.0),
+            Zone::Grotto if i % 4 == 0 => stamp(LEAF, vec2(x, y), vec2(s, s) * 1.7, t * (r(3) - 0.5) * 2.0 + r(4) * 6.0, alpha(Color::new(0.50, 0.80, 0.24, 1.0), 0.55), 0.2, 0.0),
+            Zone::Crypt if i % 5 == 0 => stamp(BUBBLE, vec2(x, y), vec2(s, s) * 1.5, 0.0, alpha(c, k * 0.5), 1.0, 0.0),
+            Zone::Hall if i % 6 == 0 => stamp(WISP, vec2(x, y), vec2(s, s) * 3.0, t * 0.6 + r(4) * 6.0, alpha(c, k * 0.5), 1.0, 0.4),
+            _ => stamp(EMBER, vec2(x, y), vec2(s, s), 0.0, alpha(c, k * 0.7), 1.0, 0.4),
+        }
     }
-    let (ix, iy) = (sw * 0.24, sh * 0.27);
-    let o = [vec2(0.0, 0.0), vec2(sw, 0.0), vec2(sw, sh), vec2(0.0, sh)];
-    let i = [vec2(ix, iy), vec2(sw - ix, iy), vec2(sw - ix, sh - iy), vec2(ix, sh - iy)];
-    let tint = scale(here.mortar, 0.35);
-    let dark = alpha(tint, 0.72);
-    let none = alpha(tint, 0.0);
-    let mut b = Batch::new(None);
-    for n in 0..4 {
-        let m = (n + 1) % 4;
-        b.quad([o[n], o[m], i[m], i[n]], [dark, dark, none, none], NO_UV);
-    }
-    b.flush();
 }

@@ -1,76 +1,44 @@
-//! HUD: top bar, minimap, globes, skill bar, banners, pause and death screens.
+//! HUD: life, progress, the explored map, skill buttons, banners and the death screen.
 
 use macroquad::prelude::*;
 
-use crate::art::{alpha, centered_text, glow, mix, scale, shadow_text, Batch};
-use crate::dungeon::POOLS;
+use crate::actors::Stage;
+use crate::art::{GOLD, self, alpha, arc, centered_text, diamond, glow, mix, patch, plate, scale, shadow_text, stamp, Art, Batch, Chart, Ink};
+use crate::art::{draw_circle, draw_circle_lines, draw_ellipse, draw_line, draw_rectangle, draw_rectangle_lines, draw_triangle, DISC, FRAME, SOLID, STAR};
+use crate::boons::{Blessing, Boon};
+use crate::dungeon::View;
 use crate::evolve::title;
-use crate::game::{Game, WORLD};
-use crate::player::{class_def};
+use crate::game::Game;
+use crate::player::class_def;
 use crate::skills::{skills, Kind};
 use crate::touch::{self, Thumbs};
-use crate::zones::{self, theme};
+use crate::zones::theme;
 
-const BRONZE: Color = Color::new(0.62, 0.43, 0.18, 1.0);
-const BRIGHT: Color = Color::new(1.00, 0.82, 0.42, 1.0);
-const SLATE: Color = Color::new(0.09, 0.07, 0.12, 0.94);
+pub const BRONZE: Color = Color::new(0.72, 0.52, 0.26, 1.0);
+pub const BRIGHT: Color = Color::new(1.00, 0.84, 0.48, 1.0);
+const NIGHT: Color = Color::new(0.045, 0.030, 0.075, 0.88);
+const GREY: Color = Color::new(0.42, 0.38, 0.44, 1.0);
 
-/// A dark stone plate in a bronze frame with rivets.
+/// A dark plate with a bright rim.
 pub fn panel(x: f32, y: f32, w: f32, h: f32, edge: Color) {
-    draw_rectangle(x - 3.0, y - 3.0, w + 6.0, h + 6.0, Color::new(0.02, 0.01, 0.03, 0.9));
-    draw_rectangle(x, y, w, h, SLATE);
-    draw_rectangle(x, y, w, h * 0.32, Color::new(1.0, 0.9, 1.0, 0.05));
-    draw_rectangle_lines(x, y, w, h, 5.0, scale(edge, 0.72));
-    draw_rectangle_lines(x + 1.0, y + 1.0, w - 2.0, h - 2.0, 2.0, edge);
-    for (cx, cy) in [(x, y), (x + w, y), (x, y + h), (x + w, y + h)] {
-        draw_poly(cx, cy, 4, 6.0, 0.0, BRIGHT);
-        draw_poly(cx, cy, 4, 3.0, 0.0, BRONZE);
-    }
+    let r = Rect::new(x, y, w, h);
+    plate(Rect::new(x - 3.0, y - 3.0, w + 6.0, h + 6.0), 14.0, alpha(scale(edge, 0.85), edge.a));
+    plate(r, 12.0, Color::new(0.17, 0.13, 0.25, 0.97 * edge.a));
 }
 
-/// A glass orb filled with liquid to the level `frac`.
-fn globe(cx: f32, cy: f32, frac: f32, fill: Color, label: &str, time: f32) {
-    const R: f32 = 50.0;
-    glow(vec2(cx, cy), 98.0, 98.0, alpha(fill, 0.20 + 0.25 * frac));
-    draw_circle(cx, cy, 56.0, Color::new(0.05, 0.03, 0.08, 0.96));
-    if frac > 0.0 {
-        let level = cy + R - 2.0 * R * frac;
-        let mut y = level;
-        while y < cy + R {
-            let dy = y + 1.5 - cy;
-            let half = (R * R - dy * dy).max(0.0).sqrt();
-            let depth = ((y - level) / (2.0 * R)).clamp(0.0, 1.0);
-            let c = mix(mix(fill, WHITE, 0.22), scale(fill, 0.45), depth * 1.4);
-            draw_rectangle(cx - half, y, half * 2.0, (cy + R - y).min(3.0), c);
-            y += 3.0;
-        }
-        let dy = level - cy;
-        let half = (R * R - dy * dy).max(0.0).sqrt();
-        let mut x = -half;
-        while x < half - 4.0 {
-            let wave = |x: f32| level + (x * 0.11 + time * 4.0).sin() * 2.2;
-            draw_line(cx + x, wave(x), cx + x + 4.0, wave(x + 4.0), 2.5, mix(fill, WHITE, 0.6));
-            x += 4.0;
-        }
-        for n in 0..6 {
-            let phase = (time * 0.35 + n as f32 * 0.17).fract();
-            let y = cy + R - 8.0 - phase * (2.0 * R * frac - 10.0).max(0.0);
-            let x = cx + (n as f32 * 2.3 + time).sin() * 24.0;
-            draw_circle(x, y, 1.8, Color::new(1.0, 1.0, 1.0, 0.45));
-        }
-    }
-    draw_ellipse(cx - 17.0, cy - 22.0, 17.0, 10.0, -35.0, Color::new(1.0, 1.0, 1.0, 0.20));
-    draw_circle(cx - 22.0, cy - 27.0, 4.0, Color::new(1.0, 1.0, 1.0, 0.55));
-    draw_circle_lines(cx, cy, 50.0, 8.0, BRONZE);
-    draw_circle_lines(cx, cy, 55.0, 3.0, BRIGHT);
-    draw_circle_lines(cx, cy, 58.0, 2.0, Color::new(0.02, 0.01, 0.03, 1.0));
-    for n in 0..8 {
-        let a = n as f32 * std::f32::consts::FRAC_PI_4 + 0.39;
-        draw_circle(cx + a.cos() * 54.0, cy + a.sin() * 54.0, 3.2, BRIGHT);
-    }
-    let w = measure_text(label, None, 18, 1.0).width;
-    draw_rectangle(cx - w / 2.0 - 6.0, cy + 58.0, w + 12.0, 14.0, Color::new(0.02, 0.01, 0.03, 0.85));
-    shadow_text(label, cx - w / 2.0, cy + 70.0, 18.0, WHITE);
+/// A bar with a sheen, a slower ghost behind it, and a dark bed.
+fn gauge(r: Rect, share: f32, ghost: f32, c: Color) {
+    draw_rectangle(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, NIGHT);
+    let w = |k: f32| r.w * k.clamp(0.0, 1.0);
+    draw_rectangle(r.x, r.y, w(ghost), r.h, Color::new(1.0, 0.86, 0.62, 0.75));
+    let (hi, lo) = (mix(c, WHITE, 0.22), scale(c, 0.55));
+    let x = r.x + w(share);
+    patch(SOLID, [vec2(r.x, r.y), vec2(x, r.y), vec2(x, r.y + r.h), vec2(r.x, r.y + r.h)], [hi, hi, lo, lo], 0.0, 0.0);
+    draw_rectangle(r.x, r.y + r.h * 0.12, w(share), (r.h * 0.16).max(1.0), Color::new(1.0, 1.0, 1.0, 0.30));
+}
+
+fn frame_ring(p: Vec2, r: f32, c: Color) {
+    stamp(FRAME, p, vec2(r, r) * 1.03, 0.0, c, 0.0, 0.0);
 }
 
 /// The picture for a kind of skill.
@@ -196,27 +164,6 @@ fn skill_icon(slot: usize, melee: bool, p: Vec2, c: Color) {
     }
 }
 
-/// A round touch button's backing, lit round the rim when it can be used.
-fn pad(p: Vec2, r: f32, ready: bool) {
-    draw_circle(p.x, p.y, r + 5.0, Color::new(0.02, 0.01, 0.03, 0.70));
-    draw_circle(p.x, p.y, r, Color::new(0.09, 0.07, 0.12, 0.78));
-    let edge = if ready { BRIGHT } else { Color::new(0.34, 0.28, 0.30, 1.0) };
-    draw_circle_lines(p.x, p.y, r, 4.0, edge);
-}
-
-/// A loudspeaker, crossed out when the sound is off.
-pub fn speaker(p: Vec2, muted: bool) {
-    draw_rectangle(p.x - 12.0, p.y - 4.0, 6.0, 8.0, WHITE);
-    draw_triangle(p + vec2(-9.0, 0.0), p + vec2(1.0, -10.0), p + vec2(1.0, 10.0), WHITE);
-    if muted {
-        draw_line(p.x - 12.0, p.y + 12.0, p.x + 12.0, p.y - 12.0, 3.5, Color::new(1.0, 0.25, 0.22, 1.0));
-    } else {
-        for (x, h) in [(6.0, 5.0), (11.0, 9.0)] {
-            draw_line(p.x + x, p.y - h, p.x + x, p.y + h, 2.5, WHITE);
-        }
-    }
-}
-
 /// A winged boot, for the dodge.
 fn boot(p: Vec2) {
     let hide = Color::new(0.80, 0.60, 0.38, 1.0);
@@ -238,14 +185,37 @@ fn satchel(p: Vec2) {
     draw_ellipse(p.x - 4.0, p.y + 2.0, 4.0, 3.0, 0.0, scale(hide, 1.35));
 }
 
-/// Fills a disc from the bottom up to `frac`.
-fn fill_disc(p: Vec2, r: f32, frac: f32, color: Color) {
-    let mut y = p.y + r - 2.0 * r * frac.clamp(0.0, 1.0);
-    while y < p.y + r {
-        let dy = y + 1.5 - p.y;
-        let half = (r * r - dy * dy).max(0.0).sqrt();
-        draw_rectangle(p.x - half, y, half * 2.0, (p.y + r - y).min(3.0), color);
-        y += 3.0;
+/// What stands on a round button.
+struct Knob<'a> {
+    at: Vec2,
+    r: f32,
+    /// Share of the wait still to go, and the seconds.
+    wait: f32,
+    secs: f32,
+    ready: bool,
+    lit: Color,
+    label: &'a str,
+}
+
+fn knob(k: &Knob, icon: impl FnOnce(Vec2)) {
+    let Knob { at, r, .. } = *k;
+    stamp(DISC, at, vec2(r, r) * 1.0, 0.0, NIGHT, 0.0, 0.0);
+    if k.ready {
+        glow(at, r * 0.95, r * 0.95, alpha(k.lit, 0.42));
+    }
+    icon(at);
+    if k.wait > 0.0 {
+        // The dark wedge shrinks clockwise as the skill comes back.
+        let from = std::f32::consts::TAU * (1.0 - k.wait.min(1.0));
+        arc(at, 0.0, r * 0.86, from, std::f32::consts::TAU, Color::new(0.0, 0.0, 0.03, 0.72));
+        arc(at, r * 0.80, r * 0.87, 0.0, from, alpha(k.lit, 0.9));
+        // Rounded up, so a button that is not ready never reads 0.0.
+        let text = if k.secs >= 9.95 { format!("{:.0}", k.secs.ceil()) } else { format!("{:.1}", (k.secs * 10.0).ceil() / 10.0) };
+        label(&text, at, r * 0.62, WHITE);
+    }
+    frame_ring(at, r, if k.ready { mix(BRONZE, k.lit, 0.35) } else { GREY });
+    if !k.label.is_empty() {
+        label(k.label, at + vec2(0.0, r + 9.0), 15.0, BRIGHT);
     }
 }
 
@@ -256,297 +226,424 @@ fn label(text: &str, p: Vec2, size: f32, color: Color) {
 
 /// The stick under the left thumb, or a faint ring showing where to put it.
 fn stick(thumbs: Thumbs, sh: f32) {
-    let ring = Color::new(1.0, 0.82, 0.42, if thumbs.origin.is_some() { 0.65 } else { 0.30 });
+    let held = thumbs.origin.is_some();
     let at = thumbs.origin.unwrap_or(vec2(140.0, sh - 130.0));
-    draw_circle(at.x, at.y, touch::STICK_REACH, Color::new(0.02, 0.01, 0.03, 0.35));
-    draw_circle_lines(at.x, at.y, touch::STICK_REACH, 4.0, ring);
-    let knob = at + thumbs.stick * touch::STICK_REACH;
-    draw_circle(knob.x, knob.y, 30.0, Color::new(ring.r, ring.g, ring.b, ring.a * 0.8));
-    if thumbs.origin.is_none() {
-        label("MOVE", knob, 18.0, WHITE);
+    stamp(DISC, at, vec2(1.0, 1.0) * touch::STICK_REACH * 1.12, 0.0, Color::new(0.04, 0.03, 0.08, if held { 0.42 } else { 0.28 }), 0.0, 0.0);
+    draw_circle_lines(at.x, at.y, touch::STICK_REACH, 2.5, alpha(BRIGHT, if held { 0.65 } else { 0.30 }));
+    for k in 0..4 {
+        let a = k as f32 * std::f32::consts::FRAC_PI_2;
+        let d = vec2(a.cos(), a.sin());
+        let p = at + d * (touch::STICK_REACH - 13.0);
+        draw_triangle(p + d * 7.0, p + d.perp() * 6.0, p - d.perp() * 6.0, alpha(BRIGHT, if held { 0.7 } else { 0.35 }));
     }
+    let k = at + thumbs.stick * touch::STICK_REACH;
+    stamp(DISC, k, vec2(29.0, 29.0), 0.0, Color::new(0.30, 0.22, 0.38, if held { 0.95 } else { 0.55 }), 0.0, 0.0);
+    frame_ring(k, 31.0, alpha(BRIGHT, if held { 1.0 } else { 0.55 }));
+}
+
+/// Where the small map lies.
+pub fn chart_rect(sw: f32) -> Rect {
+    Rect::new(sw - 206.0, 12.0, 194.0, 142.0)
 }
 
 impl Game {
     fn thumb_buttons(&self, sw: f32, sh: f32) {
         let def = class_def(self.player.class);
         let kit = skills(self.player.class);
-        for slot in 0..5 {
-            let (p, r) = touch::button(slot, sw, sh);
-            let cd = if slot == 0 { self.player.attack_cd } else { self.player.skill_cds[slot - 1] };
-            // The attack button stays lit: it is held, not waited for.
-            let ready = slot == 0 || cd <= 0.0;
-            pad(p, r, ready);
-            if slot == 0 {
-                skill_icon(0, def.melee, p, self.player.color());
-                continue;
-            }
-            let skill = &kit[slot - 1];
-            kind_icon(skill.kind, p, self.player.color());
-            if cd > 0.0 {
-                fill_disc(p, r - 3.0, cd / self.player.cooldown(skill.cooldown), Color::new(0.0, 0.0, 0.0, 0.68));
-                // Rounded up, so a button that is not ready never reads 0.0.
-                label(&format!("{:.1}", (cd * 10.0).ceil() / 10.0), p, 26.0, WHITE);
-            }
+        let c = self.player.color();
+        let place = |which| touch::button(which, sw, sh);
+        let (at, r) = place(touch::ATTACK);
+        knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: true, lit: c, label: "" }, |p| skill_icon(0, def.melee, p, c));
+        // Three pips above it show where the combo stands; the last is the finisher.
+        let lit = if self.player.combo_timer > 0.0 { self.player.step + 1 } else { 0 };
+        for n in 0..3u8 {
+            let hue = if n == 2 { ORANGE } else { BRIGHT };
+            diamond(at.x + (f32::from(n) - 1.0) * 15.0, at.y + r * 0.62, if n == 2 { 6.0 } else { 4.5 }, if n < lit { hue } else { GREY });
         }
-
-        let (p, r) = touch::button(touch::ULT, sw, sh);
-        let active = self.player.ult_timer > 0.0;
-        let ready = self.player.ult >= 100.0;
-        let (frac, text) = if active {
-            (self.player.ult_timer / self.player.ult_secs(), format!("{:.0}s", self.player.ult_timer.ceil()))
-        } else if ready {
-            (1.0, "ULT!".to_owned())
-        } else {
-            (self.player.ult / 100.0, format!("{:.0}%", self.player.ult))
-        };
-        let fill = if active || ready { Color::new(0.98, 0.62, 0.08, 0.90) }
-            else { Color::new(0.14, 0.40, 1.0, 0.85) };
-        if ready {
-            let pulse = 0.5 + 0.5 * (self.time * 6.0).sin();
-            glow(p, r * 2.0, r * 2.0, Color::new(1.0, 0.75, 0.20, 0.35 + 0.30 * pulse));
+        for (i, skill) in kit.iter().enumerate() {
+            let (at, r) = place(i + 1);
+            let secs = self.player.skill_cds[i];
+            let held = self.thumbs.aim.is_some_and(|a| a.0 == i);
+            let r = if held { r * 1.12 } else { r };
+            knob(&Knob { at, r, wait: secs / self.player.cooldown(skill.cooldown), secs, ready: secs <= 0.0, lit: c, label: "" }, |p| kind_icon(skill.kind, p, c));
         }
-        pad(p, r, active || ready);
-        fill_disc(p, r - 3.0, frac, fill);
-        label(&text, p, 24.0, WHITE);
+        self.ultimate_knob(place(touch::ULT), "");
 
-        let (p, r) = touch::button(touch::POTION, sw, sh);
+        let (at, r) = place(touch::POTION);
         let cd = self.player.potion_cd;
-        pad(p, r, cd <= 0.0 && self.player.potions > 0);
-        skill_icon(5, def.melee, p, self.player.color());
-        if cd > 0.0 {
-            fill_disc(p, r - 3.0, cd / 8.0, Color::new(0.0, 0.0, 0.0, 0.68));
-        }
-        label(&format!("x{}", self.player.potions), p + vec2(r * 0.7, -r * 0.7), 20.0, GREEN);
+        knob(&Knob { at, r, wait: cd / 8.0, secs: cd, ready: cd <= 0.0 && self.player.potions > 0, lit: RED, label: "" }, |p| skill_icon(5, def.melee, p, RED));
+        draw_circle(at.x + r * 0.72, at.y - r * 0.72, 12.0, Color::new(0.10, 0.38, 0.14, 1.0));
+        label(&self.player.potions.to_string(), at + vec2(r * 0.72, -r * 0.72), 18.0, WHITE);
 
-        let (p, r) = touch::button(touch::PAUSE, sw, sh);
-        pad(p, r, true);
-        draw_rectangle(p.x - 8.0, p.y - 10.0, 5.0, 20.0, WHITE);
-        draw_rectangle(p.x + 3.0, p.y - 10.0, 5.0, 20.0, WHITE);
-
-        let (p, r) = touch::button(touch::SOUND, sw, sh);
-        pad(p, r, true);
-        speaker(p, self.muted);
-
-        let (p, r) = touch::button(touch::BAG, sw, sh);
-        pad(p, r, true);
-        satchel(p);
+        let (at, r) = place(touch::PAUSE);
+        knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: false, lit: WHITE, label: "" }, |p| {
+            draw_rectangle(p.x - 6.0, p.y - 8.0, 4.0, 16.0, WHITE);
+            draw_rectangle(p.x + 2.0, p.y - 8.0, 4.0, 16.0, WHITE);
+        });
+        let (at, r) = place(touch::BAG);
+        knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: false, lit: WHITE, label: "" }, satchel);
         if self.player.points_left() > 0 {
-            draw_circle(p.x + 17.0, p.y - 17.0, 8.0, Color::new(1.0, 0.30, 0.20, 1.0));
+            draw_circle(at.x + 14.0, at.y - 14.0, 7.0, Color::new(1.0, 0.30, 0.20, 1.0));
         }
-
-        let (p, r) = touch::button(touch::DODGE, sw, sh);
+        let (at, r) = place(touch::DODGE);
         let cd = self.player.roll_cd;
-        pad(p, r, cd <= 0.0);
-        boot(p);
-        if cd > 0.0 {
-            fill_disc(p, r - 3.0, cd / 1.4, Color::new(0.0, 0.0, 0.0, 0.68));
-        }
+        knob(&Knob { at, r, wait: cd / 1.4, secs: cd, ready: cd <= 0.0, lit: SKYBLUE, label: "" }, boot);
     }
 
-    pub fn draw_hud(&self) {
+    fn ultimate_knob(&self, (at, r): (Vec2, f32), key: &str) {
+        let active = self.player.ult_timer > 0.0;
+        let ready = self.player.ult >= 100.0;
+        let share = if active { self.player.ult_timer / self.player.ult_secs() } else { self.player.ult / 100.0 };
+        let c = if active || ready { Color::new(1.0, 0.70, 0.16, 1.0) } else { Color::new(0.32, 0.58, 1.0, 1.0) };
+        if ready {
+            let pulse = 0.5 + 0.5 * (self.time * 6.0).sin();
+            glow(at, r * 2.0, r * 2.0, alpha(c, 0.45 + 0.35 * pulse));
+        }
+        knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: active || ready, lit: c, label: key }, |p| {
+            stamp(STAR, p, vec2(r, r) * 1.1, self.time * if ready { 0.8 } else { 0.0 }, alpha(c, if ready || active { 1.0 } else { 0.55 }), 1.0, 0.6);
+        });
+        arc(at, r + 2.0, r + 8.0, 0.0, std::f32::consts::TAU, NIGHT);
+        arc(at, r + 3.0, r + 7.0, 0.0, std::f32::consts::TAU * share.clamp(0.0, 1.0), c);
+        let text = if active { format!("{:.0}s", self.player.ult_timer.ceil()) } else if ready { "ULT!".to_owned() } else { format!("{:.0}%", self.player.ult) };
+        label(&text, at, if ready { 22.0 } else { 18.0 }, WHITE);
+    }
+
+    pub fn draw_hud(&self, art: &Art) {
         let touching = self.thumbs.active;
         let (sw, sh) = (screen_width(), screen_height());
-
-        // Red edges when the hero is being hit.
-        if self.feel.hurt > 0.0 && !self.dead {
-            let red = Color::new(0.85, 0.0, 0.05, 0.50 * self.feel.hurt);
-            let none = alpha(red, 0.0);
-            let (ix, iy) = (sw * 0.14, sh * 0.18);
-            let o = [vec2(0.0, 0.0), vec2(sw, 0.0), vec2(sw, sh), vec2(0.0, sh)];
-            let i = [vec2(ix, iy), vec2(sw - ix, iy), vec2(sw - ix, sh - iy), vec2(ix, sh - iy)];
-            let mut b = Batch::new(None);
-            for n in 0..4 {
-                let m = (n + 1) % 4;
-                b.quad([o[n], o[m], i[m], i[n]], [red, red, none, none], (0.0, 0.0, 0.1, 0.1));
-            }
-            b.flush();
-        }
-
-        // Kill streak, bigger the longer it runs.
-        if self.feel.streak >= 5 && !self.dead {
-            let (word, hue) = match self.feel.streak {
-                0..=14 => ("KILL STREAK", GOLD),
-                15..=29 => ("RAMPAGE", ORANGE),
-                30..=49 => ("SLAUGHTER", Color::new(1.0, 0.25, 0.12, 1.0)),
-                _ => ("MASSACRE", Color::new(1.0, 0.15, 0.55, 1.0)),
-            };
-            let fade = (self.feel.streak_left * 1.5).min(1.0);
-            // A short swell each time the count goes up.
-            let pop = 1.0 + (self.feel.streak_left - 2.35).max(0.0) * 2.0;
-            let size = (46.0 * pop).round();
-            let count = format!("x{}", self.feel.streak);
-            let w = measure_text(&count, None, size as u16, 1.0).width;
-            // The buttons own the right edge on a phone, so the streak moves left.
-            let (x, y) = if touching { (150.0, 100.0) } else { (sw - 24.0 - w, 300.0) };
-            shadow_text(&count, x, y, size, alpha(hue, fade));
-            let w = measure_text(word, None, 24, 1.0).width;
-            let x = if touching { 150.0 } else { sw - 24.0 - w };
-            shadow_text(word, x, y + 26.0, 24.0, alpha(WHITE, fade));
-        }
-
-        // top bar: level / xp / rift / kills / gold / time
-        draw_rectangle(0.0, 0.0, sw, 46.0, Color::new(0.04, 0.02, 0.07, 0.86));
-        draw_rectangle(0.0, 45.0, sw, 3.0, BRONZE);
-        draw_rectangle(0.0, 45.0, sw, 1.0, BRIGHT);
-        shadow_text(
-            &format!("{}  Lv {}   Rift {}   Kills {}   Gold {}   {:02}:{:02}",
-                format_args!("{} the {}", self.player.look.name(), title(self.player.class, self.player.form())), self.player.level, self.wave, self.kills, self.player.gold,
-                (self.time / 60.0) as u32, (self.time % 60.0) as u32),
-            16.0, 28.0, 24.0, WHITE);
-        let xp = 320.0 * (self.player.xp / self.player.xp_next).clamp(0.0, 1.0);
-        draw_rectangle(16.0, 35.0, 320.0, 7.0, Color::new(0.14, 0.10, 0.20, 1.0));
-        draw_rectangle(16.0, 35.0, xp, 7.0, Color::new(0.66, 0.24, 0.95, 1.0));
-        draw_rectangle(16.0, 35.0, xp, 2.5, Color::new(0.92, 0.66, 1.0, 1.0));
-        draw_rectangle_lines(15.0, 34.0, 322.0, 9.0, 2.0, BRONZE);
-
-        // minimap
-        let (mx, my, ms) = (sw - 176.0, 60.0, 160.0);
-        let k = ms / WORLD;
-        panel(mx, my, ms, ms, BRONZE);
-        const CELLS: usize = 11;
-        let cell = (ms - 6.0) / CELLS as f32;
-        for iy in 0..CELLS {
-            for ix in 0..CELLS {
-                let at = vec2(ix as f32 + 0.5, iy as f32 + 0.5) * (WORLD / CELLS as f32);
-                let ground = scale(zones::blend(at, |t| t.stone), 0.55);
-                let (x, y) = (mx + 3.0 + ix as f32 * cell, my + 3.0 + iy as f32 * cell);
-                draw_rectangle(x, y, cell, cell, alpha(ground, 0.92));
-            }
-        }
-        for &(x, y, rx, ry) in POOLS.iter() {
-            let liquid = theme(zones::at(vec2(x, y))).shallow;
-            draw_ellipse(mx + x * k, my + y * k, rx * k, ry * k, 0.0, alpha(liquid, 0.95));
-        }
-        for e in self.enemies.iter() {
-            let (r, c) = if e.boss {
-                (5.5, MAGENTA)
-            } else if e.elite {
-                (3.8, ORANGE)
+        if !self.dead {
+            self.draw_streak();
+            self.draw_vitals(art);
+            self.draw_tracker(sw);
+            self.draw_chart(art, sw);
+            if touching {
+                stick(self.thumbs, sh);
+                self.thumb_buttons(sw, sh);
             } else {
-                (2.5, RED)
-            };
-            draw_circle(mx + e.pos.x * k, my + e.pos.y * k, r, c);
-        }
-        for l in self.loot.iter() {
-            draw_circle(mx + l.pos.x * k, my + l.pos.y * k, 2.6, l.item.rarity.color());
-        }
-        let me = vec2(mx + self.player.pos.x * k, my + self.player.pos.y * k);
-        glow(me, 12.0, 12.0, Color::new(1.0, 1.0, 0.8, 0.8));
-        draw_circle(me.x, me.y, 4.0, WHITE);
-
-        let here = theme(zones::at(self.player.pos));
-        let w = measure_text(here.name, None, 18, 1.0).width;
-        shadow_text(here.name, sw - 16.0 - w, my + ms + 22.0, 18.0, mix(here.mote, WHITE, 0.25));
-
-        // health globe (bottom left, or top left when thumbs need the corners)
-        let (hx, hy) = if touching { (74.0, 118.0) } else { (84.0, sh - 78.0) };
-        globe(hx, hy, (self.player.hp / self.player.max_hp).clamp(0.0, 1.0),
-            Color::new(0.92, 0.07, 0.14, 1.0),
-            &format!("{:.0}/{:.0}", self.player.hp, self.player.max_hp), self.time);
-        if touching {
-            stick(self.thumbs, sh);
-            self.thumb_buttons(sw, sh);
-        } else {
-            self.keyboard_bar(sw, sh);
-        }
-
-        if self.banner_timer > 0.0 {
-            let a = (self.banner_timer * 2.0).min(1.0);
-            let w = measure_text(&self.banner, None, 56, 1.0).width;
-            glow(vec2(sw / 2.0, 112.0), w * 0.9 + 60.0, 52.0, Color::new(0.02, 0.0, 0.05, 0.75 * a));
-            for side in [-1.0f32, 1.0] {
-                let x = sw / 2.0 + side * (w / 2.0 + 22.0);
-                draw_line(x, 112.0, x + side * 90.0, 112.0, 2.0, alpha(BRONZE, a));
-                draw_poly(x, 112.0, 4, 8.0, 0.0, alpha(BRIGHT, a));
+                self.keyboard_bar(sw, sh);
             }
-            centered_text(&self.banner, sw / 2.0, 130.0, 56.0, alpha(GOLD, a));
+        }
+        art::layer();
+        self.draw_banner(sw);
+        if self.map_open {
+            art::layer();
+            self.draw_atlas(art, sw, sh);
         }
         if self.paused {
+            art::layer();
             self.draw_pause();
         }
         if self.dead {
-            draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.22, 0.0, 0.02, 0.70));
-            panel(sw / 2.0 - 250.0, sh / 2.0 - 112.0, 500.0, 220.0, BRONZE);
-            glow(vec2(sw / 2.0, sh / 2.0 - 56.0), 220.0, 60.0, Color::new(0.9, 0.05, 0.08, 0.55));
-            centered_text("YOU DIED", sw / 2.0, sh / 2.0 - 34.0, 72.0, RED);
-            centered_text(
-                &format!("Rift {}   Level {}   Kills {}   Gold {}",
-                    self.wave, self.player.level, self.kills, self.player.gold),
-                sw / 2.0, sh / 2.0 + 24.0, 28.0, WHITE);
-            if touching {
-                for (which, text) in ["TRY AGAIN", "CLASS SELECT"].into_iter().enumerate() {
-                    let b = touch::death_button(which, sw, sh);
-                    panel(b.x, b.y, b.w, b.h, BRIGHT);
-                    label(text, vec2(b.x + b.w / 2.0, b.y + b.h / 2.0), 28.0, WHITE);
-                }
-            } else {
-                centered_text("ENTER: try again   ESC: class select", sw / 2.0, sh / 2.0 + 64.0, 24.0, LIGHTGRAY);
+            self.draw_death(sw, sh, touching);
+        }
+        art::layer();
+    }
+
+    /// Kill streak, bigger the longer it runs.
+    fn draw_streak(&self) {
+        if self.feel.streak < 5 {
+            return;
+        }
+        let (word, hue) = match self.feel.streak {
+            0..=14 => ("KILL STREAK", GOLD),
+            15..=29 => ("RAMPAGE", ORANGE),
+            30..=49 => ("SLAUGHTER", Color::new(1.0, 0.25, 0.12, 1.0)),
+            _ => ("MASSACRE", Color::new(1.0, 0.15, 0.55, 1.0)),
+        };
+        let fade = (self.feel.streak_left * 1.5).min(1.0);
+        // A short swell each time the count goes up.
+        let pop = 1.0 + (self.feel.streak_left - 2.35).max(0.0) * 2.4;
+        shadow_text(&format!("x{}", self.feel.streak), 22.0, 196.0, (46.0 * pop).round(), alpha(hue, fade));
+        shadow_text(word, 24.0, 220.0, 20.0, alpha(WHITE, fade));
+    }
+
+    /// Portrait, life, experience, gold, and what the hero has gathered.
+    fn draw_vitals(&self, art: &Art) {
+        let p = &self.player;
+        let at = vec2(50.0, 50.0);
+        stamp(DISC, at, vec2(38.0, 38.0), 0.0, scale(p.color(), 0.30), 0.0, 0.0);
+        glow(at, 34.0, 34.0, alpha(p.color(), 0.55));
+        let mut stage = Stage::plain(&art.gpu);
+        stage.portrait(&art.cast, p.class, at + vec2(0.0, 2.0), 27.0);
+        stage.flush();
+        frame_ring(at, 40.0, mix(BRONZE, p.color(), 0.30));
+        draw_circle(at.x + 26.0, at.y + 28.0, 14.0, Color::new(0.30, 0.12, 0.48, 1.0));
+        draw_circle_lines(at.x + 26.0, at.y + 28.0, 13.0, 2.0, BRIGHT);
+        label(&p.level.to_string(), at + vec2(26.0, 28.0), 18.0, WHITE);
+
+        let bar = Rect::new(98.0, 20.0, 268.0, 22.0);
+        let share = p.hp / p.max_hp;
+        let danger = share < 0.3 && (self.time * 9.0).sin() > 0.0;
+        gauge(bar, share, self.ghost_hp, if danger { Color::new(1.0, 0.30, 0.26, 1.0) } else { Color::new(0.86, 0.07, 0.13, 1.0) });
+        label(&format!("{:.0} / {:.0}", p.hp, p.max_hp), vec2(bar.x + bar.w / 2.0, bar.y + bar.h / 2.0), 19.0, WHITE);
+        gauge(Rect::new(98.0, 48.0, 268.0, 5.0), p.xp / p.xp_next, 0.0, Color::new(0.68, 0.28, 0.98, 1.0));
+        shadow_text(&format!("{} the {}", p.look.name(), title(p.class, p.form())), 98.0, 72.0, 17.0, Color::new(0.86, 0.82, 0.94, 1.0));
+        draw_circle(105.0, 85.0, 6.5, Color::new(0.52, 0.32, 0.06, 1.0));
+        draw_circle(105.0, 85.0, 4.8, Color::new(1.0, 0.82, 0.26, 1.0));
+        shadow_text(&p.gold.to_string(), 117.0, 91.0, 18.0, GOLD);
+        // One gem per boon held.
+        let mut x = 186.0;
+        for b in Boon::ALL {
+            let n = p.boon(b);
+            for _ in 0..n {
+                diamond(x, 85.0, 6.5, scale(b.color(), 0.45));
+                diamond(x, 85.0, 5.0, b.color());
+                x += 10.0;
             }
+            x += if n > 0 { 5.0 } else { 0.0 };
+        }
+        if let Some((b, left)) = p.blessing {
+            gauge(Rect::new(98.0, 101.0, 268.0, 15.0), left / Blessing::SECS, 0.0, b.color());
+            label(&format!("{}  {:.0}s", b.name(), left.ceil()), vec2(232.0, 108.0), 15.0, WHITE);
         }
     }
 
-    /// The globe, skill bar and key hints for keyboard and mouse.
-    fn keyboard_bar(&self, sw: f32, sh: f32) {
-        let def = class_def(self.player.class);
-        let active = self.player.ult_timer > 0.0;
-        let ready = self.player.ult >= 100.0;
-        // While it runs the globe drains, showing the time left.
-        let (fill, ult) = if active {
-            (self.player.ult_timer / self.player.ult_secs(), format!("ACTIVE {:.0}s", self.player.ult_timer.ceil()))
-        } else if ready {
-            (1.0, "SPACE: ULT!".to_owned())
+    /// What there is to do: the Rift's progress, or the boss.
+    fn draw_tracker(&self, sw: f32) {
+        let mid = sw / 2.0 - 10.0;
+        if let Some(e) = self.enemies.iter().find(|e| e.boss && e.awake) {
+            let r = Rect::new(mid - 250.0, 34.0, 500.0, 18.0);
+            glow(vec2(mid, 38.0), 330.0, 44.0, Color::new(0.75, 0.10, 0.55, 0.35));
+            label("RIFT GUARDIAN", vec2(mid, 19.0), 25.0, mix(GOLD, WHITE, 0.2));
+            gauge(r, e.hp / e.max_hp, self.ghost_boss, Color::new(0.80, 0.10, 0.50, 1.0));
+            // It grows furious below this mark.
+            draw_rectangle(r.x + r.w * 0.4 - 1.0, r.y - 2.0, 2.0, r.h + 4.0, BRIGHT);
+            draw_rectangle_lines(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, 4.0, BRONZE);
+            for side in [r.x - 3.0, r.x + r.w + 3.0] {
+                diamond(side, r.y + r.h / 2.0, 9.0, BRONZE);
+                diamond(side, r.y + r.h / 2.0, 5.0, BRIGHT);
+            }
+            label(&format!("{:.0}%", (e.hp / e.max_hp * 100.0).ceil()), vec2(mid, 43.0), 16.0, WHITE);
+            if e.stagger > 0.0 {
+                label("DAZED - STRIKE NOW", vec2(mid, 68.0), 20.0, GOLD);
+            }
+            return;
+        }
+        let q = &self.quest;
+        let r = Rect::new(mid - 150.0, 32.0, 300.0, 9.0);
+        let (text, share, c) = if q.open.is_some() {
+            ("Step through the gate".to_owned(), 1.0, Color::new(0.78, 0.45, 1.0, 1.0))
+        } else if q.boss {
+            ("Find the Rift Guardian".to_owned(), 0.0, Color::new(0.90, 0.25, 0.35, 1.0))
         } else {
-            (self.player.ult / 100.0, format!("Ult {:.0}%", self.player.ult))
+            (format!("Clear the Rift   {:.0}%", q.share() * 100.0), q.share(), Color::new(1.0, 0.58, 0.16, 1.0))
         };
-        let ult_color = if active || ready { Color::new(0.98, 0.70, 0.10, 1.0) }
-            else { Color::new(0.14, 0.40, 1.0, 1.0) };
-        globe(sw - 84.0, sh - 78.0, fill, ult_color, &ult, self.time);
+        label(&format!("RIFT {}", self.wave), vec2(mid, 16.0), 24.0, GOLD);
+        gauge(r, share, share, c);
+        draw_rectangle_lines(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, 3.0, BRONZE);
+        diamond(r.x + r.w + 3.0, r.y + 4.5, 9.0, BRONZE);
+        diamond(r.x + r.w + 3.0, r.y + 4.5, 5.5, if q.open.is_some() { WHITE } else { scale(c, 0.6) });
+        label(&text, vec2(mid, 57.0), 17.0, Color::new(0.90, 0.86, 0.96, 1.0));
+    }
 
-        // skill bar: primary + Q E R F + potion
-        let keys = ["LMB", "Q", "E", "R", "F", "H"];
-        let kit = skills(self.player.class);
-        let names = [def.primary, kit[0].name, kit[1].name, kit[2].name, kit[3].name, "Potion"];
-        let cds = [self.player.attack_cd, self.player.skill_cds[0], self.player.skill_cds[1],
-            self.player.skill_cds[2], self.player.skill_cds[3], self.player.potion_cd];
-        let full = |i: usize| self.player.cooldown(kit[i].cooldown);
-        let max_cds = [1.0, full(0), full(1), full(2), full(3), 8.0];
-        let box_w = 92.0;
-        let start_x = sw / 2.0 - box_w * 3.0;
-        for i in 0..6 {
-            let x = start_x + i as f32 * box_w;
-            let y = sh - 96.0;
-            let ready = cds[i] <= 0.0;
-            panel(x + 4.0, y, box_w - 8.0, 74.0, if ready { BRIGHT } else { Color::new(0.34, 0.28, 0.30, 1.0) });
-            let at = vec2(x + box_w / 2.0, y + 34.0);
-            match i {
-                1..=4 => kind_icon(kit[i - 1].kind, at, self.player.color()),
-                _ => skill_icon(i, def.melee, at, self.player.color()),
+    /// Lays part of the drawn map over a rectangle. `at` is the world point in its middle and
+    /// `span` how many world units it is wide.
+    fn lay_chart(chart: &Chart, r: Rect, at: Vec2, span: f32) {
+        art::flush();
+        let mut b = Batch::new(Ink::Plain, Some(chart.texture.clone()));
+        let k = span / r.w;
+        let size = chart.size * Chart::GRAIN;
+        let from = at - vec2(r.w, r.h) * 0.5 * k;
+        b.quad(
+            [vec2(r.x, r.y), vec2(r.x + r.w, r.y), vec2(r.x + r.w, r.y + r.h), vec2(r.x, r.y + r.h)],
+            [WHITE; 4],
+            (from.x / size.x, from.y / size.y, r.w * k / size.x, r.h * k / size.y),
+            [Vec4::ZERO; 4],
+        );
+        b.flush();
+    }
+
+    /// Everything worth marking on a map, as (place, half size, colour, importance).
+    fn chart_marks(&self) -> Vec<(Vec2, f32, Color, bool)> {
+        let known = |p: Vec2| self.map.seen[self.map.cell(p)];
+        let mut out = Vec::new();
+        if known(self.map.start) {
+            out.push((self.map.start, 3.5, Color::new(0.45, 0.72, 1.0, 1.0), true));
+        }
+        for s in self.quest.shrines.iter().filter(|s| s.used.is_none() && known(s.pos)) {
+            out.push((s.pos, 5.0, s.blessing.color(), true));
+        }
+        for v in self.quest.vaults.iter().filter(|v| v.open.is_none() && known(v.pos)) {
+            out.push((v.pos, 5.0, GOLD, true));
+        }
+        if known(self.map.gate) || self.quest.open.is_some() {
+            out.push((self.map.gate, 6.5, Color::new(0.85, 0.45, 1.0, 1.0), true));
+        }
+        for l in &self.loot {
+            out.push((l.pos, 2.6, l.item.rarity.color(), true));
+        }
+        for e in self.enemies.iter().filter(|e| known(e.pos) && (e.awake || e.pos.distance(self.player.pos) < 700.0)) {
+            let (r, c) = if e.boss { (6.0, MAGENTA) } else if e.thief.is_some() { (4.0, YELLOW) } else if e.elite { (3.8, ORANGE) } else { (2.3, RED) };
+            out.push((e.pos, r, c, false));
+        }
+        out
+    }
+
+    fn draw_chart(&self, art: &Art, sw: f32) {
+        let r = chart_rect(sw);
+        const SPAN: f32 = 2500.0;
+        plate(Rect::new(r.x - 4.0, r.y - 4.0, r.w + 8.0, r.h + 8.0), 14.0, BRONZE);
+        plate(r, 10.0, Color::new(0.10, 0.075, 0.16, 0.98));
+        let inner = Rect::new(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0);
+        if let Some(chart) = &art.chart {
+            Self::lay_chart(chart, inner, self.player.pos, SPAN);
+        }
+        let k = inner.w / SPAN;
+        let mid = vec2(inner.x + inner.w / 2.0, inner.y + inner.h / 2.0);
+        for (p, size, c, big) in self.chart_marks() {
+            let d = (p - self.player.pos) * k;
+            let (hx, hy) = (inner.w / 2.0 - 5.0, inner.h / 2.0 - 5.0);
+            let out = d.x.abs() > hx || d.y.abs() > hy;
+            if out && !(big && size > 4.5) {
+                continue;
             }
-            if cds[i] > 0.0 {
-                let frac = (cds[i] / max_cds[i]).clamp(0.0, 1.0);
-                draw_rectangle(x + 4.0, y, box_w - 8.0, 74.0 * frac, Color::new(0.0, 0.0, 0.0, 0.68));
-                shadow_text(&format!("{:.1}", cds[i]), x + 33.0, y + 42.0, 26.0, WHITE);
-            }
-            shadow_text(keys[i], x + 10.0, y + 18.0, 18.0, GOLD);
-            if i == 0 {
-                // Where the combo stands: the third pip is the finisher.
-                let lit = if self.player.combo_timer > 0.0 { self.player.step + 1 } else { 0 };
-                for n in 0..3u8 {
-                    let at = vec2(x + 50.0 + n as f32 * 13.0, y + 12.0);
-                    let hue = if n == 2 { Color::new(1.0, 0.45, 0.10, 1.0) } else { GOLD };
-                    let fill = if n < lit { hue } else { Color::new(0.20, 0.16, 0.22, 1.0) };
-                    draw_poly(at.x, at.y, 4, if n == 2 { 7.0 } else { 5.0 }, 0.0, fill);
-                }
-            }
-            // truncate long skill names to fit the box
-            let name: String = names[i].chars().take(13).collect();
-            shadow_text(&name, x + 9.0, y + 68.0, 15.0, LIGHTGRAY);
-            if i == 5 {
-                shadow_text(&format!("x{}", self.player.potions), x + 62.0, y + 18.0, 18.0, GREEN);
+            let q = mid + vec2(d.x.clamp(-hx, hx), d.y.clamp(-hy, hy));
+            if big {
+                diamond(q.x, q.y, size + 1.6, NIGHT);
+                diamond(q.x, q.y, size, c);
+            } else {
+                draw_circle(q.x, q.y, size, c);
             }
         }
-        centered_text("WASD / Right-click move   Hold LMB: 3-hit combo   Q E R F skills   Space Ult   H potion   Shift dodge   P pause   M sound   Tab hero",
-            sw / 2.0, sh - 108.0, 17.0, Color::new(0.82, 0.80, 0.90, 0.95));
+        // The hero: a small arrow showing which way they face.
+        let f = self.player.facing.normalize_or_zero();
+        glow(mid, 13.0, 13.0, Color::new(1.0, 1.0, 0.85, 0.7));
+        draw_triangle(mid + f * 8.5, mid - f * 5.0 + f.perp() * 5.5, mid - f * 5.0 - f.perp() * 5.5, WHITE);
+        let zone = theme(self.map.zone_at(self.player.pos));
+        let w = measure_text(zone.name, None, 15, 1.0).width;
+        shadow_text(zone.name, r.x + r.w - w, r.y + r.h + 19.0, 15.0, mix(zone.mote, WHITE, 0.3));
+    }
+
+    /// The whole floor, as far as it has been explored.
+    fn draw_atlas(&self, art: &Art, sw: f32, sh: f32) {
+        draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.015, 0.008, 0.035, 0.86));
+        let Some(chart) = &art.chart else { return };
+        let size = chart.size * Chart::GRAIN;
+        let k = ((sw - 120.0) / size.x).min((sh - 130.0) / size.y);
+        let r = Rect::new(sw / 2.0 - size.x * k / 2.0, sh / 2.0 + 14.0 - size.y * k / 2.0, size.x * k, size.y * k);
+        Self::lay_chart(chart, r, size * 0.5, size.x);
+        let at = |p: Vec2| vec2(r.x, r.y) + p * k;
+        for (p, s, c, big) in self.chart_marks() {
+            let q = at(p);
+            if big {
+                diamond(q.x, q.y, s * 1.7 + 2.0, NIGHT);
+                diamond(q.x, q.y, s * 1.7, c);
+            } else {
+                draw_circle(q.x, q.y, s, c);
+            }
+        }
+        let (me, f) = (at(self.player.pos), self.player.facing.normalize_or_zero());
+        glow(me, 26.0, 26.0, Color::new(1.0, 1.0, 0.85, 0.7));
+        draw_triangle(me + f * 14.0, me - f * 8.0 + f.perp() * 9.0, me - f * 8.0 - f.perp() * 9.0, WHITE);
+        centered_text(&format!("RIFT {}", self.wave), sw / 2.0, 42.0, 34.0, GOLD);
+        let mut x = sw / 2.0 - 330.0;
+        for (c, text) in [(Color::new(0.45, 0.72, 1.0, 1.0), "You arrived here"), (Color::new(0.85, 0.45, 1.0, 1.0), "Gate"), (SKYBLUE, "Shrine"), (GOLD, "Chest"), (RED, "Monsters")] {
+            diamond(x, sh - 27.0, 7.0, c);
+            shadow_text(text, x + 13.0, sh - 21.0, 18.0, LIGHTGRAY);
+            x += 42.0 + measure_text(text, None, 18, 1.0).width;
+        }
+        shadow_text("Tap to close", x + 16.0, sh - 21.0, 18.0, WHITE);
+    }
+
+    fn draw_banner(&self, sw: f32) {
+        let place = &self.quest.place;
+        if place.1 > 0.0 && self.quest.age > 3.0 && !self.dead {
+            let a = (place.1 * 1.6).min(1.0) * ((2.6 - place.1) * 3.0).clamp(0.0, 1.0);
+            let t = theme(self.map.rooms[place.0].zone);
+            centered_text(t.name, sw / 2.0, 188.0, 26.0, alpha(mix(t.mote, WHITE, 0.25), a));
+        }
+        if self.banner_timer <= 0.0 {
+            return;
+        }
+        let a = (self.banner_timer * 2.0).min(1.0);
+        let size = if self.banner.len() > 26 { 34.0 } else { 46.0 };
+        let w = measure_text(&self.banner, None, size as u16, 1.0).width;
+        let y = 128.0;
+        // A dark ribbon that fades out to both sides.
+        let ink = Color::new(0.02, 0.0, 0.05, 0.62 * a);
+        let clear = alpha(ink, 0.0);
+        for side in [-1.0f32, 1.0] {
+            let (x0, x1) = (sw / 2.0, sw / 2.0 + side * (w / 2.0 + 150.0));
+            patch(SOLID, [vec2(x0, y - 34.0), vec2(x1, y - 34.0), vec2(x1, y + 24.0), vec2(x0, y + 24.0)], [ink, clear, clear, ink], 0.0, 0.0);
+            let x = sw / 2.0 + side * (w / 2.0 + 22.0);
+            patch(SOLID, [vec2(x, y - 6.0), vec2(x + side * 110.0, y - 5.0), vec2(x + side * 110.0, y - 5.0), vec2(x, y - 4.0)], [alpha(BRIGHT, a), alpha(BRONZE, 0.0), alpha(BRONZE, 0.0), alpha(BRIGHT, a)], 0.0, 0.0);
+            diamond(x, y - 5.0, 7.0, alpha(BRIGHT, a));
+        }
+        centered_text(&self.banner, sw / 2.0, y + size * 0.16, size, alpha(GOLD, a));
+    }
+
+    fn draw_death(&self, sw: f32, sh: f32, touching: bool) {
+        let a = (self.fallen * 1.4 - 0.4).clamp(0.0, 1.0);
+        draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.12, 0.0, 0.01, 0.55 * a));
+        glow(vec2(sw / 2.0, sh / 2.0 - 90.0), 420.0, 120.0, Color::new(0.9, 0.05, 0.08, 0.40 * a));
+        centered_text("YOU DIED", sw / 2.0, sh / 2.0 - 62.0, 84.0, alpha(Color::new(0.95, 0.12, 0.14, 1.0), a));
+        centered_text(&format!("Rift {}   Level {}   Kills {}   Gold {}", self.wave, self.player.level, self.kills, self.player.gold),
+            sw / 2.0, sh / 2.0 + 4.0, 28.0, alpha(WHITE, a));
+        if a < 0.5 {
+            return;
+        }
+        if touching {
+            for (which, text) in ["TRY AGAIN", "CLASS SELECT"].into_iter().enumerate() {
+                let b = touch::death_button(which, sw, sh);
+                panel(b.x, b.y, b.w, b.h, BRIGHT);
+                label(text, vec2(b.x + b.w / 2.0, b.y + b.h / 2.0), 26.0, WHITE);
+            }
+        } else {
+            centered_text("ENTER: try again   ESC: class select", sw / 2.0, sh / 2.0 + 64.0, 24.0, LIGHTGRAY);
+        }
+    }
+
+    /// The black screen while a floor is being laid.
+    pub fn draw_threshold(&self) {
+        let (sw, sh) = (screen_width(), screen_height());
+        let zone = theme(self.map.zone_at(self.player.pos));
+        art::flat(true);
+        glow(vec2(sw / 2.0, sh / 2.0), 460.0, 130.0, alpha(zone.mote, 0.30));
+        centered_text(&format!("RIFT {}", self.wave), sw / 2.0, sh / 2.0 - 8.0, 64.0, GOLD);
+        centered_text(zone.name, sw / 2.0, sh / 2.0 + 36.0, 28.0, mix(zone.mote, WHITE, 0.3));
+        art::flat(false);
+    }
+
+    /// The skill bar and key hints for keyboard and mouse.
+    fn keyboard_bar(&self, sw: f32, sh: f32) {
+        let def = class_def(self.player.class);
+        let kit = skills(self.player.class);
+        let c = self.player.color();
+        let y = sh - 62.0;
+        let x = |i: f32| sw / 2.0 + (i - 3.5) * 82.0;
+        knob(&Knob { at: vec2(x(0.0), y), r: 34.0, wait: 0.0, secs: 0.0, ready: true, lit: c, label: "LMB" }, |p| skill_icon(0, def.melee, p, c));
+        for (i, skill) in kit.iter().enumerate() {
+            let secs = self.player.skill_cds[i];
+            let at = vec2(x(i as f32 + 1.0), y);
+            knob(&Knob { at, r: 34.0, wait: secs / self.player.cooldown(skill.cooldown), secs, ready: secs <= 0.0, lit: c, label: ["Q", "E", "R", "F"][i] }, |p| kind_icon(skill.kind, p, c));
+            label(skill.name, at - vec2(0.0, 46.0), 14.0, LIGHTGRAY);
+        }
+        self.ultimate_knob((vec2(x(5.0), y), 38.0), "SPACE: ULT!");
+        let cd = self.player.potion_cd;
+        let at = vec2(x(6.0), y);
+        knob(&Knob { at, r: 34.0, wait: cd / 8.0, secs: cd, ready: cd <= 0.0 && self.player.potions > 0, lit: RED, label: "H" }, |p| skill_icon(5, def.melee, p, RED));
+        label(&format!("x{}", self.player.potions), at + vec2(26.0, -26.0), 18.0, GREEN);
+        let cd = self.player.roll_cd;
+        knob(&Knob { at: vec2(x(7.0), y), r: 34.0, wait: cd / 1.4, secs: cd, ready: cd <= 0.0, lit: SKYBLUE, label: "SHIFT" }, boot);
+        centered_text("WASD or right-click: move    Hold left mouse: attack    M map    Tab hero    P pause    N sound",
+            sw / 2.0, sh - 126.0, 16.0, Color::new(0.82, 0.80, 0.90, 0.75));
+    }
+
+    /// The arrow by the hero's feet that points the way.
+    pub fn draw_guide(&self, view: &View) {
+        let Some((way, c)) = self.guide else { return };
+        let mid = view.screen(self.player.pos) + vec2(0.0, 14.0);
+        let d = vec2(way.x, way.y * 0.82).normalize_or_zero();
+        let beat = (self.time * 2.6).fract();
+        for i in 0..3 {
+            let far = 78.0 + 17.0 * i as f32 + 8.0 * beat;
+            let p = mid + vec2(d.x, d.y * 0.82) * far;
+            let a = 0.85 * (1.0 - (beat - i as f32 * 0.25).abs()).clamp(0.25, 1.0);
+            let side = d.perp() * vec2(1.0, 0.82) * 13.0;
+            let back = d * -10.0;
+            for s in [side, -side] {
+                patch(SOLID, [p, p + back + s, p + back * 1.7 + s, p + back * 0.7], [alpha(c, a); 4], 0.6, 0.0);
+            }
+        }
     }
 }

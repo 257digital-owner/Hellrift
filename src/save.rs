@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::boons::Boon;
 use crate::evolve::Perk;
 use crate::gear::Item;
 use crate::look::Look;
@@ -25,12 +26,20 @@ pub struct Hero {
     pub attrs: [u32; 4],
     #[serde(default)]
     pub perks: Vec<Perk>,
+    #[serde(default)]
+    pub boons: Vec<Boon>,
 }
 
 /// At most one hero of each class.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Save {
     pub heroes: Vec<Hero>,
+    /// Graphics setting: 0 chooses by itself, then high, medium and low.
+    #[serde(default)]
+    pub graphics: u8,
+    /// The phone is not to shake.
+    #[serde(default)]
+    pub still: bool,
 }
 
 impl Save {
@@ -54,7 +63,7 @@ impl Save {
         self.write();
     }
 
-    fn write(&self) {
+    pub fn write(&self) {
         if let Ok(text) = serde_json::to_string(self) {
             store::write(&text);
         }
@@ -118,8 +127,9 @@ mod tests {
             look: Look { name: 3, outfit: 2, magic: 5, ..Default::default() },
             attrs: [4, 3, 2, 1],
             perks: vec![Perk::Bloodthirst, Perk::IronWill],
+            boons: vec![Boon::ArcSpark, Boon::ArcSpark, Boon::ThickHide],
         };
-        let save = Save { heroes: vec![hero] };
+        let save = Save { heroes: vec![hero], graphics: 2, still: true };
         let text = serde_json::to_string(&save).unwrap();
         assert_eq!(serde_json::from_str::<Save>(&text).unwrap(), save);
     }

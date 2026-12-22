@@ -3,16 +3,16 @@
 
 use macroquad::prelude::*;
 
-use crate::actors::{shadow, Cast, Foe, Pose};
-use crate::art::{alpha, glow, mix, ring, scale, Batch};
+use crate::actors::{Cast, Foe, Pose, Stage};
+use crate::art::{alpha, decal, draw_ellipse, draw_line, draw_triangle, glow, hash, mix, patch, ring, scale, stamp, unit, Piece};
+use crate::art::{BEAM, CHIP, EMBER, GLOW, RUNE, SHADE, SLASH, SOLID, SPARK, STAR};
 use crate::combat::turned;
-use crate::dungeon::{Lights, View};
+use crate::dungeon::{Lights, View, SQUASH};
 use crate::enemy::hurt_enemy;
 use crate::evolve::Perk;
-use crate::fx::{burst, Decal, Effect, FloatText, Shape};
-use crate::game::{clamp_world, Game, TAU};
+use crate::fx::{burst, streak, Decal, Effect, FloatText, Shape};
+use crate::game::{Game, TAU};
 use crate::player::{Class, SWING};
-use crate::scenery::keep_out;
 use crate::sound::Sfx;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -41,6 +41,17 @@ pub enum Kind {
     Ward { heal: f32, secs: f32 },
 }
 
+impl Kind {
+    /// Whether it matters where the skill is pointed.
+    pub fn aimed(self) -> bool {
+        match self {
+            Kind::Dash { .. } | Kind::Slam { .. } | Kind::Fan { .. } | Kind::Beam { .. } | Kind::Trap { .. } => true,
+            Kind::Storm { heal, .. } => heal == 0.0,
+            _ => false,
+        }
+    }
+}
+
 pub struct SkillDef {
     pub name: &'static str,
     pub cooldown: f32,
@@ -57,7 +68,7 @@ const fn skill(name: &'static str, cooldown: f32, mult: f32, kind: Kind) -> Skil
 pub fn skills(class: Class) -> &'static [SkillDef; 4] {
     use Kind::*;
     static BARBARIAN: [SkillDef; 4] = [
-        skill("Iron Gale", 8.0, 0.75, Whirl { radius: 140.0, secs: 2.5 }),
+        skill("Iron Gale", 8.0, 0.65, Whirl { radius: 140.0, secs: 2.5 }),
         skill("Boar Charge", 5.0, 1.8, Dash { reach: 290.0, width: 85.0 }),
         skill("Axe Wheel", 8.0, 1.2, Volley { shots: 8 }),
         skill("Quake Blow", 12.0, 3.8, Slam { radius: 170.0 }),
@@ -75,16 +86,16 @@ pub fn skills(class: Class) -> &'static [SkillDef; 4] {
         skill("Lotus Crash", 11.0, 3.8, Slam { radius: 160.0 }),
     ];
     static NECROMANCER: [SkillDef; 4] = [
-        skill("Raise Bones", 12.0, 0.60, Summon { count: 3, secs: 20.0 }),
+        skill("Raise Bones", 12.0, 0.46, Summon { count: 3, secs: 20.0 }),
         skill("Shade Slip", 5.0, 1.4, Dash { reach: 270.0, width: 75.0 }),
         skill("Shard Ring", 8.0, 1.1, Volley { shots: 10 }),
         skill("Rib Cage", 12.0, 0.85, Storm { radius: 150.0, secs: 3.0, heal: 0.0 }),
     ];
     static HUNTER: [SkillDef; 4] = [
-        skill("Jaw Traps", 9.0, 2.6, Trap { count: 3, radius: 115.0 }),
+        skill("Jaw Traps", 9.0, 1.9, Trap { count: 3, radius: 115.0 }),
         skill("Shadow Hop", 4.5, 1.4, Dash { reach: 300.0, width: 70.0 }),
-        skill("Bolt Fan", 7.0, 1.3, Fan { shots: 7, spread: 0.9 }),
-        skill("Night Barrage", 12.0, 0.85, Storm { radius: 160.0, secs: 3.0, heal: 0.0 }),
+        skill("Bolt Fan", 7.0, 1.0, Fan { shots: 7, spread: 0.9 }),
+        skill("Night Barrage", 12.0, 0.70, Storm { radius: 160.0, secs: 3.0, heal: 0.0 }),
     ];
     static CRUSADER: [SkillDef; 4] = [
         skill("Holy Ground", 10.0, 0.55, Storm { radius: 165.0, secs: 4.0, heal: 1.2 }),
@@ -181,10 +192,11 @@ impl Game {
         let crit = self.player.crit();
         let ppos = self.player.pos;
         let color = self.player.color();
+        self.player.swing_len = SWING;
         self.player.swing = SWING;
         let ahead = (target - ppos).normalize_or_zero();
         let ahead = if ahead == Vec2::ZERO { self.player.facing } else { ahead };
-        let spot = clamp_world(ppos + (target - ppos).clamp_length_max(520.0));
+        let spot = self.map.throw(ppos, ppos + (target - ppos).clamp_length_max(520.0));
         match def.kind {
             Kind::Nova { radius, slow } => {
                 let radius = radius * area;
@@ -203,7 +215,7 @@ impl Game {
             Kind::Dash { reach, width } => {
                 let width = width * area;
                 self.sfx.push(Sfx::Dash);
-                let end = keep_out(&self.monuments, clamp_world(ppos + ahead * reach), 18.0);
+                let end = self.map.trace(ppos, ppos + ahead * reach, 18.0);
                 self.player.pos = end;
                 self.player.move_target = None;
                 burst(&mut self.particles, ppos, color, 22, 200.0);
@@ -238,6 +250,7 @@ impl Game {
                 let radius = radius * area;
                 self.sfx.push(Sfx::Slam);
                 self.effects.push(Effect::new(Shape::Slam { radius }, spot, ORANGE));
+                self.effects.push(Effect::new(Shape::Blast { radius: radius * 0.8 }, spot, ORANGE));
                 self.add_decal(Decal { pos: spot, size: 58.0, color: Color::new(0.10, 0.05, 0.03, 0.75), age: 0.0 });
                 burst(&mut self.particles, spot, ORANGE, 50, 380.0);
                 for e in self.enemies.iter_mut() {
@@ -266,7 +279,7 @@ impl Game {
                 self.works.minions.clear();
                 for i in 0..count {
                     let a = TAU * i as f32 / count as f32 + 0.5;
-                    let pos = clamp_world(ppos + vec2(a.cos(), a.sin()) * 62.0);
+                    let pos = self.map.trace(ppos, ppos + vec2(a.cos(), a.sin()) * 62.0, 14.0);
                     burst(&mut self.particles, pos, color, 14, 170.0);
                     self.effects.push(Effect::new(Shape::Pillar, pos, color));
                     self.works.minions.push(Minion {
@@ -279,7 +292,7 @@ impl Game {
                 self.sfx.push(Sfx::Click);
                 for i in 0..count {
                     let a = (i as f32 - (count as f32 - 1.0) / 2.0) * 0.8;
-                    let pos = clamp_world(ppos + turned(ahead, a) * 95.0);
+                    let pos = self.map.trace(ppos, ppos + turned(ahead, a) * 95.0, 14.0);
                     self.works.traps.push(Trap { pos, radius, arming: 0.35, life: 14.0, mult: def.mult });
                 }
             }
@@ -323,6 +336,11 @@ impl Game {
             f.tick -= dt;
             if f.follows {
                 f.pos = ppos;
+                // The hero keeps chopping, arm after arm, for as long as the spin lasts.
+                let beat = f.left.max(0.0) * 3.5;
+                self.player.step = (beat as u32 % 3) as u8;
+                self.player.swing_len = SWING;
+                self.player.swing = SWING * (0.15 + 0.85 * beat.fract());
             }
             if f.tick <= 0.0 {
                 f.tick += TICK;
@@ -354,6 +372,7 @@ impl Game {
             b.tick -= dt;
             // The ray swings round to follow the hero's aim.
             b.dir = (b.dir + self.player.facing * dt * 9.0).normalize_or_zero();
+            self.player.swing_len = SWING;
             self.player.swing = SWING * 0.45;
             if b.tick <= 0.0 {
                 b.tick += TICK;
@@ -378,6 +397,7 @@ impl Game {
                 t.life = 0.0;
                 self.sfx.push(Sfx::Crunch);
                 self.effects.push(Effect::new(Shape::Slam { radius: t.radius }, t.pos, color));
+                self.effects.push(Effect::new(Shape::Blast { radius: t.radius * 0.8 }, t.pos, color));
                 self.feel.quake(5.0);
                 for e in self.enemies.iter_mut() {
                     if e.pos.distance(t.pos) < t.radius + e.radius {
@@ -411,13 +431,16 @@ impl Game {
             let to = goal - m.pos;
             m.moving = to.length() > gap;
             if m.moving {
-                m.pos = clamp_world(m.pos + (to.normalize_or_zero() + crowd * 0.6) * speed * dt);
+                // Round corners they follow the way to the hero, which leads to the fight as well.
+                let step = if self.map.walkable(m.pos, goal, 12.0) { goal } else { self.map.follow(&self.flow, m.pos, 14.0).unwrap_or(goal) };
+                let way = (step - m.pos).normalize_or_zero();
+                m.pos += (way + crowd * 0.6) * speed * dt;
                 m.walk += dt * speed / 17.0;
-            }
-            m.pos = keep_out(&self.monuments, m.pos, 14.0);
-            if to != Vec2::ZERO {
+                m.look = way;
+            } else if to != Vec2::ZERO {
                 m.look = to.normalize_or_zero();
             }
+            m.pos = self.map.slide(m.pos, 14.0);
             if let (false, true, Some(e)) = (m.moving, m.attack_cd <= 0.0, prey) {
                 m.attack_cd = 0.8;
                 hurt_enemy(e, damage * m.mult, crit, m.pos, 60.0, &mut self.texts, &mut self.particles);
@@ -434,7 +457,7 @@ impl Game {
 }
 
 impl Minion {
-    pub fn draw(&self, cast: &Cast, view: &View, lights: &Lights, time: f32) {
+    pub fn draw(&self, stage: &mut Stage, cast: &Cast, view: &View, lights: &Lights, time: f32) {
         let feet = view.screen(self.pos) + vec2(0.0, 12.0);
         let since = 0.8 - self.attack_cd;
         let pose = Pose {
@@ -447,11 +470,32 @@ impl Minion {
             fallen: 0.0,
         };
         let fade = self.life.min(1.0);
-        shadow(feet, 17.0, 7.0);
-        glow(feet, 40.0, 24.0, Color::new(0.25, 1.0, 0.45, 0.35 * fade));
-        cast.monster_shadow(Foe::Skeleton, feet, 23.0, pose, fade);
-        let l = lights.at(self.pos);
-        cast.monster(Foe::Skeleton, feet, 23.0, [l[0] * 0.35, l[1] + 0.5, l[2] * 0.6], 0.0, pose, fade);
+        stage.hand = lights.lit(WHITE, self.pos);
+        stage.monster(cast, Foe::Skeleton, feet, 23.0, Color::new(0.42, 1.0, 0.62, fade), 0.0, pose);
+    }
+
+    /// The green fire they stand in, under the figures.
+    pub fn draw_floor(&self, view: &View) {
+        let feet = view.screen(self.pos) + vec2(0.0, 12.0);
+        let fade = self.life.min(1.0);
+        stamp(SHADE, feet, vec2(24.0, 11.0), 0.0, Color::new(1.0, 1.0, 1.0, 0.5 * fade), 0.0, 0.0);
+        decal(RUNE, feet, vec2(34.0, 34.0), view.time, Color::new(0.25, 1.0, 0.45, 0.6 * fade), 1.0, 0.3);
+    }
+}
+
+/// A band of light along an ellipse, from angle to angle, brightest at its leading end.
+#[allow(clippy::too_many_arguments)]
+fn sweep(mid: Vec2, r: Vec2, from: f32, to: f32, inner: f32, c: Color, k: f32) {
+    const STEPS: usize = 9;
+    let at = |a: f32, k: f32| mid + vec2(a.cos(), a.sin()) * r * k;
+    let long = BEAM.2 / STEPS as f32;
+    for i in 0..STEPS {
+        let f = |n: usize| n as f32 / STEPS as f32;
+        let (a0, a1) = (from + (to - from) * f(i), from + (to - from) * f(i + 1));
+        let (e0, e1) = (k * f(i), k * f(i + 1));
+        patch(Piece(BEAM.0 + i as f32 * long, BEAM.1, long, BEAM.3), [at(a0, 1.08), at(a1, 1.08), at(a1, inner), at(a0, inner)],
+            [alpha(c, e0), alpha(c, e1), alpha(c, e1), alpha(c, e0)], 1.0, 1.0);
+        patch(SOLID, [at(a0, 0.96), at(a1, 0.96), at(a1, 0.35), at(a0, 0.35)], [alpha(c, e0 * 0.14), alpha(c, e1 * 0.14), alpha(c, 0.0), alpha(c, 0.0)], 1.0, 0.0);
     }
 }
 
@@ -459,11 +503,14 @@ impl Works {
     /// Traps and storms, which lie on the floor under the figures.
     pub fn draw_floor(&self, view: &View, color: Color) {
         let t = view.time;
+        for m in &self.minions {
+            m.draw_floor(view);
+        }
         for trap in &self.traps {
             let s = view.screen(trap.pos);
             let set = 1.0 - trap.arming / 0.35;
-            let steel = Color::new(0.50, 0.50, 0.56, 1.0);
-            draw_ellipse(s.x, s.y + 2.0, 24.0, 16.0, 0.0, Color::new(0.0, 0.0, 0.0, 0.5));
+            let steel = Color::new(0.62, 0.62, 0.70, 1.0);
+            stamp(SHADE, s + vec2(0.0, 3.0), vec2(34.0, 22.0), 0.0, alpha(WHITE, 0.7), 0.0, 0.0);
             draw_ellipse(s.x, s.y, 21.0, 14.0, 0.0, scale(steel, 0.5));
             draw_ellipse(s.x, s.y, 16.0, 10.0, 0.0, Color::new(0.08, 0.06, 0.09, 1.0));
             for i in 0..10 {
@@ -472,99 +519,83 @@ impl Works {
                 let tip = out + vec2(-a.cos() * 7.0, -a.sin() * 4.0 - 9.0 * set);
                 draw_triangle(out + vec2(-2.8, 0.0), out + vec2(2.8, 0.0), tip, steel);
             }
-            glow(s, 14.0, 10.0, alpha(color, set * (0.55 + 0.3 * (t * 6.0).sin())));
+            decal(RUNE, s, vec2(1.0, 1.0) * trap.radius * 0.55, t * 0.8, alpha(color, 0.35 * set), 1.0, 0.0);
+            glow(s, 22.0, 16.0, alpha(color, set * (0.55 + 0.3 * (t * 6.0).sin())));
         }
         for f in &self.fields {
             let s = view.screen(f.pos);
-            let r = vec2(f.radius, f.radius * 0.82);
+            let r = vec2(f.radius, f.radius * SQUASH);
             let fade = (f.left * 3.0).min(1.0);
-            let mut b = Batch::new(None);
-            ring(&mut b, s, r * 0.15, r, alpha(color, 0.05 * fade), alpha(color, 0.30 * fade));
-            ring(&mut b, s, r * 0.97, r * 1.02, alpha(mix(color, WHITE, 0.5), 0.8 * fade), alpha(color, 0.1 * fade));
-            b.flush();
-            for i in 0..8 {
-                let a = i as f32 / 8.0 * TAU + t * 0.7;
-                let (p, q) = (vec2(a.cos(), a.sin()), vec2((a + 0.75).cos(), (a + 0.75).sin()));
-                let (p, q) = (s + p * r * 0.88, s + q * r * 0.88);
-                draw_line(p.x, p.y, q.x, q.y, 2.0, alpha(color, 0.5 * fade));
-            }
+            // A spin that goes round with the hero is kept faint, so that the hero is seen in it.
+            let soft = if f.follows { 0.4 } else { 1.0 };
+            decal(GLOW, s, vec2(1.0, 1.0) * f.radius * 1.35, 0.0, alpha(color, 0.45 * soft * fade), 1.0, 0.0);
+            decal(RUNE, s, vec2(1.0, 1.0) * f.radius, t * 0.7, alpha(color, 0.85 * soft * fade), 1.0, 0.5 * soft);
+            ring(s, r * 0.97, r * 1.02, alpha(mix(color, WHITE, 0.5), 0.8 * fade), alpha(color, 0.1 * fade));
         }
     }
 
     /// Blades, falling shards and the beam, over the figures.
     pub fn draw_air(&self, view: &View, color: Color, hero: Vec2) {
         let t = view.time;
-        let white = mix(color, WHITE, 0.6);
         for f in &self.fields {
             let s = view.screen(f.pos);
-            let r = vec2(f.radius, f.radius * 0.82);
+            let r = vec2(f.radius, f.radius * SQUASH);
             let fade = (f.left * 3.0).min(1.0);
             if f.follows {
                 // Three trailing arcs of steel going round.
-                let mut b = Batch::new(None);
                 for arm in 0..3 {
-                    for i in 0..9 {
-                        let at = |i: i32, k: f32| {
-                            let a = t * 13.0 + arm as f32 * TAU / 3.0 - i as f32 * 0.13;
-                            s + vec2(a.cos(), a.sin()) * r * k + vec2(0.0, -20.0)
-                        };
-                        let (c0, c1) = ((1.0 - i as f32 / 9.0) * 0.75 * fade, (1.0 - (i + 1) as f32 / 9.0) * 0.75 * fade);
-                        b.quad(
-                            [at(i, 0.55), at(i + 1, 0.55), at(i + 1, 1.0), at(i, 1.0)],
-                            [alpha(color, 0.0), alpha(color, 0.0), alpha(white, c1), alpha(white, c0)],
-                            (0.0, 0.0, 0.1, 0.1),
-                        );
-                    }
+                    let lead = t * 13.0 + arm as f32 * TAU / 3.0;
+                    sweep(s - vec2(0.0, 22.0), r, lead - 1.3, lead, 0.78, color, fade * 0.6);
                 }
-                b.flush();
-            } else {
-                // Shards raining down, or motes rising from healing ground.
-                for i in 0..16u32 {
-                    let h = crate::art::hash(i as i32, f.pos.x as i32);
-                    let u = |n| crate::art::unit(h, n);
-                    let phase = (t * (1.6 + u(1)) + u(2)).fract();
-                    let a = u(3) * TAU;
-                    let spot = s + vec2(a.cos(), a.sin()) * r * u(4).sqrt();
-                    if f.heal > 0.0 {
-                        draw_circle(spot.x, spot.y - phase * 60.0, 2.8 * (1.0 - phase) + 0.6, alpha(white, (1.0 - phase) * fade));
-                    } else {
-                        let p = spot + vec2(60.0, -260.0) * (1.0 - phase);
-                        draw_triangle(p + vec2(-3.5, -20.0), p + vec2(6.5, -22.0), p, alpha(white, 0.9 * fade));
-                        if phase > 0.9 {
-                            glow(spot, 20.0, 13.0, alpha(color, 0.7 * fade));
-                        }
+                continue;
+            }
+            // Shards raining down, or motes rising from healing ground.
+            for i in 0..18u32 {
+                let h = hash(i as i32, f.pos.x as i32);
+                let u = |n| unit(h, n);
+                let phase = (t * (1.6 + u(1)) + u(2)).fract();
+                let a = u(3) * TAU;
+                let spot = s + vec2(a.cos(), a.sin()) * r * u(4).sqrt();
+                if f.heal > 0.0 {
+                    stamp(EMBER, spot - vec2(0.0, phase * 74.0), vec2(9.0, 9.0) * (1.1 - phase), 0.0, alpha(color, (1.0 - phase) * fade), 1.0, 1.0);
+                } else {
+                    let p = spot + vec2(74.0, -300.0) * (1.0 - phase);
+                    streak(p + vec2(20.0, -80.0), p, 9.0, color, 0.9 * fade);
+                    stamp(STAR, p, vec2(9.0, 9.0), 0.0, alpha(color, fade), 1.0, 1.0);
+                    if phase > 0.88 {
+                        glow(spot, 34.0, 22.0, alpha(color, 0.9 * fade));
                     }
                 }
             }
         }
         if let Some(b) = &self.beam {
-            let from = view.screen(hero) + vec2(0.0, -42.0) + vec2(b.dir.x, b.dir.y * 0.82) * 34.0;
-            let to = view.screen(hero + b.dir * b.length) + vec2(0.0, -24.0);
+            let from = view.screen(hero) + vec2(0.0, -44.0) + vec2(b.dir.x, b.dir.y * SQUASH) * 34.0;
+            let to = view.screen(hero + b.dir * b.length) + vec2(0.0, -26.0);
             let side = (to - from).normalize_or_zero().perp();
-            let beat = 1.0 + 0.18 * (t * 40.0).sin();
-            let mut m = Batch::new(None);
-            for (w, c0, c1) in [(24.0, color, color), (10.0, white, color), (4.0, WHITE, white)] {
-                let (a, z) = (side * w * 0.5 * beat, side * w * beat);
-                let (c0, c1) = (alpha(c0, 0.65), alpha(c1, 0.30));
-                m.quad([from + a, to + z, to - z, from - a], [c0, c1, c1, c0], (0.0, 0.0, 0.1, 0.1));
+            let beat = 1.0 + 0.16 * (t * 40.0).sin();
+            for (w, k) in [(64.0, 0.55), (30.0, 1.0)] {
+                let (a, z) = (side * w * 0.6 * beat, side * w * beat);
+                patch(BEAM, [from + a, to + z, to - z, from - a], [alpha(color, k), alpha(color, k * 0.7), alpha(color, k * 0.7), alpha(color, k)], 1.0, 1.0);
             }
-            m.flush();
-            glow(from, 34.0 * beat, 34.0 * beat, alpha(white, 0.8));
-            for i in 0..10 {
-                let k = (t * 2.4 + i as f32 / 10.0).fract();
-                let p = from.lerp(to, k) + side * (t * 22.0 + i as f32 * 2.1).sin() * 13.0;
-                draw_circle(p.x, p.y, 2.6, alpha(WHITE, 1.0 - k));
+            stamp(STAR, from, vec2(58.0, 58.0) * beat, t * 5.0, alpha(color, 0.9), 1.0, 1.0);
+            glow(from, 60.0 * beat, 60.0 * beat, alpha(color, 0.8));
+            glow(to, 80.0 * beat, 64.0 * beat, alpha(color, 0.8));
+            for i in 0..12 {
+                let k = (t * 2.4 + i as f32 / 12.0).fract();
+                let p = from.lerp(to, k) + side * (t * 22.0 + i as f32 * 2.1).sin() * 17.0;
+                stamp(EMBER, p, vec2(8.0, 8.0), 0.0, alpha(color, 1.0 - k), 1.0, 1.0);
             }
         }
     }
 
     pub fn lights(&self, lights: &mut Lights, color: Color, hero: Vec2) {
+        let bright = |k: f32| Color::new(color.r * k, color.g * k, color.b * k, 1.0);
         for f in &self.fields {
-            lights.add(f.pos, scale(color, 0.55), f.radius * 1.7);
+            lights.add(f.pos, bright(if f.follows { 0.45 } else { 1.5 }), f.radius * 1.9);
         }
         if let Some(b) = &self.beam {
             for k in 1..4 {
-                lights.add(hero + b.dir * (b.length * k as f32 / 4.0), scale(color, 0.6), 190.0);
+                lights.add(hero + b.dir * (b.length * k as f32 / 4.0), bright(1.3), 230.0);
             }
         }
     }
@@ -574,27 +605,27 @@ impl Projectile {
     /// Each hero's shots look like their own weapon or magic.
     pub fn draw(&self, class: Class, view: &View) {
         let ground = view.screen(self.pos);
-        let s = ground + vec2(0.0, -24.0);
-        let d = vec2(self.vel.x, self.vel.y * 0.82).normalize_or_zero();
+        let s = ground + vec2(0.0, -28.0);
+        let d = vec2(self.vel.x, self.vel.y * SQUASH).normalize_or_zero();
         let n = d.perp();
         let c = self.color;
         let t = view.time;
         let spin = t * 17.0;
-        draw_ellipse(ground.x, ground.y + 6.0, 9.0, 4.0, 0.0, Color::new(0.0, 0.0, 0.0, 0.35));
-        draw_triangle(s + n * 7.0, s - n * 7.0, s - d * 46.0, alpha(c, 0.45));
-        draw_triangle(s + n * 3.0, s - n * 3.0, s - d * 30.0, alpha(mix(c, WHITE, 0.6), 0.75));
+        let face = d.y.atan2(d.x);
+        stamp(SHADE, ground + vec2(0.0, 6.0), vec2(15.0, 7.0), 0.0, alpha(WHITE, 0.45), 0.0, 0.0);
+        streak(s - d * 86.0, s, 13.0, c, 0.9);
         match class {
             Class::Wizard => {
-                glow(s, 30.0, 30.0, alpha(c, 0.85));
-                draw_circle(s.x, s.y, 7.5, mix(c, WHITE, 0.35));
-                draw_circle(s.x, s.y, 4.0, WHITE);
+                glow(s, 44.0, 44.0, alpha(c, 0.9));
+                stamp(STAR, s, vec2(34.0, 34.0), spin * 0.3, alpha(c, 1.0), 1.0, 1.0);
                 for k in 0..3 {
                     let a = spin * 0.6 + k as f32 * TAU / 3.0;
-                    draw_circle(s.x + a.cos() * 12.0, s.y + a.sin() * 12.0, 2.2, mix(c, WHITE, 0.7));
+                    stamp(EMBER, s + vec2(a.cos(), a.sin()) * 14.0, vec2(6.0, 6.0), 0.0, alpha(c, 1.0), 1.0, 1.0);
                 }
             }
             Class::Necromancer => {
-                glow(s, 28.0, 28.0, Color::new(0.25, 1.0, 0.45, 0.65));
+                glow(s, 42.0, 42.0, Color::new(0.25, 1.0, 0.45, 0.75));
+                stamp(CHIP, s - d * 16.0, vec2(15.0, 15.0), spin, Color::new(0.90, 0.95, 0.78, 1.0), 0.0, 0.0);
                 let bone = Color::new(0.93, 0.92, 0.78, 1.0);
                 draw_triangle(s + d * 24.0, s + n * 6.0, s - n * 6.0, bone);
                 draw_triangle(s - d * 14.0, s + n * 6.0, s - n * 6.0, scale(bone, 0.72));
@@ -604,7 +635,8 @@ impl Projectile {
                 }
             }
             Class::DemonHunter => {
-                glow(s + d * 14.0, 20.0, 20.0, alpha(c, 0.75));
+                glow(s + d * 14.0, 32.0, 32.0, alpha(c, 0.8));
+                stamp(SPARK, s, vec2(46.0, 12.0), face, alpha(c, 1.0), 1.0, 1.0);
                 let (a, z) = (s - d * 17.0, s + d * 14.0);
                 draw_line(a.x, a.y, z.x, z.y, 3.5, Color::new(0.88, 0.76, 0.96, 1.0));
                 draw_triangle(z + d * 11.0, z + n * 6.0, z - n * 6.0, WHITE);
@@ -612,7 +644,7 @@ impl Projectile {
                 draw_triangle(a + d * 8.0, a - n * 7.0, a, c);
             }
             Class::Barbarian | Class::Crusader => {
-                glow(s, 24.0, 24.0, alpha(c, 0.55));
+                glow(s, 40.0, 40.0, alpha(c, 0.7));
                 let q = vec2(spin.cos(), spin.sin());
                 let m = q.perp();
                 let (a, z) = (s - q * 14.0, s + q * 12.0);
@@ -628,17 +660,9 @@ impl Projectile {
                 }
             }
             Class::Monk => {
-                glow(s, 30.0, 30.0, alpha(c, 0.75));
-                let face = d.y.atan2(d.x);
-                for k in 0..10 {
-                    let a0 = face - 1.3 + k as f32 * 0.26;
-                    let a1 = a0 + 0.26;
-                    let w = 7.0 * (1.0 - ((k as f32 - 4.5) / 5.0).powi(2));
-                    let p = s - d * 8.0;
-                    let (u, v) = (vec2(a0.cos(), a0.sin()), vec2(a1.cos(), a1.sin()));
-                    draw_triangle(p + u * (17.0 - w), p + u * 17.0, p + v * 17.0, mix(c, WHITE, 0.55));
-                    draw_triangle(p + u * (17.0 - w), p + v * 17.0, p + v * (17.0 - w), mix(c, WHITE, 0.25));
-                }
+                glow(s, 42.0, 42.0, alpha(c, 0.8));
+                stamp(SLASH, s - d * 10.0, vec2(38.0, 26.0), face + std::f32::consts::FRAC_PI_2, alpha(c, 1.0), 1.0, 1.0);
+                stamp(SLASH, s - d * 22.0, vec2(30.0, 20.0), face + std::f32::consts::FRAC_PI_2, alpha(c, 0.6), 1.0, 0.6);
             }
         }
     }

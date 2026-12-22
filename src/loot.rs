@@ -3,7 +3,8 @@
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::art::{alpha, glow, mix, scale, Batch};
+use crate::art::{alpha, decal, draw_circle, draw_ellipse, draw_line, draw_rectangle, draw_triangle, glow, mix, patch, ring, scale, stamp};
+use crate::art::{EMBER, GLOW, RAYS, RING, SHADE, SHAFT, STAR};
 use crate::dungeon::View;
 use crate::game::Game;
 use crate::gear::{Item, Slot};
@@ -45,6 +46,17 @@ pub struct Loot {
 
 pub struct Orb { pub pos: Vec2 }
 
+/// Gold on its way from a monster to the purse.
+pub struct Coin {
+    pub pos: Vec2,
+    pub vel: Vec2,
+    /// Height above the floor and how fast it is rising.
+    pub high: f32,
+    pub rise: f32,
+    pub worth: u32,
+    pub age: f32,
+}
+
 impl Game {
     pub fn drop_loot(&mut self, pos: Vec2, elite: bool, boss: bool) {
         let roll = self.rng.unit();
@@ -61,9 +73,13 @@ impl Game {
         } else {
             Rarity::Common
         };
+        self.drop_item(pos, rarity);
+    }
+
+    pub fn drop_item(&mut self, pos: Vec2, rarity: Rarity) {
         let base = 4.0 + self.wave as f32 * 1.7 + self.player.level as f32;
         let item = Item::roll(&mut self.rng, rarity, base);
-        self.loot.push(Loot { pos, item });
+        self.loot.push(Loot { pos: self.map.slide(pos, 14.0), item });
     }
 }
 
@@ -80,24 +96,19 @@ impl Loot {
             Rarity::Legendary => (160.0, 0.75),
         };
         let pulse = 0.85 + 0.15 * (t * 3.0).sin();
-        glow(s, 30.0, 18.0, alpha(c, strength * pulse));
-        let mut b = Batch::new(None);
-        for (w, a) in [(11.0, strength * 0.55), (3.5, strength)] {
-            b.quad(
-                [s + vec2(-w * 0.4, -height), s + vec2(w * 0.4, -height), s + vec2(w, 0.0), s + vec2(-w, 0.0)],
-                [alpha(c, 0.0), alpha(c, 0.0), alpha(c, a * pulse), alpha(c, a * pulse)],
-                (0.0, 0.0, 0.1, 0.1),
-            );
-        }
-        b.flush();
+        decal(GLOW, s, vec2(46.0, 46.0) * (0.7 + strength), 0.0, alpha(c, strength * pulse), 1.0, 0.0);
+        decal(RING, s, vec2(24.0, 24.0), 0.0, alpha(c, strength * pulse), 1.0, 0.3);
+        let w = 15.0 + 9.0 * strength;
+        patch(SHAFT, [s + vec2(w, 4.0), s + vec2(-w, 4.0), s + vec2(-w * 1.4, -height * 1.7), s + vec2(w * 1.4, -height * 1.7)], [alpha(c, (strength * 1.3 * pulse).min(1.0)); 4], 1.0, 0.5);
         if self.item.rarity == Rarity::Legendary {
-            for n in 0..7 {
-                let phase = (t * 0.6 + n as f32 / 7.0).fract();
-                let x = (t * 2.0 + n as f32 * 2.4).sin() * 13.0;
-                draw_circle(s.x + x, s.y - phase * 120.0, 2.4 * (1.0 - phase) + 0.5, alpha(mix(c, WHITE, 0.5), 1.0 - phase));
+            decal(RAYS, s, vec2(70.0, 70.0), t * 0.5, alpha(c, 0.55), 1.0, 0.4);
+            for n in 0..8 {
+                let phase = (t * 0.6 + n as f32 / 8.0).fract();
+                let x = (t * 2.0 + n as f32 * 2.4).sin() * 16.0;
+                stamp(EMBER, vec2(s.x + x, s.y - phase * 150.0), vec2(8.0, 8.0) * (1.0 - phase), 0.0, alpha(c, 1.0 - phase), 1.0, 1.0);
             }
         }
-        item_icon(self.item.slot, s + vec2(0.0, -6.0 - (t * 2.5).sin() * 2.0), c);
+        item_icon(self.item.slot, s + vec2(0.0, -8.0 - (t * 2.5).sin() * 2.0), c);
     }
 
     /// The name plate, drawn above everything else.
@@ -105,6 +116,8 @@ impl Loot {
         let s = view.screen(self.pos);
         let c = self.item.rarity.color();
         let w = measure_text(&self.item.name, None, 16, 1.0).width;
+        crate::art::plain();
+        use macroquad::prelude::draw_rectangle;
         draw_rectangle(s.x - w / 2.0 - 5.0, s.y - 53.0, w + 10.0, 18.0, Color::new(0.03, 0.02, 0.06, 0.78));
         draw_rectangle(s.x - w / 2.0 - 5.0, s.y - 36.0, w + 10.0, 1.5, alpha(c, 0.8));
         draw_text(&self.item.name, s.x - w / 2.0, s.y - 40.0, 16.0, c);
@@ -115,12 +128,31 @@ impl Orb {
     /// A bobbing red vial of light that restores health.
     pub fn draw(&self, view: &View) {
         let bob = (view.time * 3.0 + self.pos.x * 0.05).sin() * 3.0;
-        let s = view.screen(self.pos) + vec2(0.0, -8.0 + bob);
-        draw_ellipse(s.x, view.screen(self.pos).y + 8.0, 11.0, 4.5, 0.0, Color::new(0.0, 0.0, 0.0, 0.4));
-        glow(s, 30.0, 30.0, Color::new(1.0, 0.12, 0.18, 0.62));
-        draw_circle(s.x, s.y, 10.0, Color::new(0.55, 0.02, 0.08, 1.0));
+        let floor = view.screen(self.pos);
+        let s = floor + vec2(0.0, -12.0 + bob);
+        let c = Color::new(1.0, 0.14, 0.20, 1.0);
+        stamp(SHADE, floor + vec2(0.0, 8.0), vec2(18.0, 8.0), 0.0, alpha(WHITE, 0.5), 0.0, 0.0);
+        decal(GLOW, floor, vec2(44.0, 44.0), 0.0, alpha(c, 0.45), 1.0, 0.0);
+        glow(s, 34.0, 34.0, alpha(c, 0.8));
+        draw_circle(s.x, s.y, 10.0, Color::new(0.50, 0.02, 0.08, 1.0));
         draw_circle(s.x, s.y, 8.0, Color::new(0.98, 0.14, 0.20, 1.0));
         draw_circle(s.x - 2.8, s.y - 3.0, 2.8, Color::new(1.0, 0.85, 0.85, 1.0));
+    }
+}
+
+impl Coin {
+    pub fn draw(&self, view: &View) {
+        let floor = view.screen(self.pos);
+        let s = floor - vec2(0.0, self.high + 5.0);
+        // A turning disc: its width swings as it spins.
+        let spin = (view.time * 9.0 + self.pos.x).cos().abs() * 0.75 + 0.25;
+        stamp(SHADE, floor + vec2(0.0, 2.0), vec2(8.0, 4.0), 0.0, alpha(WHITE, 0.45), 0.0, 0.0);
+        draw_ellipse(s.x, s.y, 5.6 * spin, 5.6, 0.0, Color::new(0.52, 0.30, 0.04, 1.0));
+        draw_ellipse(s.x, s.y, 4.4 * spin, 4.4, 0.0, Color::new(1.0, 0.82, 0.24, 1.0));
+        let k = (view.time * 1.7 + self.pos.y * 0.13).fract();
+        if k < 0.18 {
+            stamp(STAR, s, vec2(13.0, 13.0) * (k / 0.18 * std::f32::consts::PI).sin(), 0.0, Color::new(1.0, 0.95, 0.7, 1.0), 1.0, 1.0);
+        }
     }
 }
 
@@ -154,12 +186,13 @@ pub fn item_icon(slot: Slot, p: Vec2, c: Color) {
             draw_rectangle(p.x + x, p.y + 3.0, 9.0, 5.0, scale(c, 0.75));
         }
     } else if slot == Slot::Ring {
-        draw_circle_lines(p.x, p.y + 1.0, 7.0, 3.5, c);
-        draw_poly(p.x, p.y - 7.0, 4, 5.0, 0.0, mix(c, WHITE, 0.6));
+        ring(p + vec2(0.0, 1.0), vec2(7.0, 7.0), vec2(10.5, 10.5), c, c);
+        let gem = mix(c, WHITE, 0.6);
+        quad(at(0.0, -13.0), at(5.0, -7.5), at(0.0, -2.0), at(-5.0, -7.5), gem);
     } else {
         draw_line(p.x - 8.0, p.y - 10.0, p.x, p.y, 2.0, scale(c, 0.8));
         draw_line(p.x + 8.0, p.y - 10.0, p.x, p.y, 2.0, scale(c, 0.8));
-        draw_poly(p.x, p.y + 3.0, 6, 7.0, 0.0, ink);
-        draw_poly(p.x, p.y + 3.0, 6, 5.0, 0.0, mix(c, WHITE, 0.35));
+        draw_circle(p.x, p.y + 3.0, 7.0, ink);
+        draw_circle(p.x, p.y + 3.0, 5.0, mix(c, WHITE, 0.35));
     }
 }

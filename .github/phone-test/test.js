@@ -1,0 +1,56 @@
+const { chromium } = require('playwright-core');
+const problems = [];
+async function shot(page, name) {
+  const data = (await page.screenshot({ type: 'jpeg', quality: 62, scale: 'css' })).toString('base64');
+  for (let i = 0; i < data.length; i += 3000) console.log(`SHOT ${name} ${data.slice(i, i + 3000)}`);
+}
+const item = (slot, rarity, power, name, bonuses) => ({ slot, rarity, power, name, bonuses });
+const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, kills: 240, gear: [item('Weapon', 'Rare', 48, 'Barrow Weapon of Ruin', [['Damage', 8]]), null, null, null, null, null], bag: [] };
+(async () => {
+  const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const phone = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
+  await phone.addInitScript(h => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [h] })); }, hero);
+  const page = await phone.newPage();
+  page.on('pageerror', e => problems.push(`pageerror: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`console: ${m.text().slice(0, 200)}`); });
+  const saved = async tag => { const s = JSON.parse(await page.evaluate(() => localStorage.getItem('hellrift-save')));
+    console.log(`MEASURE save ${tag} ` + s.heroes.map(h => `${h.class} lv${h.level} rift${h.rift} attrs=${h.attrs} perks=${h.perks} look=${JSON.stringify(h.look)}`).join(' | ')); };
+  const fit = Math.min(1, 915 / 1150, 412 / 600), sw = 915 / fit, sh = 412 / fit;
+  const tap = async (x, y, ms = 1200) => { await page.touchscreen.tap(x * fit, y * fit); await page.waitForTimeout(ms); };
+  const fx = sw / 2 - 480, fy = Math.max(62, sh / 2 - 262);
+  await page.goto('http://127.0.0.1:8000/'); await page.waitForTimeout(15000);
+  await shot(page, 'menu');
+  const card = i => tap(sw / 2 - 555 + 185 * i + 92, sh / 2, 3500);
+  await card(5);                                   // the old-format Crusader, level 10
+  await shot(page, 'powers');
+  await tap(sw / 2 - 435 + 140, sh / 2 + 40, 2500); // first power
+  await page.waitForTimeout(3500);
+  await shot(page, 'powers2');
+  await tap(sw / 2 + 0, sh / 2 + 40, 3000);         // second evolution: the winged form
+  await shot(page, 'winged');
+  await saved('evolved');
+  await tap(sw - 276, 84);
+  await tap(fx + 478 + 138 + 65, fy + 30);         // growth tab
+  await tap(fx + 330 + 27, fy + 112 + 24); await tap(fx + 330 + 27, fy + 112 + 24);
+  await shot(page, 'growth');
+  await tap(fx + 478 + 276 + 65, fy + 30);         // look tab
+  await tap(fx + 548 + 28, fy + 74 + 57 + 24, 2500); // outfit
+  await shot(page, 'look');
+  await tap(fx + 960 - 35, fy + 30);
+  await tap(sw - 298, sh - 300, 250); await shot(page, 'dodge');
+  await page.waitForTimeout(9000); await shot(page, 'fight');
+  await tap(sw - 214, 84); await tap(sw / 2, sh / 2 + 15, 900); await shot(page, 'pause'); await saved('save-button');
+  await tap(sw / 2, sh / 2 + 81, 2500);            // save and quit
+  await card(0); await shot(page, 'mirror');       // brand new Barbarian
+  await tap(fx + 548 + 28, fy + 74 + 57 + 24, 1500); await tap(fx + 548 + 28, fy + 74 + 24, 1500); await tap(fx + 674 + 110, fy + 524 - 46, 2500);
+  await shot(page, 'begun');
+  await page.reload(); await page.waitForTimeout(15000); await saved('reloaded'); await shot(page, 'menu-after');
+  await card(0); await page.waitForTimeout(6000);
+  const cdp = await phone.newCDPSession(page);
+  const at = [{ x: (sw - 92) * fit, y: (sh - 92) * fit }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at });
+  for (let i = 0; i < 4; i++) { await page.waitForTimeout(2500); await shot(page, 'swing' + i); }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
+  await browser.close();
+})().catch(e => { console.error(e); process.exit(1); });

@@ -6,11 +6,14 @@ use macroquad::prelude::*;
 use crate::actors::Foe;
 use crate::enemy::hurt_enemy;
 use crate::evolve::Perk;
-use crate::fx::{burst, Corpse, Decal, Effect, FloatText, Gib, Shape};
-use crate::game::{clamp_world, Game, TAU};
+use crate::fx::{burst, Corpse, Decal, Effect, Gib, Shape};
+use crate::boons::Blessing;
+use crate::enemy::Affix;
+use crate::foes::Danger;
+use crate::game::{Game, TAU};
 use crate::loot::Orb;
 use crate::props::PropKind;
-use crate::player::{class_def, SWING};
+use crate::player::{class_def, SWING, SWING_HEAVY};
 use crate::skills::Projectile;
 use crate::sound::Sfx;
 
@@ -29,6 +32,8 @@ pub struct Feel {
     pub hurt: f32,
     pub streak: u32,
     pub streak_left: f32,
+    /// Real seconds of slow motion left after a perfect dodge.
+    pub crawl: f32,
 }
 
 impl Feel {
@@ -42,9 +47,12 @@ impl Feel {
         if self.streak_left == 0.0 {
             self.streak = 0;
         }
+        self.crawl = (self.crawl - dt).max(0.0);
         if self.hitstop > 0.0 {
             self.hitstop -= dt;
             dt * 0.12
+        } else if self.crawl > 0.0 {
+            dt * 0.35
         } else {
             dt
         }
@@ -55,6 +63,9 @@ impl Feel {
             self.hitstop = secs;
             self.hitstop_rest = secs + 0.22;
         }
+    }
+    pub fn slow(&mut self, secs: f32) {
+        self.crawl = self.crawl.max(secs);
     }
     pub fn quake(&mut self, pixels: f32) {
         self.shake = self.shake.max(pixels);
@@ -83,10 +94,15 @@ impl Game {
         self.player.combo = (step + 1) % 3;
         self.player.combo_timer = self.player.attack_cd + COMBO_GRACE;
         self.player.step = step;
-        self.player.swing = SWING;
+        // Never longer than the wait for the next one, so each blow is seen whole.
+        self.player.swing_len = if finisher { SWING_HEAVY } else { SWING }.min(self.player.attack_cd * 0.95);
+        self.player.swing = self.player.swing_len;
         self.player.charge_ult(3.0);
         let dmg = self.player.damage();
-        let crit = self.player.crit();
+        // The first blow after a perfect dodge always strikes true.
+        let crit = if self.player.sure_crit > 0.0 { 1.0 } else { self.player.crit() };
+        self.player.sure_crit = 0.0;
+        self.boon_attack(aim);
 
         self.sfx.push(match (def.melee, finisher) {
             (false, _) => Sfx::Bolt,
@@ -101,7 +117,7 @@ impl Game {
                 self.projectiles.push(Projectile {
                     pos: self.player.pos + dir * 24.0,
                     vel: dir * 680.0,
-                    damage: dmg * if finisher { 0.9 } else { 1.0 },
+                    damage: dmg * if finisher { 0.9 } else { 1.0 } * if crit >= 1.0 { 2.0 } else { 1.0 },
                     life: def.range / 680.0 + 0.15,
                     color: self.player.color(),
                     pierce: false,
@@ -116,12 +132,12 @@ impl Game {
         if !self.player.moving {
             if let Some(d) = nearest.filter(|&d| d > 60.0 && d < reach + 60.0) {
                 let stride = (d - 60.0).min(if finisher { 36.0 } else { 20.0 });
-                self.player.pos = clamp_world(self.player.pos + aim * stride);
+                self.player.pos = self.map.trace(self.player.pos, self.player.pos + aim * stride, 18.0);
             }
         }
         let ppos = self.player.pos;
         let cone = if finisher { -0.3 } else { 0.15 };
-        self.effects.push(Effect::new(Shape::Swing { dir: aim, reach, step }, ppos, self.player.color()));
+        self.effects.push(Effect::new(Shape::Swing { dir: aim, reach, step }, ppos, self.player.trail_color()));
         burst(&mut self.particles, ppos + aim * 55.0, self.player.color(), if finisher { 16 } else { 5 }, 220.0);
 
         let mut hits = 0;
@@ -142,6 +158,7 @@ impl Game {
         }
         if hits > 0 {
             self.sfx.push(if finisher { Sfx::Crunch } else { Sfx::Hit });
+            self.boon_hit(ppos + aim * 40.0);
         }
         self.smash(|at| {
             let to = at - ppos;
@@ -151,7 +168,7 @@ impl Game {
             for e in self.enemies.iter_mut().filter(|e| e.pos.distance(ppos) < 150.0 + e.radius) {
                 hurt_enemy(e, dmg * 0.6, crit, ppos, 120.0, &mut self.texts, &mut self.particles);
             }
-            self.effects.push(Effect::new(Shape::Nova { radius: 150.0 }, ppos, WHITE));
+            self.effects.push(Effect::new(Shape::Nova { radius: 150.0 }, ppos, self.player.color()));
         }
         if finisher {
             self.effects.push(Effect::new(Shape::Nova { radius: reach }, ppos, self.player.color()));
@@ -166,24 +183,40 @@ impl Game {
 
     /// Removes the dead and pays out XP, loot, orbs and plenty of mess.
     pub fn reap(&mut self) {
-        let dead: Vec<(Vec2, bool, bool, Vec2, Foe, f32)> = self
+        let dead: Vec<crate::enemy::Enemy> = self
             .enemies
-            .iter()
-            .filter(|e| e.hp <= 0.0)
-            .map(|e| (e.pos, e.elite, e.boss, e.knockback, Foe::of(e.boss, e.elite, e.speed), e.radius))
+            .extract_if(.., |e| e.hp <= 0.0)
             .collect();
-        if dead.is_empty() {
-            return;
-        }
-        self.enemies.retain(|e| e.hp > 0.0);
-        for (pos, elite, boss, knock, kind, radius) in dead {
+        for e in dead {
+            let (pos, elite, boss, knock, kind, radius) = (e.pos, e.elite, e.boss, e.knockback, e.kind, e.radius);
+            self.pay_toll(e.worth(), boss);
+            self.boon_kill(pos);
+            if e.thief.is_some() {
+                self.spill(pos, 60 + 22 * self.wave, 26);
+                self.drop_loot(pos, true, false);
+                self.banner = "THE THIEF IS CAUGHT!".to_owned();
+                self.banner_timer = 2.0;
+                self.sfx.push(Sfx::Legendary);
+            }
+            if e.is(Affix::Molten) {
+                let worst = self.player.max_hp * 0.18;
+                self.dangers.push(Danger { pos, to: None, radius: 120.0, age: 0.0, delay: 1.0, damage: (e.damage * 1.8).min(worst), bolt: false });
+            }
+            if e.is(Affix::Teeming) {
+                let from = self.spawn_group(pos, 4, false, crate::enemy::LONE);
+                for i in &mut self.enemies[from..] {
+                    i.kind = Foe::Imp;
+                    i.radius = 16.0;
+                    i.hp *= 0.6;
+                }
+            }
             self.kills += 1;
             self.feel.streak += 1;
             self.feel.streak_left = 2.5;
             self.bleed(pos, knock, kind, radius);
             self.sfx.push(match kind {
                 Foe::Guardian => Sfx::Roar,
-                Foe::Imp => Sfx::Death3,
+                Foe::Imp | Foe::Thief => Sfx::Death3,
                 Foe::Ghoul => Sfx::Death1,
                 Foe::Skeleton => Sfx::Smash,
                 Foe::Brute => Sfx::Death2,
@@ -192,13 +225,18 @@ impl Game {
             self.effects.push(Effect::new(Shape::Soul, pos, soul));
             // Deeper Rifts teach more.
             let depth = 1.0 + 0.22 * (self.wave as f32 - 1.0);
-            self.gain_xp(depth * if boss { 220.0 } else if elite { 55.0 } else { 9.0 });
+            self.gain_xp(depth * if boss { 170.0 } else if elite { 26.0 } else { 4.5 });
             if self.player.has(Perk::Bloodthirst) {
                 self.player.heal(1.0);
             }
             self.player.charge_ult(if elite || boss { 10.0 } else { 1.0 });
-            if boss || elite || self.rng.chance(0.13) {
+            let luck = if self.player.blessed(Blessing::Fortune) { 0.26 } else { 0.13 };
+            if boss || elite || self.rng.chance(luck) {
                 self.drop_loot(pos, elite, boss);
+            }
+            if boss || elite || self.rng.chance(0.30) {
+                let gold = if boss { 90 } else if elite { 18 } else { 2 + self.rng.below(4) as u32 };
+                self.spill(pos, gold + self.wave * if boss { 30 } else if elite { 5 } else { 1 }, if boss { 30 } else if elite { 9 } else { 2 });
             }
             if self.rng.chance(0.09) {
                 self.orbs.push(Orb { pos });
@@ -220,7 +258,7 @@ impl Game {
     fn bleed(&mut self, pos: Vec2, knock: Vec2, kind: Foe, radius: f32) {
         let push = knock.normalize_or_zero();
         let (stain, chunk) = match kind {
-            Foe::Imp => (Color::new(0.46, 0.01, 0.02, 0.85), Color::new(0.80, 0.10, 0.08, 1.0)),
+            Foe::Imp | Foe::Thief => (Color::new(0.46, 0.01, 0.02, 0.85), Color::new(0.80, 0.10, 0.08, 1.0)),
             Foe::Ghoul => (Color::new(0.16, 0.34, 0.02, 0.85), Color::new(0.45, 0.72, 0.18, 1.0)),
             Foe::Skeleton => (Color::new(0.30, 0.27, 0.22, 0.55), Color::new(0.93, 0.89, 0.76, 1.0)),
             Foe::Brute => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
@@ -230,7 +268,7 @@ impl Game {
         for n in 1..3 {
             let far = push * (radius * 1.5 * n as f32);
             let size = radius * (0.55 - 0.15 * n as f32);
-            self.add_decal(Decal { pos: clamp_world(pos + far), size, color: stain, age: 0.0 });
+            self.add_decal(Decal { pos: self.map.throw(pos, pos + far), size, color: stain, age: 0.0 });
         }
         let count = if kind == Foe::Guardian { 34 } else if kind == Foe::Brute { 16 } else { 8 };
         let seed = self.kills.wrapping_mul(2654435761);
@@ -251,15 +289,15 @@ impl Game {
                 let gap = (a.radius + b.radius) * 0.9;
                 let between = b.pos - a.pos;
                 let d = between.length();
-                if d >= gap {
+                if d >= gap || (!a.awake && !b.awake) {
                     continue;
                 }
                 let dir = if d > 0.01 { between / d } else { turned(vec2(1.0, 0.0), i as f32 % TAU) };
                 // The bigger one gives way less.
                 let (ma, mb) = (a.radius * a.radius, b.radius * b.radius);
                 let push = dir * (gap - d) * 0.6;
-                a.pos = clamp_world(a.pos - push * (mb / (ma + mb)));
-                b.pos = clamp_world(b.pos + push * (ma / (ma + mb)));
+                a.pos = self.map.slide(a.pos - push * (mb / (ma + mb)), a.radius * 0.7);
+                b.pos = self.map.slide(b.pos + push * (ma / (ma + mb)), b.radius * 0.7);
             }
         }
     }
@@ -281,13 +319,7 @@ impl Game {
                 self.drop_loot(pos + vec2(34.0, 12.0), false, false);
                 self.sfx.push(Sfx::Legendary);
             }
-            self.player.gold += gold;
-            self.texts.push(FloatText {
-                pos: pos + vec2(0.0, -30.0),
-                text: format!("+{} gold", gold),
-                life: 0.9,
-                color: GOLD,
-            });
+            self.spill(pos, gold, if chest { 14 } else { 4 });
             let seed = (pos.x as u32).wrapping_mul(7919) ^ (pos.y as u32);
             Gib::spray(&mut self.gibs, pos, Vec2::ZERO, kind.color(), false, 11, seed);
             burst(&mut self.particles, pos, kind.color(), 10, 190.0);

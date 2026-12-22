@@ -2,10 +2,11 @@
 
 use macroquad::prelude::*;
 
-use crate::actors::{Cast, Foe, Pose};
-use crate::art::{alpha, glow, hash, mix, rgb, ring, scale, shadow_text, unit, Batch};
-use crate::dungeon::{Lights, View};
-use crate::game::{TAU, FOE_SCALE};
+use crate::actors::{vary, Cast, Foe, Pose, Stage};
+use crate::art::{alpha, blast, bolt, decal, glow, hash, mix, patch, rgb, scale, shadow_text, smoke, splat, stamp, unit, Piece};
+use crate::art::{BEAM, CHIP, CRACK, EMBER, GLOW, RAYS, RING, SCORCH, SHADE, SHAFT, SHARD, SOLID, SPARK, STAR, WISP};
+use crate::dungeon::{Lights, View, SQUASH};
+use crate::game::{FOE_SCALE, TAU};
 
 pub struct Particle {
     pub pos: Vec2,
@@ -41,20 +42,32 @@ pub fn burst(particles: &mut Vec<Particle>, pos: Vec2, color: Color, n: usize, s
 impl Particle {
     /// A glowing spark stretched along the way it is flying.
     pub fn draw(&self, view: &View) {
-        let s = view.screen(self.pos);
+        let s = view.screen(self.pos) - vec2(0.0, 14.0);
         let a = (self.life / self.max_life).clamp(0.0, 1.0);
-        let tail = vec2(self.vel.x, self.vel.y * 0.82) * 0.035;
-        draw_circle(s.x, s.y, self.size * 2.1, alpha(self.color, a * 0.22));
-        draw_line(s.x - tail.x, s.y - tail.y, s.x, s.y, self.size * 1.1, alpha(self.color, a * 0.75));
-        draw_circle(s.x, s.y, self.size * 0.75, alpha(mix(self.color, WHITE, 0.45), a));
+        let fly = vec2(self.vel.x, self.vel.y * SQUASH);
+        let long = self.size * 2.4 + fly.length() * 0.045;
+        stamp(SPARK, s, vec2(long, self.size * 2.6), fly.y.atan2(fly.x), alpha(self.color, a), 1.0, 1.0);
+        stamp(EMBER, s, vec2(self.size, self.size) * 2.0, 0.0, alpha(self.color, a * 0.55), 1.0, 0.6);
     }
 }
 
 impl FloatText {
+    /// Adds a number, stepping aside from any that appeared in the same place a moment ago.
+    pub fn put(texts: &mut Vec<FloatText>, mut new: FloatText) {
+        let fresh = |t: &&FloatText| t.life > new.life - 0.22 && (t.pos.x - new.pos.x).abs() < 40.0 && (t.pos.y - new.pos.y).abs() < 46.0;
+        let near = texts.iter().rev().take(24).filter(fresh).count();
+        let (x, y) = [(0.0, 0.0), (34.0, -10.0), (-34.0, -10.0), (0.0, -26.0), (40.0, -34.0), (-40.0, -34.0), (0.0, -50.0)][near % 7];
+        new.pos += vec2(x, y);
+        texts.push(new);
+    }
+
     pub fn draw(&self, view: &View) {
         let s = view.screen(self.pos);
-        let size = if self.color == ORANGE { 30.0 } else { 21.0 };
-        shadow_text(&self.text, s.x, s.y, size, alpha(self.color, (self.life * 2.5).min(1.0)));
+        // Numbers jump out large and settle.
+        let pop = 1.0 + ((self.life - 0.66) * 5.0).clamp(0.0, 0.7);
+        let size = if self.color == ORANGE { 32.0 } else { 21.0 } * pop;
+        let w = measure_text(&self.text, None, size as u16, 1.0).width;
+        shadow_text(&self.text, s.x - w / 2.0, s.y, size, alpha(self.color, (self.life * 2.5).min(1.0)));
     }
 }
 
@@ -74,6 +87,12 @@ pub enum Shape {
     Soul,
     /// A column of light around the hero.
     Pillar,
+    /// Fire bursting outwards.
+    Blast { radius: f32 },
+    /// Lightning to another place.
+    Bolt { to: Vec2 },
+    /// A puff of smoke.
+    Smoke { size: f32 },
 }
 
 /// A short-lived visual. It has no effect on play.
@@ -95,6 +114,9 @@ impl Effect {
             Shape::Impact { heavy } => if heavy { 0.22 } else { 0.13 },
             Shape::Soul => 0.9,
             Shape::Pillar => 0.8,
+            Shape::Blast { .. } => 0.55,
+            Shape::Bolt { .. } => 0.22,
+            Shape::Smoke { .. } => 0.9,
         };
         Self { shape, pos, color, age: 0.0, life }
     }
@@ -105,11 +127,14 @@ impl Effect {
 
     /// The light the effect throws right now, as (colour, radius).
     pub fn light(&self) -> Option<(Color, f32)> {
-        let k = 1.0 - self.t();
+        let k = 1.7 * (1.0 - self.t());
         let c = Color::new(self.color.r * k, self.color.g * k, self.color.b * k, 1.0);
         match self.shape {
-            Shape::Nova { radius } => Some((c, radius * 1.6)),
-            Shape::Slam { radius } => Some((c, radius * 2.0)),
+            Shape::Blast { radius } => Some((scale(c, 0.45), radius * 2.0 + 60.0)),
+            Shape::Bolt { .. } => Some((c, 220.0)),
+            Shape::Impact { heavy: true } => Some((scale(c, 0.25), 130.0)),
+            Shape::Nova { radius } => Some((scale(c, 0.4), radius * 1.4)),
+            Shape::Slam { radius } => Some((scale(c, 0.65), radius * 1.8)),
             Shape::Pillar => Some((c, 260.0)),
             _ => None,
         }
@@ -119,44 +144,33 @@ impl Effect {
     pub fn draw_floor(&self, view: &View) {
         let (t, k) = (self.t(), 1.0 - self.t());
         let s = view.screen(self.pos);
-        let squash = vec2(1.0, 0.82);
         let out = 1.0 - k * k * k;
         let c = self.color;
+        let flat = |r: f32| vec2(r, r);
         match self.shape {
             Shape::Nova { radius } => {
                 let r = radius * out;
-                let mut b = Batch::new(None);
-                ring(&mut b, s, squash * (r * 0.45), squash * r, alpha(c, 0.0), alpha(c, 0.50 * k));
-                ring(&mut b, s, squash * r, squash * (r + 7.0), alpha(mix(c, WHITE, 0.6), k), alpha(c, 0.0));
-                b.flush();
-                for i in 0..18 {
-                    let a = i as f32 / 18.0 * TAU + t;
-                    let d = vec2(a.cos(), a.sin() * 0.82);
-                    let (p, q) = (s + d * (r * 0.72), s + d * (r * 1.04));
-                    draw_line(p.x, p.y, q.x, q.y, 2.5, alpha(mix(c, WHITE, 0.5), 0.8 * k));
-                }
+                decal(GLOW, s, flat(r * 1.15), 0.0, alpha(c, 0.20 * k), 1.0, 0.0);
+                decal(RAYS, s, flat(r * 1.25), t * 0.6, alpha(c, 0.28 * k), 1.0, 0.2);
+                // The painted ring peaks at 86% of its picture.
+                decal(RING, s, flat(r / 0.86), 0.0, alpha(c, k), 1.0, 1.0);
+                decal(RING, s, flat(r * 0.72 / 0.86), 1.0, alpha(c, 0.5 * k), 1.0, 0.4);
             }
             Shape::Slam { radius } => {
-                draw_ellipse(s.x, s.y, radius * 0.7, radius * 0.7 * 0.82, 0.0, Color::new(0.05, 0.02, 0.02, 0.50 * k));
-                let hot = mix(rgb_fire(), WHITE, k * 0.6);
-                for i in 0..9 {
-                    let h = hash(i, self.pos.x as i32);
-                    let mut a = i as f32 / 9.0 * TAU + unit(h, 1) * 0.5;
-                    let mut p = s;
-                    for n in 0..4 {
-                        a += (unit(h, 2 + n) - 0.5) * 0.9;
-                        let q = p + vec2(a.cos(), a.sin() * 0.82) * (radius * (0.20 + unit(h, 8 + n) * 0.12));
-                        draw_line(p.x, p.y, q.x, q.y, 7.0 - n as f32 * 1.5, alpha(c, 0.45 * k));
-                        draw_line(p.x, p.y, q.x, q.y, 3.0 - n as f32 * 0.6, alpha(hot, k));
-                        p = q;
-                    }
-                }
-                let r = radius * (0.3 + 0.9 * out);
-                let mut b = Batch::new(None);
-                ring(&mut b, s, squash * (r - 24.0), squash * r, alpha(c, 0.0), alpha(mix(c, WHITE, 0.4), k));
-                ring(&mut b, s, squash * r, squash * (r + 8.0), alpha(mix(c, WHITE, 0.4), k), alpha(c, 0.0));
-                b.flush();
+                let turn = unit(hash(self.pos.x as i32, self.pos.y as i32), 3) * TAU;
+                decal(SCORCH, s, flat(radius * 1.05), turn, alpha(WHITE, 0.85 * k.sqrt()), 0.0, 0.0);
+                decal(CRACK, s, flat(radius * (0.8 + 0.4 * out)), turn, alpha(mix(c, rgb_fire(), 0.5), k), 1.0, 1.0);
+                decal(RING, s, flat(radius * (0.3 + 0.95 * out) / 0.86), 0.0, alpha(c, k), 1.0, 0.8);
             }
+            Shape::Blast { radius } => {
+                decal(GLOW, s, flat(radius * 1.7), 0.0, alpha(c, 0.7 * k), 1.0, 0.2);
+                decal(RING, s, flat(radius * (0.3 + 0.9 * out) / 0.86), 0.0, alpha(c, 0.8 * k), 1.0, 0.6);
+            }
+            Shape::Pillar => {
+                decal(RING, s, flat(34.0 + 66.0 * out), 0.0, alpha(c, k), 1.0, 0.6);
+                decal(GLOW, s, flat(90.0), 0.0, alpha(c, 0.7 * k), 1.0, 0.0);
+            }
+            Shape::Impact { heavy: true } => decal(RING, s, flat(20.0 + 60.0 * out), 0.0, alpha(c, 0.7 * k), 1.0, 0.4),
             _ => {}
         }
     }
@@ -166,121 +180,122 @@ impl Effect {
         let (t, k) = (self.t(), 1.0 - self.t());
         let s = view.screen(self.pos);
         let c = self.color;
-        let white = mix(c, WHITE, 0.65);
+        let seed = hash(self.pos.x as i32, self.pos.y as i32);
         match self.shape {
             Shape::Dash { to } => {
-                let lift = vec2(0.0, -18.0);
-                let (a, z) = (s + lift, view.screen(to) + lift);
-                let side = (z - a).normalize_or_zero().perp();
-                let mut b = Batch::new(None);
-                for (w, col) in [(30.0, alpha(c, 0.55 * k)), (9.0, alpha(white, 0.9 * k))] {
-                    b.quad(
-                        [a, z + side * w * k, z - side * w * k, a],
-                        [alpha(col, 0.0), col, col, alpha(col, 0.0)],
-                        (0.0, 0.0, 0.1, 0.1),
-                    );
-                }
-                b.flush();
-                glow(z, 54.0 * k + 8.0, 54.0 * k + 8.0, alpha(c, 0.7 * k));
+                let lift = vec2(0.0, -30.0);
+                streak(s + lift, view.screen(to) + lift, 46.0 * k + 6.0, c, k);
+                let z = view.screen(to) + lift;
+                glow(z, 70.0 * k + 8.0, 70.0 * k + 8.0, alpha(c, 0.8 * k));
             }
             Shape::Swing { dir, reach, step } => {
-                let mid = s + vec2(0.0, -16.0);
-                let face = (dir.y * 0.82).atan2(dir.x);
+                let mid = s + vec2(0.0, -22.0);
+                let face = (dir.y * SQUASH).atan2(dir.x);
                 // Forehand, backhand, then a wide finishing sweep.
-                let (half, trail) = match step {
-                    2 => (2.6, 3.8),
-                    _ => (1.5, 2.2),
-                };
+                let (half, trail) = if step == 2 { (2.6, 3.6) } else { (1.5, 2.2) };
                 let turn = if step == 1 { -1.0 } else { 1.0 };
                 let lead = face + turn * (-half + 2.0 * half * t.sqrt());
-                let mut b = Batch::new(None);
                 const STEPS: usize = 18;
-                let at = |a: f32, r: f32| mid + vec2(a.cos(), a.sin() * 0.82) * r;
-                let fade = (k * 1.6).min(1.0);
+                let at = |a: f32, r: f32| mid + vec2(a.cos(), a.sin() * SQUASH) * r;
+                let fade = (k * 1.7).min(1.0);
+                let long = BEAM.2 / STEPS as f32;
                 for i in 0..STEPS {
                     let f = |n: usize| n as f32 / STEPS as f32;
                     let (a0, a1) = (lead - turn * trail * (1.0 - f(i)), lead - turn * trail * (1.0 - f(i + 1)));
-                    let (e0, e1) = (f(i) * fade, f(i + 1) * fade);
-                    let (inner, body) = (reach * 0.40, reach * 0.84);
-                    b.quad(
-                        [at(a0, inner), at(a1, inner), at(a1, body), at(a0, body)],
-                        [alpha(c, 0.0), alpha(c, 0.0), alpha(white, e1), alpha(white, e0)],
-                        (0.0, 0.0, 0.1, 0.1),
-                    );
-                    b.quad(
-                        [at(a0, body), at(a1, body), at(a1, reach), at(a0, reach)],
-                        [alpha(white, e0), alpha(white, e1), alpha(WHITE, e1), alpha(WHITE, e0)],
-                        (0.0, 0.0, 0.1, 0.1),
-                    );
+                    let (e0, e1) = (f(i).powf(1.4) * fade, f(i + 1).powf(1.4) * fade);
+                    // A broad sheen, then the bright edge itself.
+                    patch(SOLID, [at(a0, reach * 0.95), at(a1, reach * 0.95), at(a1, reach * 0.42), at(a0, reach * 0.42)],
+                        [alpha(c, e0 * 0.28), alpha(c, e1 * 0.28), alpha(c, 0.0), alpha(c, 0.0)], 1.0, 0.0);
+                    let wide = reach * if step == 2 { 0.40 } else { 0.30 };
+                    let piece = Piece(BEAM.0 + i as f32 * long, BEAM.1, long, BEAM.3);
+                    patch(piece, [at(a0, reach + wide * 0.4), at(a1, reach + wide * 0.4), at(a1, reach - wide), at(a0, reach - wide)],
+                        [alpha(c, e0), alpha(c, e1), alpha(c, e1), alpha(c, e0)], 1.0, 1.0);
                 }
-                b.flush();
-                // The bright cutting edge.
-                let thick = if step == 2 { 9.0 } else { 6.0 };
-                for i in 0..STEPS {
-                    let f = |n: usize| n as f32 / STEPS as f32;
-                    let (a0, a1) = (lead - turn * trail * (1.0 - f(i)), lead - turn * trail * (1.0 - f(i + 1)));
-                    let (p, q) = (at(a0, reach), at(a1, reach));
-                    draw_line(p.x, p.y, q.x, q.y, thick * f(i + 1) * fade + 1.0, alpha(WHITE, f(i + 1) * fade));
-                }
-                let tip = at(lead, reach);
-                glow(tip, 26.0 * fade + 6.0, 26.0 * fade + 6.0, alpha(white, 0.8 * fade));
+                let tip = at(lead, reach * 0.92);
+                stamp(STAR, tip, vec2(40.0, 40.0) * fade, lead, alpha(c, fade), 1.0, 0.8);
             }
             Shape::Impact { heavy } => {
-                let p = s + vec2(0.0, -26.0);
-                let size = if heavy { 46.0 } else { 27.0 };
-                let spin = unit(hash(self.pos.x as i32, self.pos.y as i32), 1) * TAU;
-                glow(p, size * (0.5 + t), size * (0.5 + t), alpha(white, 0.75 * k));
-                for i in 0..6 {
-                    let a = spin + i as f32 / 6.0 * TAU;
-                    let d = vec2(a.cos(), a.sin());
-                    let long = size * if i % 2 == 0 { 1.25 } else { 0.7 } * (0.5 + t);
-                    let w = d.perp() * (size * 0.13 * k);
-                    let base = p + d * (size * 0.25 * t);
-                    draw_triangle(base + w, base - w, p + d * long, alpha(mix(WHITE, rgb(1.0, 0.85, 0.3), t), k));
-                }
-                draw_circle(p.x, p.y, size * 0.22 * k, alpha(WHITE, k));
+                let p = s + vec2(0.0, -30.0);
+                let size = if heavy { 40.0 } else { 26.0 };
+                let spin = unit(seed, 1) * TAU;
+                glow(p, size * (0.6 + t), size * (0.6 + t), alpha(c, 0.3 * k));
+                stamp(RAYS, p, vec2(size, size) * (0.8 + 0.9 * t), spin, alpha(mix(c, rgb(1.0, 0.85, 0.4), 0.5), 0.55 * k), 1.0, 0.6);
+                stamp(STAR, p, vec2(size, size) * (1.1 + 0.5 * t), spin * 0.5, alpha(c, 0.75 * k), 1.0, 0.8);
             }
             Shape::Slam { radius } => {
-                if t < 0.45 {
-                    let f = 1.0 - t / 0.45;
-                    let mut b = Batch::new(None);
-                    let w = radius * 0.34 * f + 6.0;
-                    let top = s + vec2(radius * 0.5, -430.0);
+                if t < 0.5 {
+                    let f = 1.0 - t / 0.5;
+                    let w = radius * 0.55 * f + 10.0;
+                    let top = s + vec2(radius * 0.45, -430.0);
                     let clear = alpha(c, 0.0);
-                    b.quad(
-                        [top + vec2(-w * 0.3, 0.0), top + vec2(w * 0.3, 0.0), s + vec2(w, 0.0), s + vec2(-w, 0.0)],
-                        [clear, clear, alpha(white, f), alpha(white, f)],
-                        (0.0, 0.0, 0.1, 0.1),
-                    );
-                    b.flush();
-                    glow(s, radius * f + 20.0, radius * 0.7 * f + 16.0, alpha(white, 0.85 * f));
+                    patch(SOLID, [top + vec2(-w * 0.2, 0.0), top + vec2(w * 0.2, 0.0), s + vec2(w * 0.6, 0.0), s + vec2(-w * 0.6, 0.0)],
+                        [clear, clear, alpha(c, f * 0.8), alpha(c, f * 0.8)], 1.0, 0.0);
+                    glow(s, radius * 0.6 * f + 16.0, radius * 0.4 * f + 12.0, alpha(c, 0.45 * f));
                 }
+                stamp(blast(t), s - vec2(0.0, radius * 0.20), vec2(radius, radius) * 0.75, unit(seed, 2) * TAU, alpha(mix(c, rgb_fire(), 0.35), 0.5 * k.sqrt()), 0.55, 0.5);
+                for i in 0..5u32 {
+                    let a = unit(seed, 10 + i) * TAU;
+                    let p = s + vec2(a.cos(), a.sin() * SQUASH) * radius * (0.45 + 0.6 * t) - vec2(0.0, 30.0 * t);
+                    stamp(smoke(i), p, vec2(1.0, 1.0) * radius * (0.32 + 0.35 * t), a, Color::new(0.42, 0.36, 0.36, 0.45 * k), 0.0, 0.0);
+                }
+            }
+            Shape::Blast { radius } => {
+                let turn = unit(seed, 2) * TAU;
+                stamp(blast(t), s - vec2(0.0, radius * 0.25), vec2(radius, radius) * 0.95, turn, alpha(c, 0.55 * k.sqrt()), 0.6, 0.5);
+                glow(s - vec2(0.0, radius * 0.3), radius * 0.8 * k + 8.0, radius * 0.6 * k + 8.0, alpha(c, 0.3 * k));
+            }
+            Shape::Bolt { to } => {
+                let (a, z) = (s - vec2(0.0, 40.0), view.screen(to) - vec2(0.0, 34.0));
+                arc_of_lightning(a, z, c, k, seed.wrapping_add((self.age * 30.0) as u32));
+            }
+            Shape::Smoke { size } => {
+                let p = s - vec2(0.0, 16.0 + 40.0 * t);
+                stamp(smoke(seed), p, vec2(size, size) * (0.5 + 0.8 * t), t + unit(seed, 1) * TAU, alpha(c, c.a * k), 0.0, 0.0);
             }
             Shape::Soul => {
-                let p = s + vec2((t * 9.0).sin() * 9.0, -20.0 - t * 62.0);
-                glow(p, 20.0 * k + 5.0, 26.0 * k + 6.0, alpha(c, 0.65 * k));
-                draw_circle(p.x, p.y, 4.0 * k + 1.0, alpha(white, k));
+                let p = s + vec2((t * 9.0).sin() * 9.0, -20.0 - t * 72.0);
+                stamp(WISP, p, vec2(22.0, 34.0), (t * 9.0).cos() * 0.3, alpha(c, k), 1.0, 0.8);
+                glow(p, 24.0 * k + 6.0, 30.0 * k + 8.0, alpha(c, 0.55 * k));
             }
             Shape::Pillar => {
-                let mut b = Batch::new(None);
-                let w = 30.0 + 14.0 * k;
-                let clear = alpha(c, 0.0);
-                b.quad(
-                    [s + vec2(-w * 0.6, -210.0), s + vec2(w * 0.6, -210.0), s + vec2(w, 18.0), s + vec2(-w, 18.0)],
-                    [clear, clear, alpha(white, 0.55 * k), alpha(white, 0.55 * k)],
-                    (0.0, 0.0, 0.1, 0.1),
-                );
-                b.flush();
+                let w = 40.0 + 26.0 * k;
+                patch(SHAFT, [s + vec2(w, 26.0), s + vec2(-w, 26.0), s + vec2(-w * 1.5, -250.0), s + vec2(w * 1.5, -250.0)], [alpha(c, k); 4], 1.0, 0.6);
                 for i in 0..14u32 {
                     let h = hash(i as i32, 5);
-                    let y = 16.0 - ((t * (1.0 + unit(h, 1)) + unit(h, 2)).fract()) * 170.0;
-                    let x = (unit(h, 3) - 0.5) * w * 2.0;
-                    draw_circle(s.x + x, s.y + y, 2.6 * k + 0.5, alpha(white, k));
+                    let y = 16.0 - ((t * (1.0 + unit(h, 1)) + unit(h, 2)).fract()) * 190.0;
+                    let x = (unit(h, 3) - 0.5) * w * 1.8;
+                    stamp(EMBER, vec2(s.x + x, s.y + y), vec2(6.0, 6.0) * k, 0.0, alpha(c, k), 1.0, 1.0);
                 }
             }
-            Shape::Nova { .. } => {}
+            Shape::Nova { radius } => {
+                let r = radius * (1.0 - k * k * k);
+                for i in 0..16u32 {
+                    let a = i as f32 / 16.0 * TAU + unit(seed, i) * 0.3;
+                    let p = s + vec2(a.cos(), a.sin() * SQUASH) * r - vec2(0.0, 14.0 + 26.0 * (t * 3.0).sin().max(0.0) * unit(seed, 30 + i));
+                    stamp(SPARK, p, vec2(16.0, 7.0), a, alpha(c, k), 1.0, 1.0);
+                }
+            }
         }
     }
+}
+
+/// A bright line with a soft edge that thins out towards where it began.
+pub fn streak(from: Vec2, to: Vec2, wide: f32, c: Color, k: f32) {
+    let side = (to - from).normalize_or_zero().perp() * wide;
+    patch(BEAM, [from + side * 0.2, to + side, to - side, from - side * 0.2], [alpha(c, 0.0), alpha(c, k), alpha(c, k), alpha(c, 0.0)], 1.0, 1.0);
+}
+
+/// One jump of lightning; a different `seed` gives a different path.
+pub fn arc_of_lightning(a: Vec2, z: Vec2, c: Color, k: f32, seed: u32) {
+    let long = a.distance(z);
+    if long < 4.0 {
+        return;
+    }
+    let side = (z - a) / long;
+    let side = side.perp() * (long * 0.11).clamp(16.0, 44.0);
+    let side = if seed.is_multiple_of(2) { side } else { -side };
+    patch(bolt(seed / 2), [a - side, z - side, z + side, a + side], [alpha(c, k); 4], 1.0, 1.0);
+    glow(z, 44.0 * k + 6.0, 40.0 * k + 6.0, alpha(c, 0.7 * k));
 }
 
 fn rgb_fire() -> Color {
@@ -356,20 +371,11 @@ impl Gib {
         }
         let fade = (Self::LIFE - self.age).clamp(0.0, 1.0);
         let ground = view.screen(self.pos) + vec2(0.0, 10.0);
-        draw_ellipse(ground.x, ground.y, self.size, self.size * 0.45, 0.0, Color::new(0.0, 0.0, 0.0, 0.35 * fade));
+        stamp(SHADE, ground, vec2(self.size, self.size * 0.5) * 1.7, 0.0, Color::new(1.0, 1.0, 1.0, 0.45 * fade), 0.0, 0.0);
         let at = ground - vec2(0.0, self.height);
-        let c = alpha(lights.lit(scale(self.color, 1.15), self.pos), fade);
-        if self.bone {
-            let a = self.angle.to_radians();
-            let d = vec2(a.cos(), a.sin()) * (self.size * 1.5);
-            draw_line(at.x - d.x, at.y - d.y, at.x + d.x, at.y + d.y, self.size * 0.7, c);
-            draw_circle(at.x - d.x, at.y - d.y, self.size * 0.45, c);
-            draw_circle(at.x + d.x, at.y + d.y, self.size * 0.45, c);
-        } else {
-            let size = self.size * 0.75;
-            draw_poly(at.x, at.y, 6, size, self.angle, scale(c, 0.42));
-            draw_poly(at.x - size * 0.18, at.y - size * 0.24, 6, size * 0.66, self.angle, scale(c, 0.72));
-        }
+        let c = alpha(lights.lit(scale(self.color, if self.bone { 1.1 } else { 0.72 }), self.pos), fade);
+        let (piece, half) = if self.bone { (CHIP, 2.5) } else { (SHARD, 1.5) };
+        stamp(piece, at, vec2(self.size, self.size) * half, self.angle.to_radians(), c, 0.0, 0.0);
     }
 }
 
@@ -397,7 +403,7 @@ impl Corpse {
         self.age < Self::LIFE
     }
 
-    pub fn draw(&self, cast: &Cast, view: &View, lights: &Lights) {
+    pub fn draw(&self, stage: &mut Stage, cast: &Cast, view: &View, lights: &Lights) {
         if !view.sees(self.pos, 220.0) {
             return;
         }
@@ -415,9 +421,9 @@ impl Corpse {
         let pose = Pose { look, walk: 0.0, moving: false, swing: 0.0, step: 0, time: 0.0, fallen: t.max(0.01) };
         let size = self.radius * FOE_SCALE;
         // The dead are a little darker than the living.
-        let light = lights.at(at).map(|l| l * 0.80);
-        cast.monster_shadow(self.kind, feet, size, pose, fade * 0.7);
-        cast.monster(self.kind, feet, size, light, 0.0, pose, fade);
+        let tint = scale(vary(self.seed as f32), 0.72);
+        stage.hand = lights.lit(WHITE, at);
+        stage.monster(cast, self.kind, feet, size, alpha(tint, fade), 0.0, pose);
     }
 }
 
@@ -438,15 +444,12 @@ impl Decal {
             return;
         }
         let fade = ((Self::LIFE - self.age) / 4.0).clamp(0.0, 1.0);
-        let s = view.screen(self.pos);
+        let s = view.screen(self.pos) + vec2(0.0, 6.0);
         let c = alpha(lights.lit(self.color, self.pos), self.color.a * fade);
         let h = hash(self.pos.x as i32, self.pos.y as i32);
-        draw_ellipse(s.x, s.y + 8.0, self.size, self.size * 0.6, 0.0, c);
-        for n in 0..9 {
-            let a = unit(h, n) * TAU;
-            let d = self.size * (0.6 + unit(h, 20 + n) * 0.9);
-            let r = self.size * (0.08 + unit(h, 40 + n) * 0.28);
-            draw_ellipse(s.x + a.cos() * d, s.y + 8.0 + a.sin() * d * 0.6, r, r * 0.62, 0.0, c);
-        }
+        // It spreads as it lands.
+        let grow = 0.55 + 0.45 * (self.age * 7.0).min(1.0);
+        let r = self.size * 2.1 * grow;
+        decal(splat(h), s, vec2(r, r), unit(h, 1) * TAU, c, 0.0, 0.0);
     }
 }

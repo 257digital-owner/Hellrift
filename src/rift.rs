@@ -1,0 +1,448 @@
+//! The flow of a floor: sleeping packs, the way to the gate, shrines, guarded vaults, the
+//! gilded thief, and the step to the next Rift.
+
+use macroquad::prelude::*;
+
+use crate::art::GOLD;
+use crate::actors::Foe;
+use crate::boons::{Blessing, Boon};
+use crate::enemy::{GUARDS, LONE};
+use crate::fx::{burst, Effect, FloatText, Shape};
+use crate::game::{Game, TAU};
+use crate::loot::{Coin, Rarity};
+use crate::map::{Flow, Map, Role};
+use crate::sound::Sfx;
+use crate::zones::theme;
+
+pub struct Shrine {
+    pub pos: Vec2,
+    pub blessing: Blessing,
+    /// Seconds since it was touched.
+    pub used: Option<f32>,
+}
+
+/// A locked chest whose guardians have to be beaten first.
+pub struct Vault {
+    pub pos: Vec2,
+    /// Waves of guardians still to come; `None` until it is touched.
+    pub waves: Option<u8>,
+    pub open: Option<f32>,
+}
+
+/// How far along the floor is.
+#[derive(Default)]
+pub struct Quest {
+    /// Progress and what it takes to open the gate.
+    pub toll: f32,
+    pub goal: f32,
+    pub boss: bool,
+    /// Seconds since the gate opened.
+    pub open: Option<f32>,
+    surged: bool,
+    pub shrines: Vec<Shrine>,
+    pub vaults: Vec<Vault>,
+    /// Boons on offer at the gate.
+    pub offer: Vec<Boon>,
+    /// Real seconds they have been on screen.
+    pub offer_age: f32,
+    /// Counts down to the next floor once a boon is taken.
+    pub depart: Option<f32>,
+    /// Seconds since this floor began.
+    pub age: f32,
+    /// Rooms the hero has walked into.
+    pub visited: Vec<bool>,
+    /// The room whose name is on show, and for how long.
+    pub place: (usize, f32),
+}
+
+/// How long the picture takes to fade out when leaving a floor.
+pub const LEAVE: f32 = 0.7;
+
+impl Quest {
+    pub fn share(&self) -> f32 {
+        (self.toll / self.goal.max(1.0)).clamp(0.0, 1.0)
+    }
+    pub fn choosing(&self) -> bool {
+        !self.offer.is_empty() && self.depart.is_none()
+    }
+}
+
+impl Game {
+    /// Builds the floor for the current Rift and sets the hero down at its start.
+    pub fn enter_floor(&mut self) {
+        let seed = u64::from(self.rng.below(u32::MAX as usize) as u32) | (u64::from(self.wave) << 32);
+        self.map = Map::new(seed, self.wave);
+        self.floor_new = true;
+        self.save_wanted = true;
+        self.wind_spent = false;
+        self.props = self.map.clutter(&mut self.rng);
+        self.enemies.clear();
+        self.projectiles.clear();
+        self.shots.clear();
+        self.dangers.clear();
+        self.blazes.clear();
+        self.loot.clear();
+        self.orbs.clear();
+        self.coins.clear();
+        self.corpses.clear();
+        self.gibs.clear();
+        self.decals.clear();
+        self.effects.clear();
+        self.particles.clear();
+        self.texts.clear();
+        self.fuses.clear();
+        self.works = Default::default();
+        self.flow = Flow::default();
+        self.path = Flow::default();
+        self.lead = Flow::default();
+        self.guide = None;
+        self.ghost_boss = 1.0;
+        let p = &mut self.player;
+        p.pos = self.map.slide(self.map.start, 18.0);
+        p.vel = Vec2::ZERO;
+        p.move_target = None;
+        p.facing = vec2(0.0, 1.0);
+        self.cam = p.pos;
+        self.map.lead(&mut self.flow, p.pos);
+        self.map.explore(p.pos);
+
+        let boss = self.wave.is_multiple_of(5);
+        let shrines = self.map.shrines.iter().map(|&pos| Shrine { pos, blessing: Blessing::ALL[self.rng.below(5)], used: None }).collect();
+        let vaults = self.map.vaults.iter().map(|&pos| Vault { pos, waves: None, open: None }).collect();
+        self.quest = Quest { boss, shrines, vaults, visited: vec![false; self.map.rooms.len()], place: (0, 3.2), ..Default::default() };
+        self.populate(boss);
+        let zone = theme(self.map.zone_at(self.player.pos));
+        self.banner = format!("RIFT {}  -  {}", self.wave, zone.name);
+        self.banner_timer = 3.0;
+        let at = self.player.pos;
+        self.effects.push(Effect::new(Shape::Pillar, at, Color::new(0.45, 0.70, 1.0, 1.0)));
+        self.effects.push(Effect::new(Shape::Nova { radius: 160.0 }, at, Color::new(0.45, 0.70, 1.0, 1.0)));
+        self.sfx.push(Sfx::Nova);
+    }
+
+    /// Lays sleeping packs about the floor.
+    fn populate(&mut self, boss: bool) {
+        let packs = self.map.packs.clone();
+        let total = (36 + 4 * self.wave as usize).min(104);
+        let each = (total / packs.len().max(1)).clamp(3, 9);
+        let lucky = self.rng.below(packs.len().max(1));
+        for (i, pack) in packs.iter().enumerate() {
+            let guard = self.map.rooms[pack.room].role == Role::Vault;
+            let elite = i == lucky || guard || self.rng.chance(0.14);
+            let n = (each + self.rng.below(3)).saturating_sub(1).max(3);
+            let from = self.spawn_group(pack.pos, n, elite, i);
+            for e in &mut self.enemies[from..] {
+                e.awake = false;
+            }
+        }
+        self.quest.goal = self.enemies.iter().map(|e| e.worth()).sum::<f32>() * 0.70;
+        if boss {
+            let i = self.spawn_at(self.map.gate + vec2(0.0, 190.0), true, false, LONE);
+            self.enemies[i].awake = false;
+            self.enemies[i].rest = vec2(0.0, 1.0);
+        } else if self.rng.chance(0.38) {
+            if let Some(at) = self.far_place(900.0, 6000.0) {
+                let i = self.spawn_at(at, false, false, LONE);
+                let e = &mut self.enemies[i];
+                e.kind = Foe::Thief;
+                e.thief = Some(16.0);
+                e.awake = false;
+                e.speed = 262.0;
+                e.max_hp *= 9.0;
+                e.hp = e.max_hp;
+                e.tint = WHITE;
+            }
+        }
+    }
+
+    /// Wakes packs, runs shrines, vaults and the gate, and moves on when it is time.
+    pub fn update_quest(&mut self, dt: f32) {
+        self.quest.age += dt;
+        let at = self.player.pos;
+        // The way to the hero, for everyone who cannot see them.
+        self.flow_rest -= dt;
+        if self.flow_rest <= 0.0 {
+            self.flow_rest = 0.22;
+            self.map.lead(&mut self.flow, at);
+            self.map.explore(at);
+            self.wake_packs();
+            self.guide = self.goal().and_then(|(goal, c)| {
+                self.map.lead(&mut self.lead, goal);
+                let step = self.map.follow(&self.lead, at, 18.0)?;
+                (goal.distance(at) > 240.0).then(|| ((step - at).normalize_or_zero(), c))
+            });
+        }
+        let room = self.map.room_at(at);
+        if self.map.rooms[room].reach(at) < -40.0 && room != self.quest.place.0 {
+            if !self.quest.visited[room] || self.map.rooms[room].zone != self.map.rooms[self.quest.place.0].zone {
+                self.quest.place = (room, 2.6);
+            } else {
+                self.quest.place.0 = room;
+            }
+        }
+        self.quest.visited[room] |= self.map.rooms[room].reach(at) < 0.0;
+        self.quest.place.1 -= dt;
+
+        self.shrines(dt);
+        self.vaults(dt);
+        self.surge();
+
+        if let Some(age) = &mut self.quest.open {
+            *age += dt;
+            if *age > 0.6 && at.distance(self.map.gate + vec2(0.0, 44.0)) < 74.0 && self.quest.offer.is_empty() {
+                self.quest.offer = Boon::offer(&self.player, &mut self.rng);
+                self.quest.offer_age = 0.0;
+                self.sfx.push(Sfx::Ultimate);
+                if self.quest.offer.is_empty() {
+                    // Every boon is held already: straight on.
+                    self.quest.depart = Some(LEAVE);
+                }
+            }
+        }
+    }
+
+    /// Takes a boon and leaves through the gate.
+    pub fn take_boon(&mut self, i: usize) {
+        let Some(&b) = self.quest.offer.get(i) else { return };
+        self.player.boons.push(b);
+        self.player.refresh();
+        self.sfx.push(Sfx::Legendary);
+        self.quest.depart = Some(LEAVE);
+    }
+
+    /// The fade between floors, which runs while everything else stands still.
+    /// Returns whether the hero is still on the way.
+    pub fn departing(&mut self, dt: f32) -> bool {
+        let Some(left) = &mut self.quest.depart else { return false };
+        *left -= dt;
+        if *left <= 0.0 {
+            self.wave += 1;
+            self.player.potions = (self.player.potions + 1).min(5);
+            self.player.heal(25.0);
+            self.enter_floor();
+        }
+        true
+    }
+
+    /// A monster has fallen: the gate comes nearer.
+    pub fn pay_toll(&mut self, worth: f32, boss: bool) {
+        self.quest.toll += worth;
+        let done = if self.quest.boss { boss } else { self.quest.toll >= self.quest.goal };
+        if done && self.quest.open.is_none() {
+            self.quest.open = Some(0.0);
+            self.banner = "THE GATE IS OPEN".to_owned();
+            self.banner_timer = 3.0;
+            self.sfx.push(Sfx::Level);
+            self.feel.quake(7.0);
+            self.effects.push(Effect::new(Shape::Pillar, self.map.gate, MAGENTA));
+        }
+    }
+
+    fn wake_packs(&mut self) {
+        let at = self.player.pos;
+        let map = &self.map;
+        let mut roused: Vec<usize> = Vec::new();
+        for e in self.enemies.iter_mut().filter(|e| !e.awake) {
+            let d = e.pos.distance(at);
+            let notice = if e.boss { 470.0 } else if e.thief.is_some() { 330.0 } else { 390.0 };
+            if d < 95.0 || (d < notice && map.sight(e.pos, at)) {
+                e.awake = true;
+                roused.push(e.pack);
+                if e.boss {
+                    self.sfx.push(Sfx::Roar);
+                    self.banner = "THE RIFT GUARDIAN WAKES".to_owned();
+                    self.banner_timer = 2.5;
+                } else if e.thief.is_some() {
+                    self.sfx.push(Sfx::Gold);
+                    self.banner = "A GILDED THIEF! CATCH IT!".to_owned();
+                    self.banner_timer = 2.0;
+                }
+            }
+        }
+        // A pack-mate already hit from afar rouses the rest as well.
+        roused.extend(self.enemies.iter().filter(|e| e.awake && e.pack != LONE).map(|e| e.pack));
+        roused.sort_unstable();
+        roused.dedup();
+        for e in self.enemies.iter_mut().filter(|e| !e.awake && e.pack != LONE) {
+            if roused.binary_search(&e.pack).is_ok() {
+                e.awake = true;
+                // Not all in the same instant.
+                e.stagger = (e.speed * 3.7).fract() * 0.35;
+            }
+        }
+    }
+
+    fn shrines(&mut self, dt: f32) {
+        let at = self.player.pos;
+        for i in 0..self.quest.shrines.len() {
+            let s = &mut self.quest.shrines[i];
+            if let Some(age) = &mut s.used {
+                *age += dt;
+                continue;
+            }
+            if at.distance(s.pos) > 74.0 {
+                continue;
+            }
+            s.used = Some(0.0);
+            let (pos, b) = (s.pos, s.blessing);
+            self.player.blessing = Some((b, Blessing::SECS));
+            self.banner = format!("{}: {}", b.name(), b.effect());
+            self.banner_timer = 3.0;
+            self.sfx.push(Sfx::Level);
+            self.sfx.push(Sfx::Nova);
+            self.effects.push(Effect::new(Shape::Nova { radius: 240.0 }, pos, b.color()));
+            self.effects.push(Effect::new(Shape::Pillar, at, b.color()));
+            burst(&mut self.particles, pos, b.color(), 60, 380.0);
+        }
+    }
+
+    fn vaults(&mut self, dt: f32) {
+        let at = self.player.pos;
+        for i in 0..self.quest.vaults.len() {
+            let pack = GUARDS + i;
+            let v = &mut self.quest.vaults[i];
+            if let Some(age) = &mut v.open {
+                *age += dt;
+                continue;
+            }
+            let pos = v.pos;
+            let Some(left) = v.waves else {
+                if at.distance(pos) < 70.0 {
+                    v.waves = Some(2);
+                    self.banner = "THE CHEST IS GUARDED!".to_owned();
+                    self.banner_timer = 2.0;
+                    self.sfx.push(Sfx::Roar);
+                    self.feel.quake(8.0);
+                }
+                continue;
+            };
+            if self.enemies.iter().any(|e| e.pack == pack) {
+                continue;
+            }
+            if left > 0 {
+                v.waves = Some(left - 1);
+                let n = 7 + (self.wave as usize / 2).min(5);
+                for k in 0..n {
+                    let a = TAU * k as f32 / n as f32;
+                    let spot = self.map.trace(pos + vec2(0.0, 70.0), pos + vec2(a.cos() * 215.0, a.sin() * 165.0), 18.0);
+                    self.spawn_at(spot, false, left == 1 && k == 0, pack);
+                    self.effects.push(Effect::new(Shape::Pillar, spot, Color::new(0.75, 0.30, 1.0, 1.0)));
+                }
+                self.sfx.push(Sfx::Nova);
+            } else {
+                v.open = Some(0.0);
+                self.sfx.push(Sfx::Legendary);
+                self.feel.quake(9.0);
+                self.banner = "THE CHEST OPENS".to_owned();
+                self.banner_timer = 2.0;
+                self.effects.push(Effect::new(Shape::Nova { radius: 200.0 }, pos, GOLD));
+                self.effects.push(Effect::new(Shape::Pillar, pos, GOLD));
+                let first = if self.rng.chance(0.30) { Rarity::Legendary } else { Rarity::Rare };
+                for (k, rarity) in [first, Rarity::Rare, Rarity::Magic].into_iter().enumerate() {
+                    let spot = self.map.slide(pos + vec2(-70.0 + 70.0 * k as f32, 78.0), 12.0);
+                    self.drop_item(spot, rarity);
+                }
+                self.spill(pos, 40 + 12 * self.wave, 16);
+            }
+        }
+    }
+
+    /// Half way through, the Rift sends a horde after the hero.
+    fn surge(&mut self) {
+        if self.quest.surged || self.quest.share() < 0.5 || self.quest.open.is_some() {
+            return;
+        }
+        self.quest.surged = true;
+        self.banner = "THE RIFT STIRS - THEY ARE COMING".to_owned();
+        self.banner_timer = 2.5;
+        self.sfx.push(Sfx::Roar);
+        for k in 0..3 {
+            if let Some(at) = self.far_place(560.0, 1150.0) {
+                let n = 4 + (self.wave as usize / 3).min(4);
+                self.spawn_group(at, n, k == 0, LONE);
+            }
+        }
+    }
+
+    /// Throws coins about, worth `gold` between them.
+    pub fn spill(&mut self, pos: Vec2, gold: u32, pieces: u32) {
+        let more = 1.0 + 0.25 * self.player.boonf(Boon::Lodestone) + if self.player.blessed(Blessing::Fortune) { 0.5 } else { 0.0 };
+        let gold = (gold as f32 * more).round() as u32;
+        let pieces = pieces.min(gold).max(1);
+        for i in 0..pieces {
+            let worth = gold / pieces + u32::from(i < gold % pieces);
+            let a = self.rng.range(0.0, TAU);
+            let far = self.rng.range(40.0, 190.0);
+            self.coins.push(Coin { pos, vel: vec2(a.cos(), a.sin()) * far, high: 14.0, rise: self.rng.range(170.0, 330.0), worth, age: 0.0 });
+        }
+    }
+
+    /// Coins bounce, rest a moment, then fly to the hero.
+    pub fn update_coins(&mut self, dt: f32) {
+        let at = self.player.pos;
+        let mut got = 0;
+        for c in &mut self.coins {
+            c.age += dt;
+            if c.high > 0.0 || c.rise > 0.0 {
+                c.rise -= 900.0 * dt;
+                c.high = (c.high + c.rise * dt).max(0.0);
+                c.pos += c.vel * dt;
+                if c.high == 0.0 {
+                    c.rise = if c.rise < -150.0 { -c.rise * 0.4 } else { 0.0 };
+                    c.vel *= 0.4;
+                }
+                c.pos = self.map.slide(c.pos, 6.0);
+            }
+            if c.age > 0.45 {
+                let to = at - c.pos;
+                let d = to.length();
+                if d < 640.0 {
+                    let pull = 160.0 + 900.0 * (c.age - 0.45);
+                    c.pos += to / d.max(1.0) * (pull * dt).min(d);
+                }
+                if d < 26.0 {
+                    got += c.worth;
+                    c.worth = 0;
+                }
+            }
+        }
+        // Coins left behind find their way home in the end.
+        for c in self.coins.iter_mut().filter(|c| c.age > 6.0) {
+            got += c.worth;
+            c.worth = 0;
+        }
+        self.coins.retain(|c| c.worth > 0);
+        if got > 0 {
+            self.player.gold += got;
+            self.sfx.push(Sfx::Gold);
+            self.gold_shown = (self.gold_shown.0 + got, 1.2);
+        }
+        self.gold_shown.1 -= dt;
+        if self.gold_shown.1 <= 0.0 && self.gold_shown.0 > 0 {
+            let pos = at + vec2(0.0, -62.0);
+            self.texts.push(FloatText { pos, text: format!("+{} gold", self.gold_shown.0), life: 1.0, color: GOLD });
+            self.gold_shown.0 = 0;
+        }
+    }
+
+    /// Where the hero should be heading, for the arrow at the edge of the screen.
+    pub fn goal(&self) -> Option<(Vec2, Color)> {
+        if self.quest.open.is_some() {
+            return Some((self.map.gate, Color::new(0.85, 0.50, 1.0, 1.0)));
+        }
+        if self.quest.boss {
+            return Some((self.map.gate, Color::new(1.0, 0.30, 0.30, 1.0)));
+        }
+        // The nearest pack, once the fighting has died down.
+        let at = self.player.pos;
+        if self.enemies.iter().any(|e| e.awake && e.pos.distance(at) < 700.0) {
+            return None;
+        }
+        self.enemies.iter().filter(|e| e.thief.is_none())
+            .min_by(|a, b| {
+                let far = |p: Vec2| self.map.trek(&self.flow, p).unwrap_or(f32::MAX);
+                far(a.pos).total_cmp(&far(b.pos))
+            })
+            .map(|e| (e.pos, Color::new(1.0, 0.72, 0.30, 1.0)))
+    }
+}

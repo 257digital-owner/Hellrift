@@ -10,8 +10,10 @@
 //! Controls are in README.md. Architecture notes for Claude are in CLAUDE.md.
 
 mod actors;
+mod adorn;
 mod art;
 mod bag;
+mod boons;
 mod combat;
 mod dungeon;
 mod enemy;
@@ -20,14 +22,20 @@ mod foes;
 mod fx;
 mod game;
 mod gear;
+mod gpu;
 mod hud;
 mod look;
 mod loot;
+mod map;
+mod mirror;
 mod panes;
+mod phone;
 mod player;
 mod props;
+mod rift;
 mod rng;
 mod save;
+mod scene;
 mod scenery;
 mod skills;
 mod sound;
@@ -36,49 +44,90 @@ mod zones;
 
 use macroquad::prelude::*;
 
-use actors::Pose;
-use art::{alpha, centered_text, glow, shadow_text, Art};
-use dungeon::{Lights, View};
-use game::{Game, WORLD};
-use look::Look;
+use crate::art::GOLD;
+use actors::{Pose, Stage};
+use art::{alpha, centered_text, glow, mix, scale, shadow_text, stamp, Art, RAYS, SHADE};
+use game::Game;
+use look::{Look, Part};
 use panes::{pause_click, Pause, Tab};
 use player::{class_def, Class, CLASSES};
 use save::Save;
 use sound::{Audio, Sfx, Tune};
 
-fn window_conf() -> Conf {
-    Conf {
-        window_title: "HELLRIFT".to_owned(),
-        window_width: 1280,
-        window_height: 720,
-        high_dpi: true,
-        sample_count: 4, // smooths the edges of the shapes
+fn window_conf() -> macroquad::conf::Conf {
+    macroquad::conf::Conf {
+        miniquad_conf: Conf {
+            window_title: "HELLRIFT".to_owned(),
+            window_width: 1280,
+            window_height: 720,
+            high_dpi: true,
+            sample_count: 4, // smooths the edges of the shapes
+            ..Default::default()
+        },
+        // Every draw call keeps buffers of this size for good. Quads need four corners for six
+        // indices, so this is as much as one call can use, at less than half the usual memory.
+        draw_call_vertex_capacity: 3400,
+        draw_call_index_capacity: 5000,
         ..Default::default()
     }
 }
 
-/// The dungeon behind the class cards.
-fn menu_backdrop(art: &Art, time: f32) {
-    let view = View::new(vec2(WORLD / 2.0, WORLD / 2.0), time);
-    let mut lights = Lights::default();
-    lights.add(view.cam, Color::new(0.55, 0.40, 0.30, 1.0), 560.0);
-    dungeon::light_scene(&view, &mut lights);
-    dungeon::floor(art, &view, &lights);
-    dungeon::rune_circles(&view);
-    dungeon::debris(&view, &lights);
-    dungeon::water(&view, &lights, &[]);
-    dungeon::floor_fixtures(&view, &lights);
-    let mut fires = dungeon::braziers(&view);
-    fires.sort_by(|a, b| a.0.y.total_cmp(&b.0.y));
-    for (p, h) in fires {
-        dungeon::brazier(&art.cast, &view, &lights, p, h);
-    }
-    dungeon::atmosphere(&view);
+/// The floor drifting by behind the class cards.
+struct Backdrop {
+    map: map::Map,
+    ready: bool,
 }
 
-/// Where the class-select screen keeps its sound button.
-fn menu_speaker() -> Vec2 {
-    vec2(screen_width() - 48.0, 44.0)
+impl Backdrop {
+    fn draw(&mut self, art: &mut Art, time: f32) {
+        if !self.ready {
+            self.ready = art.enter(&self.map);
+            clear_background(BLACK);
+            return;
+        }
+        let room = &self.map.rooms[0];
+        let cam = room.mid + vec2((time * 0.11).sin() * 170.0, (time * 0.083).cos() * 90.0 - 40.0);
+        let view = dungeon::View::new(cam, time);
+        let mut lights = dungeon::Lights::new(&self.map);
+        dungeon::light_scene(&self.map, &view, &mut lights);
+        lights.add(cam + vec2(0.0, 60.0), Color::new(0.55, 0.42, 0.70, 1.0), 620.0);
+        lights.choose(&view);
+        let whole = Rect::new(0.0, 0.0, screen_width(), screen_height());
+        art.gpu.begin(&self.map, &view, &lights.list, |p| lights.ambient(p), whole);
+        dungeon::floor(art, &self.map, &view, &lights);
+        dungeon::pools(art, &self.map, &view, &lights);
+        dungeon::circles(&self.map, &view, false, 1.0);
+        dungeon::walls(art, &self.map, &view, &lights);
+        let mut stage = Stage::new(&art.gpu);
+        let mut things: Vec<&scenery::Monument> = self.map.monuments.iter().filter(|m| view.sees(m.pos, 240.0)).collect();
+        things.sort_by(|a, b| a.pos.y.total_cmp(&b.pos.y));
+        for m in &things {
+            m.shadow(&mut stage, &art.cast, &view, &lights);
+        }
+        for m in &things {
+            stage.hand = lights.lit(WHITE, m.pos);
+            m.draw(&mut stage, &art.cast, &view, self.map.zone_at(m.pos), Vec2::ZERO);
+        }
+        stage.flush();
+        dungeon::front_walls(art, &self.map, &view, &lights);
+        for (i, m) in things.iter().enumerate() {
+            m.shine(&view, self.map.zone_at(m.pos), i as u32 * 7);
+        }
+        dungeon::atmosphere(&self.map, &view);
+        art.gpu.end(gpu::Mood { shade: zones::blend(self.map.weights(cam), |t| t.shade), hurt: 0.0, drain: 0.15, dark: 0.42, glow: 1.0 });
+    }
+}
+
+/// The title over a bar, while pictures and sounds are being unpacked.
+fn draw_loading(share: f32) {
+    let (sw, sh) = (screen_width(), screen_height());
+    clear_background(Color::new(0.02, 0.012, 0.035, 1.0));
+    let w = measure_text("HELLRIFT", None, 92, 1.0).width;
+    draw_text("HELLRIFT", (sw - w) / 2.0, sh / 2.0 - 20.0, 92.0, Color::new(1.0, 0.84, 0.36, 1.0));
+    let r = Rect::new(sw / 2.0 - 210.0, sh / 2.0 + 26.0, 420.0, 12.0);
+    draw_rectangle(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, Color::new(0.42, 0.30, 0.16, 1.0));
+    draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.06, 0.04, 0.09, 1.0));
+    draw_rectangle(r.x, r.y, r.w * share.clamp(0.0, 1.0), r.h, Color::new(1.0, 0.46, 0.10, 1.0));
 }
 
 /// What was chosen on the class-select screen.
@@ -88,135 +137,164 @@ enum Choice {
     Erase(Class),
 }
 
+fn card_rect(i: usize) -> Rect {
+    let w = 190.0;
+    Rect::new(screen_width() / 2.0 - w * 3.0 + i as f32 * w + 5.0, screen_height() / 2.0 - 134.0, w - 10.0, 300.0)
+}
+
 /// `sure` is the class whose hero is one more tap away from being erased.
-fn draw_menu(art: &Art, muted: bool, save: &Save, sure: &mut Option<Class>) -> Option<Choice> {
+fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>) -> Option<Choice> {
     // A tap arrives as a mouse click as well, so the cards need nothing extra for phones.
-    clear_background(Color::new(0.05, 0.03, 0.07, 1.0));
     let (sw, sh) = (screen_width(), screen_height());
     let time = get_time() as f32;
-    menu_backdrop(art, time);
-    draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.03, 0.0, 0.08, 0.38));
-
-    let title = sw / 2.0 - 150.0;
-    glow(vec2(sw / 2.0, 92.0), 340.0, 96.0, Color::new(1.0, 0.36, 0.05, 0.55));
-    for n in 0..9u32 {
-        let x = title + 20.0 + n as f32 * 34.0;
-        dungeon::flame(vec2(x, 104.0), 11.0, time, n * 37, Color::new(1.0, 0.30, 0.02, 0.55), Color::new(1.0, 0.75, 0.20, 0.55));
+    let mut out = None;
+    art::flat(true);
+    glow(vec2(sw / 2.0, 70.0), 420.0, 110.0, Color::new(1.0, 0.34, 0.05, 0.50));
+    let w = measure_text("HELLRIFT", None, 92, 1.0).width;
+    for i in 0..11u32 {
+        let x = sw / 2.0 - w / 2.0 + w * (i as f32 + 0.5) / 11.0;
+        let half = vec2(20.0, 44.0) * (0.8 + 0.3 * art::unit(i, 3));
+        stamp(art::fire(time, i * 5), vec2(x, 84.0 - half.y * 0.75), half, 0.0, Color::new(1.0, 0.42, 0.08, 0.75), 1.0, 1.0);
     }
-    draw_text("HELLRIFT", title + 6.0, 116.0, 84.0, Color::new(0.0, 0.0, 0.0, 0.9));
-    draw_text("HELLRIFT", title, 112.0, 84.0, Color::new(0.55, 0.03, 0.02, 1.0));
-    draw_text("HELLRIFT", title, 108.0, 84.0, Color::new(1.0, 0.82, 0.30, 1.0));
-    centered_text("An original ARPG slice - choose your class (tap, click or keys 1-6)",
-        sw / 2.0, 150.0, 24.0, WHITE);
+    art::layer();
+    centered_text("HELLRIFT", sw / 2.0, 104.0, 92.0, Color::new(1.0, 0.84, 0.36, 1.0));
+    centered_text("Choose your hero", sw / 2.0, 140.0, 25.0, Color::new(0.90, 0.86, 0.96, 1.0));
 
-    let card_w = 185.0;
-    let start_x = sw / 2.0 - card_w * 3.0;
-    let y = sh / 2.0 - 130.0;
-    let mouse = mouse_position();
+    let mouse = vec2(mouse_position().0, mouse_position().1);
+    let click = is_mouse_button_pressed(MouseButton::Left);
     for (i, class) in CLASSES.iter().enumerate() {
         let d = class_def(*class);
-        let x = start_x + i as f32 * card_w;
-        let hovered = mouse.0 > x + 6.0 && mouse.0 < x + card_w - 6.0
-            && mouse.1 > y && mouse.1 < y + 260.0;
-        let edge = if hovered { GOLD } else { Color::new(0.58, 0.40, 0.18, 1.0) };
-        hud::panel(x + 8.0, y, card_w - 16.0, 260.0, edge);
-        let stand = vec2(x + card_w / 2.0 - 4.0, y + 104.0);
-        glow(stand + vec2(0.0, -40.0), 76.0, 70.0, alpha(d.color, if hovered { 0.75 } else { 0.42 }));
-        actors::shadow(stand, 26.0, 8.0);
+        let r = card_rect(i);
+        let on = r.contains(mouse);
+        let edge = if on { mix(d.color, WHITE, 0.4) } else { scale(mix(hud::BRONZE, d.color, 0.35), 0.8) };
+        hud::panel(r.x, r.y, r.w, r.h, edge);
+        let stand = vec2(r.x + r.w / 2.0, r.y + 168.0);
+        glow(stand - vec2(0.0, 70.0), 104.0, 104.0, alpha(d.color, if on { 0.75 } else { 0.45 }));
+        stamp(RAYS, stand - vec2(0.0, 74.0), vec2(96.0, 96.0), time * 0.15 + i as f32, alpha(d.color, if on { 0.7 } else { 0.35 }), 1.0, 0.0);
+        stamp(SHADE, stand, vec2(44.0, 17.0), 0.0, WHITE, 0.0, 0.0);
+        let beat = time.rem_euclid(1.4) / 0.5;
         let pose = Pose {
-            look: vec2(0.0, 1.0),
+            look: vec2(if on { (time * 0.9).sin() * 0.8 } else { 0.0 }, 1.0),
             walk: time * 7.0,
-            moving: hovered,
-            swing: 0.0,
-            step: 0,
+            moving: false,
+            swing: if on && beat < 1.0 { beat.max(0.01) } else { 0.0 },
+            step: ((time / 1.4) as u32 % 3) as u8,
             time: time + i as f32,
             fallen: 0.0,
         };
-        art.cast.hero_shadow(*class, stand, 1.22, pose);
-        art.cast.hero(*class, stand, 1.22, [1.0, 0.96, 1.0], pose, 1.0);
-        shadow_text(&format!("{}. {}", i + 1, d.name), x + 15.0, y + 130.0, 20.0, WHITE);
-        shadow_text(&format!("HP {:.0}  DMG {:.0}", d.hp, d.damage), x + 16.0, y + 158.0, 17.0, LIGHTGRAY);
-        shadow_text(if d.melee { "Melee" } else { "Ranged" }, x + 16.0, y + 180.0, 17.0, LIGHTGRAY);
-        shadow_text(d.primary, x + 16.0, y + 208.0, 16.0, GOLD);
-        shadow_text(skills::skills(*class)[0].name, x + 16.0, y + 230.0, 15.0, Color::new(0.8, 0.8, 0.85, 1.0));
-        if let Some(hero) = save.hero(*class) {
-            draw_rectangle(x + 11.0, y + 236.0, card_w - 22.0, 20.0, Color::new(0.45, 0.30, 0.08, 0.95));
-            centered_text(&format!("Continue: Lv {} Rift {}", hero.level, hero.rift), x + card_w / 2.0, y + 251.0, 15.0, WHITE);
-            let area = Rect::new(x + 14.0, y + 270.0, card_w - 28.0, 34.0);
+        let look = save.hero(*class).map(|h| h.look).unwrap_or_default();
+        let own = look.magic().unwrap_or(d.color);
+        let marks = art.cast.marks(*class, stand, 1.62, &pose);
+        let (wings, aura) = (look.get(Part::Wings), look.get(Part::Aura));
+        // Glowing extras need the effect ink, so the layer is broken only for heroes who wear any.
+        let adorned = wings + aura + look.get(Part::Weapon) > 0;
+        if adorned {
+            art::flat(false);
+            adorn::aura(aura, stand, 0.9, own, time, false);
+            adorn::wings(wings, &marks, own, WHITE, time, false);
+        }
+        let mut stage = Stage::plain(&art.gpu);
+        stage.hero(&art.cast, *class, stand, 1.62, WHITE, pose, 0.0);
+        stage.flush();
+        if adorned {
+            adorn::weapon(look.get(Part::Weapon), &marks, *class == Class::Monk, own, time);
+            adorn::wings(wings, &marks, own, WHITE, time, true);
+            adorn::aura(aura, stand, 0.9, own, time, true);
+            art::flat(true);
+        }
+        centered_text(d.name, r.x + r.w / 2.0, r.y + 200.0, 24.0, if on { GOLD } else { WHITE });
+        // Life, damage and reach at a glance.
+        for (n, (name, share)) in [("Life", d.hp / 170.0), ("Damage", d.damage / 23.0), ("Reach", d.range / 500.0)].into_iter().enumerate() {
+            let y = r.y + 216.0 + n as f32 * 17.0;
+            shadow_text(name, r.x + 14.0, y + 9.0, 15.0, LIGHTGRAY);
+            art::draw_rectangle(r.x + 70.0, y + 1.0, 96.0, 7.0, Color::new(0.05, 0.03, 0.08, 0.9));
+            art::draw_rectangle(r.x + 70.0, y + 1.0, 96.0 * share.min(1.0), 7.0, mix(d.color, WHITE, 0.15));
+        }
+        let hero = save.hero(*class);
+        let line = hero.map_or_else(|| "New hero".to_owned(), |h| format!("Level {}   Rift {}", h.level, h.rift));
+        art::draw_rectangle(r.x + 6.0, r.y + r.h - 30.0, r.w - 12.0, 23.0, if hero.is_some() { Color::new(0.46, 0.28, 0.08, 0.95) } else { Color::new(0.20, 0.15, 0.30, 0.95) });
+        centered_text(&line, r.x + r.w / 2.0, r.y + r.h - 13.0, 17.0, WHITE);
+        if hero.is_some() {
+            let area = Rect::new(r.x + 14.0, r.y + r.h + 10.0, r.w - 28.0, 32.0);
             let asking = *sure == Some(*class);
-            hud::panel(area.x, area.y, area.w, area.h, if asking { RED } else { Color::new(0.34, 0.28, 0.30, 1.0) });
-            let text = if asking { "Tap again to erase" } else { "Start over" };
-            centered_text(text, x + card_w / 2.0, area.y + 22.0, 16.0, if asking { RED } else { LIGHTGRAY });
-            if is_mouse_button_pressed(MouseButton::Left) && area.contains(vec2(mouse.0, mouse.1)) {
+            hud::panel(area.x, area.y, area.w, area.h, if asking { RED } else { Color::new(0.34, 0.28, 0.34, 1.0) });
+            centered_text(if asking { "Tap again to erase" } else { "Start over" }, r.x + r.w / 2.0, area.y + 21.0, 16.0, if asking { RED } else { LIGHTGRAY });
+            if click && area.contains(mouse) {
                 if asking {
                     *sure = None;
-                    return Some(Choice::Erase(*class));
+                    out = Some(Choice::Erase(*class));
+                } else {
+                    *sure = Some(*class);
                 }
-                *sure = Some(*class);
             }
         }
-
-        let key = match i {
-            0 => KeyCode::Key1, 1 => KeyCode::Key2, 2 => KeyCode::Key3,
-            3 => KeyCode::Key4, 4 => KeyCode::Key5, _ => KeyCode::Key6,
-        };
-        if is_key_pressed(key) || (hovered && is_mouse_button_pressed(MouseButton::Left)) {
-            return Some(Choice::Play(*class));
+        let key = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6][i];
+        if is_key_pressed(key) || (on && click) {
+            out = Some(Choice::Play(*class));
         }
     }
-    let at = menu_speaker();
-    draw_circle(at.x, at.y, 26.0, Color::new(0.09, 0.07, 0.12, 0.85));
-    draw_circle_lines(at.x, at.y, 26.0, 3.0, Color::new(0.88, 0.66, 0.30, 1.0));
-    hud::speaker(at, muted);
-    centered_text("WASD / Right-click: move    Hold LMB: attack    Q E R F: skills    Space: Ultimate    H: potion    M: sound",
-        sw / 2.0, sh - 70.0, 21.0, Color::new(0.82, 0.80, 0.90, 1.0));
-    centered_text("On a phone: the left thumb moves, the right thumb fights",
-        sw / 2.0, sh - 40.0, 21.0, Color::new(0.82, 0.80, 0.90, 1.0));
-    None
+    centered_text("On a phone: left thumb moves, right thumb fights. Drag a skill to aim it.    On a computer: tap a card or press 1 to 6.",
+        sw / 2.0, sh - 26.0, 18.0, Color::new(0.82, 0.80, 0.90, 0.9));
+    art::flat(false);
+    out
 }
 
 #[macroquad::main(window_conf)]
 async fn main() {
-    rand::srand(0x4845_4c4c); // deterministic-ish start; remove for true randomness per run
+    // Every visit finds different floors; within a run, everything follows from this seed.
+    rand::srand(macroquad::miniquad::date::now().to_bits());
     // Lettering: Crimson Text, under the Open Font License (assets/fonts/OFL.txt).
     if let Ok(font) = load_ttf_font_from_bytes(include_bytes!("../assets/fonts/CrimsonText-SemiBold.ttf")) {
         set_default_font(font);
     }
-    let mut art = Art::new();
-    let mut game: Option<Game> = None;
-    let mut audio = Audio::new().await;
     let mut save = Save::load();
-    for h in &save.heroes {
-        art.cast.dress(h.class, &h.look, h.perks.len());
+    let looks = CLASSES.map(|c| save.hero(c).map_or((Look::default(), 0), |h| (h.look, h.perks.len())));
+    draw_loading(0.0);
+    next_frame().await;
+    let mut art = Art::new();
+    draw_loading(0.1);
+    next_frame().await;
+    let mut audio = Audio::new().await;
+    // One sheet a frame, so that the bar moves and the phone stays awake.
+    loop {
+        let done = art.cast.load(&looks);
+        draw_loading(0.2 + 0.8 * done as f32 / actors::Cast::PIECES as f32);
+        next_frame().await;
+        if done == actors::Cast::PIECES {
+            break;
+        }
     }
+    let mut game: Option<Game> = None;
     let mut sure = None;
     let mut fingers = touch::Tracker::default();
+    let mut backdrop = Backdrop { map: map::Map::new(u64::from(rand::rand()), 1), ready: false };
+    art.gpu.set(save.graphics);
 
     loop {
         // Read every frame, menu included, so a finger is only "new" once.
-        let mut thumbs = fingers.read();
-        let on_menu_speaker = game.is_none()
-            && is_mouse_button_pressed(MouseButton::Left)
-            && vec2(mouse_position().0, mouse_position().1).distance(menu_speaker()) < 34.0;
-        if is_key_pressed(KeyCode::M) || on_menu_speaker || (game.is_some() && thumbs.pressed[touch::SOUND]) {
+        let aimed = game.as_ref().map_or([false; 4], |g| [0, 1, 2, 3].map(|i| skills::skills(g.player.class)[i].kind.aimed()));
+        let mut thumbs = fingers.read(aimed);
+        if is_key_pressed(KeyCode::N) {
             audio.muted = !audio.muted;
         }
         audio.music(
             match &game {
                 None => Some(Tune::Theme),
                 Some(g) if g.dead => None,
-                Some(g) if g.enemies.iter().any(|e| e.boss) => Some(Tune::Boss),
+                Some(g) if g.enemies.iter().any(|e| e.boss && e.awake) => Some(Tune::Boss),
                 Some(_) => Some(Tune::Dungeon),
             },
-            game.as_ref().is_some_and(|g| g.paused || g.bag_open),
+            game.as_ref().is_some_and(|g| g.paused || g.bag_open || g.map_open),
         );
         match &mut game {
             None => {
-                if let Some(choice) = draw_menu(&art, audio.muted, &save, &mut sure) {
+                backdrop.draw(&mut art, get_time() as f32);
+                if let Some(choice) = draw_menu(&art, &save, &mut sure) {
                     audio.play(Sfx::Click);
                     match choice {
                         Choice::Play(class) => {
                             sure = None;
+                            backdrop.ready = false;
                             game = Some(save.hero(class).map_or_else(
                                 || {
                                     // A new hero starts in front of the mirror.
@@ -236,23 +314,50 @@ async fn main() {
             }
             Some(g) => {
                 let click = is_mouse_button_pressed(MouseButton::Left);
+                let tap = click.then(|| vec2(mouse_position().0, mouse_position().1));
+                let idle = !g.dead && !g.paused && !g.floor_new && !g.quest.choosing() && g.quest.depart.is_none();
+                let on_chart = tap.is_some_and(|at| hud::chart_rect(screen_width()).contains(at)) && !g.bag_open;
+                if g.map_open {
+                    if click || thumbs.tap.is_some() || is_key_pressed(KeyCode::M) || is_key_pressed(KeyCode::Escape) {
+                        g.map_open = false;
+                    }
+                    thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
+                } else if (is_key_pressed(KeyCode::M) || thumbs.pressed[touch::MAP] || on_chart) && idle && !g.bag_open && !g.evolving() {
+                    g.map_open = true;
+                    audio.play(Sfx::Click);
+                }
                 if g.bag_open {
+                    if g.mirror_open() {
+                        art.cast.open_wardrobe();
+                        g.hold_mirror();
+                    }
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
                     if !g.fresh && (is_key_pressed(KeyCode::Tab) || is_key_pressed(KeyCode::Escape)) {
                         g.bag_open = false;
-                    } else if click {
-                        g.click_bag(vec2(mouse_position().0, mouse_position().1));
+                    } else if let Some(at) = tap {
+                        g.click_bag(at);
                     }
-                } else if (is_key_pressed(KeyCode::Tab) || thumbs.pressed[touch::BAG]) && !g.dead && !g.paused {
+                } else if (is_key_pressed(KeyCode::Tab) || thumbs.pressed[touch::BAG]) && idle && !g.map_open {
                     g.bag_open = true;
                     g.pick = None;
                 }
                 let mut quit = false;
                 if g.paused {
-                    thumbs.pressed = [false; touch::BUTTONS];
-                    let choice = click.then(|| pause_click(vec2(mouse_position().0, mouse_position().1))).flatten();
+                    thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
+                    let choice = tap.and_then(pause_click);
                     match choice {
                         Some(Pause::Resume) => g.paused = false,
+                        Some(Pause::Sound) => audio.muted = !audio.muted,
+                        Some(Pause::Shake) => {
+                            save.still = !save.still;
+                            save.write();
+                            phone::buzz(if save.still { 0 } else { 30 });
+                        }
+                        Some(Pause::Graphics) => {
+                            save.graphics = (save.graphics + 1) % 4;
+                            art.gpu.set(save.graphics);
+                            save.write();
+                        }
                         Some(Pause::Save) => {
                             g.save_wanted = true;
                             g.saved_for = 2.5;
@@ -267,12 +372,16 @@ async fn main() {
                     if choice.is_some() {
                         audio.play(Sfx::Click);
                     }
+                } else if g.quest.choosing() {
+                    if let Some(i) = g.picked_boon(tap) {
+                        g.take_boon(i);
+                    }
+                    thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
                 } else if g.evolving() {
-                    let tap = click.then(|| vec2(mouse_position().0, mouse_position().1));
                     if let Some(i) = g.picked_power(tap) {
                         g.evolve(i);
                     }
-                    thumbs.pressed = [false; touch::BUTTONS];
+                    thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
                 } else if (is_key_pressed(KeyCode::P) || thumbs.pressed[touch::PAUSE]) && !g.dead {
                     g.paused = true;
                 }
@@ -285,26 +394,41 @@ async fn main() {
                     let area = touch::death_button(which, screen_width(), screen_height());
                     thumbs.tap.is_some_and(|at| area.contains(at))
                 };
-                if g.dead && (is_key_pressed(KeyCode::Enter) || tapped(0)) {
+                // Not before the buttons have appeared.
+                let over = g.dead && g.fallen > 0.9;
+                if over && (is_key_pressed(KeyCode::Enter) || tapped(0)) {
                     // The hero keeps level and gear and faces the same Rift again.
                     *g = Game::resume(&g.to_save());
-                } else if g.dead && (is_key_pressed(KeyCode::Escape) || tapped(1)) {
+                } else if over && (is_key_pressed(KeyCode::Escape) || tapped(1)) {
                     game = None;
-                } else {
-                    g.thumbs = thumbs;
-                    g.muted = audio.muted;
-                    if std::mem::take(&mut g.dress_wanted) {
-                        art.cast.dress(g.player.class, &g.player.look, g.player.form());
-                    }
-                    let dt = get_frame_time().min(1.0 / 30.0);
-                    g.update(dt);
-                    for s in std::mem::take(&mut g.sfx) {
-                        audio.play(s);
-                    }
-                    g.draw(&art);
-                    if std::mem::take(&mut g.save_wanted) {
-                        save.put(g.to_save());
-                    }
+                    next_frame().await;
+                    continue;
+                }
+                g.thumbs = thumbs;
+                g.muted = audio.muted;
+                g.still = save.still;
+                g.graphics = art.gpu.setting();
+                if std::mem::take(&mut g.dress_wanted) {
+                    art.cast.dress(g.player.class, &g.player.look, g.player.form());
+                }
+                if g.floor_new && art.enter(&g.map) {
+                    g.floor_new = false;
+                }
+                let dt = get_frame_time().min(1.0 / 30.0);
+                art.gpu.measure(get_frame_time());
+                g.update(dt);
+                let mut shake = 0;
+                for s in std::mem::take(&mut g.sfx) {
+                    audio.play(s);
+                    shake = shake.max(phone::weight(s));
+                }
+                if !save.still {
+                    phone::buzz(shake);
+                }
+                art.chart(&g.map);
+                g.draw(&mut art);
+                if std::mem::take(&mut g.save_wanted) {
+                    save.put(g.to_save());
                 }
             }
         }

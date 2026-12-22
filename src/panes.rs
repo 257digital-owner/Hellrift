@@ -3,13 +3,12 @@
 
 use macroquad::prelude::*;
 
-use crate::actors::{shadow, Cast, Pose};
-use crate::art::{alpha, centered_text, glow, shadow_text};
+use crate::art::{GOLD, self, alpha, centered_text, glow, shadow_text, stamp, RAYS, RUNE, STAR};
+use crate::art::{draw_rectangle, draw_rectangle_lines};
 use crate::bag::{button, frame, plate, DIM, EDGE, LIT};
 use crate::evolve::{title, Attr, Perk, EVOLVE_AT};
 use crate::game::Game;
 use crate::hud::panel;
-use crate::look::Part;
 use crate::sound::Sfx;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -17,7 +16,7 @@ pub enum Tab { Gear, Growth, Look }
 
 /// What the pause menu was asked to do.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Pause { Resume, Save, Quit }
+pub enum Pause { Resume, Sound, Shake, Graphics, Save, Quit }
 
 pub fn tab_rect(i: usize) -> Rect {
     let f = frame();
@@ -27,25 +26,17 @@ fn attr_rect(i: usize) -> Rect {
     let f = frame();
     Rect::new(f.x + 330.0, f.y + 112.0 + i as f32 * 62.0, 54.0, 48.0)
 }
-fn arrow_rect(row: usize, right: bool) -> Rect {
-    let f = frame();
-    Rect::new(f.x + if right { 548.0 } else { 150.0 }, f.y + 74.0 + row as f32 * 57.0, 56.0, 48.0)
-}
-pub fn begin_rect() -> Rect {
-    let f = frame();
-    Rect::new(f.x + 674.0, f.y + f.h - 72.0, 220.0, 52.0)
-}
 fn power_rect(i: usize) -> Rect {
     Rect::new(screen_width() / 2.0 - 435.0 + i as f32 * 295.0, screen_height() / 2.0 - 60.0, 280.0, 210.0)
 }
 fn pause_rect(i: usize) -> Rect {
-    Rect::new(screen_width() / 2.0 - 170.0, screen_height() / 2.0 - 78.0 + i as f32 * 66.0, 340.0, 54.0)
+    Rect::new(screen_width() / 2.0 - 180.0, screen_height() / 2.0 - 140.0 + i as f32 * 54.0, 360.0, 46.0)
 }
 
 /// Which pause-menu button is under `at`.
 pub fn pause_click(at: Vec2) -> Option<Pause> {
-    let all = [Pause::Resume, Pause::Save, Pause::Quit];
-    (0..3).find(|&i| pause_rect(i).contains(at)).map(|i| all[i])
+    let all = [Pause::Resume, Pause::Sound, Pause::Shake, Pause::Graphics, Pause::Save, Pause::Quit];
+    (0..6).find(|&i| pause_rect(i).contains(at)).map(|i| all[i])
 }
 
 impl Game {
@@ -95,60 +86,8 @@ impl Game {
         }
     }
 
-    pub fn click_look(&mut self, at: Vec2) {
-        for (row, part) in Part::of(self.player.class).into_iter().enumerate() {
-            for right in [false, true] {
-                if arrow_rect(row, right).contains(at) {
-                    self.player.look.step(part, right);
-                    self.sfx.push(Sfx::Click);
-                    self.save_wanted = true;
-                    // Names and magic do not change the painted figure.
-                    self.dress_wanted |= !matches!(part, Part::Name | Part::Magic);
-                }
-            }
-        }
-    }
-
-    pub fn draw_look(&self, cast: &Cast) {
-        let f = frame();
-        let p = &self.player;
-        for (row, part) in Part::of(p.class).into_iter().enumerate() {
-            let (l, r) = (arrow_rect(row, false), arrow_rect(row, true));
-            shadow_text(part.title(), f.x + 24.0, l.y + 32.0, 23.0, DIM);
-            button(l, "<", true);
-            button(r, ">", true);
-            let (name, color) = p.look.describe(part);
-            let mid = (l.x + l.w + r.x) / 2.0;
-            plate(Rect::new(l.x + l.w + 8.0, l.y, r.x - l.x - l.w - 16.0, l.h), alpha(EDGE, 0.7));
-            match color {
-                Some(c) => {
-                    draw_circle(l.x + l.w + 40.0, l.y + 24.0, 14.0, c);
-                    draw_circle_lines(l.x + l.w + 40.0, l.y + 24.0, 14.0, 2.0, WHITE);
-                    centered_text(name, mid + 20.0, l.y + 32.0, 23.0, WHITE);
-                }
-                None => centered_text(name, mid, l.y + 32.0, 23.0, WHITE),
-            }
-        }
-        // The hero, turning slowly.
-        let t = get_time() as f32;
-        let feet = vec2(f.x + 784.0, f.y + 390.0);
-        let a = t * 0.7;
-        let pose = Pose {
-            look: vec2(a.sin(), a.cos()), walk: t * 8.0, moving: t.rem_euclid(8.0) > 4.0,
-            swing: 0.0, step: 0, time: t, fallen: 0.0,
-        };
-        glow(feet + vec2(0.0, -110.0), 170.0, 190.0, alpha(p.color(), 0.38));
-        draw_ellipse(feet.x, feet.y, 92.0, 38.0, 0.0, Color::new(0.24, 0.20, 0.26, 1.0));
-        draw_ellipse(feet.x, feet.y - 3.0, 84.0, 33.0, 0.0, Color::new(0.35, 0.30, 0.37, 1.0));
-        shadow(feet, 40.0, 15.0);
-        cast.hero(p.class, feet, 2.35, [1.15, 1.1, 1.1], pose, 1.0);
-        centered_text(&format!("{} the {}", p.look.name(), title(p.class, p.form())), feet.x, f.y + 440.0, 22.0, GOLD);
-        if self.fresh {
-            button(begin_rect(), "BEGIN", true);
-        }
-    }
-
     pub fn draw_powers(&self) {
+        art::layer();
         let (sw, sh) = (screen_width(), screen_height());
         let p = &self.player;
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.03, 0.0, 0.07, 0.72));
@@ -168,6 +107,47 @@ impl Game {
         }
     }
 
+    /// The boons on offer at the gate.
+    pub fn draw_offer(&self) {
+        art::layer();
+        let (sw, sh) = (screen_width(), screen_height());
+        let t = self.quest.offer_age;
+        let k = (t * 3.0).min(1.0);
+        draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.03, 0.0, 0.07, 0.70 * k));
+        glow(vec2(sw / 2.0, sh / 2.0 - 160.0), 420.0, 110.0, Color::new(0.70, 0.35, 1.0, 0.50 * k));
+        centered_text("CHOOSE A BOON", sw / 2.0, sh / 2.0 - 158.0, 52.0, alpha(GOLD, k));
+        centered_text(&format!("It stays with you. Beyond the gate lies Rift {}.", self.wave + 1), sw / 2.0, sh / 2.0 - 112.0, 24.0, alpha(WHITE, k));
+        for (i, b) in self.quest.offer.iter().enumerate() {
+            // The cards rise into place one after another.
+            let rise = (1.0 - ((t - 0.08 * i as f32) * 4.0).clamp(0.0, 1.0)).powi(2) * 130.0;
+            let r = power_rect(i);
+            let y = r.y + rise;
+            let c = b.color();
+            let mid = vec2(r.x + r.w / 2.0, y + 58.0);
+            panel(r.x, y, r.w, r.h + 26.0, if t > 0.5 { c } else { EDGE });
+            glow(mid, 120.0, 62.0, alpha(c, 0.50));
+            stamp(RUNE, mid, vec2(46.0, 46.0), t * 0.5, c, 1.0, 0.0);
+            stamp(RAYS, mid, vec2(50.0, 50.0), -t * 0.3, alpha(c, 0.7), 1.0, 0.0);
+            stamp(STAR, mid, vec2(36.0, 36.0), 0.0, WHITE, 1.0, 0.0);
+            centered_text(b.name(), mid.x, y + 134.0, 30.0, GOLD);
+            for (n, line) in b.effect().into_iter().enumerate() {
+                centered_text(line, mid.x, y + 164.0 + n as f32 * 23.0, 20.0, WHITE);
+            }
+            let have = self.player.boon(*b);
+            let note = if have > 0 { format!("You hold {have} of {}", crate::boons::MOST) } else { "New".to_owned() };
+            centered_text(&note, mid.x, y + 218.0, 16.0, if have > 0 { LIT } else { DIM });
+        }
+    }
+
+    /// Which boon was chosen this frame.
+    pub fn picked_boon(&self, tap: Option<Vec2>) -> Option<usize> {
+        if self.quest.offer_age < 0.6 {
+            return None;
+        }
+        let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3];
+        (0..self.quest.offer.len()).find(|&i| is_key_pressed(keys[i]) || tap.is_some_and(|at| power_rect(i).contains(at)))
+    }
+
     /// Which power was chosen this frame, by tap or by key.
     pub fn picked_power(&self, tap: Option<Vec2>) -> Option<usize> {
         // A finger still hammering the attack button must not choose by accident.
@@ -181,9 +161,12 @@ impl Game {
     pub fn draw_pause(&self) {
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.06, 0.62));
-        panel(sw / 2.0 - 220.0, sh / 2.0 - 160.0, 440.0, 330.0, EDGE);
-        centered_text("PAUSED", sw / 2.0, sh / 2.0 - 104.0, 46.0, GOLD);
-        for (i, text) in ["RESUME", "SAVE GAME", "SAVE AND QUIT"].into_iter().enumerate() {
+        panel(sw / 2.0 - 230.0, sh / 2.0 - 214.0, 460.0, 440.0, EDGE);
+        centered_text("PAUSED", sw / 2.0, sh / 2.0 - 160.0, 46.0, GOLD);
+        let sound = if self.muted { "SOUND: OFF" } else { "SOUND: ON" };
+        let shake = if self.still { "VIBRATION: OFF" } else { "VIBRATION: ON" };
+        let graphics = format!("GRAPHICS: {}", self.graphics);
+        for (i, text) in ["RESUME", sound, shake, &graphics, "SAVE GAME", "SAVE AND QUIT"].into_iter().enumerate() {
             button(pause_rect(i), text, true);
         }
         let (note, c) = if self.saved_for > 0.0 {
@@ -191,6 +174,6 @@ impl Game {
         } else {
             ("You return to the start of this Rift", DIM)
         };
-        centered_text(note, sw / 2.0, sh / 2.0 + 148.0, 19.0, c);
+        centered_text(note, sw / 2.0, sh / 2.0 + 206.0, 19.0, c);
     }
 }
