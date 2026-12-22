@@ -23,17 +23,40 @@
       font: bold 24px/1.5 sans-serif; text-align: center; padding: 32px; box-sizing: border-box;
       flex-direction: column; align-items: center; justify-content: center;
     }
+    #loading {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      color: #ffd36a; font: bold 22px sans-serif;
+    }
     @media (orientation: portrait) and (pointer: coarse) {
       #turn { display: flex; }
     }
   </style>
 </head>
 <body>
+  <div id="loading">Loading Hellrift...</div>
   <canvas id="glcanvas" tabindex="1"></canvas>
   <div id="turn">
     <div>Turn your phone sideways to play</div>
     <div style="font-size: 16px; color: #b9b0c8">Tap to go full screen</div>
   </div>
+  <script>
+    // Browsers keep sound off until the player touches the page, and phones should
+    // go quiet when the game is in the background. Both need the engine's audio
+    // context, so remember each one as it is made.
+    var hrAudio = [];
+    ["AudioContext", "webkitAudioContext"].forEach(function (name) {
+      var Real = window[name];
+      if (!Real) { return; }
+      window[name] = function () { var c = new Real(); hrAudio.push(c); return c; };
+    });
+    function hrWake() {
+      if (!document.hidden) { hrAudio.forEach(function (c) { if (c.state !== "running") { c.resume(); } }); }
+    }
+    ["touchend", "mousedown", "keydown"].forEach(function (e) { document.addEventListener(e, hrWake, true); });
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) { hrAudio.forEach(function (c) { c.suspend(); }); } else { hrWake(); }
+    });
+  </script>
   <script src="mq_js_bundle.js"></script>
   <script>
     // The game is laid out for at least this many units. Smaller screens get the

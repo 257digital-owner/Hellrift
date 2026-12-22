@@ -2,6 +2,7 @@
 
 use macroquad::prelude::*;
 
+use crate::sound::Sfx;
 use crate::art::{alpha, glow, mix, scale};
 use crate::dungeon::View;
 use crate::enemy::hurt_enemy;
@@ -27,6 +28,7 @@ impl Game {
             return;
         }
         self.player.skill_cds[idx] = CDS[idx];
+        self.sfx.push([Sfx::Nova, Sfx::Dash, Sfx::Volley, Sfx::Slam][idx]);
         let dmg = self.player.damage();
         let ppos = self.player.pos;
         let color = class_def(self.player.class).color;

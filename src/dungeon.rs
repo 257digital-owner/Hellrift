@@ -4,11 +4,15 @@
 
 use macroquad::prelude::*;
 
+use crate::actors::{Cast, Scenery};
 use crate::art::{alpha, glow, hash, mix, rgb, ring, scale, unit, Art, Batch};
 use crate::game::{to_screen, WORLD};
 use crate::zones::{self, theme, Zone};
 
 const TILE: f32 = 96.0;
+const BRAZIER_SIZE: f32 = 0.86;
+/// Height of the coals above the brazier's place on the floor.
+const BRAZIER_TOP: f32 = 54.0;
 const NO_UV: (f32, f32, f32, f32) = (0.0, 0.0, 0.1, 0.1);
 
 /// Still water as (centre x, centre y, radius x, radius y) in world units.
@@ -69,10 +73,17 @@ impl Lights {
         sum
     }
 
-    /// The colour a surface of colour `c` shows at world point `p`.
+    /// The colour a surface of colour `c` shows at world point `p`: muted, like
+    /// real stone, and never fully blown out.
     pub fn lit(&self, c: Color, p: Vec2) -> Color {
         let l = self.at(p);
-        Color::new((c.r * l[0]).min(1.0), (c.g * l[1]).min(1.0), (c.b * l[2]).min(1.0), c.a)
+        let v = [c.r * l[0], c.g * l[1], c.b * l[2]];
+        let grey = v[0] * 0.32 + v[1] * 0.52 + v[2] * 0.16;
+        let v = v.map(|x| {
+            let x = (x + (grey - x) * 0.50) * 0.94;
+            x / (1.0 + x * 0.22)
+        });
+        Color::new(v[0].min(1.0), v[1].min(1.0), v[2].min(1.0), c.a)
     }
 }
 
@@ -243,7 +254,8 @@ fn stone(batch: &mut Batch, view: &View, lights: &Lights, a: Vec2, b: Vec2, h: u
     let uv = (u, v, (b.x - a.x) / 256.0, (b.y - a.y) / 256.0);
     batch.quad(
         n,
-        [shade(1.0, inner[0]), shade(1.0, inner[1]), shade(1.0, inner[2]), shade(1.0, inner[3])],
+        // Worn unevenly, so no slab is perfectly flat.
+        [0, 1, 2, 3].map(|i| shade(0.84 + 0.30 * unit(h, 40 + i as u32), inner[i])),
         uv,
     );
     // Bevel: lit from the top left, shadowed bottom right.
@@ -542,7 +554,30 @@ pub fn flame(at: Vec2, size: f32, time: f32, seed: u32, outer: Color, inner: Col
     }
 }
 
-/// Fire grates, candles and crystals set into the floor.
+/// Where the braziers in view stand.
+pub fn braziers(view: &View) -> Vec<(Vec2, u32)> {
+    fixtures()
+        .into_iter()
+        .filter(|&(p, kind, _)| matches!(kind, Fixture::Grate) && view.sees(p, 120.0))
+        .map(|(p, _, h)| (p, h))
+        .collect()
+}
+
+/// A tall iron fire bowl on a stone foot.
+pub fn brazier(cast: &Cast, view: &View, lights: &Lights, p: Vec2, h: u32) {
+    let s = view.screen(p);
+    let look = theme(zones::at(p));
+    cast.prop(Scenery::Brazier, s + vec2(0.0, 10.0), BRAZIER_SIZE, lights.at(p));
+    let bowl = s + vec2(0.0, -BRAZIER_TOP);
+    glow(bowl, 24.0, 15.0, alpha(look.flame, 0.80));
+    for n in 0..4 {
+        let off = vec2((n as f32 - 1.5) * 8.5, 5.0 - (n % 2) as f32 * 6.0);
+        flame(bowl + off, 8.0 + (n % 2) as f32 * 3.5, view.time, h.wrapping_add(n * 37), look.flame, look.core);
+    }
+    glow(bowl + vec2(0.0, -14.0), 95.0, 85.0, alpha(look.light, 0.26));
+}
+
+/// Candles, crystals and the stone rounds that braziers stand on.
 pub fn floor_fixtures(view: &View, lights: &Lights) {
     for (p, kind, h) in fixtures() {
         if !view.sees(p, 90.0) {
@@ -553,22 +588,10 @@ pub fn floor_fixtures(view: &View, lights: &Lights) {
         let look = theme(zones::at(p));
         match kind {
             Fixture::Grate => {
-                draw_ellipse(s.x, s.y, 40.0, 30.0, 0.0, lights.lit(rgb(0.36, 0.30, 0.30), p));
-                draw_ellipse(s.x, s.y, 33.0, 24.0, 0.0, rgb(0.10, 0.03, 0.02));
-                glow(s, 30.0, 22.0, alpha(look.flame, 0.95));
-                let bar = Color::new(0.07, 0.05, 0.06, 0.9);
-                for n in -2..=2 {
-                    let x = s.x + n as f32 * 12.0;
-                    let half = 24.0 * (1.0 - (n as f32 * 12.0 / 33.0).powi(2)).max(0.0).sqrt();
-                    draw_line(x, s.y - half, x, s.y + half, 3.0, bar);
-                }
-                draw_line(s.x - 33.0, s.y, s.x + 33.0, s.y, 3.0, bar);
-                for n in 0..3 {
-                    let off = vec2((n as f32 - 1.0) * 14.0, 6.0 - (n % 2) as f32 * 9.0);
-                    let size = 7.0 + (n % 2) as f32 * 3.5;
-                    flame(s + off, size, t, h.wrapping_add(n * 37), look.flame, look.core);
-                }
-                glow(s + vec2(0.0, -10.0), 85.0, 70.0, alpha(look.light, 0.24));
+                // The brazier itself is drawn with the figures, so they can pass behind it.
+                draw_ellipse(s.x, s.y, 46.0, 34.0, 0.0, lights.lit(rgb(0.30, 0.26, 0.27), p));
+                draw_ellipse(s.x, s.y - 1.5, 41.0, 30.0, 0.0, lights.lit(rgb(0.42, 0.37, 0.38), p));
+                glow(s, 90.0, 62.0, alpha(look.light, 0.22));
             }
             Fixture::Candles => {
                 draw_ellipse(s.x, s.y + 3.0, 22.0, 12.0, 0.0, lights.lit(rgb(0.80, 0.72, 0.55), p));
@@ -631,6 +654,10 @@ pub fn water(view: &View, lights: &Lights, wakes: &[(Vec2, f32)]) {
                 g += (l[1] - dim[1]).max(0.0) * 0.16 + shine * bright.g * 0.28;
                 b += (l[2] - dim[2]).max(0.0) * 0.12 + shine * bright.b * 0.28;
             }
+            // Murky liquid; only lava keeps its full colour.
+            let grey = if molten { 0.0 } else { 0.34 };
+            let mean = r * 0.32 + g * 0.52 + b * 0.16;
+            let [r, g, b] = [r, g, b].map(|x| (x + (mean - x) * grey) * (1.0 - grey * 0.55));
             Color::new(r.min(1.0), g.min(1.0), b.min(1.0), 0.96)
         };
         let mut b = Batch::new(None);
@@ -723,7 +750,7 @@ fn block(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, top: Color, bottom: Colo
 
 /// The walls around the edge of the world, outside the playable area.
 pub fn walls(art: &Art, view: &View, lights: &Lights) {
-    const FACE: f32 = 150.0;
+    const FACE: f32 = 225.0;
     // Walls take on the colour of the area they border.
     let stone = |p: Vec2| mix(rgb(0.56, 0.44, 0.47), zones::blend(p, |t| t.stone), 0.70);
     let cap = |p: Vec2| mix(rgb(0.62, 0.56, 0.68), zones::blend(p, |t| t.stone), 0.45);
@@ -732,13 +759,13 @@ pub fn walls(art: &Art, view: &View, lights: &Lights) {
     // North wall, facing the camera.
     if view.min.y < 40.0 {
         let base = view.screen(vec2(0.0, 0.0)).y;
-        for row in 0..6 {
+        for row in 0..9 {
             let mut x = -96.0 - (row % 2) as f32 * 32.0;
             while x < WORLD + 96.0 {
                 if x + 64.0 > view.min.x && x < view.max.x {
                     let p = vec2(x + 32.0, 12.0);
                     let h = hash(x as i32, row);
-                    let k = 1.05 - row as f32 * 0.11;
+                    let k = 1.10 - row as f32 * 0.085;
                     let c = scale(lights.lit(scale(stone(p), 0.82 + unit(h, 3) * 0.36), p), k);
                     let sx = view.screen(vec2(x, 0.0)).x;
                     block(&mut b, sx + 1.0, base - (row + 1) as f32 * 25.0 + 1.0, 62.0, 23.0, c, scale(c, 0.72), h);
@@ -883,7 +910,7 @@ pub fn atmosphere(view: &View) {
         for n in 0..9u32 {
             let phase = (t * (0.35 + unit(h, n) * 0.35) + unit(h, 100 + n)).fract();
             let x = s.x + (unit(h, 200 + n) - 0.5) * 46.0 + (t * 2.0 + n as f32).sin() * 9.0 * phase;
-            let y = s.y - phase * 110.0;
+            let y = s.y - BRAZIER_TOP - phase * 110.0;
             draw_circle(x, y, 2.4 * (1.0 - phase) + 0.6, alpha(spark, (1.0 - phase) * 0.95));
         }
     }

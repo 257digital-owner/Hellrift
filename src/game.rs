@@ -2,7 +2,7 @@
 
 use macroquad::prelude::*;
 
-use crate::actors::{self, Foe, Pose};
+use crate::actors::{self, Cast, Foe, Pose};
 use crate::art::{alpha, glow, ring, scale, shadow_text, centered_text, Art, Batch};
 use crate::combat::Feel;
 use crate::dungeon::{self, Lights, View};
@@ -13,6 +13,7 @@ use crate::player::{class_def, Class, Player, SWING, ULT_SECS};
 use crate::props::{self, Prop};
 use crate::rng::Rng;
 use crate::skills::Projectile;
+use crate::sound::Sfx;
 use crate::touch::{self, Thumbs};
 
 pub const WORLD: f32 = 2600.0;
@@ -38,6 +39,7 @@ enum Figure {
     Hero,
     Foe(usize),
     Prop(usize),
+    Brazier(Vec2, u32),
 }
 
 pub struct Game {
@@ -54,6 +56,8 @@ pub struct Game {
     spawn_timer: f32,
     pub time: f32,
     pub paused: bool,
+    /// Only for drawing the speaker button; the sound itself lives in `Audio`.
+    pub muted: bool,
     pub dead: bool,
     pub banner: String,
     pub banner_timer: f32,
@@ -61,6 +65,10 @@ pub struct Game {
     pub rng: Rng,
     pub props: Vec<Prop>,
     pub feel: Feel,
+    /// Sounds asked for since the last frame.
+    pub sfx: Vec<Sfx>,
+    /// Seconds since the hero fell.
+    fallen: f32,
     /// Touch input for this frame; stays empty when playing with a keyboard.
     pub thumbs: Thumbs,
     // Visuals only; nothing below affects play.
@@ -73,7 +81,9 @@ pub struct Game {
 }
 
 /// Monsters are drawn a little larger than their hit circle.
-const FOE_SCALE: f32 = 1.15;
+pub const FOE_SCALE: f32 = 1.15;
+/// How large the hero is drawn.
+const HERO_SIZE: f32 = 1.28;
 /// No new pack arrives while this many monsters are alive.
 const CROWD_CAP: usize = 45;
 
@@ -93,12 +103,15 @@ impl Game {
             spawn_timer: 0.0,
             time: 0.0,
             paused: false,
+            muted: false,
             dead: false,
             banner: String::new(),
             banner_timer: 0.0,
             rng: Rng::new(u64::from(rand::rand())),
             props: props::place(),
             feel: Feel::default(),
+            sfx: Vec::new(),
+            fallen: 0.0,
             thumbs: Thumbs::default(),
             gibs: Vec::new(),
             corpses: Vec::new(),
@@ -128,6 +141,7 @@ impl Game {
         self.banner_timer = 2.5;
         if self.wave % 5 == 0 {
             self.spawn_enemy(true, false);
+            self.sfx.push(Sfx::Roar);
         }
     }
 
@@ -141,6 +155,7 @@ impl Game {
             self.player.hp = (self.player.hp + self.player.max_hp * 0.35).min(self.player.max_hp);
             self.banner = format!("LEVEL {}", self.player.level);
             self.banner_timer = 2.0;
+            self.sfx.push(Sfx::Level);
             burst(&mut self.particles, self.player.pos, GOLD, 40, 260.0);
             self.effects.push(Effect::new(Shape::Pillar, self.player.pos, GOLD));
         }
@@ -172,7 +187,11 @@ impl Game {
     }
 
     pub fn update(&mut self, dt: f32) {
-        if self.paused || self.dead {
+        if self.dead {
+            self.fallen += dt;
+            return;
+        }
+        if self.paused {
             return;
         }
         // Hit-stop: game time crawls for a moment after a heavy blow.
@@ -281,6 +300,7 @@ impl Game {
         if (is_key_pressed(KeyCode::Space) || thumbs.pressed[touch::ULT]) && self.player.ult >= 100.0 {
             self.player.ult = 0.0;
             self.player.ult_timer = ULT_SECS;
+            self.sfx.push(Sfx::Ultimate);
             self.banner = "ULTIMATE!".to_owned();
             self.banner_timer = 1.5;
             burst(&mut self.particles, self.player.pos, GOLD, 60, 420.0);
@@ -303,6 +323,7 @@ impl Game {
             && self.player.potion_cd <= 0.0
             && self.player.hp < self.player.max_hp
         {
+            self.sfx.push(Sfx::Potion);
             self.player.potions -= 1;
             self.player.potion_cd = 8.0;
             self.player.hp = (self.player.hp + self.player.max_hp * 0.45).min(self.player.max_hp);
@@ -351,6 +372,7 @@ impl Game {
                     }
                     hurt_enemy(e, pdmg, ppos - self.projectiles[i].vel.normalize_or_zero() * 10.0,
                         knock, &mut self.texts, &mut self.particles);
+                    self.sfx.push(Sfx::Hit);
                     if !e.boss {
                         e.stagger = e.stagger.max(0.1);
                     }
@@ -392,6 +414,7 @@ impl Game {
         }
         self.crowd();
         if player_damage > 0.0 {
+            self.sfx.push(Sfx::Hurt);
             self.feel.hurt = 1.0;
             self.feel.quake(3.0);
             self.player.hp -= player_damage;
@@ -404,6 +427,7 @@ impl Game {
             if self.player.hp <= 0.0 {
                 self.player.hp = 0.0;
                 self.dead = true;
+                self.sfx.push(Sfx::Fallen);
             }
         }
 
@@ -415,6 +439,7 @@ impl Game {
         while i < self.loot.len() {
             if self.loot[i].pos.distance(self.player.pos) < 46.0 {
                 let item = self.loot.remove(i);
+                self.sfx.push(if item.rarity == Rarity::Legendary { Sfx::Legendary } else { Sfx::Gold });
                 if item.power > self.player.gear_power {
                     self.player.gear_damage += (item.power - self.player.gear_power) * 0.55;
                     self.player.gear_power = item.power;
@@ -442,6 +467,7 @@ impl Game {
         while i < self.orbs.len() {
             if self.orbs[i].pos.distance(self.player.pos) < 44.0 {
                 self.orbs.remove(i);
+                self.sfx.push(Sfx::Potion);
                 self.player.hp = (self.player.hp + self.player.max_hp * 0.15).min(self.player.max_hp);
                 burst(&mut self.particles, self.player.pos, RED, 12, 140.0);
             } else {
@@ -518,7 +544,7 @@ impl Game {
         }
         dungeon::floor_fixtures(&view, &lights);
         for c in &self.corpses {
-            c.draw(&view, &lights);
+            c.draw(&art.cast, &view, &lights);
         }
         for g in &self.gibs {
             g.draw(&view, &lights);
@@ -547,7 +573,7 @@ impl Game {
             o.draw(&view);
         }
 
-        self.draw_figures(&view, &lights);
+        self.draw_figures(&art.cast, &view, &lights);
 
         for p in &self.projectiles {
             p.draw(self.player.class, &view);
@@ -564,8 +590,37 @@ impl Game {
         self.draw_hud();
     }
 
+    fn hero_pose(&self) -> Pose {
+        let p = &self.player;
+        Pose {
+            look: p.facing,
+            walk: p.anim,
+            moving: p.moving,
+            swing: if p.swing > 0.0 { (1.0 - p.swing / SWING).max(0.01) } else { 0.0 },
+            step: p.step,
+            time: self.time,
+            fallen: if self.dead { (self.fallen / 0.6).clamp(0.01, 1.0) } else { 0.0 },
+        }
+    }
+
+    fn foe_pose(&self, e: &Enemy) -> Pose {
+        let to = self.player.pos - e.pos;
+        // An attack lasts 0.35 seconds from the moment it lands.
+        let since = if e.boss { 1.8 } else { 0.85 } - e.attack_cd;
+        let swing = if e.attack_cd > 0.0 && since < 0.35 { (since / 0.35).clamp(0.01, 1.0) } else { 0.0 };
+        Pose {
+            look: to.normalize_or_zero(),
+            walk: self.time * e.speed / 13.0 + e.speed,
+            moving: to.length() > e.radius + 22.0,
+            swing,
+            step: 0,
+            time: self.time + e.speed,
+            fallen: 0.0,
+        }
+    }
+
     /// The hero and the monsters, back to front.
-    fn draw_figures(&self, view: &View, lights: &Lights) {
+    fn draw_figures(&self, cast: &Cast, view: &View, lights: &Lights) {
         let player = &self.player;
         let hero_feet = view.screen(player.pos) + vec2(0.0, 18.0);
 
@@ -573,6 +628,10 @@ impl Game {
         for e in &self.enemies {
             let feet = view.screen(e.pos) + vec2(0.0, e.radius * 0.65);
             actors::shadow(feet, e.radius * 0.95, e.radius * 0.42);
+            if view.sees(e.pos, 260.0) {
+                let kind = Foe::of(e.boss, e.elite, e.speed);
+                cast.monster_shadow(kind, feet, e.radius * FOE_SCALE, self.foe_pose(e), 1.0);
+            }
             if e.elite || e.boss {
                 let c = if e.boss { Color::new(1.0, 0.20, 0.80, 0.85) } else { alpha(GOLD, 0.85) };
                 glow(feet, e.radius * 1.9, e.radius, alpha(c, 0.30));
@@ -583,6 +642,7 @@ impl Game {
             }
         }
         actors::shadow(hero_feet, 21.0, 9.0);
+        cast.hero_shadow(player.class, hero_feet, HERO_SIZE, self.hero_pose());
         if player.ult_timer > 0.0 {
             let pulse = 0.5 + 0.5 * (self.time * 9.0).sin();
             glow(hero_feet, 90.0, 56.0, Color::new(1.0, 0.78, 0.20, 0.28 + 0.14 * pulse));
@@ -607,6 +667,9 @@ impl Game {
                 order.push((p.pos.y, Figure::Prop(i)));
             }
         }
+        for (p, h) in dungeon::braziers(view) {
+            order.push((p.y, Figure::Brazier(p, h)));
+        }
         order.push((player.pos.y, Figure::Hero));
         order.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
@@ -614,46 +677,30 @@ impl Game {
             match who {
                 Figure::Prop(i) => {
                     let p = &self.props[i];
-                    p.draw(view, lights.at(p.pos));
+                    p.draw(cast, view, lights.at(p.pos));
                 }
+                Figure::Brazier(p, h) => dungeon::brazier(cast, view, lights, p, h),
                 Figure::Hero => {
-                    let swing = if player.swing > 0.0 { (1.0 - player.swing / SWING).max(0.01) } else { 0.0 };
-                    let pose = Pose {
-                        look: player.facing,
-                        walk: player.anim,
-                        moving: player.moving,
-                        swing,
-                        step: player.step,
-                        time: self.time,
-                    };
+                    let pose = self.hero_pose();
                     let light = lights.at(player.pos);
                     // Lean into the blow.
                     let heave = if player.step == 2 { 13.0 } else { 7.0 };
-                    let lean = vec2(player.facing.x, player.facing.y * 0.82) * ((swing * std::f32::consts::PI).sin() * heave);
-                    actors::hero(player.class, hero_feet + lean, 1.28, light, pose);
+                    let lean = vec2(player.facing.x, player.facing.y * 0.82) * ((pose.swing * std::f32::consts::PI).sin() * heave);
+                    cast.hero(player.class, hero_feet + lean, HERO_SIZE, light, pose);
                 }
                 Figure::Foe(i) => {
                     let e = &self.enemies[i];
-                    let to = player.pos - e.pos;
-                    let attack = if e.attack_cd > 0.6 { ((0.85 - e.attack_cd) / 0.25).clamp(0.01, 1.0) } else { 0.0 };
-                    let pose = Pose {
-                        look: to.normalize_or_zero(),
-                        walk: self.time * e.speed / 13.0 + e.speed,
-                        moving: to.length() > e.radius + 22.0,
-                        swing: attack,
-                        step: 0,
-                        time: self.time + e.speed,
-                    };
-                    let mut light = lights.at(e.pos);
+                    let pose = self.foe_pose(e);
+                    let mut light = actors::vary(lights.at(e.pos), e.speed);
                     if e.slow > 0.0 {
                         light = [light[0] * 0.55, light[1] * 0.95, light[2] * 1.60];
                     }
-                    let lunge = to.normalize_or_zero() * (attack * std::f32::consts::PI).sin() * 9.0;
+                    let lunge = pose.look * (pose.swing * std::f32::consts::PI).sin() * 9.0;
                     let feet = view.screen(e.pos) + vec2(0.0, e.radius * 0.65) + lunge;
                     // Big monsters flash less, or constant hits would bleach them.
                     let flash = (e.flash * 8.0).min(if e.boss || e.elite { 0.40 } else { 0.85 });
                     let kind = Foe::of(e.boss, e.elite, e.speed);
-                    actors::monster(kind, feet, e.radius * FOE_SCALE, light, flash, pose);
+                    cast.monster(kind, feet, e.radius * FOE_SCALE, light, flash, pose, 1.0);
                 }
             }
         }

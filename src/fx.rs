@@ -2,10 +2,10 @@
 
 use macroquad::prelude::*;
 
-use crate::actors::Foe;
+use crate::actors::{Cast, Foe, Pose};
 use crate::art::{alpha, glow, hash, mix, rgb, ring, scale, shadow_text, unit, Batch};
 use crate::dungeon::{Lights, View};
-use crate::game::TAU;
+use crate::game::{TAU, FOE_SCALE};
 
 pub struct Particle {
     pub pos: Vec2,
@@ -366,9 +366,9 @@ impl Gib {
             draw_circle(at.x - d.x, at.y - d.y, self.size * 0.45, c);
             draw_circle(at.x + d.x, at.y + d.y, self.size * 0.45, c);
         } else {
-            draw_poly(at.x, at.y, 5, self.size + 1.2, self.angle, Color::new(0.08, 0.02, 0.04, fade));
-            draw_poly(at.x, at.y, 5, self.size, self.angle, c);
-            draw_poly(at.x - 1.0, at.y - 1.2, 5, self.size * 0.45, self.angle, scale(c, 1.45));
+            let size = self.size * 0.75;
+            draw_poly(at.x, at.y, 6, size, self.angle, scale(c, 0.42));
+            draw_poly(at.x - size * 0.18, at.y - size * 0.24, 6, size * 0.66, self.angle, scale(c, 0.72));
         }
     }
 }
@@ -397,74 +397,27 @@ impl Corpse {
         self.age < Self::LIFE
     }
 
-    pub fn draw(&self, view: &View, lights: &Lights) {
-        if !view.sees(self.pos, 120.0) {
+    pub fn draw(&self, cast: &Cast, view: &View, lights: &Lights) {
+        if !view.sees(self.pos, 220.0) {
             return;
         }
-        // Thrown back over the first quarter second.
-        let t = (self.age / 0.25).min(1.0);
-        let at = self.pos + self.push * (38.0 * (1.0 - (1.0 - t) * (1.0 - t)));
-        let s = view.screen(at) + vec2(0.0, self.radius * 0.5);
+        // Thrown back while falling.
+        let t = (self.age / 0.38).min(1.0);
+        let at = self.pos + self.push * (46.0 * (1.0 - (1.0 - t) * (1.0 - t)));
+        let feet = view.screen(at) + vec2(0.0, self.radius * 0.65);
         let fade = ((Self::LIFE - self.age) / 3.0).clamp(0.0, 1.0);
-        let k = self.radius / 20.0;
-        let h = hash(self.seed as i32, 11);
-        let a = if self.push == Vec2::ZERO { unit(h, 1) * TAU } else { self.push.y.atan2(self.push.x) };
-        let along = vec2(a.cos(), a.sin() * 0.62);
-        let side = vec2(-a.sin(), a.cos() * 0.62);
-        let p = |u: f32, v: f32| s + (along * u + side * v) * k;
-        let body = match self.kind {
-            Foe::Imp => rgb(0.62, 0.11, 0.09),
-            Foe::Ghoul => rgb(0.34, 0.50, 0.21),
-            Foe::Skeleton => rgb(0.80, 0.76, 0.62),
-            Foe::Brute => rgb(0.68, 0.31, 0.08),
-            Foe::Guardian => rgb(0.36, 0.05, 0.32),
+        let look = if self.push == Vec2::ZERO {
+            let a = unit(self.seed, 1) * TAU;
+            vec2(a.cos(), a.sin())
+        } else {
+            -self.push
         };
-        let c = alpha(lights.lit(scale(body, 1.1), at), fade);
-        let ink = Color::new(0.07, 0.02, 0.07, 0.9 * fade);
-        let limb = |from: Vec2, to: Vec2, w: f32| {
-            draw_line(from.x, from.y, to.x, to.y, (w + 3.0) * k, ink);
-            draw_line(from.x, from.y, to.x, to.y, w * k, c);
-            draw_circle(to.x, to.y, w * 0.55 * k, c);
-        };
-        if self.kind == Foe::Skeleton {
-            for n in 0..7u32 {
-                let from = p((unit(h, 10 + n) - 0.5) * 40.0, (unit(h, 20 + n) - 0.5) * 30.0);
-                let b = unit(h, 30 + n) * TAU;
-                limb(from, from + vec2(b.cos(), b.sin() * 0.6) * (11.0 * k), 2.6);
-            }
-            let skull = p(20.0, (unit(h, 2) - 0.5) * 16.0);
-            draw_circle(skull.x, skull.y - 3.0 * k, 8.5 * k, ink);
-            draw_circle(skull.x, skull.y - 3.0 * k, 7.0 * k, c);
-            draw_circle(skull.x - 2.6 * k, skull.y - 3.0 * k, 2.0 * k, ink);
-            draw_circle(skull.x + 2.6 * k, skull.y - 3.0 * k, 2.0 * k, ink);
-            return;
-        }
-        for (u, v, reach) in [(-8.0, -7.0, -24.0), (-8.0, 7.0, -24.0), (6.0, -10.0, 8.0), (6.0, 10.0, -2.0)] {
-            let spread = v * 2.3 + (unit(h, (u + v + 40.0) as u32) - 0.5) * 10.0;
-            limb(p(u, v), p(u + reach * 0.7, spread), 6.0);
-        }
-        for (u, rx) in [(-7.0, 11.0), (3.0, 13.0)] {
-            let q = p(u, 0.0);
-            draw_ellipse(q.x, q.y, (rx + 1.6) * k, (rx + 1.6) * 0.66 * k, 0.0, ink);
-            draw_ellipse(q.x, q.y, rx * k, rx * 0.66 * k, 0.0, c);
-        }
-        let wound = p(1.0, 1.0);
-        draw_ellipse(wound.x, wound.y, 6.0 * k, 3.5 * k, 0.0, Color::new(0.30, 0.0, 0.03, fade));
-        let head = p(21.0, (unit(h, 3) - 0.5) * 12.0);
-        draw_circle(head.x, head.y, 9.5 * k, ink);
-        draw_circle(head.x, head.y, 8.0 * k, c);
-        if matches!(self.kind, Foe::Imp | Foe::Brute | Foe::Guardian) {
-            for v in [-1.0f32, 1.0] {
-                let from = head + side * (v * 5.0 * k);
-                let tip = head + (along * 11.0 + side * v * 11.0) * k;
-                draw_line(from.x, from.y, tip.x, tip.y, 3.2 * k, alpha(rgb(0.92, 0.88, 0.74), fade));
-            }
-        }
-        for v in [-3.0f32, 3.0] {
-            let eye = head + side * (v * k) + along * (3.0 * k);
-            draw_line(eye.x - 2.0 * k, eye.y - 2.0 * k, eye.x + 2.0 * k, eye.y + 2.0 * k, 1.6, ink);
-            draw_line(eye.x - 2.0 * k, eye.y + 2.0 * k, eye.x + 2.0 * k, eye.y - 2.0 * k, 1.6, ink);
-        }
+        let pose = Pose { look, walk: 0.0, moving: false, swing: 0.0, step: 0, time: 0.0, fallen: t.max(0.01) };
+        let size = self.radius * FOE_SCALE;
+        // The dead are a little darker than the living.
+        let light = lights.at(at).map(|l| l * 0.80);
+        cast.monster_shadow(self.kind, feet, size, pose, fade * 0.7);
+        cast.monster(self.kind, feet, size, light, 0.0, pose, fade);
     }
 }
 

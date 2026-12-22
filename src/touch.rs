@@ -7,8 +7,9 @@ pub const ATTACK: usize = 0;
 pub const ULT: usize = 5;
 pub const POTION: usize = 6;
 pub const PAUSE: usize = 7;
-/// Attack, the four skills, Ultimate, potion, pause.
-pub const BUTTONS: usize = 8;
+pub const SOUND: usize = 8;
+/// Attack, the four skills, Ultimate, potion, pause, sound.
+pub const BUTTONS: usize = 9;
 
 /// How far a thumb travels for full speed.
 pub const STICK_REACH: f32 = 70.0;
@@ -29,7 +30,8 @@ pub fn button(which: usize, sw: f32, sh: f32) -> (Vec2, f32) {
         4 => (on_arc(270.0), 40.0),
         ULT => (vec2(sw - 374.0, sh - 62.0), 44.0),
         POTION => (vec2(sw - 374.0, sh - 170.0), 34.0),
-        _ => (vec2(sw - 214.0, 84.0), 24.0),
+        PAUSE => (vec2(sw - 214.0, 84.0), 24.0),
+        _ => (vec2(sw - 214.0, 146.0), 24.0),
     }
 }
 

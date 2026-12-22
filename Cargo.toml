@@ -6,7 +6,7 @@ description = "Original isometric ARPG vertical slice inspired by modern mobile 
 license = "MIT"
 
 [dependencies]
-macroquad = "0.4"
+macroquad = { version = "0.4", features = ["audio"] }
 
 # Fast iteration: optimize dependencies, keep our crate debuggable.
 [profile.dev.package."*"]

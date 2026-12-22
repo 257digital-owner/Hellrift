@@ -133,6 +133,19 @@ fn pad(p: Vec2, r: f32, ready: bool) {
     draw_circle_lines(p.x, p.y, r, 4.0, edge);
 }
 
+/// A loudspeaker, crossed out when the sound is off.
+pub fn speaker(p: Vec2, muted: bool) {
+    draw_rectangle(p.x - 12.0, p.y - 4.0, 6.0, 8.0, WHITE);
+    draw_triangle(p + vec2(-9.0, 0.0), p + vec2(1.0, -10.0), p + vec2(1.0, 10.0), WHITE);
+    if muted {
+        draw_line(p.x - 12.0, p.y + 12.0, p.x + 12.0, p.y - 12.0, 3.5, Color::new(1.0, 0.25, 0.22, 1.0));
+    } else {
+        for (x, h) in [(6.0, 5.0), (11.0, 9.0)] {
+            draw_line(p.x + x, p.y - h, p.x + x, p.y + h, 2.5, WHITE);
+        }
+    }
+}
+
 /// Fills a disc from the bottom up to `frac`.
 fn fill_disc(p: Vec2, r: f32, frac: f32, color: Color) {
     let mut y = p.y + r - 2.0 * r * frac.clamp(0.0, 1.0);
@@ -213,6 +226,10 @@ impl Game {
         pad(p, r, true);
         draw_rectangle(p.x - 8.0, p.y - 10.0, 5.0, 20.0, WHITE);
         draw_rectangle(p.x + 3.0, p.y - 10.0, 5.0, 20.0, WHITE);
+
+        let (p, r) = touch::button(touch::SOUND, sw, sh);
+        pad(p, r, true);
+        speaker(p, self.muted);
     }
 
     pub fn draw_hud(&self) {
@@ -415,7 +432,7 @@ impl Game {
                 shadow_text(&format!("x{}", self.player.potions), x + 62.0, y + 18.0, 18.0, GREEN);
             }
         }
-        centered_text("WASD / Right-click move   Hold LMB: 3-hit combo   Q E R F skills   Space Ult   H potion   P pause",
+        centered_text("WASD / Right-click move   Hold LMB: 3-hit combo   Q E R F skills   Space Ult   H potion   P pause   M sound",
             sw / 2.0, sh - 108.0, 17.0, Color::new(0.82, 0.80, 0.90, 0.95));
     }
 }
