@@ -12,7 +12,9 @@ use crate::loot::{Loot, Orb, Rarity};
 use crate::player::{class_def, Class, Player, SWING, ULT_SECS};
 use crate::props::{self, Prop};
 use crate::rng::Rng;
-use crate::skills::Projectile;
+use crate::bag::Pick;
+use crate::save::Hero;
+use crate::skills::{skills, Kind, Projectile, Works};
 use crate::sound::Sfx;
 use crate::touch::{self, Thumbs};
 
@@ -40,6 +42,7 @@ enum Figure {
     Foe(usize),
     Prop(usize),
     Brazier(Vec2, u32),
+    Minion(usize),
 }
 
 pub struct Game {
@@ -65,6 +68,11 @@ pub struct Game {
     pub rng: Rng,
     pub props: Vec<Prop>,
     pub feel: Feel,
+    pub works: Works,
+    pub bag_open: bool,
+    pub pick: Option<Pick>,
+    /// Set when something worth keeping has changed.
+    pub save_wanted: bool,
     /// Sounds asked for since the last frame.
     pub sfx: Vec<Sfx>,
     /// Seconds since the hero fell.
@@ -110,6 +118,10 @@ impl Game {
             rng: Rng::new(u64::from(rand::rand())),
             props: props::place(),
             feel: Feel::default(),
+            works: Works::default(),
+            bag_open: false,
+            pick: None,
+            save_wanted: false,
             sfx: Vec::new(),
             fallen: 0.0,
             thumbs: Thumbs::default(),
@@ -124,8 +136,29 @@ impl Game {
         g
     }
 
+    /// Picks a saved hero up at the start of the Rift they had reached.
+    pub fn resume(hero: &Hero) -> Self {
+        let mut g = Self::new(hero.class);
+        g.player = Player::from_save(hero);
+        g.kills = hero.kills;
+        g.enemies.clear();
+        g.sfx.clear();
+        g.wave = hero.rift.max(1) - 1;
+        g.next_wave();
+        g
+    }
+
+    pub fn to_save(&self) -> Hero {
+        let p = &self.player;
+        Hero {
+            class: p.class, level: p.level, xp: p.xp, gold: p.gold, rift: self.wave, kills: self.kills,
+            gear: p.gear.clone(), bag: p.bag.clone(),
+        }
+    }
+
     fn next_wave(&mut self) {
         self.wave += 1;
+        self.save_wanted = true;
         self.to_spawn = 10 + self.wave * 6;
         // Smashed props come back, but only out of sight.
         for p in self.props.iter_mut() {
@@ -151,8 +184,8 @@ impl Game {
             self.player.xp -= self.player.xp_next;
             self.player.level += 1;
             self.player.xp_next *= 1.45;
-            self.player.max_hp += 14.0;
-            self.player.hp = (self.player.hp + self.player.max_hp * 0.35).min(self.player.max_hp);
+            self.player.refresh();
+            self.player.heal(35.0);
             self.banner = format!("LEVEL {}", self.player.level);
             self.banner_timer = 2.0;
             self.sfx.push(Sfx::Level);
@@ -161,21 +194,21 @@ impl Game {
         }
     }
 
-    /// Where a skill goes without a mouse: the slam finds the nearest monster, the
-    /// dash follows the stick, or the way the hero faces.
+    /// Where a skill goes without a mouse: a dash follows the stick, or the way the
+    /// hero faces; everything else finds the nearest monster.
     fn thumb_target(&self, slot: usize) -> Vec2 {
         let from = self.player.pos;
         let ahead = from + self.player.facing.normalize_or_zero() * 260.0;
-        match slot {
-            1 if self.thumbs.stick != Vec2::ZERO => from + self.thumbs.stick.normalize() * 260.0,
-            3 => self
+        match skills(self.player.class)[slot].kind {
+            Kind::Dash { .. } if self.thumbs.stick != Vec2::ZERO => from + self.thumbs.stick.normalize() * 260.0,
+            Kind::Dash { .. } => ahead,
+            _ => self
                 .enemies
                 .iter()
                 .map(|e| e.pos)
                 .filter(|p| p.distance(from) < 520.0)
                 .min_by(|a, b| a.distance(from).total_cmp(&b.distance(from)))
                 .unwrap_or(ahead),
-            _ => ahead,
         }
     }
 
@@ -191,7 +224,7 @@ impl Game {
             self.fallen += dt;
             return;
         }
-        if self.paused {
+        if self.paused || self.bag_open {
             return;
         }
         // Hit-stop: game time crawls for a moment after a heavy blow.
@@ -203,6 +236,7 @@ impl Game {
         self.player.attack_cd = (self.player.attack_cd - dt).max(0.0);
         self.player.potion_cd = (self.player.potion_cd - dt).max(0.0);
         self.player.ult_timer = (self.player.ult_timer - dt).max(0.0);
+        self.player.ward = (self.player.ward - dt).max(0.0);
         self.player.tick_ult(dt);
         self.player.swing = (self.player.swing - dt).max(0.0);
         self.player.combo_timer = (self.player.combo_timer - dt).max(0.0);
@@ -217,6 +251,7 @@ impl Game {
 
         // ---- movement: WASD overrides click-to-move
         let def = class_def(self.player.class);
+        let speed = self.player.speed();
         let before = self.player.pos;
         let mut dir = Vec2::ZERO;
         if is_key_down(KeyCode::W) { dir.y -= 1.0; }
@@ -233,7 +268,7 @@ impl Game {
             self.player.move_target = None;
             dir = dir.normalize();
             self.player.facing = dir;
-            self.player.pos = clamp_world(self.player.pos + dir * def.speed * pace * dt);
+            self.player.pos = clamp_world(self.player.pos + dir * speed * pace * dt);
         } else if is_mouse_button_down(MouseButton::Right) {
             self.player.move_target = Some(clamp_world(mouse_world));
         }
@@ -244,14 +279,14 @@ impl Game {
             } else {
                 let d = to.normalize();
                 self.player.facing = d;
-                self.player.pos = clamp_world(self.player.pos + d * def.speed * dt);
+                self.player.pos = clamp_world(self.player.pos + d * speed * dt);
             }
         }
 
         self.player.moving = self.player.pos != before;
         self.wake_timer -= dt;
         if self.player.moving {
-            self.player.anim += dt * def.speed / 17.0;
+            self.player.anim += dt * speed / 17.0;
             if self.wake_timer <= 0.0 && dungeon::in_water(self.player.pos) {
                 self.wake_timer = 0.16;
                 self.wakes.push((self.player.pos, 0.0));
@@ -311,10 +346,11 @@ impl Game {
             // Ultimate pulse
             let ppos = self.player.pos;
             let dmg = self.player.damage() * 0.7;
+            let crit = self.player.crit();
             self.effects.push(Effect::new(Shape::Nova { radius: 150.0 }, ppos, GOLD));
             for e in self.enemies.iter_mut() {
                 if e.pos.distance(ppos) < 150.0 + e.radius {
-                    hurt_enemy(e, dmg, ppos, 90.0, &mut self.texts, &mut self.particles);
+                    hurt_enemy(e, dmg, crit, ppos, 90.0, &mut self.texts, &mut self.particles);
                 }
             }
         }
@@ -326,7 +362,7 @@ impl Game {
             self.sfx.push(Sfx::Potion);
             self.player.potions -= 1;
             self.player.potion_cd = 8.0;
-            self.player.hp = (self.player.hp + self.player.max_hp * 0.45).min(self.player.max_hp);
+            self.player.heal(45.0);
             burst(&mut self.particles, self.player.pos, GREEN, 24, 160.0);
             self.effects.push(Effect::new(Shape::Pillar, self.player.pos, GREEN));
         }
@@ -345,11 +381,14 @@ impl Game {
             self.next_wave();
         }
 
+        self.update_works(dt);
+
         // ---- projectiles
         for p in self.projectiles.iter_mut() {
             p.pos += p.vel * dt;
             p.life -= dt;
         }
+        let crit = self.player.crit();
         for i in 0..self.projectiles.len() {
             if self.projectiles[i].life <= 0.0 {
                 continue;
@@ -370,7 +409,7 @@ impl Game {
                         }
                         self.projectiles[i].hit_boss = true;
                     }
-                    hurt_enemy(e, pdmg, ppos - self.projectiles[i].vel.normalize_or_zero() * 10.0,
+                    hurt_enemy(e, pdmg, crit, ppos - self.projectiles[i].vel.normalize_or_zero() * 10.0,
                         knock, &mut self.texts, &mut self.particles);
                     self.sfx.push(Sfx::Hit);
                     if !e.boss {
@@ -417,6 +456,9 @@ impl Game {
             self.sfx.push(Sfx::Hurt);
             self.feel.hurt = 1.0;
             self.feel.quake(3.0);
+            if self.player.ward > 0.0 {
+                player_damage *= 0.5;
+            }
             self.player.hp -= player_damage;
             self.texts.push(FloatText {
                 pos: self.player.pos + vec2(0.0, -42.0),
@@ -427,6 +469,7 @@ impl Game {
             if self.player.hp <= 0.0 {
                 self.player.hp = 0.0;
                 self.dead = true;
+                self.save_wanted = true;
                 self.sfx.push(Sfx::Fallen);
             }
         }
@@ -438,27 +481,11 @@ impl Game {
         let mut i = 0;
         while i < self.loot.len() {
             if self.loot[i].pos.distance(self.player.pos) < 46.0 {
-                let item = self.loot.remove(i);
+                let item = self.loot.remove(i).item;
                 self.sfx.push(if item.rarity == Rarity::Legendary { Sfx::Legendary } else { Sfx::Gold });
-                if item.power > self.player.gear_power {
-                    self.player.gear_damage += (item.power - self.player.gear_power) * 0.55;
-                    self.player.gear_power = item.power;
-                    self.texts.push(FloatText {
-                        pos: self.player.pos + vec2(0.0, -58.0),
-                        text: format!("EQUIPPED {}", item.label),
-                        life: 1.6,
-                        color: item.rarity.color(),
-                    });
-                } else {
-                    let gold = (item.power * 2.0) as u32 + 5;
-                    self.player.gold += gold;
-                    self.texts.push(FloatText {
-                        pos: self.player.pos + vec2(0.0, -58.0),
-                        text: format!("Salvaged +{} gold", gold),
-                        life: 1.2,
-                        color: GOLD,
-                    });
-                }
+                let (text, color) = self.take_item(item);
+                self.texts.push(FloatText { pos: self.player.pos + vec2(0.0, -58.0), text, life: 1.6, color });
+                self.save_wanted = true;
             } else {
                 i += 1;
             }
@@ -468,7 +495,7 @@ impl Game {
             if self.orbs[i].pos.distance(self.player.pos) < 44.0 {
                 self.orbs.remove(i);
                 self.sfx.push(Sfx::Potion);
-                self.player.hp = (self.player.hp + self.player.max_hp * 0.15).min(self.player.max_hp);
+                self.player.heal(15.0);
                 burst(&mut self.particles, self.player.pos, RED, 12, 140.0);
             } else {
                 i += 1;
@@ -515,14 +542,15 @@ impl Game {
             lights.add(pos, color, radius);
         }
         let shiny = self.loot.iter().filter(|l| {
-            matches!(l.rarity, Rarity::Rare | Rarity::Legendary) && view.sees(l.pos, 130.0)
+            matches!(l.item.rarity, Rarity::Rare | Rarity::Legendary) && view.sees(l.pos, 130.0)
         });
         for l in shiny.take(10) {
-            lights.add(l.pos, scale(l.rarity.color(), 0.38), 130.0);
+            lights.add(l.pos, scale(l.item.rarity.color(), 0.38), 130.0);
         }
         for e in self.enemies.iter().filter(|e| e.boss) {
             lights.add(e.pos, Color::new(0.85, 0.15, 0.70, 1.0), 290.0);
         }
+        self.works.lights(&mut lights, class_def(self.player.class).color, self.player.pos);
         if self.player.ult_timer > 0.0 {
             lights.add(self.player.pos, Color::new(0.90, 0.66, 0.18, 1.0), 320.0);
         }
@@ -552,6 +580,8 @@ impl Game {
         for f in &self.effects {
             f.draw_floor(&view);
         }
+        let color = class_def(self.player.class).color;
+        self.works.draw_floor(&view, color);
 
         // move target marker
         if let Some(t) = self.player.move_target {
@@ -581,6 +611,7 @@ impl Game {
         for p in &self.particles {
             p.draw(&view);
         }
+        self.works.draw_air(&view, color, self.player.pos);
         for f in &self.effects {
             f.draw_air(&view);
         }
@@ -588,6 +619,9 @@ impl Game {
         dungeon::atmosphere(&view);
         self.draw_nameplates(&view);
         self.draw_hud();
+        if self.bag_open {
+            self.draw_bag();
+        }
     }
 
     fn hero_pose(&self) -> Pose {
@@ -670,6 +704,7 @@ impl Game {
         for (p, h) in dungeon::braziers(view) {
             order.push((p.y, Figure::Brazier(p, h)));
         }
+        order.extend(self.works.minions.iter().enumerate().map(|(i, m)| (m.pos.y, Figure::Minion(i))));
         order.push((player.pos.y, Figure::Hero));
         order.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
@@ -680,6 +715,7 @@ impl Game {
                     p.draw(cast, view, lights.at(p.pos));
                 }
                 Figure::Brazier(p, h) => dungeon::brazier(cast, view, lights, p, h),
+                Figure::Minion(i) => self.works.minions[i].draw(cast, view, lights, self.time),
                 Figure::Hero => {
                     let pose = self.hero_pose();
                     let light = lights.at(player.pos);
@@ -687,6 +723,15 @@ impl Game {
                     let heave = if player.step == 2 { 13.0 } else { 7.0 };
                     let lean = vec2(player.facing.x, player.facing.y * 0.82) * ((pose.swing * std::f32::consts::PI).sin() * heave);
                     cast.hero(player.class, hero_feet + lean, HERO_SIZE, light, pose);
+                    if player.ward > 0.0 {
+                        let shell = hero_feet + vec2(0.0, -40.0);
+                        let a = player.ward.min(1.0);
+                        glow(shell, 58.0, 68.0, Color::new(1.0, 0.85, 0.35, 0.28 * a));
+                        let mut b = Batch::new(None);
+                        let (r, c) = (vec2(48.0, 58.0), Color::new(1.0, 0.90, 0.55, 0.75 * a));
+                        ring(&mut b, shell, r, r + vec2(3.0, 3.0), c, alpha(c, 0.1));
+                        b.flush();
+                    }
                 }
                 Figure::Foe(i) => {
                     let e = &self.enemies[i];

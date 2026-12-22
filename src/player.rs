@@ -2,7 +2,11 @@
 
 use macroquad::prelude::*;
 
+use serde::{Deserialize, Serialize};
+
 use crate::game::WORLD;
+use crate::gear::{Item, Stats};
+use crate::save::Hero;
 
 /// How long an attack animation lasts, in seconds.
 pub const SWING: f32 = 0.22;
@@ -15,7 +19,7 @@ const ULT_PER_SEC: f32 = 2.2;
 const ULT_BANK: f32 = 8.0;
 
 // ---------------------------------------------------------------- classes
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Class {
     Barbarian,
     Wizard,
@@ -35,7 +39,6 @@ pub struct ClassDef {
     pub melee: bool,
     pub color: Color,
     pub primary: &'static str,
-    pub skills: [&'static str; 4],
 }
 
 pub fn class_def(c: Class) -> ClassDef {
@@ -43,32 +46,32 @@ pub fn class_def(c: Class) -> ClassDef {
         Class::Barbarian => ClassDef {
             name: "Barbarian", hp: 150.0, speed: 235.0, damage: 22.0, range: 95.0,
             attacks_per_sec: 1.6, melee: true, color: Color::new(0.85, 0.35, 0.20, 1.0),
-            primary: "Cleaver Rush", skills: ["Iron Gale", "Boar Charge", "Axe Wheel", "Quake Blow"],
+            primary: "Cleaver Rush",
         },
         Class::Wizard => ClassDef {
             name: "Wizard", hp: 95.0, speed: 225.0, damage: 19.0, range: 460.0,
             attacks_per_sec: 1.9, melee: false, color: Color::new(0.35, 0.65, 1.00, 1.0),
-            primary: "Spark Bolt", skills: ["Rime Ring", "Blink Step", "Star Burst", "Sky Ember"],
+            primary: "Spark Bolt",
         },
         Class::Monk => ClassDef {
             name: "Monk", hp: 120.0, speed: 265.0, damage: 17.0, range: 85.0,
             attacks_per_sec: 2.4, melee: true, color: Color::new(0.95, 0.75, 0.25, 1.0),
-            primary: "Storm Palms", skills: ["Gale Circle", "Heron Rush", "Dawn Ripple", "Lotus Crash"],
+            primary: "Storm Palms",
         },
         Class::Necromancer => ClassDef {
             name: "Necromancer", hp: 105.0, speed: 220.0, damage: 20.0, range: 430.0,
             attacks_per_sec: 1.5, melee: false, color: Color::new(0.45, 0.95, 0.55, 1.0),
-            primary: "Marrow Lance", skills: ["Grave Bloom", "Shade Slip", "Shard Ring", "Rib Cage"],
+            primary: "Marrow Lance",
         },
         Class::DemonHunter => ClassDef {
             name: "Demon Hunter", hp: 110.0, speed: 250.0, damage: 16.0, range: 500.0,
             attacks_per_sec: 2.6, melee: false, color: Color::new(0.75, 0.35, 0.95, 1.0),
-            primary: "Seeker Shot", skills: ["Blade Ring", "Shadow Hop", "Bolt Circle", "Night Barrage"],
+            primary: "Seeker Shot",
         },
         Class::Crusader => ClassDef {
             name: "Crusader", hp: 165.0, speed: 215.0, damage: 21.0, range: 100.0,
             attacks_per_sec: 1.3, melee: true, color: Color::new(0.95, 0.90, 0.65, 1.0),
-            primary: "Oath Strike", skills: ["Holy Ground", "Lancer Rush", "Judging Mauls", "Heaven Blade"],
+            primary: "Oath Strike",
         },
     }
 }
@@ -97,8 +100,12 @@ pub struct Player {
     pub potions: u32,
     pub potion_cd: f32,
     pub move_target: Option<Vec2>,
-    pub gear_power: f32,
-    pub gear_damage: f32,
+    /// Worn items, in `Slot` order.
+    pub gear: [Option<Item>; 6],
+    pub bag: Vec<Item>,
+    pub stats: Stats,
+    /// Seconds left of taking half damage.
+    pub ward: f32,
     pub gold: u32,
     // Animation only: walk-cycle angle, walking this frame, attack time left.
     pub anim: f32,
@@ -130,8 +137,10 @@ impl Player {
             potions: 3,
             potion_cd: 0.0,
             move_target: None,
-            gear_power: 0.0,
-            gear_damage: 0.0,
+            gear: Default::default(),
+            bag: Vec::new(),
+            stats: Stats::default(),
+            ward: 0.0,
             gold: 0,
             anim: 0.0,
             moving: false,
@@ -140,6 +149,40 @@ impl Player {
             step: 0,
             combo_timer: 0.0,
         }
+    }
+    /// A saved hero, back at full health.
+    pub fn from_save(h: &Hero) -> Self {
+        let mut p = Self::new(h.class);
+        p.level = h.level.max(1);
+        p.xp_next *= 1.45f32.powi(p.level as i32 - 1);
+        p.xp = h.xp.clamp(0.0, p.xp_next * 0.999);
+        p.gold = h.gold;
+        p.gear = h.gear.clone();
+        p.bag = h.bag.clone();
+        p.refresh();
+        p.hp = p.max_hp;
+        p
+    }
+    /// Works out life and bonuses again after a level or a change of gear.
+    pub fn refresh(&mut self) {
+        self.stats = Stats::of(&self.gear);
+        let health = self.hp / self.max_hp;
+        self.max_hp = class_def(self.class).hp + (self.level as f32 - 1.0) * 14.0 + self.stats.life;
+        self.hp = (health * self.max_hp).min(self.max_hp);
+    }
+    /// Restores a percentage of full life.
+    pub fn heal(&mut self, percent: f32) {
+        self.hp = (self.hp + self.max_hp * percent / 100.0).min(self.max_hp);
+    }
+    pub fn crit(&self) -> f32 {
+        0.15 + self.stats.crit / 100.0
+    }
+    pub fn speed(&self) -> f32 {
+        class_def(self.class).speed * (1.0 + self.stats.speed / 100.0)
+    }
+    /// A cooldown after the bonus from gear.
+    pub fn cooldown(&self, secs: f32) -> f32 {
+        secs * (1.0 - self.stats.cooldown / 100.0)
     }
     /// Charge from an attack, skill or kill. Nothing charges while it is running.
     pub fn charge_ult(&mut self, amount: f32) {
@@ -155,7 +198,7 @@ impl Player {
         self.ult_room = (self.ult_room + ULT_PER_SEC * dt).min(ULT_BANK);
     }
     pub fn damage(&self) -> f32 {
-        let base = class_def(self.class).damage + self.gear_damage;
+        let base = (class_def(self.class).damage + self.stats.damage) * (1.0 + self.stats.more_damage / 100.0);
         let level_mult = 1.0 + (self.level as f32 - 1.0) * 0.12;
         let ult_mult = if self.ult_timer > 0.0 { 2.0 } else { 1.0 };
         base * level_mult * ult_mult

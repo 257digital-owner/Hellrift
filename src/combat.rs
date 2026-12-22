@@ -63,7 +63,7 @@ impl Feel {
     }
 }
 
-fn turned(v: Vec2, angle: f32) -> Vec2 {
+pub fn turned(v: Vec2, angle: f32) -> Vec2 {
     let (s, c) = angle.sin_cos();
     vec2(v.x * c - v.y * s, v.x * s + v.y * c)
 }
@@ -84,6 +84,7 @@ impl Game {
         self.player.swing = SWING;
         self.player.charge_ult(3.0);
         let dmg = self.player.damage();
+        let crit = self.player.crit();
 
         self.sfx.push(match (def.melee, finisher) {
             (false, _) => Sfx::Bolt,
@@ -128,7 +129,7 @@ impl Game {
             let in_arc = d < e.radius + 14.0 || to.normalize_or_zero().dot(aim) > cone;
             if d < reach + e.radius && in_arc {
                 let (mult, knock) = if finisher { (1.8, 430.0) } else { (1.0, 150.0) };
-                hurt_enemy(e, dmg * mult, ppos, knock, &mut self.texts, &mut self.particles);
+                hurt_enemy(e, dmg * mult, crit, ppos, knock, &mut self.texts, &mut self.particles);
                 if !e.boss {
                     e.stagger = e.stagger.max(if finisher { 0.45 } else { 0.12 });
                 }

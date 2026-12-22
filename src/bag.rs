@@ -1,0 +1,255 @@
+//! The character screen: what is worn, what is in the bag, and how they compare.
+//! Everything here works with a mouse click or a tap.
+
+use macroquad::prelude::*;
+
+use crate::art::{alpha, centered_text, mix, shadow_text};
+use crate::game::Game;
+use crate::gear::{Item, Slot};
+use crate::hud::panel;
+use crate::loot::item_icon;
+use crate::player::class_def;
+use crate::sound::Sfx;
+
+pub const BAG_SIZE: usize = 12;
+const EDGE: Color = Color::new(0.62, 0.43, 0.18, 1.0);
+const LIT: Color = Color::new(1.0, 0.82, 0.42, 1.0);
+const DIM: Color = Color::new(0.72, 0.70, 0.80, 1.0);
+
+/// What the player last tapped.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    Worn(usize),
+    Bag(usize),
+}
+
+fn frame() -> Rect {
+    Rect::new(screen_width() / 2.0 - 480.0, 62.0_f32.max(screen_height() / 2.0 - 262.0), 960.0, 524.0)
+}
+fn worn_rect(i: usize) -> Rect {
+    let f = frame();
+    Rect::new(f.x + 20.0, f.y + 58.0 + i as f32 * 48.0, 300.0, 42.0)
+}
+fn bag_rect(i: usize) -> Rect {
+    let f = frame();
+    Rect::new(f.x + 344.0 + (i % 4) as f32 * 68.0, f.y + 84.0 + (i / 4) as f32 * 68.0, 60.0, 60.0)
+}
+fn close_rect() -> Rect {
+    let f = frame();
+    Rect::new(f.x + f.w - 60.0, f.y + 8.0, 50.0, 44.0)
+}
+fn equip_rect() -> Rect {
+    let f = frame();
+    Rect::new(f.x + 344.0, f.y + 316.0, 128.0, 50.0)
+}
+fn salvage_rect() -> Rect {
+    let e = equip_rect();
+    Rect::new(e.x + 136.0, e.y, 128.0, 50.0)
+}
+
+/// A plain frame for a slot; the riveted `panel` is too busy at this size.
+fn plate(r: Rect, edge: Color) {
+    draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.05, 0.04, 0.08, 0.9));
+    draw_rectangle_lines(r.x, r.y, r.w, r.h, 4.0, edge);
+}
+
+fn button(r: Rect, text: &str, on: bool) {
+    panel(r.x, r.y, r.w, r.h, if on { LIT } else { Color::new(0.34, 0.28, 0.30, 1.0) });
+    centered_text(text, r.x + r.w / 2.0, r.y + r.h / 2.0 + 7.0, 22.0, if on { WHITE } else { DIM });
+}
+
+impl Game {
+    /// Puts an item on if it beats what is worn, otherwise keeps or sells it.
+    /// Returns what to tell the player.
+    pub fn take_item(&mut self, item: Item) -> (String, Color) {
+        let color = item.rarity.color();
+        let slot = item.slot as usize;
+        if self.player.gear[slot].as_ref().is_none_or(|worn| item.score() > worn.score()) {
+            let text = format!("EQUIPPED {}", item.name);
+            if let Some(old) = self.player.gear[slot].replace(item) {
+                self.stow(old);
+            }
+            self.player.refresh();
+            (text, color)
+        } else {
+            let name = item.name.clone();
+            match self.stow(item) {
+                0 => (format!("Bag: {name}"), color),
+                gold => (format!("Salvaged +{gold} gold"), GOLD),
+            }
+        }
+    }
+
+    /// Into the bag. Plain items, or the worst one when it is full, turn into gold.
+    fn stow(&mut self, item: Item) -> u32 {
+        let mut sold = None;
+        if item.bonuses.is_empty() {
+            sold = Some(item);
+        } else {
+            self.player.bag.push(item);
+            if self.player.bag.len() > BAG_SIZE {
+                let worst = (0..self.player.bag.len())
+                    .min_by(|&a, &b| self.player.bag[a].score().total_cmp(&self.player.bag[b].score()));
+                sold = worst.map(|i| self.player.bag.remove(i));
+            }
+        }
+        let gold = sold.map_or(0, |i| i.gold());
+        self.player.gold += gold;
+        gold
+    }
+
+    /// Handles a click or tap while the character screen is open.
+    pub fn click_bag(&mut self, at: Vec2) {
+        if close_rect().contains(at) {
+            self.bag_open = false;
+            self.sfx.push(Sfx::Click);
+            return;
+        }
+        for i in 0..6 {
+            if worn_rect(i).contains(at) {
+                self.pick = Some(Pick::Worn(i));
+                self.sfx.push(Sfx::Click);
+            }
+        }
+        for i in 0..self.player.bag.len() {
+            if bag_rect(i).contains(at) {
+                self.pick = Some(Pick::Bag(i));
+                self.sfx.push(Sfx::Click);
+            }
+        }
+        let Some(Pick::Bag(i)) = self.pick.filter(|_| equip_rect().contains(at) || salvage_rect().contains(at)) else {
+            return;
+        };
+        if i >= self.player.bag.len() {
+            return;
+        }
+        let item = self.player.bag.remove(i);
+        if equip_rect().contains(at) {
+            let slot = item.slot as usize;
+            if let Some(old) = self.player.gear[slot].replace(item) {
+                self.player.bag.insert(i, old);
+            }
+            self.player.refresh();
+            self.pick = Some(Pick::Worn(slot));
+            self.sfx.push(Sfx::Smash);
+        } else {
+            self.player.gold += item.gold();
+            self.pick = None;
+            self.sfx.push(Sfx::Gold);
+        }
+        self.save_wanted = true;
+    }
+
+    pub fn draw_bag(&self) {
+        let (sw, sh) = (screen_width(), screen_height());
+        draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.05, 0.66));
+        let f = frame();
+        panel(f.x, f.y, f.w, f.h, EDGE);
+        let p = &self.player;
+        shadow_text(&format!("{}   Level {}", class_def(p.class).name, p.level), f.x + 22.0, f.y + 38.0, 30.0, GOLD);
+        shadow_text(&format!("Gold {}", p.gold), f.x + 344.0, f.y + 38.0, 24.0, WHITE);
+        button(close_rect(), "X", true);
+
+        for (i, slot) in Slot::ALL.into_iter().enumerate() {
+            let r = worn_rect(i);
+            plate(r, if self.pick == Some(Pick::Worn(i)) { LIT } else { alpha(EDGE, 0.7) });
+            match &p.gear[i] {
+                Some(item) => {
+                    item_icon(slot, vec2(r.x + 24.0, r.y + 20.0), item.rarity.color());
+                    shadow_text(&item.name, r.x + 46.0, r.y + 19.0, 16.0, item.rarity.color());
+                    shadow_text(&format!("{}   power {:.0}", slot.name(), item.power), r.x + 46.0, r.y + 35.0, 14.0, DIM);
+                }
+                None => shadow_text(&format!("{} - empty", slot.name()), r.x + 46.0, r.y + 27.0, 16.0, alpha(DIM, 0.6)),
+            }
+        }
+
+        let s = &p.stats;
+        let lines = [
+            format!("Damage {:.0}   Life {:.0}", p.damage(), p.max_hp),
+            format!("Crit {:.0}%   Speed +{:.0}%   Cooldowns {:.0}%", 15.0 + s.crit, s.speed, 0.0 - s.cooldown),
+        ];
+        for (i, line) in lines.iter().enumerate() {
+            shadow_text(line, f.x + 22.0, f.y + 372.0 + i as f32 * 24.0, 18.0, WHITE);
+        }
+
+        shadow_text(&format!("Bag {}/{}", p.bag.len(), BAG_SIZE), f.x + 344.0, f.y + 74.0, 18.0, DIM);
+        for i in 0..BAG_SIZE {
+            let r = bag_rect(i);
+            let chosen = self.pick == Some(Pick::Bag(i)) && i < p.bag.len();
+            plate(r, if chosen { LIT } else { alpha(EDGE, 0.7) });
+            if let Some(item) = p.bag.get(i) {
+                draw_rectangle(r.x + 5.0, r.y + 5.0, r.w - 10.0, r.h - 10.0, alpha(item.rarity.color(), 0.16));
+                item_icon(item.slot, vec2(r.x + 30.0, r.y + 28.0), item.rarity.color());
+                let worn = p.gear[item.slot as usize].as_ref().map_or(0.0, Item::score);
+                if item.score() > worn {
+                    draw_triangle(vec2(r.x + 50.0, r.y + 8.0), vec2(r.x + 44.0, r.y + 18.0), vec2(r.x + 56.0, r.y + 18.0), GREEN);
+                }
+            }
+        }
+        let bagged = matches!(self.pick, Some(Pick::Bag(i)) if i < p.bag.len());
+        button(equip_rect(), "EQUIP", bagged);
+        button(salvage_rect(), "SALVAGE", bagged);
+
+        // The chosen item, and what is worn in its place.
+        let x = f.x + 640.0;
+        match self.pick {
+            Some(Pick::Bag(i)) if i < p.bag.len() => {
+                let item = &p.bag[i];
+                let y = self.describe(item, "In the bag", x, f.y + 74.0);
+                match &p.gear[item.slot as usize] {
+                    Some(worn) => {
+                        self.describe(worn, "Worn now", x, y + 22.0);
+                    }
+                    None => shadow_text("Nothing worn there yet", x, y + 30.0, 17.0, DIM),
+                }
+                self.difference(item, f.x + 344.0, f.y + 396.0);
+            }
+            Some(Pick::Worn(i)) if p.gear[i].is_some() => {
+                if let Some(item) = &p.gear[i] {
+                    self.describe(item, "Worn", x, f.y + 74.0);
+                }
+            }
+            _ => shadow_text("Tap an item to compare it", x, f.y + 92.0, 18.0, DIM),
+        }
+        shadow_text("Better finds are put on for you. The bag holds the rest.", f.x + 22.0, f.y + f.h - 20.0, 16.0, DIM);
+    }
+
+    /// Writes an item's details and returns the y below them.
+    fn describe(&self, item: &Item, title: &str, x: f32, y: f32) -> f32 {
+        let c = item.rarity.color();
+        shadow_text(title, x, y, 16.0, DIM);
+        shadow_text(&item.name, x, y + 24.0, 19.0, c);
+        shadow_text(&format!("{} {}   power {:.0}", item.rarity.name(), item.slot.name(), item.power), x, y + 46.0, 16.0, mix(c, WHITE, 0.6));
+        shadow_text(&format!("+{:.0} damage", item.damage()), x, y + 70.0, 17.0, WHITE);
+        let mut y = y + 70.0;
+        for &(kind, v) in &item.bonuses {
+            y += 22.0;
+            shadow_text(&kind.describe(v), x, y, 17.0, Color::new(0.60, 0.80, 1.0, 1.0));
+        }
+        y + 14.0
+    }
+
+    /// What wearing `item` would change, in green or red.
+    fn difference(&self, item: &Item, x: f32, y: f32) {
+        let mut gear = self.player.gear.clone();
+        gear[item.slot as usize] = Some(item.clone());
+        let (now, then) = (self.player.stats, crate::gear::Stats::of(&gear));
+        let changes = [
+            ("damage", then.damage - now.damage, ""),
+            ("damage", then.more_damage - now.more_damage, "%"),
+            ("life", then.life - now.life, ""),
+            ("critical chance", then.crit - now.crit, "%"),
+            ("move speed", then.speed - now.speed, "%"),
+            ("cooldown reduction", then.cooldown - now.cooldown, "%"),
+        ];
+        shadow_text("If you wear it:", x, y, 16.0, DIM);
+        let mut row = 0;
+        for (what, by, unit) in changes {
+            if by.abs() >= 0.5 {
+                let c = if by > 0.0 { GREEN } else { Color::new(1.0, 0.35, 0.30, 1.0) };
+                shadow_text(&format!("{by:+.0}{unit} {what}"), x + (row % 2) as f32 * 150.0, y + 22.0 + (row / 2) as f32 * 21.0, 16.0, c);
+                row += 1;
+            }
+        }
+    }
+}

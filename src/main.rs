@@ -11,16 +11,19 @@
 
 mod actors;
 mod art;
+mod bag;
 mod combat;
 mod dungeon;
 mod enemy;
 mod fx;
 mod game;
+mod gear;
 mod hud;
 mod loot;
 mod player;
 mod props;
 mod rng;
+mod save;
 mod skills;
 mod sound;
 mod touch;
@@ -33,6 +36,7 @@ use art::{alpha, centered_text, glow, shadow_text, Art};
 use dungeon::{Lights, View};
 use game::{Game, WORLD};
 use player::{class_def, Class, CLASSES};
+use save::Save;
 use sound::{Audio, Sfx, Tune};
 
 fn window_conf() -> Conf {
@@ -70,7 +74,15 @@ fn menu_speaker() -> Vec2 {
     vec2(screen_width() - 48.0, 44.0)
 }
 
-fn draw_menu(art: &Art, muted: bool) -> Option<Class> {
+/// What was chosen on the class-select screen.
+enum Choice {
+    Play(Class),
+    /// Start this class over, losing its saved hero.
+    Erase(Class),
+}
+
+/// `sure` is the class whose hero is one more tap away from being erased.
+fn draw_menu(art: &Art, muted: bool, save: &Save, sure: &mut Option<Class>) -> Option<Choice> {
     // A tap arrives as a mouse click as well, so the cards need nothing extra for phones.
     clear_background(Color::new(0.05, 0.03, 0.07, 1.0));
     let (sw, sh) = (screen_width(), screen_height());
@@ -119,14 +131,30 @@ fn draw_menu(art: &Art, muted: bool) -> Option<Class> {
         shadow_text(&format!("HP {:.0}  DMG {:.0}", d.hp, d.damage), x + 16.0, y + 158.0, 17.0, LIGHTGRAY);
         shadow_text(if d.melee { "Melee" } else { "Ranged" }, x + 16.0, y + 180.0, 17.0, LIGHTGRAY);
         shadow_text(d.primary, x + 16.0, y + 208.0, 16.0, GOLD);
-        shadow_text(d.skills[3], x + 16.0, y + 230.0, 15.0, Color::new(0.8, 0.8, 0.85, 1.0));
+        shadow_text(skills::skills(*class)[0].name, x + 16.0, y + 230.0, 15.0, Color::new(0.8, 0.8, 0.85, 1.0));
+        if let Some(hero) = save.hero(*class) {
+            draw_rectangle(x + 11.0, y + 236.0, card_w - 22.0, 20.0, Color::new(0.45, 0.30, 0.08, 0.95));
+            centered_text(&format!("Continue: Lv {} Rift {}", hero.level, hero.rift), x + card_w / 2.0, y + 251.0, 15.0, WHITE);
+            let area = Rect::new(x + 14.0, y + 270.0, card_w - 28.0, 34.0);
+            let asking = *sure == Some(*class);
+            hud::panel(area.x, area.y, area.w, area.h, if asking { RED } else { Color::new(0.34, 0.28, 0.30, 1.0) });
+            let text = if asking { "Tap again to erase" } else { "Start over" };
+            centered_text(text, x + card_w / 2.0, area.y + 22.0, 16.0, if asking { RED } else { LIGHTGRAY });
+            if is_mouse_button_pressed(MouseButton::Left) && area.contains(vec2(mouse.0, mouse.1)) {
+                if asking {
+                    *sure = None;
+                    return Some(Choice::Erase(*class));
+                }
+                *sure = Some(*class);
+            }
+        }
 
         let key = match i {
             0 => KeyCode::Key1, 1 => KeyCode::Key2, 2 => KeyCode::Key3,
             3 => KeyCode::Key4, 4 => KeyCode::Key5, _ => KeyCode::Key6,
         };
         if is_key_pressed(key) || (hovered && is_mouse_button_pressed(MouseButton::Left)) {
-            return Some(*class);
+            return Some(Choice::Play(*class));
         }
     }
     let at = menu_speaker();
@@ -146,6 +174,8 @@ async fn main() {
     let art = Art::new();
     let mut game: Option<Game> = None;
     let mut audio = Audio::new().await;
+    let mut save = Save::load();
+    let mut sure = None;
     let mut fingers = touch::Tracker::default();
 
     loop {
@@ -164,16 +194,34 @@ async fn main() {
                 Some(g) if g.enemies.iter().any(|e| e.boss) => Some(Tune::Boss),
                 Some(_) => Some(Tune::Dungeon),
             },
-            game.as_ref().is_some_and(|g| g.paused),
+            game.as_ref().is_some_and(|g| g.paused || g.bag_open),
         );
         match &mut game {
             None => {
-                if let Some(class) = draw_menu(&art, audio.muted) {
+                if let Some(choice) = draw_menu(&art, audio.muted, &save, &mut sure) {
                     audio.play(Sfx::Click);
-                    game = Some(Game::new(class));
+                    match choice {
+                        Choice::Play(class) => {
+                            sure = None;
+                            game = Some(save.hero(class).map_or_else(|| Game::new(class), Game::resume));
+                        }
+                        Choice::Erase(class) => save.erase(class),
+                    }
                 }
             }
             Some(g) => {
+                let click = is_mouse_button_pressed(MouseButton::Left);
+                if g.bag_open {
+                    thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
+                    if is_key_pressed(KeyCode::Tab) || is_key_pressed(KeyCode::Escape) {
+                        g.bag_open = false;
+                    } else if click {
+                        g.click_bag(vec2(mouse_position().0, mouse_position().1));
+                    }
+                } else if (is_key_pressed(KeyCode::Tab) || thumbs.pressed[touch::BAG]) && !g.dead && !g.paused {
+                    g.bag_open = true;
+                    g.pick = None;
+                }
                 if g.paused && thumbs.tap.is_some() {
                     g.paused = false;
                     // The tap that resumes must not also press what is under it.
@@ -186,8 +234,8 @@ async fn main() {
                     thumbs.tap.is_some_and(|at| area.contains(at))
                 };
                 if g.dead && (is_key_pressed(KeyCode::Enter) || tapped(0)) {
-                    let class = g.player.class;
-                    *g = Game::new(class);
+                    // The hero keeps level and gear and faces the same Rift again.
+                    *g = Game::resume(&g.to_save());
                 } else if g.dead && (is_key_pressed(KeyCode::Escape) || tapped(1)) {
                     game = None;
                 } else {
@@ -199,6 +247,9 @@ async fn main() {
                         audio.play(s);
                     }
                     g.draw(&art);
+                    if std::mem::take(&mut g.save_wanted) {
+                        save.put(g.to_save());
+                    }
                 }
             }
         }
