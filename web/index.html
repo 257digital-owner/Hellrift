@@ -2,15 +2,83 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>Hellrift</title>
+  <link rel="icon" href="data:,">
   <style>
-    html, body, canvas { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; position: absolute; background: black; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: black; overscroll-behavior: none;
+    }
+    body {
+      touch-action: none; user-select: none;
+      -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    canvas {
+      position: fixed; left: 0; top: 0; display: block; outline: none;
+      transform-origin: 0 0; touch-action: none;
+    }
+    #turn {
+      display: none; position: fixed; inset: 0; z-index: 2; background: #0a0610; color: #ffd36a;
+      font: bold 24px/1.5 sans-serif; text-align: center; padding: 32px; box-sizing: border-box;
+      flex-direction: column; align-items: center; justify-content: center;
+    }
+    @media (orientation: portrait) and (pointer: coarse) {
+      #turn { display: flex; }
+    }
   </style>
 </head>
 <body>
   <canvas id="glcanvas" tabindex="1"></canvas>
+  <div id="turn">
+    <div>Turn your phone sideways to play</div>
+    <div style="font-size: 16px; color: #b9b0c8">Tap to go full screen</div>
+  </div>
   <script src="mq_js_bundle.js"></script>
-  <script>load("hellrift.wasm");</script>
+  <script>
+    // The game is laid out for at least this many units. Smaller screens get the
+    // whole layout shrunk to fit, so nothing is cut off.
+    var HR_W = 1150, HR_H = 600;
+    var hrCanvas = document.getElementById("glcanvas");
+
+    // Pixels per game unit. Fixed for the whole visit, because the engine reads it once.
+    var hrLong = Math.max(screen.width, screen.height), hrShort = Math.min(screen.width, screen.height);
+    var hrDensity = Math.min(window.devicePixelRatio || 1, 2) * Math.min(1, hrLong / HR_W, hrShort / HR_H);
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, get: function () { return hrDensity; } });
+
+    function hrFit() {
+      var fit = Math.min(1, window.innerWidth / HR_W, window.innerHeight / HR_H);
+      hrCanvas.style.width = (window.innerWidth / fit) + "px";
+      hrCanvas.style.height = (window.innerHeight / fit) + "px";
+      hrCanvas.style.transform = "scale(" + fit + ")";
+    }
+    hrFit();
+    // Added before the engine's own resize handler, so it sees the new size.
+    window.addEventListener("resize", hrFit);
+
+    // Fingers and the mouse must be measured against the canvas as it appears on screen.
+    window.mouse_relative_position = function (x, y) {
+      var r = hrCanvas.getBoundingClientRect();
+      return { x: (x - r.left) * hrCanvas.width / r.width, y: (y - r.top) * hrCanvas.height / r.height };
+    };
+    hrCanvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+    // Phones: the first tap asks for full screen held sideways. Where a browser
+    // refuses (iPhone Safari does), the game still runs in the page.
+    function hrGoFullScreen() {
+      var page = document.documentElement;
+      if (document.fullscreenElement || !page.requestFullscreen || !matchMedia("(pointer: coarse)").matches) {
+        return;
+      }
+      page.requestFullscreen().then(function () {
+        if (screen.orientation && screen.orientation.lock) {
+          screen.orientation.lock("landscape").catch(function () {});
+        }
+      }).catch(function () {});
+    }
+    document.addEventListener("touchend", hrGoFullScreen, true);
+
+    load("hellrift.wasm");
+  </script>
 </body>
 </html>

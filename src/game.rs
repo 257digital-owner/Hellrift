@@ -13,6 +13,7 @@ use crate::player::{class_def, Class, Player, SWING, ULT_SECS};
 use crate::props::{self, Prop};
 use crate::rng::Rng;
 use crate::skills::Projectile;
+use crate::touch::{self, Thumbs};
 
 pub const WORLD: f32 = 2600.0;
 pub const TAU: f32 = std::f32::consts::TAU;
@@ -60,6 +61,8 @@ pub struct Game {
     pub rng: Rng,
     pub props: Vec<Prop>,
     pub feel: Feel,
+    /// Touch input for this frame; stays empty when playing with a keyboard.
+    pub thumbs: Thumbs,
     // Visuals only; nothing below affects play.
     pub gibs: Vec<Gib>,
     pub corpses: Vec<Corpse>,
@@ -96,6 +99,7 @@ impl Game {
             rng: Rng::new(u64::from(rand::rand())),
             props: props::place(),
             feel: Feel::default(),
+            thumbs: Thumbs::default(),
             gibs: Vec::new(),
             corpses: Vec::new(),
             effects: Vec::new(),
@@ -142,6 +146,24 @@ impl Game {
         }
     }
 
+    /// Where a skill goes without a mouse: the slam finds the nearest monster, the
+    /// dash follows the stick, or the way the hero faces.
+    fn thumb_target(&self, slot: usize) -> Vec2 {
+        let from = self.player.pos;
+        let ahead = from + self.player.facing.normalize_or_zero() * 260.0;
+        match slot {
+            1 if self.thumbs.stick != Vec2::ZERO => from + self.thumbs.stick.normalize() * 260.0,
+            3 => self
+                .enemies
+                .iter()
+                .map(|e| e.pos)
+                .filter(|p| p.distance(from) < 520.0)
+                .min_by(|a, b| a.distance(from).total_cmp(&b.distance(from)))
+                .unwrap_or(ahead),
+            _ => ahead,
+        }
+    }
+
     pub fn add_decal(&mut self, decal: Decal) {
         if self.decals.len() >= Decal::MAX {
             self.decals.remove(0);
@@ -169,6 +191,8 @@ impl Game {
             *cd = (*cd - dt).max(0.0);
         }
 
+        // On a touch screen the "mouse" is just the last finger down, so it is ignored.
+        let thumbs = self.thumbs;
         let mouse = vec2(mouse_position().0, mouse_position().1);
         let mouse_world = to_world(mouse, self.player.pos);
 
@@ -180,11 +204,17 @@ impl Game {
         if is_key_down(KeyCode::S) { dir.y += 1.0; }
         if is_key_down(KeyCode::A) { dir.x -= 1.0; }
         if is_key_down(KeyCode::D) { dir.x += 1.0; }
+        // A small push of the stick walks; anything near the rim runs.
+        let mut pace = 1.0;
+        if thumbs.stick != Vec2::ZERO {
+            dir = thumbs.stick;
+            pace = (thumbs.stick.length() * 1.25).min(1.0);
+        }
         if dir != Vec2::ZERO {
             self.player.move_target = None;
             dir = dir.normalize();
             self.player.facing = dir;
-            self.player.pos = clamp_world(self.player.pos + dir * def.speed * dt);
+            self.player.pos = clamp_world(self.player.pos + dir * def.speed * pace * dt);
         } else if is_mouse_button_down(MouseButton::Right) {
             self.player.move_target = Some(clamp_world(mouse_world));
         }
@@ -210,7 +240,11 @@ impl Game {
         }
 
         // ---- aim: nearest enemy in range, else mouse
-        let mut aim = (mouse_world - self.player.pos).normalize_or_zero();
+        let mut aim = if thumbs.active {
+            self.player.facing
+        } else {
+            (mouse_world - self.player.pos).normalize_or_zero()
+        };
         let mut nearest: Option<(f32, Vec2)> = None;
         for e in self.enemies.iter() {
             let d = e.pos.distance(self.player.pos);
@@ -226,7 +260,9 @@ impl Game {
         }
 
         // ---- primary attack (hold LMB or J)
-        let attacking = is_mouse_button_down(MouseButton::Left) || is_key_down(KeyCode::J);
+        let attacking = thumbs.attack
+            || is_key_down(KeyCode::J)
+            || (!thumbs.active && is_mouse_button_down(MouseButton::Left));
         if attacking && self.player.attack_cd <= 0.0 {
             self.primary_attack(aim, nearest.map(|(d, _)| d));
         }
@@ -236,7 +272,13 @@ impl Game {
         if is_key_pressed(KeyCode::E) { self.cast_skill(1, mouse_world); }
         if is_key_pressed(KeyCode::R) { self.cast_skill(2, mouse_world); }
         if is_key_pressed(KeyCode::F) { self.cast_skill(3, mouse_world); }
-        if is_key_pressed(KeyCode::Space) && self.player.ult >= 100.0 {
+        for slot in 0..4 {
+            if thumbs.pressed[slot + 1] {
+                let at = self.thumb_target(slot);
+                self.cast_skill(slot, at);
+            }
+        }
+        if (is_key_pressed(KeyCode::Space) || thumbs.pressed[touch::ULT]) && self.player.ult >= 100.0 {
             self.player.ult = 0.0;
             self.player.ult_timer = ULT_SECS;
             self.banner = "ULTIMATE!".to_owned();
@@ -256,7 +298,7 @@ impl Game {
                 }
             }
         }
-        if is_key_pressed(KeyCode::H)
+        if (is_key_pressed(KeyCode::H) || thumbs.pressed[touch::POTION])
             && self.player.potions > 0
             && self.player.potion_cd <= 0.0
             && self.player.hp < self.player.max_hp

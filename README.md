@@ -15,7 +15,22 @@ Works on Windows/macOS/Linux; macroquad also targets WASM/Android/iOS.
 ## Play in a browser
 `.github/workflows/pages.yml` builds the web version and publishes it with
 GitHub Pages. In the repository, set Settings > Pages > Source to
-"GitHub Actions", then push. It needs a keyboard and mouse.
+"GitHub Actions", then push. It works with a keyboard and mouse, or by touch
+on a phone held sideways.
+
+## Touch controls
+| Touch | Action |
+|---|---|
+| Tap a class card | Pick class |
+| Drag on the left side | Move (a small drag walks) |
+| Hold the big sword button | Primary attack |
+| The four round buttons around it | The Q, E, R and F skills |
+| Blue orb | Ultimate, when full |
+| Flask | Potion |
+| Pause button (top right) | Pause; tap anywhere to resume |
+
+On a phone the dash follows the stick, and the big slam lands on the nearest
+monster.
 
 ## Controls
 | Input | Action |
