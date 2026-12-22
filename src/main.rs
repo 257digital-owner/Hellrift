@@ -134,7 +134,7 @@ fn draw_menu(art: &Art, muted: bool, save: &Save, sure: &mut Option<Class>) -> O
         };
         art.cast.hero_shadow(*class, stand, 1.22, pose);
         art.cast.hero(*class, stand, 1.22, [1.0, 0.96, 1.0], pose, 1.0);
-        shadow_text(&format!("{}. {}", i + 1, d.name), x + 16.0, y + 130.0, 22.0, WHITE);
+        shadow_text(&format!("{}. {}", i + 1, d.name), x + 15.0, y + 130.0, 20.0, WHITE);
         shadow_text(&format!("HP {:.0}  DMG {:.0}", d.hp, d.damage), x + 16.0, y + 158.0, 17.0, LIGHTGRAY);
         shadow_text(if d.melee { "Melee" } else { "Ranged" }, x + 16.0, y + 180.0, 17.0, LIGHTGRAY);
         shadow_text(d.primary, x + 16.0, y + 208.0, 16.0, GOLD);
