@@ -22,7 +22,7 @@ impl Attr {
         ["Might", "Vigor", "Grace", "Focus"][self as usize]
     }
     pub fn effect(self) -> &'static str {
-        ["+2.5% damage", "+8 life", "+0.8% crit, +0.6% speed", "-1% cooldowns, +2% Ultimate charge"][self as usize]
+        ["+2.5% damage", "+8 life", "+0.8% crit, +0.6% speed", "-1% cooldowns, +2% Ult charge"][self as usize]
     }
 }
 
