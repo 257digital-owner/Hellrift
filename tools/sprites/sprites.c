@@ -545,8 +545,8 @@ int main(int argc, char **argv) {
         {"necromancer2", necromancer2, 92, 520, 440, 260, 300, 5, 4, 8, 5, 1, 4, .66f}, {"hunter2", hunter2, 92, 520, 440, 260, 300, 5, 4, 8, 5, 1, 4, .66f}, {"crusader2", crusader2, 92, 700, 500, 350, 320, 5, 4, 8, 5, 3, 4, .66f},
 #define BAREDEF(name, steps) {#name "_b", name##_b, 92, 520, 440, 260, 300, 5, 4, 8, 5, steps, 4, .66f}
         BAREDEF(wizard, 1), BAREDEF(necromancer, 1), BAREDEF(hunter, 1), BAREDEF(crusader, 3), BAREDEF(barbarian2, 3), BAREDEF(wizard2, 1), BAREDEF(monk2, 3), BAREDEF(necromancer2, 1), BAREDEF(hunter2, 1), {"crusader2_b", crusader2_b, 92, 700, 500, 350, 320, 5, 4, 8, 5, 3, 4, .66f},
-        {"imp", imp, 78, 340, 300, 170, 200, 5, 1, 8, 5, 1, 5, .66f}, {"ghoul", ghoul, 78, 340, 300, 170, 200, 5, 1, 8, 5, 1, 5, .66f}, {"skeleton", skeleton, 78, 460, 380, 230, 250, 5, 1, 8, 5, 1, 5, .66f},
-        {"brute", brute, 100, 600, 480, 300, 310, 5, 1, 8, 5, 1, 5, .66f}, {"guardian", guardian, 92, 620, 560, 310, 370, 5, 1, 6, 5, 1, 5, .66f},
+        {"imp", imp, 78, 340, 300, 170, 200, 5, 1, 8, 5, 1, 5, .66f}, {"skeleton", skeleton, 78, 460, 380, 230, 250, 5, 1, 8, 5, 1, 5, .66f},
+        {"brute", brute, 100, 600, 480, 300, 310, 5, 1, 8, 5, 1, 5, .66f},
         {"barrel", barrel, 92, 120, 120, 60, 80, 1, 1, 0, 0, 0, 0, .75f}, {"crate", crate, 92, 120, 120, 60, 80, 1, 1, 0, 0, 0, 0, .75f}, {"urn", urn, 92, 120, 120, 60, 80, 1, 1, 0, 0, 0, 0, .75f}, {"column", column, 92, 220, 220, 110, 170, 1, 1, 0, 0, 0, 0, .75f}, {"statue", statue, 92, 240, 260, 120, 200, 1, 1, 0, 0, 0, 0, .70f}, {"tomb", tomb, 92, 220, 180, 110, 110, 1, 1, 0, 0, 0, 0, .75f}, {"chest", chest_box, 92, 140, 120, 70, 80, 1, 1, 0, 0, 0, 0, .75f}, {"bones", bones, 92, 160, 120, 80, 70, 1, 1, 0, 0, 0, 0, .75f}, {"rack", rack, 92, 180, 180, 90, 130, 1, 1, 0, 0, 0, 0, .75f},
         {"brazier", brazier, 92, 160, 180, 80, 130, 1, 1, 0, 0, 0, 0, .75f},
 #define FURNITURE(name, w, h, ay) {#name, name, 92, w, h, (w)/2, ay, 1, 1, 0, 0, 0, 0, .75f}

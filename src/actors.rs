@@ -343,7 +343,14 @@ static HERO_ART: [[(Files, Option<Files>); 2]; 6] = [
     [(files!("crusader"), Some(files!("crusader_b"))), (files!("crusader2"), Some(files!("crusader2_b")))],
 ];
 /// The classes there is a painting of.
-static HERO_PAINT: [Option<Files>; 6] = [Some(files!("p_barbarian")), None, None, Some(files!("p_necromancer")), None, None];
+static HERO_PAINT: [Option<Files>; 6] = [
+    Some(files!("p_barbarian")),
+    Some(files!("p_wizard")),
+    Some(files!("p_monk")),
+    Some(files!("p_necromancer")),
+    Some(files!("p_hunter")),
+    Some(files!("p_crusader")),
+];
 
 /// Whether this class can be shown as a painting.
 pub fn has_painting(class: Class) -> bool {
@@ -485,34 +492,29 @@ pub struct Cast {
 }
 
 /// Everything but the Guardian shares one texture, so a mixed crowd is drawn in one go.
-/// In the order of `Foe`; only the ghoul is still a rendered model.
-fn load_crowd() -> [Sheet; 5] {
-    let crowd = [files!("p_imp"), files!("ghoul"), files!("p_skeleton"), files!("p_brute"), files!("p_thief")];
+/// In the order of `Foe`.
+fn load_crowd() -> [Sheet; 7] {
+    let crowd = [
+        files!("p_imp"), files!("p_spider"), files!("p_skeleton"), files!("p_brute"), files!("p_thief"),
+        files!("p_goatman"), files!("p_cultist"),
+    ];
     let mut all: Vec<u8> = Vec::new();
-    let mut downs = [0u16; 5];
+    let mut downs = [0u16; 7];
     let (mut wide, mut tall) = (0, 0);
     for (i, [color, marks, _]) in crowd.iter().enumerate() {
-        let image = if i == Foe::Ghoul as usize {
-            let mut leaf = Leaf::new(color, marks);
-            leaf.cover();
-            leaf.image
-        } else {
-            painted(color, marks)
-        };
+        let image = painted(color, marks);
         downs[i] = tall;
         wide = image.width;
         tall += image.height;
         all.extend_from_slice(&image.bytes);
     }
     let texture = Texture2D::from_rgba8(wide, tall, &all);
-    [0, 1, 2, 3, 4].map(|i| Sheet::new(texture.clone(), crowd[i][2], f32::from(downs[i])))
+    [0, 1, 2, 3, 4, 5, 6].map(|i| Sheet::new(texture.clone(), crowd[i][2], f32::from(downs[i])))
 }
 
 fn load_guardian() -> Sheet {
-    let [color, marks, index] = files!("guardian");
-    let mut leaf = Leaf::new(color, marks);
-    leaf.cover();
-    Sheet::new(upload(&leaf.image), index, 0.0)
+    let [color, marks, index] = files!("p_warden");
+    Sheet::new(upload(&painted(color, marks)), index, 0.0)
 }
 
 /// A sheet of single pictures in their own colours.
@@ -558,7 +560,7 @@ impl Cast {
                 self.foes.extend(load_crowd());
                 7
             }
-            5 => {
+            7 => {
                 self.foes.push(load_guardian());
                 8
             }
@@ -624,10 +626,17 @@ impl Stage<'_> {
     /// Draws a monster with its feet at `feet`. `flash` whitens it when hit.
     #[allow(clippy::too_many_arguments)]
     pub fn monster(&mut self, cast: &Cast, kind: Foe, feet: Vec2, radius: f32, tint: Color, flash: f32, pose: Pose) {
+        self.struck(cast, kind, feet, radius, tint, flash, 0.0, pose);
+    }
+
+    /// The same, squashed by a blow that has just landed: `jolt` runs from 1 down to 0.
+    #[allow(clippy::too_many_arguments)]
+    pub fn struck(&mut self, cast: &Cast, kind: Foe, feet: Vec2, radius: f32, tint: Color, flash: f32, jolt: f32, pose: Pose) {
         let sheet = &cast.foes[kind as usize];
         let (i, flip) = sheet.pick(&pose);
         let k = kind.scale(radius);
-        put(self, &sheet.texture, sheet.size, &sheet.frames[i], &Paint { feet, size: vec2(k, k), flip, tint, flash });
+        let size = vec2(k * (1.0 + 0.16 * jolt), k * (1.0 - 0.13 * jolt));
+        put(self, &sheet.texture, sheet.size, &sheet.frames[i], &Paint { feet, size, flip, tint, flash });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -746,11 +755,15 @@ pub enum Scenery {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Foe {
     Imp,
-    Ghoul,
+    Spider,
     Skeleton,
     Brute,
     /// Runs off with the gold.
     Thief,
+    /// A horned spearman that lunges.
+    Goatman,
+    /// Stands off and throws green fire.
+    Cultist,
     Guardian,
 }
 
@@ -758,11 +771,13 @@ impl Foe {
     /// Height in screen pixels for a monster of the given collision radius.
     pub fn height(self, radius: f32) -> f32 {
         match self {
-            Foe::Ghoul => radius * 3.1,
+            Foe::Spider => radius * 3.5,
             Foe::Imp => radius * 3.5,
             Foe::Skeleton | Foe::Brute => radius * 3.8,
+            Foe::Cultist => radius * 4.0,
+            Foe::Goatman => radius * 4.3,
             Foe::Thief => radius * 4.3,
-            Foe::Guardian => radius * 4.3,
+            Foe::Guardian => radius * 4.6,
         }
     }
     /// Sheet pixels to game units.
@@ -773,8 +788,10 @@ impl Foe {
             Foe::Skeleton => self.height(radius) / 170.0,
             Foe::Brute => self.height(radius) / 200.0,
             Foe::Thief => self.height(radius) / 146.0,
-            Foe::Ghoul => radius / 26.0,
-            Foe::Guardian => radius / 50.0,
+            Foe::Spider => self.height(radius) / 170.0,
+            Foe::Goatman => self.height(radius) / 205.0,
+            Foe::Cultist => self.height(radius) / 200.0,
+            Foe::Guardian => self.height(radius) / 330.0,
         }
     }
 }

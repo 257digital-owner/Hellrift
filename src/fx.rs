@@ -130,11 +130,11 @@ impl Effect {
         let k = 1.7 * (1.0 - self.t());
         let c = Color::new(self.color.r * k, self.color.g * k, self.color.b * k, 1.0);
         match self.shape {
-            Shape::Blast { radius } => Some((scale(c, 0.45), radius * 2.0 + 60.0)),
+            Shape::Blast { radius } => Some((scale(c, 0.28), radius * 2.0 + 60.0)),
             Shape::Bolt { .. } => Some((c, 220.0)),
             Shape::Impact { heavy: true } => Some((scale(c, 0.25), 130.0)),
-            Shape::Nova { radius } => Some((scale(c, 0.4), radius * 1.4)),
-            Shape::Slam { radius } => Some((scale(c, 0.65), radius * 1.8)),
+            Shape::Nova { radius } => Some((scale(c, 0.22), radius * 1.4)),
+            Shape::Slam { radius } => Some((scale(c, 0.35), radius * 1.8)),
             Shape::Pillar => Some((c, 260.0)),
             _ => None,
         }
@@ -153,7 +153,7 @@ impl Effect {
                 decal(GLOW, s, flat(r * 1.15), 0.0, alpha(c, 0.20 * k), 1.0, 0.0);
                 decal(RAYS, s, flat(r * 1.25), t * 0.6, alpha(c, 0.28 * k), 1.0, 0.2);
                 // The painted ring peaks at 86% of its picture.
-                decal(RING, s, flat(r / 0.86), 0.0, alpha(c, k), 1.0, 1.0);
+                decal(RING, s, flat(r / 0.86), 0.0, alpha(c, 0.7 * k), 1.0, 0.5);
                 decal(RING, s, flat(r * 0.72 / 0.86), 1.0, alpha(c, 0.5 * k), 1.0, 0.4);
             }
             Shape::Slam { radius } => {
@@ -205,11 +205,11 @@ impl Effect {
                     let (e0, e1) = (f(i).powf(1.4) * fade, f(i + 1).powf(1.4) * fade);
                     // A broad sheen, then the bright edge itself.
                     patch(SOLID, [at(a0, reach * 0.95), at(a1, reach * 0.95), at(a1, reach * 0.42), at(a0, reach * 0.42)],
-                        [alpha(c, e0 * 0.28), alpha(c, e1 * 0.28), alpha(c, 0.0), alpha(c, 0.0)], 1.0, 0.0);
+                        [alpha(c, e0 * 0.16), alpha(c, e1 * 0.16), alpha(c, 0.0), alpha(c, 0.0)], 1.0, 0.0);
                     let wide = reach * if step == 2 { 0.40 } else { 0.30 };
                     let piece = Piece(BEAM.0 + i as f32 * long, BEAM.1, long, BEAM.3);
                     patch(piece, [at(a0, reach + wide * 0.4), at(a1, reach + wide * 0.4), at(a1, reach - wide), at(a0, reach - wide)],
-                        [alpha(c, e0), alpha(c, e1), alpha(c, e1), alpha(c, e0)], 1.0, 1.0);
+                        [alpha(c, 0.7 * e0), alpha(c, 0.7 * e1), alpha(c, 0.7 * e1), alpha(c, 0.7 * e0)], 1.0, 0.7);
                 }
                 let tip = at(lead, reach * 0.92);
                 stamp(STAR, tip, vec2(40.0, 40.0) * fade, lead, alpha(c, fade), 1.0, 0.8);
@@ -229,8 +229,8 @@ impl Effect {
                     let top = s + vec2(radius * 0.45, -430.0);
                     let clear = alpha(c, 0.0);
                     patch(SOLID, [top + vec2(-w * 0.2, 0.0), top + vec2(w * 0.2, 0.0), s + vec2(w * 0.6, 0.0), s + vec2(-w * 0.6, 0.0)],
-                        [clear, clear, alpha(c, f * 0.8), alpha(c, f * 0.8)], 1.0, 0.0);
-                    glow(s, radius * 0.6 * f + 16.0, radius * 0.4 * f + 12.0, alpha(c, 0.45 * f));
+                        [clear, clear, alpha(c, f * 0.45), alpha(c, f * 0.45)], 1.0, 0.0);
+                    glow(s, radius * 0.45 * f + 12.0, radius * 0.3 * f + 9.0, alpha(c, 0.28 * f));
                 }
                 stamp(blast(t), s - vec2(0.0, radius * 0.20), vec2(radius, radius) * 0.75, unit(seed, 2) * TAU, alpha(mix(c, rgb_fire(), 0.35), 0.5 * k.sqrt()), 0.55, 0.5);
                 for i in 0..5u32 {
@@ -410,7 +410,8 @@ impl Corpse {
         // Thrown back while falling.
         let t = (self.age / 0.38).min(1.0);
         let at = self.pos + self.push * (46.0 * (1.0 - (1.0 - t) * (1.0 - t)));
-        let feet = view.screen(at) + vec2(0.0, self.radius * 0.65);
+        let hop = if self.push == Vec2::ZERO { 0.0 } else { (t * std::f32::consts::PI).sin() * self.radius * 1.5 };
+        let feet = view.screen(at) + vec2(0.0, self.radius * 0.65 - hop);
         let fade = ((Self::LIFE - self.age) / 3.0).clamp(0.0, 1.0);
         let look = if self.push == Vec2::ZERO {
             let a = unit(self.seed, 1) * TAU;
