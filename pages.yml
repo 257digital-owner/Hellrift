@@ -1,0 +1,56 @@
+name: Play online
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Unpack the newest zip, if the game was uploaded as one
+        run: |
+          zip=$(for f in *.zip; do [ -e "$f" ] && echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -rn | head -n 1 | cut -d' ' -f2-)
+          if [ -n "$zip" ]; then unzip -o -q "$zip" -d unpacked; fi
+      - name: Build the web version
+        run: |
+          dir=.
+          found=$(find unpacked -maxdepth 2 -name Cargo.toml 2>/dev/null | head -n 1)
+          if [ -n "$found" ]; then dir=$(dirname "$found"); fi
+          cd "$dir"
+          rustup target add wasm32-unknown-unknown
+          cargo build --release --target wasm32-unknown-unknown
+          site="$GITHUB_WORKSPACE/site"
+          mkdir -p "$site"
+          cp web/index.html target/wasm32-unknown-unknown/release/hellrift.wasm "$site/"
+          js=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path '*/macroquad-*/js/mq_js_bundle.js' | head -n 1)
+          if [ -n "$js" ]; then
+            cp "$js" "$site/"
+          else
+            curl -fsSL -o "$site/mq_js_bundle.js" https://not-fl3.github.io/miniquad-samples/mq_js_bundle.js
+          fi
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
