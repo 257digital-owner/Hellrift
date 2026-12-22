@@ -252,7 +252,7 @@ impl Game {
             shadow_text(line, f.x + 22.0, f.y + 372.0 + i as f32 * 24.0, 18.0, WHITE);
         }
 
-        mirror::hint(vec2(f.x + 22.0, f.y + f.h - 26.0));
+        mirror::hint(vec2(f.x + 22.0, f.y + f.h - 44.0));
         shadow_text(&format!("Bag {}/{}     Gold {}", p.bag.len(), BAG_SIZE, p.gold), f.x + 344.0, f.y + 74.0, 18.0, DIM);
         for i in 0..BAG_SIZE {
             let r = bag_rect(i);

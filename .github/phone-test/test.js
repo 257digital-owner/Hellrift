@@ -29,7 +29,7 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, kills: 
   await tap(sw / 2 + 0, sh / 2 + 40, 3000);         // second evolution: the winged form
   await shot(page, 'winged');
   await saved('evolved');
-  await tap(sw - 276, 84);
+  await tap(sw - 240, 96);
   await tap(fx + 478 + 138 + 65, fy + 30);         // growth tab
   await tap(fx + 330 + 27, fy + 112 + 24); await tap(fx + 330 + 27, fy + 112 + 24);
   await shot(page, 'growth');
@@ -39,18 +39,20 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, kills: 
   await tap(fx + 960 - 35, fy + 30);
   await tap(sw - 298, sh - 300, 250); await shot(page, 'dodge');
   await page.waitForTimeout(9000); await shot(page, 'fight');
-  await tap(sw - 214, 84); await tap(sw / 2, sh / 2 + 15, 900); await shot(page, 'pause'); await saved('save-button');
-  await tap(sw / 2, sh / 2 + 81, 2500);            // save and quit
+  await tap(sw - 240, 36); await shot(page, 'pause'); await tap(sw / 2, sh / 2 + 99, 900); await saved('save-button');
+  await tap(sw / 2, sh / 2 + 153, 2500);            // save and quit
   await card(0); await shot(page, 'mirror');       // brand new Barbarian
-  await tap(fx + 548 + 28, fy + 74 + 57 + 24, 1500); await tap(fx + 548 + 28, fy + 74 + 24, 1500); await tap(fx + 674 + 110, fy + 524 - 46, 2500);
+  await tap(476, 560, 3500);
   await shot(page, 'begun');
   await page.reload(); await page.waitForTimeout(15000); await saved('reloaded'); await shot(page, 'menu-after');
-  await card(0); await page.waitForTimeout(6000);
+  await card(0); await page.waitForTimeout(5000); await shot(page, 'resumed');
+  // Walk towards the monsters with the left thumb while the right holds attack.
   const cdp = await phone.newCDPSession(page);
-  const at = [{ x: (sw - 92) * fit, y: (sh - 92) * fit }];
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at });
-  for (let i = 0; i < 4; i++) { await page.waitForTimeout(2500); await shot(page, 'swing' + i); }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  const stick = dx => ({ id: 1, x: (130 + dx) * fit, y: (sh - 130) * fit }), hit = { id: 2, x: (sw - 112) * fit, y: (sh - 112) * fit };
+  await touch('touchStart', [stick(0)]); await touch('touchStart', [stick(0), hit]); await touch('touchMove', [stick(80), hit]);
+  for (let i = 0; i < 6; i++) { await page.waitForTimeout(1300); await shot(page, 'swing' + i); }
+  await touch('touchEnd', []);
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });
