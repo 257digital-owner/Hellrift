@@ -81,7 +81,7 @@ impl Game {
         // The hero's own light always counts, whatever else is burning.
         let own = self.player.color();
         let c = mix(Color::new(1.0, 0.82, 0.62, 1.0), own, 0.22);
-        lights.list.insert(0, gpu::Light { pos: self.player.pos, high: 70.0, color: bright(c, 0.95 - 0.50 * self.mirror.near), radius: 430.0, shadow: true });
+        lights.list.insert(0, gpu::Light { pos: self.player.pos, high: 70.0, color: bright(c, 0.72 - 0.30 * self.mirror.near), radius: 430.0, shadow: true });
         lights.list.truncate(gpu::LAMPS);
         lights
     }
@@ -218,7 +218,28 @@ impl Game {
         for f in &self.effects {
             f.draw_air(view);
         }
+        self.draw_through(art, view, lights);
         dungeon::atmosphere(&self.map, view);
+    }
+
+    /// The hero again, faintly, over the spells: however bright the fight gets, the arms and
+    /// weapon stay in sight.
+    fn draw_through(&self, art: &Art, view: &View, lights: &Lights) {
+        let player = &self.player;
+        let near = self.effects.iter().filter(|f| f.pos.distance(player.pos) < 240.0).count();
+        if self.dead || player.roll > 0.0 || near == 0 || self.mirror_open() {
+            return;
+        }
+        let pose = self.hero_pose();
+        let heave = if player.step == 2 { 13.0 } else { 7.0 };
+        let lean = vec2(player.facing.x, player.facing.y * SQUASH) * ((pose.swing * PI).sin() * heave);
+        let feet = view.screen(player.pos) + vec2(0.0, 18.0) + lean;
+        let mut stage = Stage::new(&art.gpu);
+        stage.hand = lights.lit(WHITE, player.pos);
+        let fade = (0.38 + 0.12 * near as f32).min(0.68);
+        // Dimmed a little, so that it reads against the glare.
+        stage.hero(&art.cast, player.class, feet, HERO_SIZE, Color::new(0.80, 0.80, 0.80, fade), pose, 0.0);
+        stage.flush();
     }
 
     /// Rings on the floor: the click target, the monster being aimed at, ranks of the mighty.
@@ -325,7 +346,7 @@ impl Game {
         let since = if e.boss { 1.8 } else { 0.85 } - e.attack_cd;
         let swing = match e.mood {
             // Weapon drawn back while winding up, then thrown forward.
-            Mood::Wind(_) => 0.12,
+            Mood::Wind(_) => 0.15,
             Mood::Rush { .. } => 0.55,
             Mood::Chase if e.attack_cd > 0.0 && since < 0.35 => (since / 0.35).clamp(0.01, 1.0),
             Mood::Chase => 0.0,
@@ -459,7 +480,14 @@ impl Game {
         let feet = self.feet(view, e) + lunge + dazed;
         // Big monsters flash less, or constant hits would bleach them.
         let flash = (e.flash * 8.0).min(if e.boss || e.elite { 0.40 } else { 0.85 });
-        stage.monster(&art.cast, e.kind, feet, e.radius * FOE_SCALE, tint, flash, pose);
+        // A blow knocks them out of shape for a moment.
+        let jolt = (e.flash / 0.11).clamp(0.0, 1.0) * if e.boss { 0.3 } else if e.elite { 0.6 } else { 1.0 };
+        // Whatever stands in front of the hero thins out, so the fight stays in view.
+        let gap = e.pos - self.player.pos;
+        if !e.boss && gap.y > 4.0 && gap.y < 90.0 && gap.x.abs() < 55.0 {
+            tint.a = 0.55;
+        }
+        stage.struck(&art.cast, e.kind, feet, e.radius * FOE_SCALE, tint, flash, jolt, pose);
         let middle = feet - vec2(0.0, e.kind.height(e.radius * FOE_SCALE) * 0.45);
         if e.shield.0 > 0.0 {
             stage.flush();
@@ -633,8 +661,8 @@ impl Game {
         let t = self.time;
         let f = form as f32;
         if !front {
-            decal(GLOW, feet, vec2(76.0 + 14.0 * f, 76.0 + 14.0 * f), 0.0, alpha(c, 0.30 + 0.08 * f), 1.0, 0.0);
-            decal(RUNE, feet, vec2(1.0, 1.0) * (40.0 + 7.0 * f), t * 0.7, alpha(c, 0.55), 1.0, 0.15);
+            decal(GLOW, feet, vec2(76.0 + 14.0 * f, 76.0 + 14.0 * f), 0.0, alpha(c, 0.14 + 0.06 * f), 1.0, 0.0);
+            decal(RUNE, feet, vec2(1.0, 1.0) * (40.0 + 7.0 * f), t * 0.7, alpha(c, 0.36), 1.0, 0.08);
             if form >= 3 {
                 stamp(RAYS, feet - vec2(0.0, 74.0), vec2(120.0, 130.0), t * 0.25, alpha(c, 0.42 + 0.08 * (t * 3.0).sin()), 1.0, 0.3);
             }

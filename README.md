@@ -75,13 +75,14 @@ seven shades, headgear, weapon glow, wings, aura, footsteps, companion and
 build. All of it can be changed later on the Look tab. Drag the hero to turn
 them.
 
-The Barbarian and Necromancer are shown as paintings. The switch at the foot of
+All six heroes are shown as paintings. The switch at the foot of
 the list, or choosing any clothing colour or headgear, changes to the sculpted
 model, which can be dressed.
 
 ## Monsters
-Imps throw fire, ghouls pounce, brutes slam the ground, and the boss takes three
-attacks in turn. Heavy blows are drawn on the floor in red before they land.
+Imps throw fire, spiders pounce or spit poison pools, goatmen lunge with spears,
+cultists stand off and throw three green bolts, brutes slam the ground, and the
+boss takes three attacks in turn. Heavy blows are drawn on the floor in red before they land.
 
 ## Saving
 The pause menu saves on demand. One hero per class is also saved at each new Rift, on pickups and gear changes, and
@@ -97,10 +98,10 @@ Ember Forge (north-east), Venom Grotto (south-west) and Blood Shrine
 urns for a little gold; they do not block movement.
 
 ## Art and sound
-- The Barbarian, Necromancer, skeleton, imp, brute and gold thief are paintings
-  supplied by the project owner. `tools/sprites/cutout.py` cut them out and
-  `tools/sprites/painted.py` animates them from the files in `painted/`.
-- The other heroes and monsters and the props are modelled and rendered by code:
+- The six heroes, every monster and the boss are paintings
+  supplied by the project owner. Their cut-outs are in
+  `tools/sprites/painted/`, and `tools/sprites/painted.py` animates them.
+- The dressable hero models, companions and props are modelled and rendered by code:
   `tools/sprites` (`make.sh`, about 40 minutes).
 - `tools/sound/make_sound.py` synthesises the effects and the three music
   loops: class select, dungeon and boss.

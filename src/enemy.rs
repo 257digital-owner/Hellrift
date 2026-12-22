@@ -105,15 +105,16 @@ impl Enemy {
     }
 }
 
-/// Which lesser monsters haunt a region, as chances for imp and ghoul; the rest are skeletons.
-fn haunts(zone: Zone) -> (f32, f32) {
-    match zone {
-        Zone::Hall => (0.40, 0.30),
-        Zone::Crypt => (0.10, 0.28),
-        Zone::Forge => (0.62, 0.18),
-        Zone::Grotto => (0.20, 0.62),
-        Zone::Shrine => (0.34, 0.36),
-    }
+/// Which lesser monsters haunt a region, as chances in this order; the rest are skeletons.
+fn haunts(zone: Zone) -> [(Foe, f32); 4] {
+    let [imp, spider, cultist, goat] = match zone {
+        Zone::Hall => [0.28, 0.14, 0.16, 0.14],
+        Zone::Crypt => [0.05, 0.22, 0.20, 0.08],
+        Zone::Forge => [0.42, 0.06, 0.10, 0.24],
+        Zone::Grotto => [0.14, 0.50, 0.08, 0.14],
+        Zone::Shrine => [0.20, 0.10, 0.34, 0.16],
+    };
+    [(Foe::Imp, imp), (Foe::Spider, spider), (Foe::Cultist, cultist), (Foe::Goatman, goat)]
 }
 
 /// How a region stains the monsters that live there.
@@ -152,18 +153,19 @@ impl Game {
             (TRASH_HP * tough, 3.8 * strong, self.rng.range(105.0, 155.0), 20.0)
         };
         let zone = self.map.zone_at(pos);
-        let (imp, ghoul) = haunts(zone);
-        let luck = self.rng.unit();
+        let mut luck = self.rng.unit();
         let kind = if boss {
             Foe::Guardian
         } else if elite {
             Foe::Brute
-        } else if luck < imp {
-            Foe::Imp
-        } else if luck < imp + ghoul {
-            Foe::Ghoul
         } else {
-            Foe::Skeleton
+            haunts(zone)
+                .into_iter()
+                .find(|&(_, share)| {
+                    luck -= share;
+                    luck < 0.0
+                })
+                .map_or(Foe::Skeleton, |(kind, _)| kind)
         };
         let mut affixes = Vec::new();
         if elite {

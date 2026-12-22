@@ -40,6 +40,8 @@ pub struct Danger {
     pub damage: f32,
     /// Lightning falls here instead of a blow.
     pub bolt: bool,
+    /// Spat poison: it leaves a pool behind.
+    pub venom: bool,
 }
 
 /// Burning ground.
@@ -48,6 +50,8 @@ pub struct Blaze {
     pub radius: f32,
     pub left: f32,
     pub salt: u32,
+    /// A pool of poison rather than fire.
+    pub venom: bool,
 }
 
 impl Blaze {
@@ -55,10 +59,23 @@ impl Blaze {
         let k = (self.left * 2.0).min(1.0);
         let s = view.screen(self.pos);
         decal(SCORCH, s, vec2(self.radius, self.radius) * 1.3, self.salt as f32, alpha(WHITE, 0.6 * k), 0.0, 0.0);
-        decal(GLOW, s, vec2(self.radius, self.radius) * 1.5, 0.0, Color::new(1.0, 0.36, 0.08, 0.65 * k), 1.0, 0.2);
+        let c = if self.venom { Color::new(0.35, 0.95, 0.10, 0.75 * k) } else { Color::new(1.0, 0.36, 0.08, 0.65 * k) };
+        decal(GLOW, s, vec2(self.radius, self.radius) * 1.5, 0.0, c, 1.0, 0.2);
+        if self.venom {
+            ring(s, Vec2::ZERO, vec2(self.radius, self.radius * SQUASH), alpha(c, 0.35 * k), alpha(c, 0.10 * k));
+        }
     }
     pub fn draw_air(&self, view: &View) {
         let k = (self.left * 2.0).min(1.0);
+        if self.venom {
+            for i in 0..5u32 {
+                let a = unit(self.salt, i) * TAU;
+                let p = view.screen(self.pos + vec2(a.cos(), a.sin()) * self.radius * 0.7 * unit(self.salt, i + 5));
+                let rise = (view.time * 0.9 + unit(self.salt, i + 9)).fract();
+                glow(p - vec2(0.0, 22.0 * rise), 7.0, 7.0, Color::new(0.55, 1.0, 0.20, 0.8 * k * (1.0 - rise)));
+            }
+            return;
+        }
         for i in 0..3u32 {
             let a = unit(self.salt, i) * TAU;
             let p = view.screen(self.pos + vec2(a.cos(), a.sin()) * self.radius * 0.55 * unit(self.salt, i + 5));
@@ -83,7 +100,13 @@ impl Danger {
     pub fn draw(&self, view: &View) {
         let t = (self.age / self.delay).clamp(0.0, 1.0);
         let beat = 0.75 + 0.25 * (self.age * 16.0).sin();
-        let hot = if self.bolt { Color::new(0.35, 0.62, 1.0, 1.0) } else { RED_HOT };
+        let hot = if self.bolt {
+            Color::new(0.35, 0.62, 1.0, 1.0)
+        } else if self.venom {
+            Color::new(0.45, 0.95, 0.12, 1.0)
+        } else {
+            RED_HOT
+        };
         match self.to {
             None => {
                 let s = view.screen(self.pos);
@@ -91,7 +114,8 @@ impl Danger {
                 decal(GLOW, s, vec2(self.radius, self.radius) * 1.35, 0.0, alpha(hot, 0.45), 1.0, 0.0);
                 decal(RUNE, s, vec2(self.radius, self.radius), self.age * 0.9, alpha(hot, 0.35 + 0.45 * t), 1.0, 0.3 * t);
                 ring(s, Vec2::ZERO, r * t, alpha(hot, 0.12), alpha(hot, 0.42));
-                ring(s, r * 0.965, r * 1.015, alpha(if self.bolt { SKYBLUE } else { ORANGE }, 0.95 * beat), alpha(hot, 0.4));
+                let rim = if self.bolt { SKYBLUE } else if self.venom { LIME } else { ORANGE };
+                ring(s, r * 0.965, r * 1.015, alpha(rim, 0.95 * beat), alpha(hot, 0.4));
             }
             Some(to) => {
                 let side = (to - self.pos).normalize_or_zero().perp() * self.radius;
@@ -117,6 +141,8 @@ pub struct Shot {
     pub vel: Vec2,
     pub life: f32,
     pub damage: f32,
+    /// A cultist's green fire.
+    pub venom: bool,
 }
 
 impl Shot {
@@ -124,7 +150,7 @@ impl Shot {
         let floor = view.screen(self.pos);
         let s = floor + vec2(0.0, -26.0);
         let d = vec2(self.vel.x, self.vel.y * SQUASH).normalize_or_zero();
-        let c = Color::new(1.0, 0.42, 0.10, 1.0);
+        let c = if self.venom { Color::new(0.42, 1.0, 0.22, 1.0) } else { Color::new(1.0, 0.42, 0.10, 1.0) };
         stamp(SHADE, floor + vec2(0.0, 5.0), vec2(15.0, 7.0), 0.0, alpha(WHITE, 0.45), 0.0, 0.0);
         decal(GLOW, floor, vec2(46.0, 46.0), 0.0, alpha(c, 0.45), 1.0, 0.0);
         streak(s - d * 66.0, s, 17.0, c, 1.0);
@@ -216,10 +242,24 @@ impl Game {
                     e.mood = Mood::Chase;
                     match kind {
                         Foe::Imp => {
-                            self.shots.push(Shot { pos: e.pos + dir * 20.0, vel: dir * 330.0, life: 1.7, damage: e.damage * 0.8 });
+                            self.shots.push(Shot { pos: e.pos + dir * 20.0, vel: dir * 330.0, life: 1.7, damage: e.damage * 0.8, venom: false });
                             self.sfx.push(Sfx::Bolt);
                         }
-                        Foe::Ghoul => e.mood = Mood::Rush { left: 0.42, dir, speed: 470.0, hit: false },
+                        Foe::Cultist => {
+                            // A fan of three, with room to step between them.
+                            for side in [-0.30, 0.0, 0.30] {
+                                let d = turned(dir, side);
+                                self.shots.push(Shot { pos: e.pos + d * 24.0, vel: d * 265.0, life: 2.0, damage: e.damage * 0.7, venom: true });
+                            }
+                            self.sfx.push(Sfx::Bolt);
+                        }
+                        // It spits and pounces by turns; the spit is already on its way.
+                        Foe::Spider if e.pattern % 2 == 1 => e.mood = Mood::Rush { left: 0.40, dir, speed: 500.0, hit: false },
+                        Foe::Goatman => {
+                            // Down the lane it marked on the floor.
+                            e.mood = Mood::Rush { left: 0.32, dir: e.aim, speed: 640.0, hit: false };
+                            self.sfx.push(Sfx::Dash);
+                        }
                         Foe::Guardian if e.pattern % 4 == 1 => {
                             e.mood = Mood::Rush { left: 0.60, dir: e.aim, speed: 860.0, hit: false };
                             self.sfx.push(Sfx::Dash);
@@ -231,7 +271,7 @@ impl Game {
                                 for i in 0..16 {
                                     let a = TAU * (i as f32 + 0.5 * ring as f32) / 16.0 + e.pattern as f32 * 0.2;
                                     let d = vec2(a.cos(), a.sin());
-                                    self.shots.push(Shot { pos: e.pos + d * 40.0, vel: d * (260.0 - 70.0 * ring as f32), life: 2.6, damage: e.damage * 0.9 });
+                                    self.shots.push(Shot { pos: e.pos + d * 40.0, vel: d * (260.0 - 70.0 * ring as f32), life: 2.6, damage: e.damage * 0.9, venom: false });
                                 }
                             }
                             self.sfx.push(Sfx::Volley);
@@ -268,20 +308,22 @@ impl Game {
             if e.affix_cd <= 0.0 && !e.affixes.is_empty() {
                 e.affix_cd = 0.45;
                 if e.is(Affix::Molten) && e.vel.length() > 30.0 && self.blazes.len() < 40 {
-                    self.blazes.push(Blaze { pos: e.pos, radius: 34.0, left: 3.2, salt: (e.pos.x + e.pos.y * 7.0) as u32 });
+                    self.blazes.push(Blaze { pos: e.pos, radius: 34.0, left: 3.2, salt: (e.pos.x + e.pos.y * 7.0) as u32, venom: false });
                 }
                 if e.is(Affix::Stormcaller) && dist < 620.0 {
                     e.affix_cd = 2.6;
                     for k in 0..2 {
                         let pos = map.throw(ppos, ppos + pvel * (0.45 * k as f32));
-                        self.dangers.push(Danger { pos, to: None, radius: 68.0, age: 0.0, delay: 0.85 + 0.35 * k as f32, damage: (e.damage * 1.2).min(worst), bolt: true });
+                        self.dangers.push(Danger { pos, to: None, radius: 68.0, age: 0.0, delay: 0.85 + 0.35 * k as f32, damage: (e.damage * 1.2).min(worst), bolt: true, venom: false });
                     }
                 }
             }
             if e.special_cd <= 0.0 && map.sight(e.pos, ppos) {
                 let ready = match kind {
                     Foe::Imp => (110.0..340.0).contains(&dist).then_some((0.45, 2.8)),
-                    Foe::Ghoul => (90.0..240.0).contains(&dist).then_some((0.40, 3.4)),
+                    Foe::Spider => (80.0..270.0).contains(&dist).then_some((0.45, 3.4)),
+                    Foe::Goatman => (70.0..230.0).contains(&dist).then_some((0.55, 3.6)),
+                    Foe::Cultist => (60.0..430.0).contains(&dist).then_some((0.70, 3.0)),
                     Foe::Skeleton | Foe::Thief => None,
                     Foe::Brute => (dist < 170.0).then_some((0.95, 4.2)),
                     Foe::Guardian => (dist < 520.0).then_some((0.95, if e.hp < e.max_hp * 0.4 { 2.7 } else { 3.8 })),
@@ -292,9 +334,16 @@ impl Game {
                     e.mood = Mood::Wind(wind);
                     e.pattern = e.pattern.wrapping_add(1);
                     let blow = |pos: Vec2, radius: f32, delay: f32, k: f32| Danger {
-                        pos: map.throw(ppos, pos), to: None, radius, age: 0.0, delay, damage: (e.damage * k).min(worst), bolt: false,
+                        pos: map.throw(ppos, pos), to: None, radius, age: 0.0, delay, damage: (e.damage * k).min(worst), bolt: false, venom: false,
                     };
-                    if kind == Foe::Brute {
+                    if kind == Foe::Goatman {
+                        // Only the warning: the lunge itself does the harm.
+                        e.aim = dir;
+                        let to = map.throw(e.pos, e.pos + dir * 205.0);
+                        self.dangers.push(Danger { to: Some(to), pos: e.pos, ..blow(e.pos, 26.0, wind, 0.0) });
+                    } else if kind == Foe::Spider && e.pattern % 2 == 0 {
+                        self.dangers.push(Danger { venom: true, ..blow(ppos + pvel * 0.3, 60.0, 0.85, 0.8) });
+                    } else if kind == Foe::Brute {
                         self.dangers.push(blow(e.pos + dir * dist.min(80.0), 105.0, wind, 1.7));
                     } else if kind == Foe::Guardian {
                         match e.pattern % 4 {
@@ -314,7 +363,11 @@ impl Game {
                     continue;
                 }
             }
-            if dist > e.radius + 22.0 {
+            // A cultist holds its ground at a distance it likes, while it can see the hero.
+            let stands_off = kind == Foe::Cultist && (150.0..300.0).contains(&dist) && map.sight(e.pos, ppos);
+            if stands_off {
+                e.vel = Vec2::ZERO;
+            } else if dist > e.radius + 22.0 {
                 e.think -= dt;
                 if e.think <= 0.0 {
                     // Straight at the hero when the way is clear, else along the floor's paths.
@@ -364,6 +417,12 @@ impl Game {
             done
         };
         for d in landed {
+            if d.damage <= 0.0 {
+                continue;
+            }
+            if d.venom && self.blazes.len() < 40 {
+                self.blazes.push(Blaze { pos: d.pos, radius: d.radius * 0.8, left: 2.6, salt: (d.pos.x + d.pos.y * 7.0) as u32, venom: true });
+            }
             if d.covers(ppos) {
                 hurt += d.damage;
                 blows += 1;
@@ -374,6 +433,11 @@ impl Game {
                 let sky = d.pos - vec2(-60.0, 620.0);
                 self.effects.push(Effect::new(Shape::Bolt { to: d.pos }, sky, SKYBLUE));
                 self.effects.push(Effect::new(Shape::Nova { radius: d.radius }, d.pos, SKYBLUE));
+                continue;
+            }
+            if d.venom {
+                self.sfx.push(Sfx::Death1);
+                burst(&mut self.particles, d.pos, LIME, 16, 200.0);
                 continue;
             }
             self.sfx.push(Sfx::Slam);
@@ -512,7 +576,7 @@ mod tests {
 
     #[test]
     fn a_lane_only_covers_its_own_length_and_width() {
-        let d = Danger { pos: vec2(0.0, 0.0), to: Some(vec2(100.0, 0.0)), radius: 10.0, age: 0.0, delay: 1.0, damage: 1.0, bolt: false };
+        let d = Danger { pos: vec2(0.0, 0.0), to: Some(vec2(100.0, 0.0)), radius: 10.0, age: 0.0, delay: 1.0, damage: 1.0, bolt: false, venom: false };
         assert!(d.covers(vec2(50.0, 9.0)) && d.covers(vec2(105.0, 0.0)));
         assert!(!d.covers(vec2(50.0, 11.0)) && !d.covers(vec2(115.0, 0.0)) && !d.covers(vec2(-11.0, 0.0)));
     }

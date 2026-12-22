@@ -13,7 +13,7 @@ from scipy import ndimage
 
 src, out = sys.argv[1:3]
 os.makedirs(out, exist_ok=True)
-SHAPE = {"imp": (1, 8, 5, 1, 5), "ghoul": (1, 8, 5, 1, 5), "skeleton": (1, 8, 5, 1, 5), "brute": (1, 8, 5, 1, 5), "guardian": (1, 6, 5, 1, 5), "headgear": (32, 0, 0, 0, 0), "companions": (20, 0, 0, 0, 0)}
+SHAPE = {"imp": (1, 8, 5, 1, 5), "skeleton": (1, 8, 5, 1, 5), "brute": (1, 8, 5, 1, 5), "headgear": (32, 0, 0, 0, 0), "companions": (20, 0, 0, 0, 0)}
 for n, steps in dict(barbarian=3, wizard=1, monk=3, necromancer=1, hunter=1, crusader=3).items():
     for form in ("", "2", "_b", "2_b"):
         SHAPE[n + form] = (4, 8, 5, steps, 4)
