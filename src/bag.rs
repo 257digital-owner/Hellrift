@@ -3,14 +3,16 @@
 
 use macroquad::prelude::*;
 
-use crate::actors::Cast;
-use crate::art::{alpha, centered_text, mix, shadow_text};
+use crate::art::{GOLD, self, alpha, centered_text, mix, shadow_text, Art};
+use crate::art::{draw_circle, draw_rectangle, draw_rectangle_lines, draw_triangle};
 use crate::game::Game;
 use crate::gear::{Item, Slot};
 use crate::evolve::title;
 use crate::hud::panel;
+use crate::fx::burst;
 use crate::loot::item_icon;
-use crate::panes::{begin_rect, tab_rect, Tab};
+use crate::mirror;
+use crate::panes::{tab_rect, Tab};
 use crate::player::class_def;
 use crate::sound::Sfx;
 
@@ -48,6 +50,11 @@ fn equip_rect() -> Rect {
 fn salvage_rect() -> Rect {
     let e = equip_rect();
     Rect::new(e.x + 136.0, e.y, 128.0, 50.0)
+}
+
+fn temper_rect() -> Rect {
+    let f = frame();
+    Rect::new(f.x + 640.0, f.y + f.h - 66.0, 296.0, 50.0)
 }
 
 /// A plain frame for a slot; the riveted `panel` is too busy at this size.
@@ -103,7 +110,7 @@ impl Game {
 
     /// Handles a click or tap while the character screen is open.
     pub fn click_bag(&mut self, at: Vec2) {
-        let done = if self.fresh { self.tab == Tab::Look && begin_rect().contains(at) } else { close_rect().contains(at) };
+        let done = if self.fresh { self.begin_tapped(at) } else { close_rect().contains(at) };
         if done {
             self.fresh = false;
             self.bag_open = false;
@@ -137,6 +144,10 @@ impl Game {
                 self.sfx.push(Sfx::Click);
             }
         }
+        if temper_rect().contains(at) {
+            self.temper();
+            return;
+        }
         let Some(Pick::Bag(i)) = self.pick.filter(|_| equip_rect().contains(at) || salvage_rect().contains(at)) else {
             return;
         };
@@ -160,14 +171,45 @@ impl Game {
         self.save_wanted = true;
     }
 
-    pub fn draw_bag(&self, cast: &Cast) {
-        let (sw, sh) = (screen_width(), screen_height());
-        draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.05, 0.66));
+    /// The chosen item, wherever it is.
+    fn chosen(&self) -> Option<&Item> {
+        match self.pick? {
+            Pick::Worn(i) => self.player.gear[i].as_ref(),
+            Pick::Bag(i) => self.player.bag.get(i),
+        }
+    }
+
+    /// Spends gold to improve the chosen item.
+    fn temper(&mut self) {
+        let Some(cost) = self.chosen().and_then(Item::temper_cost).filter(|&c| c <= self.player.gold) else { return };
+        let item = match self.pick {
+            Some(Pick::Worn(i)) => self.player.gear[i].as_mut(),
+            Some(Pick::Bag(i)) => self.player.bag.get_mut(i),
+            None => None,
+        };
+        if let Some(item) = item {
+            item.plus += 1;
+            self.player.gold -= cost;
+            self.player.refresh();
+            self.sfx.push(Sfx::Smash);
+            self.sfx.push(Sfx::Gold);
+            self.save_wanted = true;
+            burst(&mut self.particles, self.player.pos, GOLD, 30, 260.0);
+        }
+    }
+
+    pub fn draw_bag(&self, art: &Art) {
+        art::layer();
         let f = frame();
-        panel(f.x, f.y, f.w, f.h, EDGE);
         let p = &self.player;
-        shadow_text(p.look.name(), f.x + 22.0, f.y + 27.0, 27.0, GOLD);
-        shadow_text(&format!("{}, level {}", title(p.class, p.form()), p.level), f.x + 22.0, f.y + 47.0, 18.0, DIM);
+        if self.tab == Tab::Look {
+            self.draw_mirror(art);
+        } else {
+            draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.02, 0.0, 0.05, 0.66));
+            panel(f.x, f.y, f.w, f.h, EDGE);
+            shadow_text(p.look.name(), f.x + 22.0, f.y + 27.0, 27.0, GOLD);
+            shadow_text(&format!("{}, level {}", title(p.class, p.form()), p.level), f.x + 22.0, f.y + 47.0, 18.0, DIM);
+        }
         if !self.fresh {
             button(close_rect(), "X", true);
         }
@@ -181,7 +223,7 @@ impl Game {
         match self.tab {
             Tab::Gear => self.draw_gear(),
             Tab::Growth => self.draw_growth(),
-            Tab::Look => self.draw_look(cast),
+            Tab::Look => {}
         }
     }
 
@@ -195,7 +237,7 @@ impl Game {
             match &p.gear[i] {
                 Some(item) => {
                     item_icon(slot, vec2(r.x + 24.0, r.y + 20.0), item.rarity.color());
-                    shadow_text(&item.name, r.x + 46.0, r.y + 19.0, 16.0, item.rarity.color());
+                    shadow_text(&item.label(), r.x + 46.0, r.y + 19.0, 16.0, item.rarity.color());
                     shadow_text(&format!("{}   power {:.0}", slot.name(), item.power), r.x + 46.0, r.y + 35.0, 14.0, DIM);
                 }
                 None => shadow_text(&format!("{} - empty", slot.name()), r.x + 46.0, r.y + 27.0, 16.0, alpha(DIM, 0.6)),
@@ -210,6 +252,7 @@ impl Game {
             shadow_text(line, f.x + 22.0, f.y + 372.0 + i as f32 * 24.0, 18.0, WHITE);
         }
 
+        mirror::hint(vec2(f.x + 22.0, f.y + f.h - 44.0));
         shadow_text(&format!("Bag {}/{}     Gold {}", p.bag.len(), BAG_SIZE, p.gold), f.x + 344.0, f.y + 74.0, 18.0, DIM);
         for i in 0..BAG_SIZE {
             let r = bag_rect(i);
@@ -249,6 +292,12 @@ impl Game {
             }
             _ => shadow_text("Tap an item to compare it", x, f.y + 92.0, 18.0, DIM),
         }
+        if let Some(item) = self.chosen() {
+            match item.temper_cost() {
+                Some(cost) => button(temper_rect(), &format!("TEMPER TO +{}   {cost} gold", item.plus + 1), cost <= p.gold),
+                None => centered_text("Tempered as far as it goes", temper_rect().x + 148.0, temper_rect().y + 30.0, 18.0, GOLD),
+            }
+        }
         shadow_text("Better finds are put on for you. The bag holds the rest.", f.x + 22.0, f.y + f.h - 20.0, 16.0, DIM);
     }
 
@@ -256,13 +305,13 @@ impl Game {
     fn describe(&self, item: &Item, title: &str, x: f32, y: f32) -> f32 {
         let c = item.rarity.color();
         shadow_text(title, x, y, 16.0, DIM);
-        shadow_text(&item.name, x, y + 24.0, 19.0, c);
+        shadow_text(&item.label(), x, y + 24.0, 19.0, c);
         shadow_text(&format!("{} {}   power {:.0}", item.rarity.name(), item.slot.name(), item.power), x, y + 46.0, 16.0, mix(c, WHITE, 0.6));
         shadow_text(&format!("+{:.0} damage", item.damage()), x, y + 70.0, 17.0, WHITE);
         let mut y = y + 70.0;
         for &(kind, v) in &item.bonuses {
             y += 22.0;
-            shadow_text(&kind.describe(v), x, y, 17.0, Color::new(0.60, 0.80, 1.0, 1.0));
+            shadow_text(&kind.describe(item.bonus(v)), x, y, 17.0, Color::new(0.60, 0.80, 1.0, 1.0));
         }
         y + 14.0
     }

@@ -63,7 +63,13 @@ pub struct Item {
     pub power: f32,
     pub name: String,
     pub bonuses: Vec<(Bonus, f32)>,
+    /// How many times it has been tempered with gold.
+    #[serde(default)]
+    pub plus: u32,
 }
+
+/// The most an item can be tempered.
+pub const MOST_PLUS: u32 = 10;
 
 impl Item {
     /// `base` is what a common item of this depth is worth.
@@ -106,17 +112,28 @@ impl Item {
             (_, Some((kind, _))) => format!("{word} {} {}", slot.name(), kind.epithet()),
             (_, None) => format!("{word} {}", slot.name()),
         };
-        Self { slot, rarity, power, name, bonuses }
+        Self { slot, rarity, power, name, bonuses, plus: 0 }
     }
 
-    /// Damage from the item's power alone.
+    /// Damage from the item's power alone. Each tempering adds a fourteenth.
     pub fn damage(&self) -> f32 {
-        self.power * self.slot.weight()
+        self.power * self.slot.weight() * (1.0 + 0.07 * self.plus as f32)
+    }
+    /// Each tempering makes every bonus a twentieth better.
+    pub fn bonus(&self, value: f32) -> f32 {
+        value * (1.0 + 0.05 * self.plus as f32)
+    }
+    /// What the next tempering costs, or nothing if it is as good as it gets.
+    pub fn temper_cost(&self) -> Option<u32> {
+        (self.plus < MOST_PLUS).then(|| ((35.0 + self.power * 1.4) * 1.32f32.powi(self.plus as i32)) as u32)
+    }
+    pub fn label(&self) -> String {
+        if self.plus > 0 { format!("{} +{}", self.name, self.plus) } else { self.name.clone() }
     }
 
     /// One number for deciding whether to wear it.
     pub fn score(&self) -> f32 {
-        self.damage() * 2.0 + self.bonuses.iter().map(|(kind, v)| kind.worth() * v).sum::<f32>()
+        self.damage() * 2.0 + self.bonuses.iter().map(|&(kind, v)| kind.worth() * self.bonus(v)).sum::<f32>()
     }
 
     pub fn gold(&self) -> u32 {
@@ -148,7 +165,7 @@ impl Stats {
                     Bonus::Crit => &mut s.crit,
                     Bonus::Speed => &mut s.speed,
                     Bonus::Cooldown => &mut s.cooldown,
-                } += v;
+                } += item.bonus(v);
             }
         }
         // Limits that keep the pace of the game intact.
@@ -183,7 +200,7 @@ mod tests {
     fn stats_are_capped() {
         let item = |slot| Item {
             slot, rarity: Rarity::Legendary, power: 100.0, name: String::new(),
-            bonuses: vec![(Bonus::Crit, 40.0), (Bonus::Speed, 40.0), (Bonus::Cooldown, 40.0)],
+            bonuses: vec![(Bonus::Crit, 40.0), (Bonus::Speed, 40.0), (Bonus::Cooldown, 40.0)], plus: 0,
         };
         let s = Stats::of(&Slot::ALL.map(|s| Some(item(s))));
         assert_eq!((s.crit, s.speed, s.cooldown), (45.0, 30.0, 35.0));

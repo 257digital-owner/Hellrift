@@ -21,7 +21,7 @@ static inline float ss(float x) { x = cl(x, 0, 1); return x*x*(3-2*x); }
 
 enum { SKIN, HIDE, CLOTH, LEATHER, STEEL, BONEM, FUR, WOOD, GLOW, STONE };
 // `tag` says which part of a hero's look a surface belongs to, for the colour masks.
-enum { FIXED, OUTFIT, SKINT, HAIRT, METALT, TRIMT };
+enum { FIXED, OUTFIT, SKINT, HAIRT, METALT, TRIMT, LININGT, HIDET };
 static int mask_pass;
 typedef struct { V col; int kind; int tag; } Mat;
 enum { CONE, ELL, BOX, CYL, SLAB, SKIRT, BLADE, TORUS };
@@ -235,7 +235,7 @@ static void render(unsigned char *out, int W, int H, float ax, float ay, float p
             acc = add(acc, v(cl(c.x,0,1), cl(c.y,0,1), cl(c.z,0,1))); cov += 1;
         }
         unsigned char *o = out + (y*W + x)*4;
-        if (mask_pass) { int best = 0; for (int i = 1; i < 6; i++) if (votes[i] > votes[best]) best = i; o[0] = o[1] = o[2] = best; o[3] = 255*cov/(S*S); }
+        if (mask_pass) { int best = 0; for (int i = 1; i < 8; i++) if (votes[i] > votes[best]) best = i; o[0] = o[1] = o[2] = best; o[3] = 255*cov/(S*S); }
         else if (cov > 0) { acc = mul(acc, 1/cov); o[0] = 255*powf(acc.x, 1/2.2f); o[1] = 255*powf(acc.y, 1/2.2f); o[2] = 255*powf(acc.z, 1/2.2f); o[3] = 255*cov/(S*S); }
         else memset(o, 0, 4);
     }

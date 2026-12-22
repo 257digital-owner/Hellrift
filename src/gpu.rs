@@ -1,0 +1,660 @@
+//! The picture: lights with shadows, relief on stone, glow and colour, drawn in passes.
+//!
+//! 1. Light: at a quarter of the size, every lamp is added up for each patch of floor and wall,
+//!    walking towards it through the floor's distance grid to find shadows. A second half keeps
+//!    the direction most light comes from.
+//! 2. Scene: surfaces, liquids, figures and effects, reading the light from pass 1.
+//! 3. Glow: bright parts are shrunk, spread and added back.
+//! 4. Finish: glow, contrast, colour and darker edges, onto the screen.
+//!
+//! If a phone refuses the shaders, everything still draws with macroquad's plain ink.
+
+use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation};
+use macroquad::prelude::*;
+
+use crate::art::{self, Batch, Ink};
+use crate::dungeon::View;
+use crate::map::Map;
+
+/// The most lamps one frame can hold. Must match the shader.
+pub const LAMPS: usize = 24;
+
+/// One lamp as the shader sees it.
+#[derive(Clone, Copy)]
+pub struct Light {
+    pub pos: Vec2,
+    /// Height above the floor.
+    pub high: f32,
+    pub color: Color,
+    pub radius: f32,
+    pub shadow: bool,
+}
+
+/// The shaders that draw the world.
+pub struct Inks {
+    fx: Material,
+    figure: Material,
+    ground: Material,
+    liquid: Material,
+}
+
+impl Inks {
+    pub fn get(&self, ink: Ink) -> Option<&Material> {
+        match ink {
+            Ink::Plain => None,
+            Ink::Fx => Some(&self.fx),
+            Ink::Figure => Some(&self.figure),
+            Ink::Ground => Some(&self.ground),
+            Ink::Liquid => Some(&self.liquid),
+        }
+    }
+}
+
+struct Passes {
+    light: Material,
+    bright: Material,
+    down: Material,
+    up: Material,
+    finish: Material,
+    figure: Material,
+    ground: Material,
+    liquid: Material,
+}
+
+struct Targets {
+    size: (u32, u32),
+    light: RenderTarget,
+    scene: RenderTarget,
+    glow: [RenderTarget; 4],
+}
+
+/// How hard the phone is asked to work.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Quality {
+    High,
+    Medium,
+    Low,
+}
+
+impl Quality {
+    /// Sharpness of the scene, and how many logical pixels one light sample covers.
+    fn terms(self) -> (f32, f32, usize) {
+        match self {
+            Quality::High => (1.0, 4.0, LAMPS),
+            Quality::Medium => (0.75, 5.0, 18),
+            Quality::Low => (0.55, 7.0, 12),
+        }
+    }
+    fn lower(self) -> Self {
+        match self {
+            Quality::High => Quality::Medium,
+            _ => Quality::Low,
+        }
+    }
+}
+
+/// How the finished picture is toned.
+#[derive(Clone, Copy)]
+pub struct Mood {
+    /// Added to the darkest parts.
+    pub shade: [f32; 3],
+    /// 0 to 1: the red rim after a blow or when close to death.
+    pub hurt: f32,
+    /// 0 to 1: colour drains away, for slow motion and death.
+    pub drain: f32,
+    /// 0 to 1: how far the picture is faded to black.
+    pub dark: f32,
+    /// How strongly bright things glow; 1 is usual.
+    pub glow: f32,
+}
+
+pub struct Gpu {
+    passes: Option<Passes>,
+    targets: Option<Targets>,
+    grid: Option<(Texture2D, Vec4)>,
+    noise: Option<Texture2D>,
+    pub quality: Quality,
+    /// `None` lets the game choose by measuring.
+    pub fixed: Option<Quality>,
+    slow: f32,
+    frames: u32,
+    /// The picture is being shown larger than life.
+    close: bool,
+}
+
+/// Draws into a texture with its first row at the top, as the rest of the game expects.
+struct Sheet<'a>(&'a RenderTarget, Rect);
+
+impl Camera for Sheet<'_> {
+    fn matrix(&self) -> Mat4 {
+        let r = self.1;
+        Mat4::orthographic_rh_gl(r.x, r.x + r.w, r.y, r.y + r.h, -1.0, 1.0)
+    }
+    fn depth_enabled(&self) -> bool {
+        false
+    }
+    fn render_pass(&self) -> Option<RenderPass> {
+        Some(self.0.render_pass.clone())
+    }
+    fn viewport(&self) -> Option<(i32, i32, i32, i32)> {
+        None
+    }
+}
+
+/// Draws part of the picture straight onto the whole screen, where there are no shaders.
+pub struct Glass(pub Rect);
+
+impl Camera for Glass {
+    fn matrix(&self) -> Mat4 {
+        let r = self.0;
+        Mat4::orthographic_rh_gl(r.x, r.x + r.w, r.y + r.h, r.y, -1.0, 1.0)
+    }
+    fn depth_enabled(&self) -> bool {
+        false
+    }
+    fn render_pass(&self) -> Option<RenderPass> {
+        None
+    }
+    fn viewport(&self) -> Option<(i32, i32, i32, i32)> {
+        None
+    }
+}
+
+const BASE: &str = "#version 100
+attribute vec3 position; attribute vec2 texcoord; attribute vec4 color0; attribute vec4 normal;
+uniform mat4 Model; uniform mat4 Projection;
+varying highp vec2 uv; varying highp vec4 tint; varying highp vec4 nd;
+void main() { gl_Position = Projection * Model * vec4(position, 1.0); uv = texcoord; tint = color0 / 255.0; nd = normal; }";
+
+const FX: &str = "#version 100
+precision highp float;
+varying vec2 uv; varying vec4 tint; varying vec4 nd;
+uniform sampler2D Texture;
+void main() {
+  vec4 t = texture2D(Texture, uv);
+  float v = t.r;
+  vec3 c = tint.rgb * v * (1.0 + 0.35 * nd.y) + vec3(nd.y * v * v * v * 0.8);
+  gl_FragColor = vec4(c * tint.a, t.a * tint.a * (1.0 - nd.x));
+}";
+
+const WORLD: &str = "#version 100
+attribute vec3 position; attribute vec2 texcoord; attribute vec4 color0; attribute vec4 normal;
+uniform mat4 Model; uniform mat4 Projection; uniform highp vec4 Screen; uniform highp vec4 Eye;
+varying highp vec2 uv; varying highp vec4 tint; varying highp vec4 nd; varying highp vec2 at; varying highp vec2 wp;
+void main() {
+  gl_Position = Projection * Model * vec4(position, 1.0); uv = texcoord; tint = color0 / 255.0; nd = normal;
+  at = position.xy * Screen.zw;
+  wp = Eye.xy + (position.xy - Screen.xy * 0.5) / vec2(1.0, 0.82);
+}";
+
+/// What every lit shader needs: the light and its direction at a place on the screen.
+macro_rules! lit {
+    ($body:literal) => {
+        concat!(
+            "#version 100
+precision highp float;
+uniform sampler2D Texture; uniform sampler2D Light; uniform sampler2D Grid; uniform sampler2D Noise;
+uniform vec4 Screen; uniform vec4 Eye; uniform vec4 Field; uniform vec4 _Time;
+varying vec2 uv; varying vec4 tint; varying vec4 nd; varying vec2 at; varying vec2 wp;
+vec2 spot(vec2 p) { return vec2(clamp(p.x, 0.003, 0.997), clamp(p.y, 0.008, 0.992) * 0.5); }
+vec3 soft(vec3 c) { float m = max(c.r, max(c.g, c.b)); vec3 k = c * (1.0 - exp(-1.15 * m)) / max(m, 0.001); return mix(c / (1.0 + 0.35 * m), k, 0.7); }
+vec3 light(vec2 p) { vec3 l = texture2D(Light, spot(p)).rgb; return l * l * 4.0; }
+vec3 way(vec2 p) { return texture2D(Light, spot(p) + vec2(0.0, 0.5)).rgb * 2.0 - 1.0; }
+",
+            $body
+        )
+    };
+}
+
+const GROUND: &str = lit!("
+void main() {
+  // nd: which way the picture's x axis runs in the world, whether this is a wall, and what kind of layer.
+  vec2 cuv = vec2(uv.x * 0.6666667, uv.y);
+  vec2 muv = vec2(0.6666667 + uv.x * 0.3333333, uv.y * 0.5);
+  vec3 a = texture2D(Texture, cuv).rgb; a *= a;
+  vec4 m = texture2D(Texture, muv);
+  if (nd.w > 1.5) { gl_FragColor = vec4(sqrt(a) * m.a * tint.rgb * tint.a, 0.0); return; }
+  vec3 L = light(at); vec3 D = way(at);
+  vec2 T = nd.xy; vec2 B = vec2(-T.y, T.x);
+  vec2 s = m.xy * 2.0 - 1.0; vec3 n = vec3(s, sqrt(max(0.05, 1.0 - dot(s, s))));
+  vec3 d = mix(vec3(dot(D.xy, T), dot(D.xy, B), D.z), vec3(dot(D.xy, T), -D.z, dot(D.xy, B)), nd.z);
+  vec3 V = mix(vec3(T.y * 0.57, B.y * 0.57, 0.82), vec3(T.y * 0.57, -0.82, B.y * 0.57), nd.z);
+  float rel = clamp((max(dot(n, d), 0.0) + 0.22) / (max(d.z, 0.0) + 0.22), 0.0, 2.4);
+  vec3 c = a * L * rel * 1.15 * tint.rgb;
+  vec3 H = normalize(normalize(d + vec3(0.0, 0.0, 0.05)) + V);
+  float g = m.z; float sp = pow(max(dot(n, H), 0.0), 5.0 + 60.0 * g * g) * g * g * (0.25 + 1.1 * g);
+  float gold = smoothstep(0.86, 0.95, g);
+  c += L * sp * mix(vec3(0.20), a * 2.6, gold) * length(D);
+  float beat = 0.88 + 0.12 * sin(_Time.x * 1.7 + (wp.x + wp.y) * 0.011);
+  c += a * m.a * (1.15 + 0.55 * m.a) * beat * tint.rgb;
+  c = soft(c) * 1.05;
+  float k = 1.0;
+  if (nd.z < 0.5) { float w = texture2D(Grid, (wp - Field.xy) * Field.zw).r * 288.0 - 48.0; k = smoothstep(-9.0, -5.0, w); }
+  gl_FragColor = vec4(sqrt(c) * k * tint.a, tint.a);
+}");
+
+const LIQUID: &str = lit!("
+float pool(vec2 p) { return texture2D(Grid, (p - Field.xy) * Field.zw).b * 255.0 - 128.0; }
+vec3 N(vec2 p) { return texture2D(Noise, fract(p)).rgb; }
+void main() {
+  float t = _Time.x; float d = pool(wp);
+  if (d < -17.0) { gl_FragColor = vec4(0.0); return; }
+  vec3 L = light(at); vec3 D = way(at); vec3 Dn = normalize(D + vec3(0.0, 0.0, 0.02));
+  vec3 c;
+  if (d < 0.0) {
+    // The stone rim: a rounded kerb of blocks.
+    vec2 g = normalize(vec2(pool(wp + vec2(6.0, 0.0)) - pool(wp - vec2(6.0, 0.0)), pool(wp + vec2(0.0, 6.0)) - pool(wp - vec2(0.0, 6.0))) + 1e-4);
+    float s = (d + 8.0) / 8.0; vec3 n = normalize(vec3(g * s * 1.15, 1.0));
+    float along = dot(wp, vec2(-g.y, g.x)) / 38.0; float j = smoothstep(0.02, 0.09, abs(fract(along) - 0.5));
+    vec3 st = tint.rgb * (0.62 + 0.55 * N(wp / 150.0).b) * mix(0.45, 1.0, j);
+    c = st * st * L * (0.35 + 1.0 * max(dot(n, Dn), 0.0)) + L * pow(max(dot(n, normalize(Dn + vec3(0.0, 0.57, 0.82))), 0.0), 24.0) * 0.12;
+    c *= smoothstep(-17.0, -13.0, d) * 0.6 + 0.4;
+    float edge = smoothstep(-17.0, -14.5, d);
+    gl_FragColor = vec4(sqrt(c) * edge, edge); return;
+  }
+  vec2 q = wp - vec2(0.0, 18.0); float dn = pool(q);
+  vec3 deep = nd.yzw;
+  if (dn < 0.0) {
+    // The far bank, below floor level.
+    vec3 st = tint.rgb * (0.30 + 0.35 * N(wp / 90.0).b); c = st * st * L * 0.8;
+    if (nd.x > 0.5) { c += deep * deep * smoothstep(-16.0, 0.0, dn) * 0.9; }
+    gl_FragColor = vec4(sqrt(c), 1.0); return;
+  }
+  if (nd.x > 0.5 && nd.x < 1.5) {
+    // Lava: dark crust drifting over fire.
+    vec2 f = q / 300.0;
+    float n1 = N(f + vec2(t * 0.009, -t * 0.006)).r; float n2 = N(f * 2.1 + vec2(-t * 0.013, t * 0.008) + n1 * 0.22).r;
+    // Plates of crust with fire in the cracks between them, and a few open pools.
+    float cell = N(f * 0.8 + vec2(t * 0.006, t * 0.0035) + (vec2(n1, n2) - 0.5) * 0.22).g;
+    float drift = n1 * 0.5 + n2 * 0.5 + 0.02 * sin(t * 0.8 + q.x * 0.012);
+    float open_ = smoothstep(0.41, 0.27, drift);
+    float hot = max(max(smoothstep(0.30, 1.0, cell) * (0.55 + 0.6 * (1.0 - drift)), open_), smoothstep(15.0, 0.0, dn) * 0.62);
+    vec3 fire = mix(vec3(0.62, 0.030, 0.0), vec3(1.0, 0.33, 0.035), smoothstep(0.20, 1.0, hot));
+    float rough = N(q / 70.0).b;
+    vec3 crust = vec3(0.030, 0.010, 0.010) + vec3(0.075, 0.010, 0.002) * smoothstep(0.62, 0.40, drift);
+    crust *= 0.6 + 0.9 * rough;
+    c = mix(crust * (1.0 + 1.2 * L), fire, smoothstep(0.04, 0.60, hot));
+    gl_FragColor = vec4(sqrt(c), 1.0); return;
+  }
+  vec2 f = q / 240.0;
+  vec3 a = N(f + vec2(t * 0.016, t * 0.011)); vec3 b = N(f * 1.7 + vec2(-t * 0.013, t * 0.019));
+  vec2 w = vec2(a.r + b.b, b.r + a.b) - 1.0;
+  float net = N(f * 1.4 + w * 0.07 + vec2(t * 0.012, 0.0)).g * 0.6 + N(f * 1.15 - w * 0.08 + vec2(0.0, t * 0.014)).g * 0.6;
+  float far = smoothstep(0.0, 85.0, dn);
+  vec3 sh = mix(deep * 2.1 + 0.02, deep, far); vec3 body = sh * sh;
+  float self = nd.x > 2.5 ? 0.75 : nd.x > 1.5 ? 0.30 : 0.42;
+  c = body * (L * 1.25 + self) + sqrt(body) * net * (L * 0.55 + self * 0.7) * (1.1 - 0.6 * far) * (nd.x > 1.5 && nd.x < 2.5 ? 0.35 : 1.0);
+  vec3 n = normalize(vec3(w * 0.75, 1.0)); vec3 H = normalize(Dn + vec3(0.0, 0.57, 0.82));
+  c += L * pow(max(dot(n, H), 0.0), 46.0) * 1.5 * length(D);
+  c += (L * 0.35 + self * body * 3.0) * smoothstep(9.0, 0.0, dn - 6.0 * a.r) * 0.55;
+  gl_FragColor = vec4(sqrt(soft(c) * 1.05), 1.0);
+}");
+
+const FIGURE_V: &str = "#version 100
+attribute vec3 position; attribute vec2 texcoord; attribute vec4 color0; attribute vec4 normal;
+uniform mat4 Model; uniform mat4 Projection; uniform highp vec4 Screen;
+varying highp vec2 uv; varying highp vec4 tint; varying highp vec4 nd; varying highp vec2 at; varying highp vec2 wp;
+void main() {
+  gl_Position = Projection * Model * vec4(position, 1.0); uv = texcoord; tint = color0 / 255.0; nd = normal;
+  at = normal.xy * Screen.zw; wp = position.xy - normal.xy;
+}";
+
+const FIGURE: &str = lit!("
+uniform vec4 Texel;
+// Close to the hero, the painted pixels are larger than the screen's: a smoother curve through
+// them keeps edges crisp where plain blending would blur.
+vec4 sharp(vec2 t) {
+  vec2 p = t * Texel.zw; vec2 c = floor(p - 0.5) + 0.5; vec2 f = p - c;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)); vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)); vec2 w3 = f * f * (-0.5 + 0.5 * f); vec2 w = w1 + w2;
+  vec2 a = (c - 1.0) * Texel.xy; vec2 b = (c + w2 / w) * Texel.xy; vec2 d = (c + 2.0) * Texel.xy;
+  vec4 r = (texture2D(Texture, vec2(a.x, b.y)) * w0.x + texture2D(Texture, b) * w.x + texture2D(Texture, vec2(d.x, b.y)) * w3.x) * w.y
+    + (texture2D(Texture, vec2(b.x, a.y)) * w0.y + texture2D(Texture, vec2(b.x, d.y)) * w3.y) * w.x;
+  return clamp(r / ((w0.x + w.x + w3.x) * w.y + (w0.y + w3.y) * w.x), 0.0, 1.0);
+}
+void main() {
+  // nd: the feet on the screen, the flash of a blow (or -1 for a shadow), and half the width (negative when mirrored).
+  vec4 a = Texel.z > 0.0 ? sharp(uv) : texture2D(Texture, uv);
+  if (nd.z < -0.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, a.a * tint.a); return; }
+  vec3 L = light(at); vec3 D = way(at);
+  float side = clamp(wp.x / abs(nd.w), -1.0, 1.0);
+  vec3 n = normalize(vec3(side * 0.9, 0.42, 0.55));
+  vec3 c = a.rgb / max(a.a, 0.004); c = c * c * tint.rgb;
+  vec3 col = c * (L * (0.58 + 0.90 * max(dot(n, D), 0.0)) + 0.13);
+  col = soft(col) * 1.06;
+  vec2 to = vec2(D.x * sign(nd.w), D.y * 0.55 - D.z * 0.55); float far = length(to);
+  float edge = 1.0 - texture2D(Texture, uv + to / max(far, 0.01) * Texel.xy * 2.8).a;
+  col += L / (1.0 + 0.4 * L) * (0.10 + 1.3 * c) * edge * min(length(D) * 1.5, 1.0) * 0.8;
+  col = mix(sqrt(col), vec3(1.0, 0.95, 0.88), clamp(nd.z, 0.0, 1.0));
+  gl_FragColor = vec4(col * a.a, a.a) * tint.a;
+}");
+
+const LIGHT: &str = "#version 100
+precision highp float;
+varying vec2 uv; varying vec4 tint; varying vec4 nd;
+uniform sampler2D Texture; uniform vec4 Field; uniform float Count;
+uniform vec4 Place[24]; uniform vec4 Glow[24];
+float gap(vec2 p) { return texture2D(Texture, (p - Field.xy) * Field.zw).g * 288.0 - 48.0; }
+void main() {
+  // uv: the place in the world. nd: height, which way a wall faces, and 1 for walls plus 2 for the direction half.
+  float half2 = step(1.5, nd.w); float wall = nd.w - 2.0 * half2;
+  vec3 N = mix(vec3(0.0, 0.0, 1.0), vec3(nd.yz, 0.0), wall);
+  vec2 g = uv + nd.yz * wall * 16.0; float here = gap(uv);
+  if (wall < 0.5 && here < 14.0) {
+    // On or beside a wall: judge the light from the open floor next to it.
+    vec2 out_ = vec2(gap(uv + vec2(9.0, 0.0)) - gap(uv - vec2(9.0, 0.0)), gap(uv + vec2(0.0, 9.0)) - gap(uv - vec2(0.0, 9.0)));
+    g = uv + normalize(out_ + 1e-4) * (14.0 - here);
+  }
+  vec3 P = vec3(g, nd.x);
+  vec3 sum = tint.rgb * tint.rgb; vec3 dir = vec3(0.0, 0.30, 0.95) * dot(sum, vec3(0.4)); float all = dot(sum, vec3(0.4)) * 1.6 + 0.0001;
+  for (int i = 0; i < 24; i++) {
+    if (float(i) >= Count) break;
+    vec4 l = Place[i]; vec3 d = l.xyz - P; float q = dot(d, d) / (l.w * l.w);
+    if (q >= 1.0) continue;
+    float far = sqrt(dot(d, d)); vec3 u = d / far;
+    float f = (1.0 - q) * (1.0 - q) / (1.0 + 5.0 * q);
+    float k = f * max(dot(N, u) * 0.75 + 0.25, 0.0);
+    if (Glow[i].w > 0.5 && k > 0.004) {
+      float len = length(d.xy); vec2 step_ = d.xy / max(len, 1.0); float t = 14.0; float s = 1.0;
+      for (int j = 0; j < 9; j++) {
+        if (t > len - 20.0) break;
+        float h = gap(g + step_ * t); s = min(s, (h + 7.0) * 7.0 / t); t += clamp(h, 11.0, 130.0);
+      }
+      k *= clamp(s, 0.0, 1.0);
+    }
+    vec3 c = Glow[i].rgb * k; sum += c; float w = dot(c, vec3(0.4)); dir += u * w; all += w;
+  }
+  float floor_ = here < 0.0 ? 0.85 : mix(0.42, 1.0, smoothstep(0.0, 62.0, here));
+  float ao = mix(floor_, mix(0.62, 1.0, smoothstep(0.0, 46.0, nd.x)), wall);
+  gl_FragColor = half2 > 0.5 ? vec4(dir / all * 0.5 + 0.5, 1.0) : vec4(sqrt(sum * ao * 0.25), 1.0);
+}";
+
+const BRIGHT: &str = "#version 100
+precision highp float;
+varying vec2 uv; varying vec4 tint; varying vec4 nd; uniform sampler2D Texture;
+void main() {
+  vec2 s = nd.xy;
+  vec3 c = (texture2D(Texture, uv + s).rgb + texture2D(Texture, uv - s).rgb + texture2D(Texture, uv + vec2(s.x, -s.y)).rgb + texture2D(Texture, uv + vec2(-s.x, s.y)).rgb) * 0.25;
+  float b = max(max(c.r, c.g), c.b);
+  gl_FragColor = vec4(c * c * smoothstep(0.62, 1.0, b), 1.0);
+}";
+const SPREAD: &str = "#version 100
+precision highp float;
+varying vec2 uv; varying vec4 tint; varying vec4 nd; uniform sampler2D Texture;
+void main() {
+  vec2 s = nd.xy;
+  vec3 c = texture2D(Texture, uv + s).rgb + texture2D(Texture, uv - s).rgb + texture2D(Texture, uv + vec2(s.x, -s.y)).rgb + texture2D(Texture, uv + vec2(-s.x, s.y)).rgb;
+  gl_FragColor = vec4(c * 0.25 * tint.rgb, 1.0);
+}";
+const FINISH: &str = "#version 100
+precision highp float;
+varying vec2 uv; varying vec4 tint; varying vec4 nd;
+uniform sampler2D Texture; uniform sampler2D Bloom; uniform vec4 Tone; uniform vec4 Extra;
+void main() {
+  vec3 c = texture2D(Texture, uv).rgb; vec3 b = texture2D(Bloom, uv).rgb;
+  c = c * c * 1.08 + b * Extra.w;
+  c = c * (1.0 + c * 0.10) / (1.0 + c * 0.32);
+  c = sqrt(c);
+  float g = dot(c, vec3(0.30, 0.59, 0.11));
+  c = mix(vec3(g), c, 1.14 * (1.0 - 0.85 * Extra.y));
+  c = mix(c, c * c * (3.0 - 2.0 * c), 0.22);
+  c += Tone.rgb * (1.0 - g) * (1.0 - g);
+  vec2 v = uv - 0.5; float r = dot(v, v);
+  c *= 1.0 - r * 0.62;
+  c = mix(c, vec3(0.62, 0.02, 0.04), clamp(r * 2.6 - 0.12, 0.0, 1.0) * Extra.x);
+  c *= 1.0 - Extra.z;
+  c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+  gl_FragColor = vec4(c, 1.0);
+}";
+
+const WHOLE: art::Region = (0.0, 0.0, 1.0, 1.0);
+
+fn build(vertex: &str, fragment: &str, blend: Option<BlendState>, uniforms: &[(&str, UniformType, usize)], textures: &[&str]) -> Result<Material, macroquad::Error> {
+    load_material(
+        ShaderSource::Glsl { vertex, fragment },
+        MaterialParams {
+            pipeline_params: PipelineParams { color_blend: blend, ..Default::default() },
+            uniforms: uniforms.iter().map(|&(name, kind, n)| if n > 1 { UniformDesc::new(name, kind).array(n) } else { UniformDesc::new(name, kind) }).collect(),
+            textures: textures.iter().map(|t| (*t).to_owned()).collect(),
+        },
+    )
+}
+
+fn compile() -> Result<(Inks, Passes), macroquad::Error> {
+    use UniformType::{Float1, Float4};
+    let over = Some(BlendState::new(Equation::Add, BlendFactor::One, BlendFactor::OneMinusValue(BlendValue::SourceAlpha)));
+    let add = Some(BlendState::new(Equation::Add, BlendFactor::One, BlendFactor::One));
+    let world: &[(&str, UniformType, usize)] = &[("Screen", Float4, 1), ("Eye", Float4, 1), ("Field", Float4, 1)];
+    let maps = &["Light", "Grid", "Noise"];
+    let fx = build(BASE, FX, over, &[], &[])?;
+    let figure = build(FIGURE_V, FIGURE, over, &[("Screen", Float4, 1), ("Texel", Float4, 1)], &["Light"])?;
+    let ground = build(WORLD, GROUND, over, world, &["Light", "Grid"])?;
+    let liquid = build(WORLD, LIQUID, over, world, maps)?;
+    let light = build(BASE, LIGHT, None, &[("Field", Float4, 1), ("Count", Float1, 1), ("Place", Float4, LAMPS), ("Glow", Float4, LAMPS)], &[])?;
+    let bright = build(BASE, BRIGHT, None, &[], &[])?;
+    let down = build(BASE, SPREAD, None, &[], &[])?;
+    let up = build(BASE, SPREAD, add, &[], &[])?;
+    let finish = build(BASE, FINISH, None, &[("Tone", Float4, 1), ("Extra", Float4, 1)], &["Bloom"])?;
+    let passes = Passes { light, bright, down, up, finish, figure: figure.clone(), ground: ground.clone(), liquid: liquid.clone() };
+    Ok((Inks { fx, figure, ground, liquid }, passes))
+}
+
+impl Gpu {
+    pub fn new() -> Self {
+        let passes = match compile() {
+            Ok((inks, passes)) => {
+                art::give_inks(inks);
+                Some(passes)
+            }
+            Err(e) => {
+                println!("shaders are not available, drawing plainly: {e:?}");
+                None
+            }
+        };
+        let noise = passes.as_ref().map(|p| {
+            let i = art::picture(include_bytes!("../assets/fx/noise.jpg"));
+            let t = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
+            p.liquid.set_texture("Noise", t.clone());
+            t
+        });
+        Self { passes, targets: None, grid: None, noise, quality: Quality::High, fixed: None, slow: 0.0, frames: 0, close: false }
+    }
+
+    /// Whether the shaders work here. When they do not, callers shade by hand.
+    pub fn on(&self) -> bool {
+        self.passes.is_some() && self.noise.is_some()
+    }
+
+    /// Takes in a new floor: its distances become a texture the shaders can read.
+    pub fn enter(&mut self, map: &Map) {
+        let Some(p) = &self.passes else { return };
+        let (w, h) = map.size;
+        let mut px = Vec::with_capacity(w * h * 4);
+        let pack = |d: f32| ((d + 48.0) / 288.0 * 255.0).clamp(0.0, 255.0) as u8;
+        for i in 0..w * h {
+            let (wall, shade) = map.shade(i);
+            px.extend([pack(wall), pack(shade), (map.water[i] + 128.0).clamp(0.0, 255.0) as u8, 255]);
+        }
+        let grid = Texture2D::from_rgba8(w as u16, h as u16, &px);
+        // Grid points sit on texel centres.
+        let step = crate::map::STEP;
+        let field = vec4(-0.5 * step, -0.5 * step, 1.0 / (w as f32 * step), 1.0 / (h as f32 * step));
+        for m in [&p.ground, &p.liquid] {
+            m.set_texture("Grid", grid.clone());
+            m.set_uniform("Field", field);
+        }
+        p.light.set_uniform("Field", field);
+        self.grid = Some((grid, field));
+    }
+
+    /// Applies the saved graphics setting: 0 for automatic, then high, medium and low.
+    pub fn set(&mut self, choice: u8) {
+        self.fixed = [None, Some(Quality::High), Some(Quality::Medium), Some(Quality::Low)][choice as usize % 4];
+        self.quality = self.fixed.unwrap_or(Quality::High);
+        self.frames = 0;
+        self.slow = 0.0;
+    }
+    /// The setting in words.
+    pub fn setting(&self) -> &'static str {
+        match (self.fixed, self.quality) {
+            (None, Quality::High) => "AUTO (HIGH)",
+            (None, Quality::Medium) => "AUTO (MEDIUM)",
+            (None, Quality::Low) => "AUTO (LOW)",
+            (Some(Quality::High), _) => "HIGH",
+            (Some(Quality::Medium), _) => "MEDIUM",
+            (Some(Quality::Low), _) => "LOW",
+        }
+    }
+
+    /// Watches how long frames take and eases off if the phone cannot keep up.
+    pub fn measure(&mut self, dt: f32) {
+        if let Some(q) = self.fixed {
+            self.quality = q;
+            return;
+        }
+        self.frames += 1;
+        self.slow += (dt.min(0.1) - self.slow) * 0.02;
+        if self.frames > 240 && self.slow > 1.0 / 40.0 && self.quality != Quality::Low {
+            self.quality = self.quality.lower();
+            self.frames = 0;
+            self.slow = 0.0;
+        }
+    }
+
+    fn resize(&mut self) {
+        let (sharp, coarse, _) = self.quality.terms();
+        let k = screen_dpi_scale() * sharp;
+        let size = ((screen_width() * k).round().max(8.0) as u32, (screen_height() * k).round().max(8.0) as u32);
+        if self.targets.as_ref().is_some_and(|t| t.size == size) {
+            return;
+        }
+        let small = |n: u32| render_target((size.0 / n).max(2), (size.1 / n).max(2));
+        let light = render_target((screen_width() / coarse).ceil().max(2.0) as u32, (screen_height() / coarse).ceil().max(2.0) as u32 * 2);
+        self.targets = Some(Targets { size, light, scene: render_target(size.0, size.1), glow: [small(4), small(8), small(16), small(32)] });
+    }
+
+    /// Works out the light, then points all further drawing at the scene. `window` is the part of
+    /// the picture that will fill the screen.
+    pub fn begin(&mut self, map: &Map, view: &View, lights: &[Light], ambient: impl Fn(Vec2) -> [f32; 3], window: Rect) {
+        self.close = window.w < screen_width() * 0.98;
+        if self.passes.is_none() {
+            if self.close {
+                set_camera(&Glass(window));
+            }
+            clear_background(BLACK);
+            return;
+        }
+        self.resize();
+        let (Some(p), Some(t), Some((grid, _))) = (&self.passes, &self.targets, &self.grid) else { return };
+        let (w, h) = (screen_width(), screen_height());
+        let most = self.quality.terms().2;
+        let mut place = [Vec4::ZERO; LAMPS];
+        let mut shine = [Vec4::ZERO; LAMPS];
+        for (i, l) in lights.iter().take(most).enumerate() {
+            place[i] = vec4(l.pos.x, l.pos.y, l.high, l.radius);
+            shine[i] = vec4(l.color.r, l.color.g, l.color.b, if l.shadow { 1.0 } else { 0.0 });
+        }
+        p.light.set_uniform("Count", lights.len().min(most) as f32);
+        p.light.set_uniform_array("Place", &place);
+        p.light.set_uniform_array("Glow", &shine);
+
+        set_camera(&Sheet(&t.light, Rect::new(0.0, 0.0, w, h * 2.0)));
+        clear_background(BLACK);
+        gl_use_material(&p.light);
+        let mut b = Batch::new(Ink::Plain, Some(grid.clone()));
+        for half in 0..2 {
+            let (down, kind) = (h * half as f32, 2.0 * half as f32);
+            const N: (i32, i32) = (12, 7);
+            let corner = |i: i32, j: i32| vec2(w * i as f32 / N.0 as f32, h * j as f32 / N.1 as f32);
+            let shade = |s: Vec2| {
+                let [r, g, b] = ambient(view.world(s)).map(|v| v.max(0.0).sqrt());
+                Color::new(r.min(1.0), g.min(1.0), b.min(1.0), 1.0)
+            };
+            let tints: Vec<Color> = (0..=N.1).flat_map(|j| (0..=N.0).map(move |i| (i, j))).map(|(i, j)| shade(corner(i, j))).collect();
+            for j in 0..N.1 {
+                for i in 0..N.0 {
+                    let at = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+                    b.shape(
+                        at.map(|(i, j)| corner(i, j) + vec2(0.0, down)),
+                        at.map(|(i, j)| tints[(j * (N.0 + 1) + i) as usize]),
+                        at.map(|(i, j)| view.world(corner(i, j))),
+                        [vec4(0.0, 0.0, 0.0, kind); 4],
+                    );
+                }
+            }
+            for e in map.edges.iter().filter(|e| e.faces() && view.sees((e.a + e.b) * 0.5, 700.0)) {
+                let (sa, sb) = (view.screen(e.a), view.screen(e.b));
+                if sa.x.max(sb.x) < 0.0 || sa.x.min(sb.x) > w {
+                    continue;
+                }
+                let up = |s: Vec2, k: f32| vec2(s.x, (s.y - k).clamp(0.0, h) + down);
+                let rise = |s: Vec2, k: f32| s.y - (s.y - k).clamp(0.0, h);
+                let tint = shade((sa + sb) * 0.5 + vec2(0.0, 30.0));
+                let data = |k: f32| vec4(k, e.normal.x, e.normal.y, 1.0 + kind);
+                b.shape(
+                    // A little higher than the wall, so that the coping on top is lit as well.
+                    [up(sa, e.high.0 + 24.0), up(sb, e.high.1 + 24.0), up(sb, 0.0), up(sa, 0.0)],
+                    [tint; 4],
+                    [e.a, e.b, e.b, e.a],
+                    [data(rise(sa, e.high.0 + 24.0)), data(rise(sb, e.high.1 + 24.0)), data(rise(sb, 0.0)), data(rise(sa, 0.0))],
+                );
+            }
+        }
+        b.draw_now();
+
+        let screen = vec4(w, h, 1.0 / w, 1.0 / h);
+        for m in [&p.ground, &p.figure, &p.liquid] {
+            m.set_texture("Light", t.light.texture.clone());
+            m.set_uniform("Screen", screen);
+        }
+        for m in [&p.ground, &p.liquid] {
+            m.set_uniform("Eye", vec4(view.cam.x, view.cam.y, 0.0, 0.0));
+        }
+        set_camera(&Sheet(&t.scene, window));
+        clear_background(BLACK);
+    }
+
+    /// Tells the figure shader how large one pixel of the coming sheet is.
+    pub fn sheet(&self, texture: &Texture2D) {
+        if let Some(p) = &self.passes {
+            let (w, h) = (texture.width(), texture.height());
+            let (pw, ph) = if self.close { (w, h) } else { (0.0, 0.0) };
+            p.figure.set_uniform("Texel", vec4(1.0 / w, 1.0 / h, pw, ph));
+        }
+    }
+
+    /// Adds the glow and puts the finished picture on the screen.
+    pub fn end(&self, mood: Mood) {
+        art::plain();
+        let (Some(p), Some(t)) = (&self.passes, &self.targets) else {
+            set_default_camera();
+            return;
+        };
+        let (w, h) = (screen_width(), screen_height());
+        let pass = |to: Option<&RenderTarget>, from: &RenderTarget, m: &Material, tint: f32| {
+            match to {
+                Some(to) => set_camera(&Sheet(to, Rect::new(0.0, 0.0, w, h))),
+                None => set_default_camera(),
+            }
+            gl_use_material(m);
+            let mut b = Batch::new(Ink::Plain, Some(from.texture.clone()));
+            let s = vec4(1.0 / from.texture.width(), 1.0 / from.texture.height(), 0.0, 0.0);
+            let c = Color::new(tint, tint, tint, 1.0);
+            b.quad([vec2(0.0, 0.0), vec2(w, 0.0), vec2(w, h), vec2(0.0, h)], [c; 4], WHOLE, [s; 4]);
+            b.draw_now();
+        };
+        pass(Some(&t.glow[0]), &t.scene, &p.bright, 1.0);
+        for i in 1..4 {
+            pass(Some(&t.glow[i]), &t.glow[i - 1], &p.down, 1.0);
+        }
+        for i in (0..3).rev() {
+            pass(Some(&t.glow[i]), &t.glow[i + 1], &p.up, 0.80);
+        }
+        p.finish.set_texture("Bloom", t.glow[0].texture.clone());
+        let [r, g, b] = mood.shade;
+        p.finish.set_uniform("Tone", vec4(r, g, b, 0.0));
+        p.finish.set_uniform("Extra", vec4(mood.hurt, mood.drain, mood.dark, mood.glow * 0.95));
+        pass(None, &t.scene, &p.finish, 1.0);
+        gl_use_default_material();
+    }
+}

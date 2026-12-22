@@ -7,10 +7,11 @@ pub const ATTACK: usize = 0;
 pub const ULT: usize = 5;
 pub const POTION: usize = 6;
 pub const PAUSE: usize = 7;
-pub const SOUND: usize = 8;
+/// The small map: a tap opens the large one.
+pub const MAP: usize = 8;
 pub const BAG: usize = 9;
 pub const DODGE: usize = 10;
-/// Attack, the four skills, Ultimate, potion, pause, sound, bag, dodge.
+/// Attack, the four skills, Ultimate, potion, pause, map, bag, dodge.
 pub const BUTTONS: usize = 11;
 
 /// How far a thumb travels for full speed.
@@ -32,9 +33,10 @@ pub fn button(which: usize, sw: f32, sh: f32) -> (Vec2, f32) {
         4 => (on_arc(270.0), 40.0),
         ULT => (vec2(sw - 374.0, sh - 62.0), 44.0),
         POTION => (vec2(sw - 374.0, sh - 170.0), 34.0),
-        PAUSE => (vec2(sw - 214.0, 84.0), 24.0),
-        SOUND => (vec2(sw - 214.0, 146.0), 24.0),
-        BAG => (vec2(sw - 276.0, 84.0), 24.0),
+        PAUSE => (vec2(sw - 240.0, 36.0), 24.0),
+        BAG => (vec2(sw - 240.0, 96.0), 24.0),
+        // Round on the outside of the small map, so a tap anywhere on it counts.
+        MAP => (vec2(sw - 109.0, 80.0), 80.0),
         // Just outside the arc of skills, a short slide from the attack button.
         _ => (vec2(sw - 298.0, sh - 300.0), 40.0),
     }
@@ -59,6 +61,10 @@ pub struct Thumbs {
     pub attack: bool,
     /// Buttons that went down this frame.
     pub pressed: [bool; BUTTONS],
+    /// A skill being aimed by dragging from its button: which, and how far from -1 to 1 each way.
+    pub aim: Option<(usize, Vec2)>,
+    /// A skill let go this frame, with the aim if there was one.
+    pub loosed: Option<(usize, Option<Vec2>)>,
     /// A finger that came down this frame, wherever it was.
     pub tap: Option<Vec2>,
 }
@@ -68,11 +74,18 @@ pub struct Thumbs {
 pub struct Tracker {
     known: Vec<u64>,
     stick: Option<(u64, Vec2)>,
+    /// The finger on an aimed skill: its id, the skill, where it came down, and whether it has moved off.
+    drag: Option<(u64, usize, Vec2, bool)>,
     active: bool,
 }
 
+/// How far a finger has to slide before a tap becomes an aim, and how far for full range.
+const SLIDE: f32 = 20.0;
+const FULL: f32 = 95.0;
+
 impl Tracker {
-    pub fn read(&mut self) -> Thumbs {
+    /// `aimed` says which skills are worth aiming; the others go off as soon as they are touched.
+    pub fn read(&mut self, aimed: [bool; 4]) -> Thumbs {
         let (sw, sh) = (screen_width(), screen_height());
         let dpi = screen_dpi_scale();
         let touches = touches();
@@ -96,14 +109,38 @@ impl Tracker {
                 for which in 0..BUTTONS {
                     let (centre, r) = button(which, sw, sh);
                     if at.distance(centre) <= r + 8.0 {
-                        now.pressed[which] = true;
                         on_button = true;
+                        if (1..=4).contains(&which) && aimed[which - 1] {
+                            if lifted {
+                                now.loosed = Some((which - 1, None));
+                            } else {
+                                self.drag = Some((t.id, which - 1, at, false));
+                            }
+                        } else {
+                            now.pressed[which] = true;
+                        }
                         break;
                     }
                 }
                 if !on_button && !lifted && self.stick.is_none() && at.x < sw * 0.45 && at.y > 160.0 {
                     self.stick = Some((t.id, at));
                 }
+            }
+            if let Some((id, slot, from, moved)) = self.drag.filter(|d| d.0 == t.id) {
+                let pull = at - from;
+                let moved = moved || pull.length() > SLIDE;
+                self.drag = Some((id, slot, from, moved));
+                // Sliding back to where it began calls the skill off.
+                let aim = (moved && pull.length() > SLIDE * 0.8).then(|| (pull / FULL).clamp_length_max(1.0));
+                if !lifted {
+                    now.aim = aim.map(|a| (slot, a));
+                } else {
+                    self.drag = None;
+                    if t.phase == TouchPhase::Ended && (!moved || aim.is_some()) {
+                        now.loosed = Some((slot, aim));
+                    }
+                }
+                continue;
             }
             match self.stick {
                 Some((id, origin)) if id == t.id => {
@@ -124,6 +161,9 @@ impl Tracker {
         }
         if !stick_seen {
             self.stick = None;
+        }
+        if self.drag.is_some_and(|d| !touches.iter().any(|t| t.id == d.0)) {
+            self.drag = None;
         }
         // A quick tap on attack still swings once.
         now.attack |= now.pressed[ATTACK];

@@ -30,6 +30,8 @@ jobs:
           else
             curl -fsSL -o site/mq_js_bundle.js https://not-fl3.github.io/miniquad-samples/mq_js_bundle.js
           fi
+      - name: Tell the loading screen how big the game is
+        run: sed -i "s/var HR_BYTES = 0/var HR_BYTES = $(stat -c%s site/hellrift.wasm)/" site/index.html
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:

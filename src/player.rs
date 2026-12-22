@@ -4,14 +4,17 @@ use macroquad::prelude::*;
 
 use serde::{Deserialize, Serialize};
 
+use crate::boons::{Blessing, Boon};
 use crate::evolve::{Attr, Perk};
-use crate::game::WORLD;
 use crate::gear::{Item, Stats};
 use crate::look::Look;
 use crate::save::Hero;
 
 /// How long an attack animation lasts, in seconds.
-pub const SWING: f32 = 0.22;
+/// How long a blow is shown for; long enough to watch the arm go up and come down.
+pub const SWING: f32 = 0.34;
+/// The heavy third blow takes longer.
+pub const SWING_HEAVY: f32 = 0.46;
 /// How long a dodge lasts, and how fast it goes.
 pub const ROLL: f32 = 0.30;
 pub const ROLL_SPEED: f32 = 640.0;
@@ -43,7 +46,6 @@ pub struct ClassDef {
     pub attacks_per_sec: f32,
     pub melee: bool,
     pub color: Color,
-    pub primary: &'static str,
 }
 
 pub fn class_def(c: Class) -> ClassDef {
@@ -51,32 +53,26 @@ pub fn class_def(c: Class) -> ClassDef {
         Class::Barbarian => ClassDef {
             name: "Barbarian", hp: 150.0, speed: 235.0, damage: 22.0, range: 95.0,
             attacks_per_sec: 1.6, melee: true, color: Color::new(0.85, 0.35, 0.20, 1.0),
-            primary: "Cleaver Rush",
         },
         Class::Wizard => ClassDef {
             name: "Wizard", hp: 95.0, speed: 225.0, damage: 19.0, range: 460.0,
             attacks_per_sec: 1.9, melee: false, color: Color::new(0.35, 0.65, 1.00, 1.0),
-            primary: "Spark Bolt",
         },
         Class::Monk => ClassDef {
             name: "Monk", hp: 120.0, speed: 265.0, damage: 17.0, range: 85.0,
             attacks_per_sec: 2.4, melee: true, color: Color::new(0.95, 0.75, 0.25, 1.0),
-            primary: "Storm Palms",
         },
         Class::Necromancer => ClassDef {
             name: "Necromancer", hp: 105.0, speed: 220.0, damage: 20.0, range: 430.0,
             attacks_per_sec: 1.5, melee: false, color: Color::new(0.45, 0.95, 0.55, 1.0),
-            primary: "Marrow Lance",
         },
         Class::DemonHunter => ClassDef {
-            name: "Demon Hunter", hp: 110.0, speed: 250.0, damage: 16.0, range: 500.0,
+            name: "Demon Hunter", hp: 110.0, speed: 250.0, damage: 14.0, range: 500.0,
             attacks_per_sec: 2.6, melee: false, color: Color::new(0.75, 0.35, 0.95, 1.0),
-            primary: "Seeker Shot",
         },
         Class::Crusader => ClassDef {
-            name: "Crusader", hp: 165.0, speed: 215.0, damage: 21.0, range: 100.0,
+            name: "Crusader", hp: 165.0, speed: 215.0, damage: 23.0, range: 100.0,
             attacks_per_sec: 1.3, melee: true, color: Color::new(0.95, 0.90, 0.65, 1.0),
-            primary: "Oath Strike",
         },
     }
 }
@@ -100,6 +96,16 @@ pub struct Player {
     pub attrs: [u32; 4],
     /// Powers chosen, one per evolution.
     pub perks: Vec<Perk>,
+    /// Boons taken at gates; the same one can be held more than once.
+    pub boons: Vec<Boon>,
+    /// A shrine's blessing and the seconds it has left.
+    pub blessing: Option<(Blessing, f32)>,
+    /// Counts attacks for Cinder Fist.
+    pub fifth: u8,
+    /// Seconds in which the next blow is sure to be critical, after a perfect dodge.
+    pub sure_crit: f32,
+    /// This dodge has already been rewarded.
+    pub graceful: bool,
     pub facing: Vec2,
     pub hp: f32,
     pub max_hp: f32,
@@ -126,6 +132,8 @@ pub struct Player {
     pub anim: f32,
     pub moving: bool,
     pub swing: f32,
+    /// How long the blow now showing lasts from start to finish.
+    pub swing_len: f32,
     // Combo: which hit comes next, which is animating, and how long it holds.
     pub combo: u8,
     pub step: u8,
@@ -137,7 +145,7 @@ impl Player {
         let d = class_def(class);
         Self {
             class,
-            pos: vec2(WORLD / 2.0, WORLD / 2.0),
+            pos: Vec2::ZERO,
             vel: Vec2::ZERO,
             roll: 0.0,
             roll_dir: vec2(1.0, 0.0),
@@ -145,6 +153,11 @@ impl Player {
             look: Look::default(),
             attrs: [0; 4],
             perks: Vec::new(),
+            boons: Vec::new(),
+            blessing: None,
+            fifth: 0,
+            sure_crit: 0.0,
+            graceful: false,
             facing: vec2(1.0, 0.0),
             hp: d.hp,
             max_hp: d.hp,
@@ -167,6 +180,7 @@ impl Player {
             anim: 0.0,
             moving: false,
             swing: 0.0,
+            swing_len: SWING,
             combo: 0,
             step: 0,
             combo_timer: 0.0,
@@ -184,6 +198,7 @@ impl Player {
         p.attrs = h.attrs;
         p.perks = h.perks.clone();
         p.perks.truncate(3);
+        p.boons = h.boons.clone();
         if p.attrs.iter().sum::<u32>() >= p.level {
             p.attrs = [0; 4]; // more points than the level allows: hand them back
         }
@@ -198,11 +213,16 @@ impl Player {
         let health = self.hp / self.max_hp;
         self.max_hp = class_def(self.class).hp + (self.level as f32 - 1.0) * 14.0 + self.stats.life
             + self.attr(Attr::Vigor) * 8.0 + self.form() as f32 * 12.0;
+        self.max_hp *= 1.0 + 0.10 * self.boonf(Boon::ThickHide);
         self.hp = (health * self.max_hp).min(self.max_hp);
     }
     /// The colour of this hero's magic.
     pub fn color(&self) -> Color {
         self.look.magic().unwrap_or(class_def(self.class).color)
+    }
+    /// The colour the hero's blows leave in the air.
+    pub fn trail_color(&self) -> Color {
+        self.look.weapon_color(self.color()).unwrap_or(self.color())
     }
     pub fn ult_secs(&self) -> f32 {
         ULT_SECS + if self.has(Perk::StormHeart) { 3.0 } else { 0.0 }
@@ -211,37 +231,45 @@ impl Player {
     pub fn heal(&mut self, percent: f32) {
         self.hp = (self.hp + self.max_hp * percent / 100.0).min(self.max_hp);
     }
+    pub fn blessed(&self, b: Blessing) -> bool {
+        self.blessing.is_some_and(|(x, _)| x == b)
+    }
     pub fn crit(&self) -> f32 {
-        0.15 + self.stats.crit / 100.0 + self.attr(Attr::Grace) * 0.008
+        0.15 + self.stats.crit / 100.0 + self.attr(Attr::Grace) * 0.008 + 0.05 * self.boonf(Boon::HawkEye)
     }
     pub fn speed(&self) -> f32 {
-        let perk = if self.has(Perk::QuickFeet) { 6.0 } else { 0.0 };
+        let perk = if self.has(Perk::QuickFeet) { 6.0 } else { 0.0 } + 6.0 * self.boonf(Boon::LongStride)
+            + if self.blessed(Blessing::Gales) { 25.0 } else { 0.0 };
         class_def(self.class).speed * (1.0 + (self.stats.speed + perk + self.attr(Attr::Grace) * 0.6) / 100.0)
     }
     /// A cooldown after the bonus from gear.
     pub fn cooldown(&self, secs: f32) -> f32 {
         let perk = if self.has(Perk::SwiftMind) { 0.88 } else { 1.0 };
-        secs * perk * (1.0 - ((self.stats.cooldown + self.attr(Attr::Focus)) / 100.0).min(0.5))
+        secs * perk * (1.0 - 0.06 * self.boonf(Boon::QuickHands)) * (1.0 - ((self.stats.cooldown + self.attr(Attr::Focus)) / 100.0).min(0.5))
     }
     /// Charge from an attack, skill or kill. Nothing charges while it is running.
     pub fn charge_ult(&mut self, amount: f32) {
         if self.ult_timer > 0.0 {
             return;
         }
-        let amount = amount * (1.0 + self.attr(Attr::Focus) * 0.02);
+        let amount = amount * self.ult_rate();
         let gained = amount.min(self.ult_room);
         self.ult_room -= gained;
         self.ult = (self.ult + gained).min(100.0);
     }
     /// Lets the meter accept more as time passes.
     pub fn tick_ult(&mut self, dt: f32) {
-        self.ult_room = (self.ult_room + ULT_PER_SEC * (1.0 + self.attr(Attr::Focus) * 0.02) * dt).min(ULT_BANK);
+        self.ult_room = (self.ult_room + ULT_PER_SEC * self.ult_rate() * dt).min(ULT_BANK);
+    }
+    fn ult_rate(&self) -> f32 {
+        (1.0 + self.attr(Attr::Focus) * 0.02) * (1.0 + 0.12 * self.boonf(Boon::WarDrum))
     }
     pub fn damage(&self) -> f32 {
         let base = (class_def(self.class).damage + self.stats.damage) * (1.0 + self.stats.more_damage / 100.0)
             * (1.0 + self.attr(Attr::Might) * 0.025 + self.form() as f32 * 0.06);
         let level_mult = 1.0 + (self.level as f32 - 1.0) * 0.12;
         let ult_mult = if self.ult_timer > 0.0 { 2.0 } else { 1.0 };
-        base * level_mult * ult_mult
+        let boons = 1.0 + 0.10 * self.boonf(Boon::KeenFang) + if self.blessed(Blessing::Wrath) { 0.35 } else { 0.0 };
+        base * level_mult * ult_mult * boons
     }
 }
