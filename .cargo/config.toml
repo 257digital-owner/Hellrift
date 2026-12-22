@@ -1,0 +1,4 @@
+# The web page supplies some functions (sound, for one) when the game starts,
+# so the linker must accept that they are missing from the build itself.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--allow-undefined"]
