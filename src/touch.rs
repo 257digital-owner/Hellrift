@@ -1,0 +1,127 @@
+//! Touch controls for phones: a thumb stick on the left, round buttons on the right.
+//! The layout is worked out here so the game and the HUD agree on where things are.
+
+use macroquad::prelude::*;
+
+pub const ATTACK: usize = 0;
+pub const ULT: usize = 5;
+pub const POTION: usize = 6;
+pub const PAUSE: usize = 7;
+/// Attack, the four skills, Ultimate, potion, pause.
+pub const BUTTONS: usize = 8;
+
+/// How far a thumb travels for full speed.
+pub const STICK_REACH: f32 = 70.0;
+
+/// Centre and radius of a button on a screen of this size.
+pub fn button(which: usize, sw: f32, sh: f32) -> (Vec2, f32) {
+    let attack = vec2(sw - 112.0, sh - 112.0);
+    // The four skills sit on an arc around the attack button, left to top.
+    let on_arc = |degrees: f32| {
+        let a = degrees.to_radians();
+        attack + vec2(a.cos(), a.sin()) * 168.0
+    };
+    match which {
+        ATTACK => (attack, 64.0),
+        1 => (on_arc(180.0), 40.0),
+        2 => (on_arc(210.0), 40.0),
+        3 => (on_arc(240.0), 40.0),
+        4 => (on_arc(270.0), 40.0),
+        ULT => (vec2(sw - 374.0, sh - 62.0), 44.0),
+        POTION => (vec2(sw - 374.0, sh - 170.0), 34.0),
+        _ => (vec2(sw - 214.0, 84.0), 24.0),
+    }
+}
+
+/// The two buttons on the death screen: a new run, or back to class select.
+pub fn death_button(which: usize, sw: f32, sh: f32) -> Rect {
+    let x = if which == 0 { sw / 2.0 - 232.0 } else { sw / 2.0 + 12.0 };
+    Rect::new(x, sh / 2.0 + 40.0, 220.0, 52.0)
+}
+
+/// What the thumbs are doing this frame.
+#[derive(Clone, Copy, Default)]
+pub struct Thumbs {
+    /// Set by the first touch and kept: from then on the screen shows buttons.
+    pub active: bool,
+    /// Where the stick thumb came down, while it is down.
+    pub origin: Option<Vec2>,
+    /// Stick direction and strength, length 0 to 1.
+    pub stick: Vec2,
+    /// The attack button is being held.
+    pub attack: bool,
+    /// Buttons that went down this frame.
+    pub pressed: [bool; BUTTONS],
+    /// A finger that came down this frame, wherever it was.
+    pub tap: Option<Vec2>,
+}
+
+/// Follows fingers from one frame to the next.
+#[derive(Default)]
+pub struct Tracker {
+    known: Vec<u64>,
+    stick: Option<(u64, Vec2)>,
+    active: bool,
+}
+
+impl Tracker {
+    pub fn read(&mut self) -> Thumbs {
+        let (sw, sh) = (screen_width(), screen_height());
+        let dpi = screen_dpi_scale();
+        let touches = touches();
+        let mut now = Thumbs::default();
+        let mut still_down = Vec::with_capacity(touches.len());
+        let mut stick_seen = false;
+
+        for t in &touches {
+            self.active = true;
+            // Touch positions arrive in device pixels, unlike the mouse.
+            let at = t.position / dpi;
+            let lifted = matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled);
+            // A tap can start and end inside one frame, so "new" means not seen before.
+            let new = !self.known.contains(&t.id);
+            if !lifted {
+                still_down.push(t.id);
+            }
+            if new {
+                now.tap = Some(at);
+                let mut on_button = false;
+                for which in 0..BUTTONS {
+                    let (centre, r) = button(which, sw, sh);
+                    if at.distance(centre) <= r + 8.0 {
+                        now.pressed[which] = true;
+                        on_button = true;
+                        break;
+                    }
+                }
+                if !on_button && !lifted && self.stick.is_none() && at.x < sw * 0.45 && at.y > 160.0 {
+                    self.stick = Some((t.id, at));
+                }
+            }
+            match self.stick {
+                Some((id, origin)) if id == t.id => {
+                    if !lifted {
+                        stick_seen = true;
+                        let pull = (at - origin) / STICK_REACH;
+                        let strength = pull.length().min(1.0);
+                        now.stick = if strength < 0.15 { Vec2::ZERO } else { pull.normalize() * strength };
+                        now.origin = Some(origin);
+                    }
+                }
+                _ => {
+                    // Sliding a finger onto the attack button counts too.
+                    let (centre, r) = button(ATTACK, sw, sh);
+                    now.attack |= !lifted && at.distance(centre) <= r * 1.25;
+                }
+            }
+        }
+        if !stick_seen {
+            self.stick = None;
+        }
+        // A quick tap on attack still swings once.
+        now.attack |= now.pressed[ATTACK];
+        self.known = still_down;
+        now.active = self.active;
+        now
+    }
+}

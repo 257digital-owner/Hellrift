@@ -21,6 +21,7 @@ mod player;
 mod props;
 mod rng;
 mod skills;
+mod touch;
 mod zones;
 
 use macroquad::prelude::*;
@@ -57,6 +58,7 @@ fn menu_backdrop(art: &Art, time: f32) {
 }
 
 fn draw_menu(art: &Art) -> Option<Class> {
+    // A tap arrives as a mouse click as well, so the cards need nothing extra for phones.
     clear_background(Color::new(0.05, 0.03, 0.07, 1.0));
     let (sw, sh) = (screen_width(), screen_height());
     let time = get_time() as f32;
@@ -72,7 +74,7 @@ fn draw_menu(art: &Art) -> Option<Class> {
     draw_text("HELLRIFT", title + 6.0, 116.0, 84.0, Color::new(0.0, 0.0, 0.0, 0.9));
     draw_text("HELLRIFT", title, 112.0, 84.0, Color::new(0.55, 0.03, 0.02, 1.0));
     draw_text("HELLRIFT", title, 108.0, 84.0, Color::new(1.0, 0.82, 0.30, 1.0));
-    centered_text("An original ARPG slice - choose your class (keys 1-6 or click)",
+    centered_text("An original ARPG slice - choose your class (tap, click or keys 1-6)",
         sw / 2.0, 150.0, 24.0, WHITE);
 
     let card_w = 185.0;
@@ -114,6 +116,8 @@ fn draw_menu(art: &Art) -> Option<Class> {
     }
     centered_text("WASD / Right-click: move    Hold LMB: attack    Q E R F: skills    Space: Ultimate    H: potion",
         sw / 2.0, sh - 70.0, 21.0, Color::new(0.82, 0.80, 0.90, 1.0));
+    centered_text("On a phone: the left thumb moves, the right thumb fights",
+        sw / 2.0, sh - 40.0, 21.0, Color::new(0.82, 0.80, 0.90, 1.0));
     None
 }
 
@@ -122,8 +126,11 @@ async fn main() {
     rand::srand(0x4845_4c4c); // deterministic-ish start; remove for true randomness per run
     let art = Art::new();
     let mut game: Option<Game> = None;
+    let mut fingers = touch::Tracker::default();
 
     loop {
+        // Read every frame, menu included, so a finger is only "new" once.
+        let mut thumbs = fingers.read();
         match &mut game {
             None => {
                 if let Some(class) = draw_menu(&art) {
@@ -131,15 +138,24 @@ async fn main() {
                 }
             }
             Some(g) => {
-                if is_key_pressed(KeyCode::P) && !g.dead {
+                if g.paused && thumbs.tap.is_some() {
+                    g.paused = false;
+                    // The tap that resumes must not also press what is under it.
+                    thumbs.pressed = [false; touch::BUTTONS];
+                } else if (is_key_pressed(KeyCode::P) || thumbs.pressed[touch::PAUSE]) && !g.dead {
                     g.paused = !g.paused;
                 }
-                if g.dead && is_key_pressed(KeyCode::Enter) {
+                let tapped = |which: usize| {
+                    let area = touch::death_button(which, screen_width(), screen_height());
+                    thumbs.tap.is_some_and(|at| area.contains(at))
+                };
+                if g.dead && (is_key_pressed(KeyCode::Enter) || tapped(0)) {
                     let class = g.player.class;
                     *g = Game::new(class);
-                } else if g.dead && is_key_pressed(KeyCode::Escape) {
+                } else if g.dead && (is_key_pressed(KeyCode::Escape) || tapped(1)) {
                     game = None;
                 } else {
+                    g.thumbs = thumbs;
                     let dt = get_frame_time().min(1.0 / 30.0);
                     g.update(dt);
                     g.draw(&art);
