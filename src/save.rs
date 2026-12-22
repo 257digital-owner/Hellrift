@@ -1,0 +1,119 @@
+//! Saving heroes as JSON: `save.json` beside the game, or the browser's own storage.
+
+use serde::{Deserialize, Serialize};
+
+use crate::gear::Item;
+use crate::player::Class;
+
+/// One hero as saved.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Hero {
+    pub class: Class,
+    pub level: u32,
+    pub xp: f32,
+    pub gold: u32,
+    pub rift: u32,
+    pub kills: u32,
+    pub gear: [Option<Item>; 6],
+    pub bag: Vec<Item>,
+}
+
+/// At most one hero of each class.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Save {
+    pub heroes: Vec<Hero>,
+}
+
+impl Save {
+    /// The saved heroes, or none if there is no save or it cannot be read.
+    pub fn load() -> Self {
+        store::read().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    }
+
+    pub fn hero(&self, class: Class) -> Option<&Hero> {
+        self.heroes.iter().find(|h| h.class == class)
+    }
+
+    pub fn put(&mut self, hero: Hero) {
+        self.heroes.retain(|h| h.class != hero.class);
+        self.heroes.push(hero);
+        self.write();
+    }
+
+    pub fn erase(&mut self, class: Class) {
+        self.heroes.retain(|h| h.class != class);
+        self.write();
+    }
+
+    fn write(&self) {
+        if let Ok(text) = serde_json::to_string(self) {
+            store::write(&text);
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod store {
+    const FILE: &str = "save.json";
+
+    pub fn read() -> Option<String> {
+        std::fs::read_to_string(FILE).ok()
+    }
+    /// Writes a new file first, so a crash half way cannot spoil the old save.
+    pub fn write(text: &str) {
+        let fresh = format!("{FILE}.new");
+        let done = std::fs::write(&fresh, text).and_then(|()| std::fs::rename(&fresh, FILE));
+        if let Err(e) = done {
+            eprintln!("could not save the game: {e}");
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod store {
+    // Provided by web/index.html, on top of the browser's localStorage.
+    extern "C" {
+        fn hellrift_save(text: *const u8, len: u32);
+        fn hellrift_saved_len() -> u32;
+        fn hellrift_load(into: *mut u8, len: u32);
+    }
+
+    pub fn read() -> Option<String> {
+        let len = unsafe { hellrift_saved_len() };
+        if len == 0 {
+            return None;
+        }
+        let mut bytes = vec![0u8; len as usize];
+        // The page writes at most `len` bytes into a buffer of exactly that size.
+        unsafe { hellrift_load(bytes.as_mut_ptr(), len) };
+        String::from_utf8(bytes).ok()
+    }
+    pub fn write(text: &str) {
+        unsafe { hellrift_save(text.as_ptr(), text.len() as u32) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{loot::Rarity, rng::Rng};
+
+    #[test]
+    fn a_hero_survives_the_trip_through_json() {
+        let mut rng = Rng::new(4);
+        let mut item = || Item::roll(&mut rng, Rarity::Legendary, 31.0);
+        let hero = Hero {
+            class: Class::Necromancer, level: 12, xp: 87.5, gold: 4321, rift: 9, kills: 700,
+            gear: [Some(item()), None, Some(item()), None, None, Some(item())],
+            bag: vec![item(), item()],
+        };
+        let save = Save { heroes: vec![hero] };
+        let text = serde_json::to_string(&save).unwrap();
+        assert_eq!(serde_json::from_str::<Save>(&text).unwrap(), save);
+    }
+
+    #[test]
+    fn a_damaged_save_is_ignored() {
+        assert!(serde_json::from_str::<Save>("{\"heroes\":[{\"class\":\"Plumber\"}]}").is_err());
+    }
+}

@@ -6,6 +6,7 @@ use crate::art::{alpha, centered_text, glow, mix, scale, shadow_text, Batch};
 use crate::dungeon::POOLS;
 use crate::game::{Game, WORLD};
 use crate::player::{class_def, ULT_SECS};
+use crate::skills::{skills, Kind};
 use crate::touch::{self, Thumbs};
 use crate::zones::{self, theme};
 
@@ -71,7 +72,106 @@ fn globe(cx: f32, cy: f32, frac: f32, fill: Color, label: &str, time: f32) {
     shadow_text(label, cx - w / 2.0, cy + 70.0, 18.0, WHITE);
 }
 
-/// The picture in each skill slot: primary, Q, E, R, F, potion.
+/// The picture for a kind of skill.
+fn kind_icon(kind: Kind, p: Vec2, c: Color) {
+    let hi = mix(c, WHITE, 0.55);
+    glow(p, 26.0, 22.0, alpha(c, 0.55));
+    let spoke = |a: f32| vec2(a.cos(), a.sin());
+    let eighth = std::f32::consts::FRAC_PI_4;
+    match kind {
+        Kind::Nova { .. } => {
+            draw_circle_lines(p.x, p.y, 11.0, 3.0, c);
+            draw_circle(p.x, p.y, 4.0, hi);
+            for n in 0..8 {
+                let d = spoke(n as f32 * eighth);
+                draw_line(p.x + d.x * 15.0, p.y + d.y * 15.0, p.x + d.x * 21.0, p.y + d.y * 21.0, 2.5, hi);
+            }
+        }
+        Kind::Dash { .. } => {
+            draw_triangle(p + vec2(21.0, 0.0), p + vec2(3.0, -13.0), p + vec2(3.0, 13.0), hi);
+            for (y, x) in [(-7.0, -20.0), (0.0, -25.0), (7.0, -20.0)] {
+                draw_line(p.x + x, p.y + y, p.x + 3.0, p.y + y, 3.0, c);
+            }
+        }
+        Kind::Volley { .. } => {
+            for n in 0..8 {
+                let d = spoke(n as f32 * eighth);
+                draw_triangle(p + d * 21.0, p + d * 8.0 + d.perp() * 4.0, p + d * 8.0 - d.perp() * 4.0, hi);
+            }
+            draw_circle(p.x, p.y, 5.0, c);
+        }
+        Kind::Fan { .. } => {
+            for n in -2..=2 {
+                let d = spoke(n as f32 * 0.36);
+                let from = p - vec2(17.0, 0.0);
+                let tip = from + d * 37.0;
+                draw_line(from.x, from.y, tip.x, tip.y, 2.0, c);
+                draw_triangle(tip + d * 4.0, tip - d * 6.0 + d.perp() * 4.0, tip - d * 6.0 - d.perp() * 4.0, hi);
+            }
+        }
+        Kind::Slam { .. } => {
+            draw_triangle(p + vec2(-10.0, -18.0), p + vec2(10.0, -18.0), p + vec2(0.0, 9.0), hi);
+            draw_line(p.x - 21.0, p.y + 12.0, p.x + 21.0, p.y + 12.0, 3.0, c);
+            for x in [-14.0, 0.0, 14.0] {
+                draw_line(p.x, p.y + 12.0, p.x + x, p.y + 20.0, 2.0, c);
+            }
+        }
+        Kind::Whirl { .. } => {
+            for arm in 0..3 {
+                for n in 0..7 {
+                    let a = arm as f32 * 2.094 + n as f32 * 0.24;
+                    let (q, r) = (p + spoke(a) * 18.0, p + spoke(a + 0.24) * 18.0);
+                    draw_line(q.x, q.y, r.x, r.y, 1.0 + n as f32 * 0.9, hi);
+                }
+            }
+            draw_circle(p.x, p.y, 5.0, c);
+        }
+        Kind::Storm { heal, .. } => {
+            draw_ellipse(p.x, p.y + 13.0, 21.0, 7.0, 0.0, alpha(c, 0.8));
+            if heal > 0.0 {
+                draw_rectangle(p.x - 3.5, p.y - 18.0, 7.0, 28.0, hi);
+                draw_rectangle(p.x - 11.0, p.y - 11.0, 22.0, 7.0, hi);
+            } else {
+                for (x, y) in [(-11.0, -2.0), (0.0, 7.0), (11.0, -4.0)] {
+                    draw_triangle(p + vec2(x + 2.0, y - 16.0), p + vec2(x + 8.0, y - 14.0), p + vec2(x, y + 7.0), hi);
+                }
+            }
+        }
+        Kind::Summon { .. } => {
+            let dark = Color::new(0.05, 0.03, 0.06, 1.0);
+            let bone = Color::new(0.93, 0.89, 0.76, 1.0);
+            draw_circle(p.x, p.y - 4.0, 14.0, bone);
+            draw_rectangle(p.x - 8.0, p.y + 5.0, 16.0, 10.0, bone);
+            for x in [-5.5, 5.5] {
+                draw_circle(p.x + x, p.y - 3.0, 4.2, dark);
+                draw_circle(p.x + x, p.y - 3.0, 1.8, c);
+            }
+            for x in [-3.0, 1.5] {
+                draw_rectangle(p.x + x, p.y + 9.0, 1.8, 6.0, dark);
+            }
+        }
+        Kind::Trap { .. } => {
+            draw_ellipse(p.x, p.y + 10.0, 21.0, 8.0, 0.0, scale(c, 0.6));
+            for n in -2..=2 {
+                let x = n as f32 * 8.0;
+                draw_triangle(p + vec2(x - 4.0, 9.0), p + vec2(x + 4.0, 9.0), p + vec2(x * 0.6, -13.0), hi);
+            }
+        }
+        Kind::Beam { .. } => {
+            draw_line(p.x - 20.0, p.y + 13.0, p.x + 20.0, p.y - 13.0, 10.0, alpha(c, 0.8));
+            draw_line(p.x - 20.0, p.y + 13.0, p.x + 20.0, p.y - 13.0, 4.0, WHITE);
+            draw_circle(p.x - 18.0, p.y + 12.0, 6.5, hi);
+        }
+        Kind::Ward { .. } => {
+            draw_triangle(p + vec2(-15.0, -14.0), p + vec2(15.0, -14.0), p + vec2(15.0, 3.0), hi);
+            draw_triangle(p + vec2(-15.0, -14.0), p + vec2(15.0, 3.0), p + vec2(-15.0, 3.0), hi);
+            draw_triangle(p + vec2(-15.0, 3.0), p + vec2(15.0, 3.0), p + vec2(0.0, 19.0), hi);
+            draw_circle(p.x, p.y - 1.0, 6.0, scale(c, 0.7));
+        }
+    }
+}
+
+/// The picture for the primary attack (slot 0) or the potion.
 fn skill_icon(slot: usize, melee: bool, p: Vec2, c: Color) {
     let hi = mix(c, WHITE, 0.55);
     glow(p, 26.0, 22.0, alpha(c, 0.55));
@@ -84,36 +184,6 @@ fn skill_icon(slot: usize, melee: bool, p: Vec2, c: Color) {
             draw_triangle(p + vec2(-5.0, -5.0), p + vec2(5.0, 5.0), p + vec2(-19.0, 14.0), alpha(c, 0.8));
             draw_circle(p.x + 2.0, p.y - 2.0, 10.0, c);
             draw_circle(p.x + 4.0, p.y - 4.0, 5.0, hi);
-        }
-        1 => {
-            draw_circle_lines(p.x, p.y, 11.0, 3.0, c);
-            draw_circle(p.x, p.y, 4.0, hi);
-            for n in 0..8 {
-                let a = n as f32 * std::f32::consts::FRAC_PI_4;
-                let d = vec2(a.cos(), a.sin());
-                draw_line(p.x + d.x * 15.0, p.y + d.y * 15.0, p.x + d.x * 21.0, p.y + d.y * 21.0, 2.5, hi);
-            }
-        }
-        2 => {
-            draw_triangle(p + vec2(21.0, 0.0), p + vec2(3.0, -13.0), p + vec2(3.0, 13.0), hi);
-            for (y, x) in [(-7.0, -20.0), (0.0, -25.0), (7.0, -20.0)] {
-                draw_line(p.x + x, p.y + y, p.x + 3.0, p.y + y, 3.0, c);
-            }
-        }
-        3 => {
-            for n in 0..8 {
-                let a = n as f32 * std::f32::consts::FRAC_PI_4;
-                let d = vec2(a.cos(), a.sin());
-                draw_triangle(p + d * 21.0, p + d * 8.0 + d.perp() * 4.0, p + d * 8.0 - d.perp() * 4.0, hi);
-            }
-            draw_circle(p.x, p.y, 5.0, c);
-        }
-        4 => {
-            draw_triangle(p + vec2(-10.0, -18.0), p + vec2(10.0, -18.0), p + vec2(0.0, 9.0), hi);
-            draw_line(p.x - 21.0, p.y + 12.0, p.x + 21.0, p.y + 12.0, 3.0, c);
-            for x in [-14.0, 0.0, 14.0] {
-                draw_line(p.x, p.y + 12.0, p.x + x, p.y + 20.0, 2.0, c);
-            }
         }
         _ => {
             draw_rectangle(p.x - 4.0, p.y - 17.0, 8.0, 11.0, Color::new(0.75, 0.80, 0.90, 1.0));
@@ -144,6 +214,16 @@ pub fn speaker(p: Vec2, muted: bool) {
             draw_line(p.x + x, p.y - h, p.x + x, p.y + h, 2.5, WHITE);
         }
     }
+}
+
+/// A drawstring pouch.
+fn satchel(p: Vec2) {
+    let hide = Color::new(0.72, 0.50, 0.30, 1.0);
+    draw_ellipse(p.x, p.y + 4.0, 12.0, 9.5, 0.0, hide);
+    draw_triangle(p + vec2(-8.0, -1.0), p + vec2(8.0, -1.0), p + vec2(0.0, -9.0), hide);
+    draw_triangle(p + vec2(-8.0, -13.0), p + vec2(8.0, -13.0), p + vec2(0.0, -5.0), hide);
+    draw_line(p.x - 6.0, p.y - 6.5, p.x + 6.0, p.y - 6.5, 3.0, BRIGHT);
+    draw_ellipse(p.x - 4.0, p.y + 2.0, 4.0, 3.0, 0.0, scale(hide, 1.35));
 }
 
 /// Fills a disc from the bottom up to `frac`.
@@ -178,16 +258,21 @@ fn stick(thumbs: Thumbs, sh: f32) {
 impl Game {
     fn thumb_buttons(&self, sw: f32, sh: f32) {
         let def = class_def(self.player.class);
-        let max_cds = [1.0, 6.0, 5.0, 8.0, 12.0];
+        let kit = skills(self.player.class);
         for slot in 0..5 {
             let (p, r) = touch::button(slot, sw, sh);
             let cd = if slot == 0 { self.player.attack_cd } else { self.player.skill_cds[slot - 1] };
             // The attack button stays lit: it is held, not waited for.
             let ready = slot == 0 || cd <= 0.0;
             pad(p, r, ready);
-            skill_icon(slot, def.melee, p, def.color);
-            if slot > 0 && cd > 0.0 {
-                fill_disc(p, r - 3.0, cd / max_cds[slot], Color::new(0.0, 0.0, 0.0, 0.68));
+            if slot == 0 {
+                skill_icon(0, def.melee, p, def.color);
+                continue;
+            }
+            let skill = &kit[slot - 1];
+            kind_icon(skill.kind, p, def.color);
+            if cd > 0.0 {
+                fill_disc(p, r - 3.0, cd / self.player.cooldown(skill.cooldown), Color::new(0.0, 0.0, 0.0, 0.68));
                 // Rounded up, so a button that is not ready never reads 0.0.
                 label(&format!("{:.1}", (cd * 10.0).ceil() / 10.0), p, 26.0, WHITE);
             }
@@ -230,6 +315,10 @@ impl Game {
         let (p, r) = touch::button(touch::SOUND, sw, sh);
         pad(p, r, true);
         speaker(p, self.muted);
+
+        let (p, r) = touch::button(touch::BAG, sw, sh);
+        pad(p, r, true);
+        satchel(p);
     }
 
     pub fn draw_hud(&self) {
@@ -318,7 +407,7 @@ impl Game {
             draw_circle(mx + e.pos.x * k, my + e.pos.y * k, r, c);
         }
         for l in self.loot.iter() {
-            draw_circle(mx + l.pos.x * k, my + l.pos.y * k, 2.6, l.rarity.color());
+            draw_circle(mx + l.pos.x * k, my + l.pos.y * k, 2.6, l.item.rarity.color());
         }
         let me = vec2(mx + self.player.pos.x * k, my + self.player.pos.y * k);
         glow(me, 12.0, 12.0, Color::new(1.0, 1.0, 0.8, 0.8));
@@ -367,13 +456,13 @@ impl Game {
                     self.wave, self.player.level, self.kills, self.player.gold),
                 sw / 2.0, sh / 2.0 + 24.0, 28.0, WHITE);
             if touching {
-                for (which, text) in ["NEW RUN", "CLASS SELECT"].into_iter().enumerate() {
+                for (which, text) in ["TRY AGAIN", "CLASS SELECT"].into_iter().enumerate() {
                     let b = touch::death_button(which, sw, sh);
                     panel(b.x, b.y, b.w, b.h, BRIGHT);
                     label(text, vec2(b.x + b.w / 2.0, b.y + b.h / 2.0), 28.0, WHITE);
                 }
             } else {
-                centered_text("ENTER: new run   ESC: class select", sw / 2.0, sh / 2.0 + 64.0, 24.0, LIGHTGRAY);
+                centered_text("ENTER: try again   ESC: class select", sw / 2.0, sh / 2.0 + 64.0, 24.0, LIGHTGRAY);
             }
         }
     }
@@ -397,10 +486,12 @@ impl Game {
 
         // skill bar: primary + Q E R F + potion
         let keys = ["LMB", "Q", "E", "R", "F", "H"];
-        let names = [def.primary, def.skills[0], def.skills[1], def.skills[2], def.skills[3], "Potion"];
+        let kit = skills(self.player.class);
+        let names = [def.primary, kit[0].name, kit[1].name, kit[2].name, kit[3].name, "Potion"];
         let cds = [self.player.attack_cd, self.player.skill_cds[0], self.player.skill_cds[1],
             self.player.skill_cds[2], self.player.skill_cds[3], self.player.potion_cd];
-        let max_cds = [1.0, 6.0, 5.0, 8.0, 12.0, 8.0];
+        let full = |i: usize| self.player.cooldown(kit[i].cooldown);
+        let max_cds = [1.0, full(0), full(1), full(2), full(3), 8.0];
         let box_w = 92.0;
         let start_x = sw / 2.0 - box_w * 3.0;
         for i in 0..6 {
@@ -408,7 +499,11 @@ impl Game {
             let y = sh - 96.0;
             let ready = cds[i] <= 0.0;
             panel(x + 4.0, y, box_w - 8.0, 74.0, if ready { BRIGHT } else { Color::new(0.34, 0.28, 0.30, 1.0) });
-            skill_icon(i, def.melee, vec2(x + box_w / 2.0, y + 34.0), def.color);
+            let at = vec2(x + box_w / 2.0, y + 34.0);
+            match i {
+                1..=4 => kind_icon(kit[i - 1].kind, at, def.color),
+                _ => skill_icon(i, def.melee, at, def.color),
+            }
             if cds[i] > 0.0 {
                 let frac = (cds[i] / max_cds[i]).clamp(0.0, 1.0);
                 draw_rectangle(x + 4.0, y, box_w - 8.0, 74.0 * frac, Color::new(0.0, 0.0, 0.0, 0.68));
@@ -432,7 +527,7 @@ impl Game {
                 shadow_text(&format!("x{}", self.player.potions), x + 62.0, y + 18.0, 18.0, GREEN);
             }
         }
-        centered_text("WASD / Right-click move   Hold LMB: 3-hit combo   Q E R F skills   Space Ult   H potion   P pause   M sound",
+        centered_text("WASD / Right-click move   Hold LMB: 3-hit combo   Q E R F skills   Space Ult   H potion   P pause   M sound   Tab gear",
             sw / 2.0, sh - 108.0, 17.0, Color::new(0.82, 0.80, 0.90, 0.95));
     }
 }

@@ -68,6 +68,23 @@
   </script>
   <script src="mq_js_bundle.js"></script>
   <script>
+    // Saved heroes live in this browser's storage. If it is blocked, the game
+    // still plays; it just forgets.
+    miniquad_add_plugin({ register_plugin: function (imports) {
+      var key = "hellrift-save", saved = new Uint8Array(0);
+      imports.env.hellrift_save = function (at, len) {
+        var text = new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice());
+        try { localStorage.setItem(key, text); } catch (e) { console.warn("Could not save: " + e); }
+      };
+      imports.env.hellrift_saved_len = function () {
+        try { saved = new TextEncoder().encode(localStorage.getItem(key) || ""); } catch (e) { saved = new Uint8Array(0); }
+        return saved.length;
+      };
+      imports.env.hellrift_load = function (at, len) {
+        new Uint8Array(wasm_memory.buffer, at, len).set(saved.subarray(0, len));
+      };
+    } });
+
     // The game is laid out for at least this many units. Smaller screens get the
     // whole layout shrunk to fit, so nothing is cut off.
     var HR_W = 1150, HR_H = 600;
