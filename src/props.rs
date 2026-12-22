@@ -3,7 +3,7 @@
 use macroquad::prelude::*;
 
 use crate::actors::{shadow, Cast, Scenery};
-use crate::art::{hash, rgb, unit};
+use crate::art::{glow, hash, rgb, unit};
 use crate::dungeon::{self, View};
 use crate::game::WORLD;
 
@@ -12,6 +12,7 @@ pub enum PropKind {
     Barrel,
     Crate,
     Urn,
+    Chest,
 }
 
 pub struct Prop {
@@ -41,6 +42,7 @@ pub fn place() -> Vec<Prop> {
                     continue;
                 }
                 let kind = match hash(h as i32, n as i32) % 4 {
+                    _ if n == 0 && h % 7 == 0 => PropKind::Chest,
                     0 | 1 => PropKind::Barrel,
                     2 => PropKind::Crate,
                     _ => PropKind::Urn,
@@ -59,6 +61,7 @@ impl PropKind {
             PropKind::Barrel => rgb(0.64, 0.38, 0.18),
             PropKind::Crate => rgb(0.78, 0.56, 0.28),
             PropKind::Urn => rgb(0.85, 0.46, 0.26),
+            PropKind::Chest => rgb(0.80, 0.58, 0.24),
         }
     }
 }
@@ -70,8 +73,13 @@ impl Prop {
             PropKind::Barrel => (Scenery::Barrel, 0.74),
             PropKind::Crate => (Scenery::Crate, 0.78),
             PropKind::Urn => (Scenery::Urn, 0.80),
+            PropKind::Chest => (Scenery::Chest, 0.90),
         };
         shadow(feet, 20.0, 9.0);
-        cast.prop(kind, feet, size, light);
+        cast.prop(kind, feet, size, light, 1.0);
+        if self.kind == PropKind::Chest {
+            let beat = 0.5 + 0.5 * (view.time * 2.5).sin();
+            glow(feet + vec2(0.0, -22.0), 46.0, 34.0, Color::new(1.0, 0.80, 0.30, 0.16 + 0.12 * beat));
+        }
     }
 }

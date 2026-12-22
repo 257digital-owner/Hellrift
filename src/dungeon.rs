@@ -567,7 +567,7 @@ pub fn braziers(view: &View) -> Vec<(Vec2, u32)> {
 pub fn brazier(cast: &Cast, view: &View, lights: &Lights, p: Vec2, h: u32) {
     let s = view.screen(p);
     let look = theme(zones::at(p));
-    cast.prop(Scenery::Brazier, s + vec2(0.0, 10.0), BRAZIER_SIZE, lights.at(p));
+    cast.prop(Scenery::Brazier, s + vec2(0.0, 10.0), BRAZIER_SIZE, lights.at(p), 1.0);
     let bowl = s + vec2(0.0, -BRAZIER_TOP);
     glow(bowl, 24.0, 15.0, alpha(look.flame, 0.80));
     for n in 0..4 {
@@ -914,6 +914,41 @@ pub fn atmosphere(view: &View) {
             draw_circle(x, y, 2.4 * (1.0 - phase) + 0.6, alpha(spark, (1.0 - phase) * 0.95));
         }
     }
+    // Low banks of mist sliding over the floor, thicker where it is damp.
+    let here = zones::at(view.cam);
+    let thick = match here {
+        Zone::Crypt | Zone::Grotto => 0.15,
+        Zone::Forge => 0.07,
+        _ => 0.10,
+    };
+    let tone = mix(theme(here).mote, WHITE, 0.45);
+    for n in 0..9 {
+        let h = hash(n, 909);
+        let span = vec2(screen_width() + 700.0, screen_height() + 420.0);
+        let drift = vec2(t * (9.0 + unit(h, 1) * 12.0), (t * 0.11 + unit(h, 2) * 6.0).sin() * 26.0);
+        let at = vec2(unit(h, 3) * span.x - view.cam.x, unit(h, 4) * span.y - view.cam.y * 0.82) + drift;
+        let p = vec2(at.x.rem_euclid(span.x) - 350.0, at.y.rem_euclid(span.y) - 210.0);
+        glow(p, 300.0 + unit(h, 5) * 170.0, 100.0 + unit(h, 6) * 60.0, alpha(tone, thick));
+    }
+    // Pale shafts of light falling from cracks in the vault.
+    let mut shafts = Batch::new(None);
+    for n in 0..14 {
+        let h = hash(n, 5150);
+        let foot = vec2(unit(h, 1), unit(h, 2)) * WORLD;
+        if !view.sees(foot, 420.0) {
+            continue;
+        }
+        let s = view.screen(foot);
+        let k = (0.13 + 0.03 * (t * 0.6 + n as f32).sin()) * (0.7 + unit(h, 3) * 0.6);
+        let w = 34.0 + unit(h, 4) * 34.0;
+        let top = s + vec2(-190.0, -520.0);
+        let c = mix(theme(zones::at(foot)).light, rgb(0.95, 0.92, 0.85), 0.6);
+        let (faint, none) = (alpha(c, k), alpha(c, 0.0));
+        shafts.quad([top, top + vec2(w * 0.5, 0.0), s + vec2(w * 0.2, 0.0), s + vec2(-w, 0.0)], [none, faint, faint, none], NO_UV);
+        shafts.quad([top + vec2(w * 0.5, 0.0), top + vec2(w, 0.0), s + vec2(w * 1.4, 0.0), s + vec2(w * 0.2, 0.0)], [faint, none, none, faint], NO_UV);
+        ring(&mut shafts, s, Vec2::ZERO, vec2(w * 1.5, w * 0.7), alpha(c, k * 1.3), none);
+    }
+    shafts.flush();
     // Embers, spores or mist drifting through whichever area this is.
     let here = theme(zones::at(view.cam));
     let (sw, sh) = (screen_width(), screen_height());

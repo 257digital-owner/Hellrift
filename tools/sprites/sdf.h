@@ -20,7 +20,10 @@ static inline float ss(float x) { x = cl(x, 0, 1); return x*x*(3-2*x); }
 #define PI 3.14159265f
 
 enum { SKIN, HIDE, CLOTH, LEATHER, STEEL, BONEM, FUR, WOOD, GLOW, STONE };
-typedef struct { V col; int kind; } Mat;
+// `tag` says which part of a hero's look a surface belongs to, for the colour masks.
+enum { FIXED, OUTFIT, SKINT, HAIRT, METALT, TRIMT };
+static int mask_pass;
+typedef struct { V col; int kind; int tag; } Mat;
 enum { CONE, ELL, BOX, CYL, SLAB, SKIRT, BLADE, TORUS };
 typedef struct {
     int t; V a, X, Y, Z;      // origin and local axes
@@ -183,7 +186,7 @@ static void render(unsigned char *out, int W, int H, float ax, float ay, float p
     }
     #pragma omp parallel for schedule(dynamic, 4)
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
-        V acc = {0}; float cov = 0;
+        V acc = {0}; float cov = 0; int votes[8] = {0};
         if (x < x0-1 || x > x1 || y < y0-1 || y > y1) { memset(out + (y*W + x)*4, 0, 4); continue; }
         for (int s = 0; s < S*S; s++) {
             float px = (x + (s%S + .5f)/S - ax)/ppu, py = (ay - y - (s/S + .5f)/S)/ppu;
@@ -194,6 +197,7 @@ static void render(unsigned char *out, int W, int H, float ax, float ay, float p
                 if (d < .0018f) { ok = 1; break; }
                 t += d*.9f; if (t > 8) break;
             }
+            if (ok && mask_pass) { votes[P[hit].m.tag]++; cov += 1; continue; }
             if (!ok) { if (s == S*S/2 && cov == 0) { /* likely empty */ } continue; }
             V p = add(ro, mul(D, t)); const Mat *m = &P[hit].m;
             const float e = .004f; V ex = v(e,0,0), ey = v(0,e,0), ez = v(0,0,e);
@@ -231,7 +235,8 @@ static void render(unsigned char *out, int W, int H, float ax, float ay, float p
             acc = add(acc, v(cl(c.x,0,1), cl(c.y,0,1), cl(c.z,0,1))); cov += 1;
         }
         unsigned char *o = out + (y*W + x)*4;
-        if (cov > 0) { acc = mul(acc, 1/cov); o[0] = 255*powf(acc.x, 1/2.2f); o[1] = 255*powf(acc.y, 1/2.2f); o[2] = 255*powf(acc.z, 1/2.2f); o[3] = 255*cov/(S*S); }
+        if (mask_pass) { int best = 0; for (int i = 1; i < 6; i++) if (votes[i] > votes[best]) best = i; o[0] = o[1] = o[2] = best; o[3] = 255*cov/(S*S); }
+        else if (cov > 0) { acc = mul(acc, 1/cov); o[0] = 255*powf(acc.x, 1/2.2f); o[1] = 255*powf(acc.y, 1/2.2f); o[2] = 255*powf(acc.z, 1/2.2f); o[3] = 255*cov/(S*S); }
         else memset(o, 0, 4);
     }
 }

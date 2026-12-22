@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::evolve::Perk;
 use crate::gear::Item;
+use crate::look::Look;
 use crate::player::Class;
 
 /// One hero as saved.
@@ -16,6 +18,13 @@ pub struct Hero {
     pub kills: u32,
     pub gear: [Option<Item>; 6],
     pub bag: Vec<Item>,
+    // Added later: heroes saved before these existed load with the defaults.
+    #[serde(default)]
+    pub look: Look,
+    #[serde(default)]
+    pub attrs: [u32; 4],
+    #[serde(default)]
+    pub perks: Vec<Perk>,
 }
 
 /// At most one hero of each class.
@@ -106,10 +115,21 @@ mod tests {
             class: Class::Necromancer, level: 12, xp: 87.5, gold: 4321, rift: 9, kills: 700,
             gear: [Some(item()), None, Some(item()), None, None, Some(item())],
             bag: vec![item(), item()],
+            look: Look { name: 3, outfit: 2, magic: 5, ..Default::default() },
+            attrs: [4, 3, 2, 1],
+            perks: vec![Perk::Bloodthirst, Perk::IronWill],
         };
         let save = Save { heroes: vec![hero] };
         let text = serde_json::to_string(&save).unwrap();
         assert_eq!(serde_json::from_str::<Save>(&text).unwrap(), save);
+    }
+
+    #[test]
+    fn heroes_saved_by_the_last_version_still_load() {
+        let old = r#"{"heroes":[{"class":"Monk","level":7,"xp":3.0,"gold":50,"rift":4,"kills":90,
+            "gear":[null,null,null,null,null,null],"bag":[]}]}"#;
+        let save: Save = serde_json::from_str(old).unwrap();
+        assert_eq!((save.heroes[0].level, save.heroes[0].attrs, save.heroes[0].look), (7, [0; 4], Look::default()));
     }
 
     #[test]

@@ -2,7 +2,9 @@
 // Build and run through make.sh; output goes to ../../assets.
 #include "sdf.h"
 
-#define M(r,g,b,k) ((Mat){{r,g,b},k})
+#define M(r,g,b,k) ((Mat){{r,g,b},k,0})
+#define TAG(m, t) m.tag = t
+static int EVO; // 1 while modelling a hero's evolved form
 static const V UPV = {0,1,0}, FWD = {0,0,1};
 
 typedef struct { int anim; float t; int step; } Pose; // anim 0 idle, 1 walk, 2 attack, 3 death
@@ -117,7 +119,8 @@ static void cape(Rig *r, Pose q, float top, float w1, float w2, float L, Mat m) 
 static void belt(float y, float rx, Mat m, Mat buckle) { V c = U(0,y,0); cyl(c, Ud(0,1,0), rx, .036f, .012f, m); box(U(0,y,rx*.98f), Ud(0,1,0), Ud(0,0,1), .038f, .034f, .016f, .008f, buckle); }
 static void strap(float x1, float y1, float x2, float y2, float z, float rad, Mat m) { for (int s = -1; s <= 1; s += 2) cone(U(x1,y1,z*s*.8f), U(x2,y2,z*s), rad, rad, m); }
 
-static const Mat SK = {{.80f,.56f,.42f},SKIN}, IRON = {{.50f,.51f,.55f},STEEL}, BRIGHT = {{.74f,.77f,.83f},STEEL}, GOLDM = {{.88f,.62f,.24f},STEEL},
+static Rig last; // the rig of the hero being modelled, for its evolved form
+static const Mat SK = {{.80f,.56f,.42f},SKIN,SKINT}, IRON = {{.50f,.51f,.55f},STEEL,METALT}, BRIGHT = {{.74f,.77f,.83f},STEEL,METALT}, GOLDM = {{.88f,.62f,.24f},STEEL,TRIMT},
     LEA = {{.36f,.22f,.13f},LEATHER}, DLEA = {{.20f,.13f,.10f},LEATHER}, BON = {{.80f,.74f,.60f},BONEM}, OAK = {{.42f,.27f,.15f},WOOD}, EYE = {{.05f,.03f,.03f},SKIN};
 
 static void chest_(float shw, float y, float d, Mat m, float muscle) { // y = shoulder height above the hips
@@ -134,7 +137,8 @@ static void chest_(float shw, float y, float d, Mat m, float muscle) { // y = sh
 
 static void barbarian(Pose q) {
     Mat fur = M(.40f,.27f,.17f,FUR), hair = M(.52f,.20f,.08f,FUR), red = M(.55f,.13f,.09f,CLOTH), skin = M(.76f,.50f,.36f,SKIN);
-    Rig r = rig(q, 0, .93f, .115f, 1.47f, .265f, .30f, .465f, .34f, .06f);
+    TAG(hair, HAIRT); TAG(red, OUTFIT); TAG(skin, SKINT);
+    Rig r = rig(q, 0, .93f, .115f, 1.47f, .265f, .30f, .465f, .34f, .06f); last = r;
     legs(&r, .108f, .078f, .054f, skin, fur, DLEA);
     chest_(.265f, .54f, .150f, skin, 1.15f);
     skirt(U(0,.05f,0), U(0,-.36f,.02f), .175f, .25f, .020f, 7, 1, q.t*6, fur); skirt(U(0,.05f,0), U(0,-.22f,.02f), .185f, .235f, .014f, 9, 1, 2, red);
@@ -158,7 +162,8 @@ static void barbarian(Pose q) {
 }
 static void wizard(Pose q) {
     Mat robe = M(.13f,.24f,.60f,CLOTH), in = M(.36f,.14f,.44f,CLOTH), beard = M(.86f,.86f,.88f,FUR), ice = M(.45f,.85f,1.0f,GLOW);
-    Rig r = rig(q, 1, .92f, .085f, 1.40f, .20f, .29f, .455f, .22f, .06f);
+    TAG(robe, OUTFIT); TAG(beard, HAIRT);
+    Rig r = rig(q, 1, .92f, .085f, 1.40f, .20f, .29f, .455f, .22f, .06f); last = r;
     legs(&r, .08f, .06f, .05f, in, in, DLEA); chest_(.205f, .48f, .125f, robe, 0);
     skirt(U(0,.16f,0), v(0, .07f, -.05f*r.sway), .165f, .335f, .022f, 8, 1, q.t*2*PI, robe);
     slab(U(0,.42f,.160f), v(0,-1.16f,.175f), FWD, .055f, .085f, .015f, .010f, q.t*6, in);
@@ -177,19 +182,21 @@ static void wizard(Pose q) {
 }
 static void monk(Pose q) {
     Mat saf = M(.82f,.45f,.10f,CLOTH), red = M(.50f,.09f,.07f,CLOTH), skin = M(.68f,.45f,.31f,SKIN), chi = M(1.0f,.80f,.32f,GLOW), wrap = M(.80f,.72f,.58f,CLOTH);
-    Rig r = rig(q, 2, .92f, .105f, 1.42f, .225f, .285f, .46f, .36f, .10f);
+    TAG(saf, OUTFIT); TAG(skin, SKINT);
+    Rig r = rig(q, 2, .92f, .105f, 1.42f, .225f, .285f, .46f, .36f, .10f); last = r;
     legs(&r, .098f, .072f, .052f, red, wrap, DLEA); chest_(.225f, .50f, .130f, skin, 1);
     strap(.20f,.53f,-.15f,.10f,.150f,.058f,saf); strap(.12f,.55f,-.17f,.20f,.155f,.045f,saf); cone(U(.18f,.555f,-.10f), U(.20f,.555f,.12f), .062f,.062f, saf);
     skirt(U(0,.10f,0), U(0,-.34f,.02f), .165f, .245f, .022f, 6, 1, q.t*2*PI, saf); belt(.08f, .182f, red, GOLDM);
     slab(U(.05f,.05f,.18f), add(Ud(.02f,-.46f,0), v(0,0,.02f+.10f*r.sway)), FWD, .045f, .055f, .01f, .012f, q.t*6, red);
     for (int k = 0; k < 14; k++) { float a = k*2*PI/14; ell(U(.15f*sinf(a), .47f-.085f*(1+cosf(a))*(cosf(a)>0)-.0f + .05f*(1-cosf(a)), .155f*cosf(a)*1.05f+.02f), UPV, FWD, .024f,.024f,.024f, OAK); } // prayer beads
-    face(.695f, .122f, skin, EYE); sm(ell(HP(0,.35f,-.2f), hup, hf, .112f, .105f, .122f, M(.50f,.33f,.24f,SKIN)), .02f); ell(HP(0,.62f,.86f), hup, hf, .016f,.016f,.012f, M(.7f,.1f,.08f,SKIN));
+    face(.695f, .122f, skin, EYE); { Mat scalp = M(.50f,.33f,.24f,SKIN); TAG(scalp, SKINT); sm(ell(HP(0,.35f,-.2f), hup, hf, .112f, .105f, .122f, scalp), .02f); }; ell(HP(0,.62f,.86f), hup, hf, .016f,.016f,.012f, M(.7f,.1f,.08f,SKIN));
     for (int s = -1; s <= 1; s += 2) sm(ell(HP(s*.88f,-.02f,.05f), hup, hf, .018f,.034f,.024f, skin), .01f);
     for (int i = 0; i < 2; i++) { arm(&r, i, .078f, .060f, .050f, skin, wrap, wrap); ell(r.hand[i], UPV, FWD, .060f, .060f, .060f, chi); torus(r.hand[i], sub(r.hand[i], r.elbow[i]), .078f, .009f, GOLDM); }
 }
 static void necromancer(Pose q) {
     Mat robe = M(.13f,.23f,.20f,CLOTH), rag = M(.16f,.27f,.22f,CLOTH), gh = M(.35f,1.0f,.50f,GLOW), pale = M(.60f,.62f,.55f,SKIN);
-    Rig r = rig(q, 1, .92f, .085f, 1.42f, .205f, .29f, .455f, .22f, .13f);
+    TAG(robe, OUTFIT); TAG(rag, OUTFIT); TAG(pale, SKINT);
+    Rig r = rig(q, 1, .92f, .085f, 1.42f, .205f, .29f, .455f, .22f, .13f); last = r;
     legs(&r, .08f, .06f, .05f, robe, robe, DLEA); chest_(.205f, .50f, .122f, robe, 0);
     skirt(U(0,.16f,0), v(0,.05f,-.06f*r.sway), .160f, .350f, .040f, 7, 1, q.t*2*PI, robe); skirt(U(0,.14f,0), v(0,.42f,-.03f*r.sway), .175f, .275f, .034f, 5, 1, 1-q.t*2*PI, rag);
     for (int s = -1; s <= 1; s += 2) for (int k = 0; k < 4; k++) { V a = U(s*.02f,.40f-.062f*k,.158f), b = U(s*(.115f-.010f*k),.425f-.062f*k,.125f), c = U(s*(.155f-.012f*k),.40f-.062f*k,.045f); cone(a,b,.013f,.012f,BON); cone(b,c,.012f,.007f,BON); }
@@ -206,7 +213,8 @@ static void necromancer(Pose q) {
 }
 static void hunter(Pose q) {
     Mat cl_ = M(.27f,.10f,.34f,CLOTH), dark = M(.17f,.13f,.20f,LEATHER), mask = M(.13f,.07f,.16f,CLOTH), vio = M(.85f,.40f,1.0f,GLOW), skin = M(.72f,.52f,.42f,SKIN);
-    Rig r = rig(q, 3, .95f, .095f, 1.42f, .20f, .285f, .475f, .36f, .08f);
+    TAG(cl_, OUTFIT); TAG(skin, SKINT);
+    Rig r = rig(q, 3, .95f, .095f, 1.42f, .20f, .285f, .475f, .36f, .08f); last = r;
     legs(&r, .086f, .062f, .048f, dark, dark, DLEA); chest_(.20f, .48f, .118f, dark, .85f);
     for (int k = 0; k < 4; k++) torus(U(0,.12f+.07f*k,.0f), Ud(0,1,0), .145f+.012f*k, .012f, LEA);
     strap(-.17f,.46f,.15f,.10f,.150f,.022f,LEA); strap(.17f,.46f,-.15f,.10f,.150f,.022f,LEA); belt(.06f,.165f,LEA,IRON);
@@ -222,7 +230,8 @@ static void hunter(Pose q) {
 }
 static void crusader(Pose q) {
     Mat red = M(.55f,.07f,.07f,CLOTH), tab = M(.78f,.68f,.46f,CLOTH), dk = M(.32f,.33f,.38f,STEEL), pl = M(.62f,.65f,.72f,STEEL), slit = M(1.0f,.72f,.25f,GLOW);
-    Rig r = rig(q, 0, .93f, .115f, 1.45f, .255f, .295f, .465f, .30f, .05f);
+    TAG(red, OUTFIT); TAG(dk, METALT); TAG(pl, METALT);
+    Rig r = rig(q, 0, .93f, .115f, 1.45f, .255f, .295f, .465f, .30f, .05f); last = r;
     legs(&r, .102f,.080f,.062f, dk, pl, pl); for (int i = 0; i < 2; i++) { ell(add(r.knee[i], v(0,0,.03f)), UPV, FWD, .078f,.085f,.070f, pl); cone(r.hip[i], lerp(r.hip[i], r.knee[i], .75f), .118f,.094f, pl); torus(lerp(r.knee[i], r.foot[i], .25f), sub(r.foot[i], r.knee[i]), .083f,.012f, GOLDM); }
     chest_(.255f, .52f, .155f, pl, 0); sm(ell(U(0,.36f,.05f), Ud(0,1,0), Ud(0,.1f,1), .215f,.190f,.150f, pl), .03f);
     slab(U(0,.40f,.205f), add(Ud(0,-.88f,0), v(0,0,.03f+.10f*r.sway)), FWD, .115f,.135f,.03f,.012f, q.t*6, tab); slab(U(0,.05f,-.17f), v(0,-.55f,-.06f), FWD, .12f,.14f,.02f,.012f,0,tab);
@@ -344,24 +353,94 @@ static void urn(Pose q) { (void)q; tilt = sink = 0; Mat c = M(.58f,.30f,.18f,STO
     for (int k = 0; k < 12; k++) { float a = k*PI/6; ell(v(.236f*cosf(a),.27f,.236f*sinf(a)), UPV, FWD, .022f,.026f,.022f, g); } for (int s = -1; s <= 1; s += 2) torus(v(s*.165f,.47f,0), FWD, .070f,.020f, c); }
 static void brazier(Pose q) { (void)q; tilt = sink = 0; Mat st = M(.40f,.38f,.40f,STONE), ir = M(.30f,.28f,.30f,STEEL), co = M(1.0f,.42f,.08f,GLOW); cyl(v(0,.05f,0), UPV, .22f,.05f,.02f, st); cyl(v(0,.12f,0), UPV, .16f,.03f,.01f, st); cone(v(0,.12f,0), v(0,.50f,0), .085f,.060f, st); torus(v(0,.32f,0), UPV, .075f,.022f, ir); cone(v(0,.52f,0), v(0,.70f,0), .10f,.235f, ir); cyl(v(0,.80f,0), UPV, .262f,.10f,.01f, ir); torus(v(0,.90f,0), UPV, .262f,.030f, ir); cyl(v(0,.905f,0), UPV, .235f,.012f,.004f, co); for (int k = 0; k < 9; k++) { float a = k*2.4f, r = .05f+.018f*k; ell(v(r*cosf(a),.925f,r*sinf(a)), v(.3f,1,.2f), FWD, .055f,.040f,.050f, k%3 ? M(.16f,.10f,.09f,STONE) : co); } for (int k = 0; k < 6; k++) { float a = k*PI/3; V o = v(cosf(a),0,sinf(a)); cone(add(mul(o,.275f), v(0,.88f,0)), add(mul(o,.33f), v(0,1.03f,0)), .024f,.004f, ir); } }
 
+// ---- evolved forms: what each hero gains on top of the base model
+static void horn(V a, V b, V c, float r, Mat m) { cone(a, b, r, r*.72f, m); sm(cone(b, c, r*.72f, .003f, m), .01f); }
+static void runes(V a, V b, float r, int n, Mat m) { for (int k = 0; k < n; k++) torus(lerp(a, b, (k+.5f)/n), sub(b, a), r, .007f, m); }
+static void feathers(int s, float y, float spread, float lift, int n, float L, Mat m, Mat bone) {
+    V root = U(s*.10f, y, -.13f), tip = add(root, Ud(s*spread, lift, -.20f)); cone(root, tip, .040f, .022f, bone);
+    for (int k = 0; k < n; k++) { float f = (k+.6f)/n; V a = lerp(root, tip, f); float len_ = L*(.55f + .45f*sinf((f*.75f+.25f)*PI)); V d = norm(Ud(s*(.10f+.75f*f*f), -1.f+.55f*f, -.12f-.02f*k));
+        Prim *q = cone(a, add(a, mul(d, len_)), .034f, .010f, m); q->t = SLAB; q->p[1] = .052f; q->p[2] = .030f; q->p[3] = 0; q->p[4] = 0; V nn = Ud(0,.1f,1); q->X = norm(cross(nn, q->Y)); q->Z = cross(q->X, q->Y); q->br += .05f; } }
+static void spikes(int s, float x, float y, float r, Mat plate, Mat trim, Mat tipm) {
+    for (int k = 0; k < 3; k++) ell(U(s*(x+.045f*k), y-.055f*k, 0), Ud(s*(.45f+.22f*k),1,0), FWD, r-.012f*k, r*.52f, r-.008f*k, plate); torus(U(s*x, y, 0), Ud(s*.45f,1,0), r*.96f, .014f, trim);
+    for (int k = 0; k < 3; k++) { V a = U(s*(x-.03f+.075f*k), y+.05f-.025f*k, -.01f); horn(a, add(a, Ud(s*(.05f+.05f*k),.13f,0)), add(a, Ud(s*(.03f+.07f*k),.27f-.04f*k,.02f)), .034f, tipm); } }
+static void evolve_barbarian(Rig *r, Pose q) {
+    Mat em = M(1.0f,.42f,.10f,GLOW), fur = M(.24f,.17f,.14f,FUR), hrn = M(.78f,.70f,.55f,BONEM);
+    sm(ell(HP(0,.50f,-.05f), hup, hf, .128f,.095f,.135f, IRON), 0); torus(HP(0,.36f,-.02f), hup, .126f,.016f, GOLDM); cone(HP(0,.42f,1.0f), HP(0,-.05f,1.12f), .020f,.012f, GOLDM);
+    for (int s = -1; s <= 1; s += 2) horn(HP(s*.88f,.55f,0), HP(s*2.0f,.95f,.1f), HP(s*2.05f,2.15f,.35f), .048f, hrn);
+    spikes(-1, .27f, .60f, .150f, IRON, GOLDM, BRIGHT); spikes(1, .28f, .60f, .150f, IRON, GOLDM, BRIGHT); cape(r, q, .54f, .25f, .36f, .98f, fur);
+    ell(U(0,.30f,.19f), UPV, FWD, .040f,.040f,.030f, em); torus(U(0,.30f,.185f), Ud(0,0,1), .052f,.013f, GOLDM);
+    V h = r->hand[0], w = r->wd; runes(add(h, mul(w,.10f)), add(h, mul(w,.46f)), .027f, 4, em); ell(add(h, mul(w,.62f)), w, FWD, .046f,.06f,.046f, em); }
+static void evolve_wizard(Rig *r, Pose q) {
+    Mat ice = M(.55f,.90f,1.0f,GLOW), in = M(.36f,.14f,.44f,CLOTH);
+    for (int s = -1; s <= 1; s += 2) { V a = U(s*.12f,.50f,-.10f); Prim *c = cone(a, add(a, Ud(s*.10f,.34f,-.05f)), .06f,.02f, in); c->t = SLAB; c->p[1] = .055f; c->p[2] = .075f; c->p[3] = .03f; c->br += .08f; V nn = Ud(-s*.5f,0,1); c->X = norm(cross(nn, c->Y)); c->Z = cross(c->X, c->Y); cone(add(a, Ud(s*.03f,.33f,-.05f)), add(a, Ud(s*.17f,.32f,-.03f)), .012f,.012f, GOLDM);
+        for (int k = 0; k < 2; k++) ell(U(s*(.22f+.04f*k),.52f-.05f*k,0), Ud(s*(.5f+.2f*k),1,0), FWD, .125f-.01f*k,.050f,.13f, GOLDM); ell(U(s*.24f,.575f,.03f), UPV, FWD, .034f,.034f,.034f, ice); }
+    for (int k = 0; k < 5; k++) { float a = k*2*PI/5 + q.t*2*PI*(q.anim < 2 ? .2f : .5f); V c = add(hipc, v(.46f*cosf(a), .30f + .07f*sinf(a*2), .46f*sinf(a))); cone(c, add(c, v(0,.085f,0)), .030f,.003f, ice); cone(c, add(c, v(0,-.12f,0)), .030f,.003f, ice); }
+    cape(r, q, .48f, .20f, .36f, 1.08f, in); ell(U(0,.30f,.17f), UPV, FWD, .030f,.040f,.022f, ice);
+    V top = add(r->hand[0], mul(r->wd,.835f)); for (int k = 0; k < 3; k++) { float a = k*2.09f; V o = v(cosf(a),.25f,sinf(a)); horn(add(top, mul(o,.05f)), add(top, mul(o,.17f)), add(top, add(mul(o,.15f), mul(r->wd,.20f))), .020f, GOLDM); } torus(top, v(.3f,1,.2f), .115f,.010f, GOLDM); }
+static void evolve_monk(Rig *r, Pose q) {
+    Mat sun = M(1.0f,.78f,.28f,GLOW), saf = M(.82f,.45f,.10f,CLOTH); TAG(saf, OUTFIT); (void)q;
+    V hc = add(headc, Ud(0,.03f,-.17f)); torus(hc, Ud(0,0,1), .235f,.014f, sun); torus(hc, Ud(0,0,1), .195f,.008f, GOLDM); for (int k = 0; k < 12; k++) { float a = k*PI/6; V d = Ud(cosf(a), sinf(a), 0); cone(add(hc, mul(d,.235f)), add(hc, mul(d, k%3 ? .285f : .335f)), .016f,.002f, k%3 ? GOLDM : sun); }
+    for (int s = -1; s <= 1; s += 2) { ell(U(s*.235f,.535f,0), Ud(s*.5f,1,0), FWD, .115f,.060f,.12f, GOLDM); torus(U(s*.235f,.545f,0), Ud(s*.5f,1,0), .085f,.012f, sun); slab(U(s*.17f,.50f,-.12f), Ud(s*.16f,-.80f,-.18f-.35f*r->sway), FWD, .055f,.085f, .02f,.03f, q.t*6+s, saf); }
+    bracer(r, 0, .070f, GOLDM, sun); bracer(r, 1, .070f, GOLDM, sun); for (int i = 0; i < 2; i++) { cone(lerp(r->knee[i], r->foot[i], .1f), lerp(r->knee[i], r->foot[i], .6f), .080f,.066f, GOLDM); ell(r->hand[i], UPV, FWD, .078f,.078f,.078f, sun); }
+    ell(HP(0,.62f,.88f), hup, hf, .024f,.030f,.014f, sun); }
+static void evolve_necromancer(Rig *r, Pose q) {
+    Mat gh = M(.35f,1.0f,.50f,GLOW); float br = .05f*wave(q.t,0);
+    for (int s = -1; s <= 1; s += 2) { V a = HP(s*.75f,1.05f,.1f), b = add(a, Ud(s*.13f,.12f,0)), c = add(b, Ud(s*.05f,.20f,.03f)); cone(a,b,.030f,.024f,BON); cone(b,c,.024f,.003f,BON); cone(b, add(b, Ud(s*.15f,.07f,.04f)), .018f,.003f, BON); cone(lerp(b,c,.45f), add(lerp(b,c,.45f), Ud(s*.10f,.09f,.03f)), .014f,.002f, BON);
+        for (int k = 0; k < 5; k++) { V p0 = U(s*.05f,.46f-.075f*k,-.15f), p1 = add(p0, Ud(s*(.30f+.02f*k),.20f-.09f*k+br,-.16f)), p2 = add(p1, Ud(s*(.24f-.03f*k),.16f-.13f*k+br,.10f)); cone(p0,p1,.024f,.020f,BON); sm(cone(p1,p2,.020f,.003f,BON),.01f); } }
+    ell(U(0,.33f,.15f), UPV, FWD, .050f,.060f,.035f, gh); V top = add(r->hand[0], mul(r->wd,.75f)); for (int k = 0; k < 3; k++) { float a = k*2.09f + q.t*2*PI; ell(add(top, v(.19f*cosf(a), .05f*sinf(a*2)+.05f, .19f*sinf(a))), UPV, FWD, .034f,.046f,.034f, gh); }
+    for (int k = 0; k < 7; k++) { float a = k*2*PI/7; V p = add(hipc, v(.19f*cosf(a), -.02f, .19f*sinf(a))); cone(p, add(p, v(.06f*cosf(a),-.24f,.06f*sinf(a))), .018f,.004f, BON); } }
+static void evolve_hunter(Rig *r, Pose q) {
+    Mat vio = M(.85f,.40f,1.0f,GLOW), fe = M(.12f,.09f,.17f,CLOTH), bl = M(.40f,.38f,.46f,STEEL); TAG(bl, METALT); float fl = q.anim == WALK ? .10f*wave(q.t,0) : .03f*wave(q.t,0);
+    for (int s = -1; s <= 1; s += 2) { feathers(s, .50f, .50f, .34f+fl, 8, .60f, fe, bl); horn(HP(s*.55f,.95f,.2f), HP(s*.95f,1.6f,0), HP(s*.8f,2.4f,-.5f), .030f, bl); spikes(s, .235f, .545f, .105f, bl, IRON, bl);
+        V k = r->elbow[s > 0]; cone(k, add(k, add(Ud(s*.10f,.10f,-.14f), v(0,0,0))), .032f,.003f, bl); }
+    for (int k = 0; k < 4; k++) { V a = U(-.10f+.035f*k,.30f,-.17f); cone(a, add(a, Ud(-.10f,.40f,-.02f)), .010f,.010f, LEA); ell(add(a, Ud(-.10f,.42f,-.02f)), UPV, FWD, .018f,.030f,.018f, vio); }
+    ell(U(0,.34f,.15f), UPV, FWD, .030f,.036f,.020f, vio); V g = r->hand[0], f = norm(r->wd); runes(sub(g, mul(f,.06f)), add(g, mul(f,.36f)), .036f, 4, vio); }
+static void evolve_crusader(Rig *r, Pose q) {
+    Mat sun = M(1.0f,.80f,.38f,GLOW), wh = M(.90f,.88f,.82f,CLOTH); float fl = q.anim == WALK ? .10f*wave(q.t,0) : .03f*wave(q.t,0);
+    for (int s = -1; s <= 1; s += 2) { feathers(s, .54f, .60f, .42f+fl, 9, .78f, wh, GOLDM); spikes(s, .275f, .60f, .150f, BRIGHT, GOLDM, GOLDM);
+        for (int k = 0; k < 4; k++) { V a = U(s*.125f,.78f+.012f*k,.02f-.03f*k), b = add(a, Ud(s*(.07f+.02f*k),.20f-.035f*k,-.09f-.03f*k)); cone(a, b, .022f,.004f, GOLDM); } }
+    V hc = add(headc, Ud(0,.27f,-.04f)); torus(hc, Ud(0,1,.2f), .150f,.014f, sun); ell(U(0,.33f,.235f), UPV, FWD, .036f,.036f,.022f, sun); V tip = add(r->hand[0], mul(r->wd,.36f)); runes(r->hand[0], tip, .028f, 3, sun); }
+#define EVOLVED(name) static void name##2(Pose q) { EVO = 1; name(q); evolve_##name(&last, q); EVO = 0; }
+EVOLVED(barbarian) EVOLVED(wizard) EVOLVED(monk) EVOLVED(necromancer) EVOLVED(hunter) EVOLVED(crusader)
+
+// ---- scenery
+static void column(Pose q) { (void)q; tilt = sink = 0; Mat st = M(.48f,.46f,.48f,STONE), dk = M(.36f,.34f,.37f,STONE); box(v(0,.09f,0), UPV, FWD, .36f,.09f,.36f,.02f, dk); cyl(v(0,.23f,0), UPV, .31f,.06f,.04f, st); torus(v(0,.31f,0), UPV, .27f,.04f, st);
+    for (int k = 0; k < 12; k++) { float a = k*PI/6; cone(v(.215f*cosf(a),.32f,.215f*sinf(a)), v(.195f*cosf(a),1.10f + .28f*hashf(k,7,2),.195f*sinf(a)), .060f,.056f, st); } cyl(v(0,.72f,0), UPV, .215f,.42f,.02f, dk);
+    box(v(.46f,.10f,.30f), v(.3f,1,.1f), v(1,0,1), .14f,.10f,.12f,.03f, st); box(v(-.42f,.07f,.36f), v(.1f,1,.4f), v(1,0,.4f), .09f,.07f,.10f,.03f, dk); box(v(.22f,.05f,.50f), v(.5f,1,.4f), FWD, .06f,.05f,.06f,.02f, st); }
+static void statue(Pose q) { (void)q; tilt = sink = 0; Mat st = M(.46f,.46f,.50f,STONE), dk = M(.32f,.32f,.36f,STONE); box(v(0,.14f,0), UPV, FWD, .40f,.14f,.34f,.02f, dk); box(v(0,.36f,0), UPV, FWD, .31f,.10f,.27f,.02f, st); box(v(0,.33f,.27f), UPV, FWD, .16f,.05f,.02f,.01f, dk);
+    hipc = v(0,1.05f,0); twist = pitch = roll_ = 0; pitch = .10f; skirt(U(0,.20f,0), v(0,.46f,.02f), .16f,.27f,.03f,8,1,1,st); chest_(.20f,.46f,.12f,st,0); headc = U(0,.62f,.05f); ell(headc, Ud(0,1,.1f), FWD, .115f,.15f,.13f, st); ell(add(headc, v(0,-.02f,.09f)), UPV, FWD, .062f,.085f,.06f, dk); cone(U(-.15f,.47f,0), U(.15f,.47f,0), .085f,.085f, st);
+    for (int s = -1; s <= 1; s += 2) { V sh = U(s*.20f,.44f,0), el = U(s*.27f,.20f,.10f), h = v(s*.03f,1.36f,.30f); cone(sh, el, .075f,.065f, st); cone(el, h, .065f,.04f, st); feathers(s, .44f, .30f, .28f, 6, .85f, st, dk); } cone(v(0,1.46f,.31f), v(0,.50f,.33f), .030f,.022f, dk); cone(v(-.12f,1.30f,.32f), v(.12f,1.30f,.32f), .022f,.022f, dk); ell(v(0,1.48f,.31f), UPV, FWD, .034f,.034f,.034f, dk); }
+static void tomb(Pose q) { (void)q; tilt = sink = 0; Mat st = M(.46f,.44f,.46f,STONE), dk = M(.33f,.31f,.34f,STONE), gd = M(.60f,.48f,.28f,STONE); box(v(0,.06f,0), UPV, FWD, .62f,.06f,.36f,.02f, dk); box(v(0,.26f,0), UPV, FWD, .54f,.18f,.28f,.02f, st); box(v(.05f,.49f,.05f), v(.02f,1,0), v(.12f,0,1), .60f,.055f,.33f,.03f, dk);
+    ell(v(-.38f,.60f,.05f), v(1,0,0), UPV, .075f,.10f,.07f, st); ell(v(-.06f,.58f,.05f), UPV, FWD, .24f,.07f,.13f, st); cone(v(.10f,.57f,.02f), v(.48f,.56f,.02f), .06f,.045f, st); cone(v(.10f,.57f,.11f), v(.48f,.56f,.12f), .06f,.045f, st); cone(v(-.12f,.66f,.05f), v(.34f,.64f,.07f), .018f,.012f, gd); cone(v(-.04f,.655f,-.03f), v(-.04f,.655f,.13f), .016f,.016f, gd);
+    for (int k = -2; k <= 2; k++) { box(v(k*.2f,.26f,.285f), UPV, FWD, .070f,.12f,.012f,.01f, dk); torus(v(k*.2f,.28f,.297f), FWD, .040f,.010f, gd); } }
+static void chest_box(Pose q) { (void)q; tilt = sink = 0; Mat w = M(.42f,.25f,.13f,WOOD), g = M(.85f,.62f,.26f,STEEL), ir = M(.34f,.33f,.37f,STEEL); box(v(0,.15f,0), UPV, FWD, .30f,.15f,.19f,.015f, w); Prim *lid = cyl(v(0,.30f,0), v(1,0,0), .19f,.30f,.012f, w); (void)lid;
+    for (int k = -1; k <= 1; k++) { box(v(k*.23f,.15f,.0f), UPV, FWD, .035f,.158f,.202f,.008f, ir); cyl(v(k*.23f,.30f,0), v(1,0,0), .202f,.035f,.006f, ir); for (int j = 0; j < 3; j++) ell(v(k*.23f,.06f+.10f*j,.204f), UPV, FWD, .012f,.012f,.010f, g); }
+    box(v(0,.30f,.0f), UPV, FWD, .305f,.022f,.206f,.006f, g); box(v(0,.29f,.205f), UPV, FWD, .055f,.065f,.022f,.010f, g); ell(v(0,.28f,.230f), UPV, FWD, .014f,.022f,.01f, EYE); for (int s = -1; s <= 1; s += 2) torus(v(s*.315f,.18f,0), v(1,0,0), .055f,.014f, ir); }
+static void bones(Pose q) { (void)q; tilt = sink = 0; for (int k = 0; k < 26; k++) { float a = k*2.4f, r = .05f+.075f*sqrtf(k), h = .16f-.026f*sqrtf(k); V c = v(r*cosf(a), fmaxf(h,.03f), r*sinf(a)*.8f); float b = k*1.7f; V d = v(.11f*cosf(b), .03f*sinf(b*3), .11f*sinf(b)); if (k%5 == 0) { ell(add(c, v(0,.05f,0)), v(.2f*cosf(b),1,.2f), FWD, .066f,.074f,.082f, BON); for (int s = -1; s <= 1; s += 2) ell(add(c, v(s*.026f,.05f,.072f)), UPV, FWD, .018f,.021f,.018f, EYE); box(add(c, v(0,-.02f,.045f)), UPV, FWD, .034f,.024f,.032f,.012f, BON); } else { cone(sub(c,d), add(c,d), .016f,.016f, BON); ell(sub(c,d), UPV, FWD, .024f,.022f,.024f, BON); ell(add(c,d), UPV, FWD, .024f,.022f,.024f, BON); } } }
+static void rack(Pose q) { (void)q; tilt = sink = 0; for (int s = -1; s <= 1; s += 2) { cone(v(s*.42f,.02f,.12f), v(s*.38f,.95f,-.08f), .036f,.030f, OAK); cone(v(s*.42f,.02f,-.24f), v(s*.38f,.95f,-.08f), .036f,.030f, OAK); } cone(v(-.44f,.86f,-.07f), v(.44f,.86f,-.07f), .032f,.032f, OAK); cone(v(-.44f,.28f,.05f), v(.44f,.28f,.05f), .032f,.032f, OAK);
+    Mat st = M(.60f,.60f,.66f,STEEL); for (int k = 0; k < 3; k++) { float x = -.27f+.27f*k; V a = v(x,.12f,.13f), d = norm(v(.04f*(k-1),.92f,-.22f)); if (k == 1) { cone(a, add(a, mul(d,1.05f)), .018f,.018f, OAK); blade(add(add(a, mul(d,.95f)), v(.10f,0,0)), v(1,0,0), d, .17f,.020f,.6f, st); } else { box(add(a, mul(d,.42f)), d, FWD, .035f,.40f,.010f,.006f, st); cone(add(a, add(mul(d,.80f), v(-.09f,0,0))), add(a, add(mul(d,.80f), v(.09f,0,0))), .017f,.017f, GOLDM); cone(add(a, mul(d,.80f)), add(a, mul(d,.98f)), .017f,.017f, LEA); } } }
+
 typedef struct { const char *name; void (*f)(Pose); float ppu; int W, H; float ax, ay; int dirs, idle, walk, atk, steps, death; float elev; } Def;
 int main(int argc, char **argv) {
     // ppu: pixels per unit; frames: idle, walk, attack x steps, death
     Def defs[] = {
         {"barbarian", barbarian, 92, 520, 440, 260, 300, 5, 4, 8, 5, 3, 4, .66f}, {"wizard", wizard, 92, 520, 440, 260, 300, 5, 4, 8, 5, 1, 4, .66f}, {"monk", monk, 92, 520, 440, 260, 300, 5, 4, 8, 5, 3, 4, .66f},
         {"necromancer", necromancer, 92, 520, 440, 260, 300, 5, 4, 8, 5, 1, 4, .66f}, {"hunter", hunter, 92, 520, 440, 260, 300, 5, 4, 8, 5, 1, 4, .66f}, {"crusader", crusader, 92, 520, 440, 260, 300, 5, 4, 8, 5, 3, 4, .66f},
+        {"barbarian2", barbarian2, 92, 520, 440, 260, 300, 5, 4, 8, 5, 3, 4, .66f}, {"wizard2", wizard2, 92, 520, 440, 260, 300, 5, 4, 8, 5, 1, 4, .66f}, {"monk2", monk2, 92, 520, 440, 260, 300, 5, 4, 8, 5, 3, 4, .66f},
+        {"necromancer2", necromancer2, 92, 520, 440, 260, 300, 5, 4, 8, 5, 1, 4, .66f}, {"hunter2", hunter2, 92, 520, 440, 260, 300, 5, 4, 8, 5, 1, 4, .66f}, {"crusader2", crusader2, 92, 520, 440, 260, 300, 5, 4, 8, 5, 3, 4, .66f},
         {"imp", imp, 78, 340, 300, 170, 200, 5, 1, 8, 5, 1, 5, .66f}, {"ghoul", ghoul, 78, 340, 300, 170, 200, 5, 1, 8, 5, 1, 5, .66f}, {"skeleton", skeleton, 78, 460, 380, 230, 250, 5, 1, 8, 5, 1, 5, .66f},
         {"brute", brute, 100, 600, 480, 300, 310, 5, 1, 8, 5, 1, 5, .66f}, {"guardian", guardian, 92, 620, 560, 310, 370, 5, 1, 6, 5, 1, 5, .66f},
-        {"barrel", barrel, 92, 120, 120, 60, 80, 1, 1, 0, 0, 0, 0, .75f}, {"crate", crate, 92, 120, 120, 60, 80, 1, 1, 0, 0, 0, 0, .75f}, {"urn", urn, 92, 120, 120, 60, 80, 1, 1, 0, 0, 0, 0, .75f}, {"brazier", brazier, 92, 160, 180, 80, 130, 1, 1, 0, 0, 0, 0, .75f} };
-    const char *out = argv[1], *only = argc > 2 ? argv[2] : ""; int test = argc > 3; // test: a few frames only
+        {"barrel", barrel, 92, 120, 120, 60, 80, 1, 1, 0, 0, 0, 0, .75f}, {"crate", crate, 92, 120, 120, 60, 80, 1, 1, 0, 0, 0, 0, .75f}, {"urn", urn, 92, 120, 120, 60, 80, 1, 1, 0, 0, 0, 0, .75f}, {"column", column, 92, 220, 220, 110, 170, 1, 1, 0, 0, 0, 0, .75f}, {"statue", statue, 92, 240, 260, 120, 200, 1, 1, 0, 0, 0, 0, .70f}, {"tomb", tomb, 92, 220, 180, 110, 110, 1, 1, 0, 0, 0, 0, .75f}, {"chest", chest_box, 92, 140, 120, 70, 80, 1, 1, 0, 0, 0, 0, .75f}, {"bones", bones, 92, 160, 120, 80, 70, 1, 1, 0, 0, 0, 0, .75f}, {"rack", rack, 92, 180, 180, 90, 130, 1, 1, 0, 0, 0, 0, .75f},
+        {"brazier", brazier, 92, 160, 180, 80, 130, 1, 1, 0, 0, 0, 0, .75f} };
+    const char *out = argv[1], *only = argc > 2 ? argv[2] : ""; int test = argc > 3 && !strcmp(argv[3], "test"); mask_pass = argc > 3 && !strcmp(argv[3], "mask"); // test: a few frames only
     for (unsigned i = 0; i < sizeof defs/sizeof *defs; i++) {
-        Def *d = &defs[i]; if (*only && !strstr(only, d->name)) continue;
+        Def *d = &defs[i]; if (*only) { char pad[600], want[64]; snprintf(pad, sizeof pad, " %s ", only); snprintf(want, sizeof want, " %s ", d->name); if (!strstr(pad, want)) continue; }
         char path[512]; snprintf(path, sizeof path, "%s/%s.raw", out, d->name); FILE *f = fopen(path, "wb"); int nf = d->idle + d->walk + d->atk*d->steps + d->death;
         unsigned char *px = malloc(d->W*d->H*4); int hd[8] = { d->W, d->H, (int)d->ax, (int)d->ay, d->dirs, nf, (int)d->ppu, 0 }; fwrite(hd, 4, 8, f);
         for (int dir = 0; dir < d->dirs; dir++) for (int k = 0; k < nf; k++) {
             Pose q = {0}; int n = k;
             if (n < d->idle) { q.anim = IDLE; q.t = (float)n/d->idle; } else if ((n -= d->idle) < d->walk) { q.anim = WALK; q.t = (float)n/d->walk; }
-            else if ((n -= d->walk) < d->atk*d->steps) { q.anim = ATTACK; q.step = n/d->atk; q.t = (n%d->atk + .5f)/d->atk; if (d->steps == 1) q.step = i == 9 ? 2 : 0; } else { n -= d->atk*d->steps; q.anim = DEATH; q.t = (n+1.f)/d->death; }
+            else if ((n -= d->walk) < d->atk*d->steps) { q.anim = ATTACK; q.step = n/d->atk; q.t = (n%d->atk + .5f)/d->atk; if (d->steps == 1) q.step = strcmp(d->name, "brute") ? 0 : 2; } else { n -= d->atk*d->steps; q.anim = DEATH; q.t = (n+1.f)/d->death; }
             if (test && !((dir == 0 && k == 0) || (dir == 1 && (k == 0 || k == d->idle+1 || k == d->idle+d->walk || k == d->idle+d->walk+2 || k == nf-1)) || (dir == 2 && k == d->idle+3) || (dir == 4 && k == 0))) { memset(px, 0, d->W*d->H*4); fwrite(px, 1, d->W*d->H*4, f); continue; }
             NP = 0; d->f(q); if (NP > 250) { fprintf(stderr, "too many primitives in %s\n", d->name); return 1; }
             render(px, d->W, d->H, d->ax, d->ay, d->ppu, d->dirs == 1 ? .5f : dir*PI/4, d->elev); fwrite(px, 1, d->W*d->H*4, f);

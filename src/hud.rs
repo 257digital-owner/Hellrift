@@ -4,8 +4,9 @@ use macroquad::prelude::*;
 
 use crate::art::{alpha, centered_text, glow, mix, scale, shadow_text, Batch};
 use crate::dungeon::POOLS;
+use crate::evolve::title;
 use crate::game::{Game, WORLD};
-use crate::player::{class_def, ULT_SECS};
+use crate::player::{class_def};
 use crate::skills::{skills, Kind};
 use crate::touch::{self, Thumbs};
 use crate::zones::{self, theme};
@@ -216,6 +217,17 @@ pub fn speaker(p: Vec2, muted: bool) {
     }
 }
 
+/// A winged boot, for the dodge.
+fn boot(p: Vec2) {
+    let hide = Color::new(0.80, 0.60, 0.38, 1.0);
+    draw_rectangle(p.x - 6.0, p.y - 15.0, 12.0, 21.0, hide);
+    draw_ellipse(p.x + 4.0, p.y + 9.0, 14.0, 6.5, 0.0, hide);
+    draw_rectangle(p.x - 10.0, p.y + 12.0, 28.0, 3.5, scale(hide, 0.55));
+    for (y, w) in [(-10.0, 17.0), (-4.0, 13.0), (2.0, 9.0)] {
+        draw_triangle(p + vec2(-7.0, y), p + vec2(-7.0, y + 5.0), p + vec2(-7.0 - w, y - 4.0), WHITE);
+    }
+}
+
 /// A drawstring pouch.
 fn satchel(p: Vec2) {
     let hide = Color::new(0.72, 0.50, 0.30, 1.0);
@@ -266,11 +278,11 @@ impl Game {
             let ready = slot == 0 || cd <= 0.0;
             pad(p, r, ready);
             if slot == 0 {
-                skill_icon(0, def.melee, p, def.color);
+                skill_icon(0, def.melee, p, self.player.color());
                 continue;
             }
             let skill = &kit[slot - 1];
-            kind_icon(skill.kind, p, def.color);
+            kind_icon(skill.kind, p, self.player.color());
             if cd > 0.0 {
                 fill_disc(p, r - 3.0, cd / self.player.cooldown(skill.cooldown), Color::new(0.0, 0.0, 0.0, 0.68));
                 // Rounded up, so a button that is not ready never reads 0.0.
@@ -282,7 +294,7 @@ impl Game {
         let active = self.player.ult_timer > 0.0;
         let ready = self.player.ult >= 100.0;
         let (frac, text) = if active {
-            (self.player.ult_timer / ULT_SECS, format!("{:.0}s", self.player.ult_timer.ceil()))
+            (self.player.ult_timer / self.player.ult_secs(), format!("{:.0}s", self.player.ult_timer.ceil()))
         } else if ready {
             (1.0, "ULT!".to_owned())
         } else {
@@ -301,7 +313,7 @@ impl Game {
         let (p, r) = touch::button(touch::POTION, sw, sh);
         let cd = self.player.potion_cd;
         pad(p, r, cd <= 0.0 && self.player.potions > 0);
-        skill_icon(5, def.melee, p, def.color);
+        skill_icon(5, def.melee, p, self.player.color());
         if cd > 0.0 {
             fill_disc(p, r - 3.0, cd / 8.0, Color::new(0.0, 0.0, 0.0, 0.68));
         }
@@ -319,12 +331,22 @@ impl Game {
         let (p, r) = touch::button(touch::BAG, sw, sh);
         pad(p, r, true);
         satchel(p);
+        if self.player.points_left() > 0 {
+            draw_circle(p.x + 17.0, p.y - 17.0, 8.0, Color::new(1.0, 0.30, 0.20, 1.0));
+        }
+
+        let (p, r) = touch::button(touch::DODGE, sw, sh);
+        let cd = self.player.roll_cd;
+        pad(p, r, cd <= 0.0);
+        boot(p);
+        if cd > 0.0 {
+            fill_disc(p, r - 3.0, cd / 1.4, Color::new(0.0, 0.0, 0.0, 0.68));
+        }
     }
 
     pub fn draw_hud(&self) {
         let touching = self.thumbs.active;
         let (sw, sh) = (screen_width(), screen_height());
-        let def = class_def(self.player.class);
 
         // Red edges when the hero is being hit.
         if self.feel.hurt > 0.0 && !self.dead {
@@ -369,7 +391,7 @@ impl Game {
         draw_rectangle(0.0, 45.0, sw, 1.0, BRIGHT);
         shadow_text(
             &format!("{}  Lv {}   Rift {}   Kills {}   Gold {}   {:02}:{:02}",
-                def.name, self.player.level, self.wave, self.kills, self.player.gold,
+                format_args!("{} the {}", self.player.look.name(), title(self.player.class, self.player.form())), self.player.level, self.wave, self.kills, self.player.gold,
                 (self.time / 60.0) as u32, (self.time % 60.0) as u32),
             16.0, 28.0, 24.0, WHITE);
         let xp = 320.0 * (self.player.xp / self.player.xp_next).clamp(0.0, 1.0);
@@ -441,10 +463,7 @@ impl Game {
             centered_text(&self.banner, sw / 2.0, 130.0, 56.0, alpha(GOLD, a));
         }
         if self.paused {
-            draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.06, 0.55));
-            panel(sw / 2.0 - 230.0, sh / 2.0 - 44.0, 460.0, 64.0, BRONZE);
-            let how = if touching { "PAUSED - tap to resume" } else { "PAUSED - P to resume" };
-            centered_text(how, sw / 2.0, sh / 2.0, 40.0, WHITE);
+            self.draw_pause();
         }
         if self.dead {
             draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.22, 0.0, 0.02, 0.70));
@@ -474,7 +493,7 @@ impl Game {
         let ready = self.player.ult >= 100.0;
         // While it runs the globe drains, showing the time left.
         let (fill, ult) = if active {
-            (self.player.ult_timer / ULT_SECS, format!("ACTIVE {:.0}s", self.player.ult_timer.ceil()))
+            (self.player.ult_timer / self.player.ult_secs(), format!("ACTIVE {:.0}s", self.player.ult_timer.ceil()))
         } else if ready {
             (1.0, "SPACE: ULT!".to_owned())
         } else {
@@ -501,8 +520,8 @@ impl Game {
             panel(x + 4.0, y, box_w - 8.0, 74.0, if ready { BRIGHT } else { Color::new(0.34, 0.28, 0.30, 1.0) });
             let at = vec2(x + box_w / 2.0, y + 34.0);
             match i {
-                1..=4 => kind_icon(kit[i - 1].kind, at, def.color),
-                _ => skill_icon(i, def.melee, at, def.color),
+                1..=4 => kind_icon(kit[i - 1].kind, at, self.player.color()),
+                _ => skill_icon(i, def.melee, at, self.player.color()),
             }
             if cds[i] > 0.0 {
                 let frac = (cds[i] / max_cds[i]).clamp(0.0, 1.0);
@@ -527,7 +546,7 @@ impl Game {
                 shadow_text(&format!("x{}", self.player.potions), x + 62.0, y + 18.0, 18.0, GREEN);
             }
         }
-        centered_text("WASD / Right-click move   Hold LMB: 3-hit combo   Q E R F skills   Space Ult   H potion   P pause   M sound   Tab gear",
+        centered_text("WASD / Right-click move   Hold LMB: 3-hit combo   Q E R F skills   Space Ult   H potion   Shift dodge   P pause   M sound   Tab hero",
             sw / 2.0, sh - 108.0, 17.0, Color::new(0.82, 0.80, 0.90, 0.95));
     }
 }

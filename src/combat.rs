@@ -5,9 +5,11 @@ use macroquad::prelude::*;
 
 use crate::actors::Foe;
 use crate::enemy::hurt_enemy;
+use crate::evolve::Perk;
 use crate::fx::{burst, Corpse, Decal, Effect, FloatText, Gib, Shape};
 use crate::game::{clamp_world, Game, TAU};
 use crate::loot::Orb;
+use crate::props::PropKind;
 use crate::player::{class_def, SWING};
 use crate::skills::Projectile;
 use crate::sound::Sfx;
@@ -101,7 +103,7 @@ impl Game {
                     vel: dir * 680.0,
                     damage: dmg * if finisher { 0.9 } else { 1.0 },
                     life: def.range / 680.0 + 0.15,
-                    color: def.color,
+                    color: self.player.color(),
                     pierce: false,
                     hit_boss: false,
                 });
@@ -119,8 +121,8 @@ impl Game {
         }
         let ppos = self.player.pos;
         let cone = if finisher { -0.3 } else { 0.15 };
-        self.effects.push(Effect::new(Shape::Swing { dir: aim, reach, step }, ppos, def.color));
-        burst(&mut self.particles, ppos + aim * 55.0, def.color, if finisher { 16 } else { 5 }, 220.0);
+        self.effects.push(Effect::new(Shape::Swing { dir: aim, reach, step }, ppos, self.player.color()));
+        burst(&mut self.particles, ppos + aim * 55.0, self.player.color(), if finisher { 16 } else { 5 }, 220.0);
 
         let mut hits = 0;
         for e in self.enemies.iter_mut() {
@@ -129,11 +131,12 @@ impl Game {
             let in_arc = d < e.radius + 14.0 || to.normalize_or_zero().dot(aim) > cone;
             if d < reach + e.radius && in_arc {
                 let (mult, knock) = if finisher { (1.8, 430.0) } else { (1.0, 150.0) };
+                let color = self.player.color();
                 hurt_enemy(e, dmg * mult, crit, ppos, knock, &mut self.texts, &mut self.particles);
-                if !e.boss {
+                if !e.boss && !e.elite {
                     e.stagger = e.stagger.max(if finisher { 0.45 } else { 0.12 });
                 }
-                self.effects.push(Effect::new(Shape::Impact { heavy: finisher }, e.pos, def.color));
+                self.effects.push(Effect::new(Shape::Impact { heavy: finisher }, e.pos, color));
                 hits += 1;
             }
         }
@@ -144,8 +147,14 @@ impl Game {
             let to = at - ppos;
             to.length() < reach + 18.0 && (to.length() < 40.0 || to.normalize_or_zero().dot(aim) > cone)
         });
+        if finisher && self.player.has(Perk::Shockwave) {
+            for e in self.enemies.iter_mut().filter(|e| e.pos.distance(ppos) < 150.0 + e.radius) {
+                hurt_enemy(e, dmg * 0.6, crit, ppos, 120.0, &mut self.texts, &mut self.particles);
+            }
+            self.effects.push(Effect::new(Shape::Nova { radius: 150.0 }, ppos, WHITE));
+        }
         if finisher {
-            self.effects.push(Effect::new(Shape::Nova { radius: reach }, ppos, def.color));
+            self.effects.push(Effect::new(Shape::Nova { radius: reach }, ppos, self.player.color()));
             if hits > 0 {
                 self.feel.stop(0.07);
                 self.feel.quake(8.0);
@@ -181,7 +190,12 @@ impl Game {
             });
             let soul = if boss { MAGENTA } else { Color::new(1.0, 0.45, 0.25, 1.0) };
             self.effects.push(Effect::new(Shape::Soul, pos, soul));
-            self.gain_xp(if boss { 220.0 } else if elite { 55.0 } else { 9.0 });
+            // Deeper Rifts teach more.
+            let depth = 1.0 + 0.22 * (self.wave as f32 - 1.0);
+            self.gain_xp(depth * if boss { 220.0 } else if elite { 55.0 } else { 9.0 });
+            if self.player.has(Perk::Bloodthirst) {
+                self.player.heal(1.0);
+            }
             self.player.charge_ult(if elite || boss { 10.0 } else { 1.0 });
             if boss || elite || self.rng.chance(0.13) {
                 self.drop_loot(pos, elite, boss);
@@ -260,7 +274,13 @@ impl Game {
             }
         }
         for (pos, kind) in broken {
-            let gold = 2 + self.rng.below(6) as u32 + self.wave;
+            let chest = kind == PropKind::Chest;
+            let gold = (2 + self.rng.below(6) as u32 + self.wave) * if chest { 5 } else { 1 };
+            if chest {
+                self.drop_loot(pos, false, false);
+                self.drop_loot(pos + vec2(34.0, 12.0), false, false);
+                self.sfx.push(Sfx::Legendary);
+            }
             self.player.gold += gold;
             self.texts.push(FloatText {
                 pos: pos + vec2(0.0, -30.0),

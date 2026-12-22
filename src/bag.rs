@@ -3,18 +3,21 @@
 
 use macroquad::prelude::*;
 
+use crate::actors::Cast;
 use crate::art::{alpha, centered_text, mix, shadow_text};
 use crate::game::Game;
 use crate::gear::{Item, Slot};
+use crate::evolve::title;
 use crate::hud::panel;
 use crate::loot::item_icon;
+use crate::panes::{begin_rect, tab_rect, Tab};
 use crate::player::class_def;
 use crate::sound::Sfx;
 
 pub const BAG_SIZE: usize = 12;
-const EDGE: Color = Color::new(0.62, 0.43, 0.18, 1.0);
-const LIT: Color = Color::new(1.0, 0.82, 0.42, 1.0);
-const DIM: Color = Color::new(0.72, 0.70, 0.80, 1.0);
+pub const EDGE: Color = Color::new(0.62, 0.43, 0.18, 1.0);
+pub const LIT: Color = Color::new(1.0, 0.82, 0.42, 1.0);
+pub const DIM: Color = Color::new(0.72, 0.70, 0.80, 1.0);
 
 /// What the player last tapped.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,7 +26,7 @@ pub enum Pick {
     Bag(usize),
 }
 
-fn frame() -> Rect {
+pub fn frame() -> Rect {
     Rect::new(screen_width() / 2.0 - 480.0, 62.0_f32.max(screen_height() / 2.0 - 262.0), 960.0, 524.0)
 }
 fn worn_rect(i: usize) -> Rect {
@@ -48,12 +51,12 @@ fn salvage_rect() -> Rect {
 }
 
 /// A plain frame for a slot; the riveted `panel` is too busy at this size.
-fn plate(r: Rect, edge: Color) {
+pub fn plate(r: Rect, edge: Color) {
     draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.05, 0.04, 0.08, 0.9));
     draw_rectangle_lines(r.x, r.y, r.w, r.h, 4.0, edge);
 }
 
-fn button(r: Rect, text: &str, on: bool) {
+pub fn button(r: Rect, text: &str, on: bool) {
     panel(r.x, r.y, r.w, r.h, if on { LIT } else { Color::new(0.34, 0.28, 0.30, 1.0) });
     centered_text(text, r.x + r.w / 2.0, r.y + r.h / 2.0 + 7.0, 22.0, if on { WHITE } else { DIM });
 }
@@ -100,11 +103,28 @@ impl Game {
 
     /// Handles a click or tap while the character screen is open.
     pub fn click_bag(&mut self, at: Vec2) {
-        if close_rect().contains(at) {
+        let done = if self.fresh { self.tab == Tab::Look && begin_rect().contains(at) } else { close_rect().contains(at) };
+        if done {
+            self.fresh = false;
             self.bag_open = false;
             self.sfx.push(Sfx::Click);
             return;
         }
+        for (i, tab) in [Tab::Gear, Tab::Growth, Tab::Look].into_iter().enumerate() {
+            if tab_rect(i).contains(at) {
+                self.tab = tab;
+                self.sfx.push(Sfx::Click);
+                return;
+            }
+        }
+        match self.tab {
+            Tab::Gear => self.click_gear(at),
+            Tab::Growth => self.click_growth(at),
+            Tab::Look => self.click_look(at),
+        }
+    }
+
+    fn click_gear(&mut self, at: Vec2) {
         for i in 0..6 {
             if worn_rect(i).contains(at) {
                 self.pick = Some(Pick::Worn(i));
@@ -140,15 +160,34 @@ impl Game {
         self.save_wanted = true;
     }
 
-    pub fn draw_bag(&self) {
+    pub fn draw_bag(&self, cast: &Cast) {
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.05, 0.66));
         let f = frame();
         panel(f.x, f.y, f.w, f.h, EDGE);
         let p = &self.player;
-        shadow_text(&format!("{}   Level {}", class_def(p.class).name, p.level), f.x + 22.0, f.y + 38.0, 30.0, GOLD);
-        shadow_text(&format!("Gold {}", p.gold), f.x + 344.0, f.y + 38.0, 24.0, WHITE);
-        button(close_rect(), "X", true);
+        shadow_text(p.look.name(), f.x + 22.0, f.y + 27.0, 27.0, GOLD);
+        shadow_text(&format!("{}, level {}", title(p.class, p.form()), p.level), f.x + 22.0, f.y + 47.0, 18.0, DIM);
+        if !self.fresh {
+            button(close_rect(), "X", true);
+        }
+        for (i, (tab, text)) in [(Tab::Gear, "GEAR"), (Tab::Growth, "GROWTH"), (Tab::Look, "LOOK")].into_iter().enumerate() {
+            let r = tab_rect(i);
+            button(r, text, self.tab == tab);
+            if tab == Tab::Growth && p.points_left() > 0 {
+                draw_circle(r.x + r.w - 8.0, r.y + 6.0, 8.0, Color::new(1.0, 0.30, 0.20, 1.0));
+            }
+        }
+        match self.tab {
+            Tab::Gear => self.draw_gear(),
+            Tab::Growth => self.draw_growth(),
+            Tab::Look => self.draw_look(cast),
+        }
+    }
+
+    fn draw_gear(&self) {
+        let f = frame();
+        let p = &self.player;
 
         for (i, slot) in Slot::ALL.into_iter().enumerate() {
             let r = worn_rect(i);
@@ -163,16 +202,15 @@ impl Game {
             }
         }
 
-        let s = &p.stats;
         let lines = [
             format!("Damage {:.0}   Life {:.0}", p.damage(), p.max_hp),
-            format!("Crit {:.0}%   Speed +{:.0}%   Cooldowns {:.0}%", 15.0 + s.crit, s.speed, 0.0 - s.cooldown),
+            format!("Crit {:.0}%   Speed {:+.0}%   Cooldowns {:.0}%", p.crit() * 100.0, (p.speed() / class_def(p.class).speed - 1.0) * 100.0, (p.cooldown(1.0) - 1.0) * 100.0),
         ];
         for (i, line) in lines.iter().enumerate() {
             shadow_text(line, f.x + 22.0, f.y + 372.0 + i as f32 * 24.0, 18.0, WHITE);
         }
 
-        shadow_text(&format!("Bag {}/{}", p.bag.len(), BAG_SIZE), f.x + 344.0, f.y + 74.0, 18.0, DIM);
+        shadow_text(&format!("Bag {}/{}     Gold {}", p.bag.len(), BAG_SIZE, p.gold), f.x + 344.0, f.y + 74.0, 18.0, DIM);
         for i in 0..BAG_SIZE {
             let r = bag_rect(i);
             let chosen = self.pick == Some(Pick::Bag(i)) && i < p.bag.len();

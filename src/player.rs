@@ -4,12 +4,17 @@ use macroquad::prelude::*;
 
 use serde::{Deserialize, Serialize};
 
+use crate::evolve::{Attr, Perk};
 use crate::game::WORLD;
 use crate::gear::{Item, Stats};
+use crate::look::Look;
 use crate::save::Hero;
 
 /// How long an attack animation lasts, in seconds.
 pub const SWING: f32 = 0.22;
+/// How long a dodge lasts, and how fast it goes.
+pub const ROLL: f32 = 0.30;
+pub const ROLL_SPEED: f32 = 640.0;
 /// How long the Ultimate lasts, in seconds.
 pub const ULT_SECS: f32 = 6.0;
 /// The Ultimate charges at most this fast: about 45 seconds of fighting from
@@ -85,6 +90,16 @@ pub const CLASSES: [Class; 6] = [
 pub struct Player {
     pub class: Class,
     pub pos: Vec2,
+    pub vel: Vec2,
+    /// Seconds of dodge left, its direction, and the wait before the next.
+    pub roll: f32,
+    pub roll_dir: Vec2,
+    pub roll_cd: f32,
+    pub look: Look,
+    /// Points spent, in `Attr` order.
+    pub attrs: [u32; 4],
+    /// Powers chosen, one per evolution.
+    pub perks: Vec<Perk>,
     pub facing: Vec2,
     pub hp: f32,
     pub max_hp: f32,
@@ -123,6 +138,13 @@ impl Player {
         Self {
             class,
             pos: vec2(WORLD / 2.0, WORLD / 2.0),
+            vel: Vec2::ZERO,
+            roll: 0.0,
+            roll_dir: vec2(1.0, 0.0),
+            roll_cd: 0.0,
+            look: Look::default(),
+            attrs: [0; 4],
+            perks: Vec::new(),
             facing: vec2(1.0, 0.0),
             hp: d.hp,
             max_hp: d.hp,
@@ -158,6 +180,13 @@ impl Player {
         p.xp = h.xp.clamp(0.0, p.xp_next * 0.999);
         p.gold = h.gold;
         p.gear = h.gear.clone();
+        p.look = h.look;
+        p.attrs = h.attrs;
+        p.perks = h.perks.clone();
+        p.perks.truncate(3);
+        if p.attrs.iter().sum::<u32>() >= p.level {
+            p.attrs = [0; 4]; // more points than the level allows: hand them back
+        }
         p.bag = h.bag.clone();
         p.refresh();
         p.hp = p.max_hp;
@@ -167,38 +196,50 @@ impl Player {
     pub fn refresh(&mut self) {
         self.stats = Stats::of(&self.gear);
         let health = self.hp / self.max_hp;
-        self.max_hp = class_def(self.class).hp + (self.level as f32 - 1.0) * 14.0 + self.stats.life;
+        self.max_hp = class_def(self.class).hp + (self.level as f32 - 1.0) * 14.0 + self.stats.life
+            + self.attr(Attr::Vigor) * 8.0 + self.form() as f32 * 12.0;
         self.hp = (health * self.max_hp).min(self.max_hp);
+    }
+    /// The colour of this hero's magic.
+    pub fn color(&self) -> Color {
+        self.look.magic().unwrap_or(class_def(self.class).color)
+    }
+    pub fn ult_secs(&self) -> f32 {
+        ULT_SECS + if self.has(Perk::StormHeart) { 3.0 } else { 0.0 }
     }
     /// Restores a percentage of full life.
     pub fn heal(&mut self, percent: f32) {
         self.hp = (self.hp + self.max_hp * percent / 100.0).min(self.max_hp);
     }
     pub fn crit(&self) -> f32 {
-        0.15 + self.stats.crit / 100.0
+        0.15 + self.stats.crit / 100.0 + self.attr(Attr::Grace) * 0.008
     }
     pub fn speed(&self) -> f32 {
-        class_def(self.class).speed * (1.0 + self.stats.speed / 100.0)
+        let perk = if self.has(Perk::QuickFeet) { 6.0 } else { 0.0 };
+        class_def(self.class).speed * (1.0 + (self.stats.speed + perk + self.attr(Attr::Grace) * 0.6) / 100.0)
     }
     /// A cooldown after the bonus from gear.
     pub fn cooldown(&self, secs: f32) -> f32 {
-        secs * (1.0 - self.stats.cooldown / 100.0)
+        let perk = if self.has(Perk::SwiftMind) { 0.88 } else { 1.0 };
+        secs * perk * (1.0 - ((self.stats.cooldown + self.attr(Attr::Focus)) / 100.0).min(0.5))
     }
     /// Charge from an attack, skill or kill. Nothing charges while it is running.
     pub fn charge_ult(&mut self, amount: f32) {
         if self.ult_timer > 0.0 {
             return;
         }
+        let amount = amount * (1.0 + self.attr(Attr::Focus) * 0.02);
         let gained = amount.min(self.ult_room);
         self.ult_room -= gained;
         self.ult = (self.ult + gained).min(100.0);
     }
     /// Lets the meter accept more as time passes.
     pub fn tick_ult(&mut self, dt: f32) {
-        self.ult_room = (self.ult_room + ULT_PER_SEC * dt).min(ULT_BANK);
+        self.ult_room = (self.ult_room + ULT_PER_SEC * (1.0 + self.attr(Attr::Focus) * 0.02) * dt).min(ULT_BANK);
     }
     pub fn damage(&self) -> f32 {
-        let base = (class_def(self.class).damage + self.stats.damage) * (1.0 + self.stats.more_damage / 100.0);
+        let base = (class_def(self.class).damage + self.stats.damage) * (1.0 + self.stats.more_damage / 100.0)
+            * (1.0 + self.attr(Attr::Might) * 0.025 + self.form() as f32 * 0.06);
         let level_mult = 1.0 + (self.level as f32 - 1.0) * 0.12;
         let ult_mult = if self.ult_timer > 0.0 { 2.0 } else { 1.0 };
         base * level_mult * ult_mult
