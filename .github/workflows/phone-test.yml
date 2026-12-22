@@ -1,0 +1,33 @@
+name: Phone test
+on:
+  push:
+    branches: ['claude/evolve-test']
+
+permissions:
+  contents: read
+
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Unit tests with the real libraries
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev
+          cargo test --release
+      - name: Build the web version
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --release --target wasm32-unknown-unknown
+          mkdir -p site
+          cp web/index.html target/wasm32-unknown-unknown/release/hellrift.wasm site/
+          js=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path '*/macroquad-*/js/mq_js_bundle.js' | head -n 1)
+          cp "$js" site/
+      - name: Play it as a phone
+        run: |
+          mkdir -p /tmp/pt && cp .github/phone-test/test.js /tmp/pt/
+          (cd /tmp/pt && npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1)
+          (cd site && python3 -m http.server 8000 --bind 127.0.0.1 >/tmp/http.log 2>&1 &)
+          sleep 1
+          node /tmp/pt/test.js
