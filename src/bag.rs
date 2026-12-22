@@ -166,7 +166,7 @@ impl Game {
         let s = &p.stats;
         let lines = [
             format!("Damage {:.0}   Life {:.0}", p.damage(), p.max_hp),
-            format!("Crit {:.0}%   Speed +{:.0}%   Cooldowns -{:.0}%", 15.0 + s.crit, s.speed, s.cooldown),
+            format!("Crit {:.0}%   Speed +{:.0}%   Cooldowns {:.0}%", 15.0 + s.crit, s.speed, 0.0 - s.cooldown),
         ];
         for (i, line) in lines.iter().enumerate() {
             shadow_text(line, f.x + 22.0, f.y + 372.0 + i as f32 * 24.0, 18.0, WHITE);
