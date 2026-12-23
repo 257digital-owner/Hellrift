@@ -83,6 +83,12 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   await page.waitForTimeout(3000); await shot(page, 'bot-results');
   console.log(`MEASURE graphics level kept: ${await page.evaluate(() => localStorage.getItem('hellrift-ease'))}`);
   console.log(`MEASURE bot left the saves alone: ${before === await page.evaluate(() => localStorage.getItem('hellrift-save'))}`);
+  // A hero asked for by name, one of the later six by the short name.
+  const begun = page.waitForEvent('console', { predicate: m => m.text().startsWith('BOT start '), timeout: 60000 }).then(m => m.text(), () => 'nothing');
+  await page.goto('http://127.0.0.1:8000/?bot=1&hero=assassin&secs=5');
+  const who = await begun;
+  console.log(`MEASURE named hero: ${who}`);
+  if (!who.includes('hero=Veil Assassin ')) problems.push(`hero=assassin gave: ${who}`);
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

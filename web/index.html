@@ -103,12 +103,18 @@
       imports.env.hellrift_loading = function (share) {
         hrProgress(0.7 + 0.3 * share, "Preparing the Reach...");
       };
-      // ?bot=1 or ?bot=all plays the game by itself; &hero=monk and &secs=60 narrow it down.
+      // ?bot=1 or ?bot=all plays the game by itself; &hero=monk or &hero=druid, and &secs=60 narrow it down.
       var ask = new URLSearchParams(location.search);
       imports.env.hellrift_bot = function (which) {
         if (which === 0) { return { "1": 1, "all": 2 }[ask.get("bot")] || 0; }
         if (which === 1) {
-          return ["barbarian", "wizard", "monk", "necromancer", "demonhunter", "crusader"].indexOf((ask.get("hero") || "").toLowerCase().replace(/[^a-z]/g, ""));
+          // In the game's order; the later six also answer to their second name alone.
+          var names = ["barbarian", "wizard", "monk", "necromancer", "demonhunter", "crusader",
+            "thorndruid", "embersorceress", "dawnpaladin", "mirehexer", "javelinhuntress", "veilassassin"];
+          var short = ["druid", "sorceress", "paladin", "hexer", "huntress", "assassin"];
+          var hero = (ask.get("hero") || "").toLowerCase().replace(/[^a-z]/g, "");
+          var later = short.indexOf(hero);
+          return later < 0 ? names.indexOf(hero) : 6 + later;
         }
         if (which === 2) { return Math.max(0, Math.min(3600, parseInt(ask.get("secs"), 10) || 0)); }
         if (which === 3) { return hrWork; }
