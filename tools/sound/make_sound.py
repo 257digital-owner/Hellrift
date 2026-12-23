@@ -105,7 +105,7 @@ def effects():
         return mix(thud(f, .09, 50) * np.clip(T(.09) / .006, 0, 1), body * grain)
 
     def feet(name, count, make, loud):
-        many(name, count, lambda i: low(room(make(i), wet=.05), 1300, 4), loud)
+        many(name, count, lambda i: low(room(make(i), wet=.05), 800, 4), loud)
 
     feet("stone", 5, lambda i: tread(92 + 7 * i, 160, 750, .09, 48), -31)
     feet("wet", 4, lambda i: mix(tread(88, 180, 900, .14, 30), later(tread(70 + 6 * i, 220, 650, .08, 45) * .5, .035)), -31)

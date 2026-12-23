@@ -69,10 +69,10 @@ sounds![
     Gate 0.80 0.60 ["gate"],
     Click 0.60 0.05 ["click1" "click2"],
     // Feet.
-    StepStone 0.60 0.10 ["stone1" "stone2" "stone3" "stone4" "stone5"],
-    StepWet 0.60 0.10 ["wet1" "wet2" "wet3" "wet4"],
-    StepIron 0.60 0.10 ["iron1" "iron2" "iron3" "iron4"],
-    StepSoft 0.60 0.10 ["soft1" "soft2" "soft3" "soft4"],
+    StepStone 0.16 0.10 ["stone1" "stone2" "stone3" "stone4" "stone5"],
+    StepWet 0.16 0.10 ["wet1" "wet2" "wet3" "wet4"],
+    StepIron 0.16 0.10 ["iron1" "iron2" "iron3" "iron4"],
+    StepSoft 0.16 0.10 ["soft1" "soft2" "soft3" "soft4"],
 ];
 
 impl Sfx {
