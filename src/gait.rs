@@ -259,8 +259,6 @@ pub fn motion(rig: &Rig, pose: &Pose) -> Motion {
         m.limbs[ARM_L].angle -= 12.0 * k;
         m.limbs[ARM_R].angle -= 16.0 * k;
     }
-    // Turning round: narrow for an instant while one side gives way to the other.
-    m.size.x *= 0.42 + 0.58 * ease(pose.turn.age / 0.10 + 0.12);
     m.settle()
 }
 
