@@ -1,7 +1,7 @@
 name: Phone test
 on:
   push:
-    branches: ['claude/combat']
+    branches: ['claude/**']
 
 permissions:
   contents: read
