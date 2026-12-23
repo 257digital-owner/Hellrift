@@ -7,6 +7,7 @@ use crate::evolve::Perk;
 use crate::gear::Item;
 use crate::look::Look;
 use crate::player::Class;
+use crate::story::Story;
 
 /// One hero as saved.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -28,6 +29,8 @@ pub struct Hero {
     pub perks: Vec<Perk>,
     #[serde(default)]
     pub boons: Vec<Boon>,
+    #[serde(default)]
+    pub story: Story,
 }
 
 /// At most one hero of each class.
@@ -128,6 +131,7 @@ mod tests {
             attrs: [4, 3, 2, 1],
             perks: vec![Perk::Bloodthirst, Perk::IronWill],
             boons: vec![Boon::ArcSpark, Boon::ArcSpark, Boon::ThickHide],
+            story: Story { seed: 77, chapter: 6, count: 2, done: 5, found: 1 << 20 },
         };
         let save = Save { heroes: vec![hero], graphics: 2, still: true };
         let text = serde_json::to_string(&save).unwrap();
@@ -140,6 +144,7 @@ mod tests {
             "gear":[null,null,null,null,null,null],"bag":[]}]}"#;
         let save: Save = serde_json::from_str(old).unwrap();
         assert_eq!((save.heroes[0].level, save.heroes[0].attrs, save.heroes[0].look), (7, [0; 4], Look::default()));
+        assert_eq!(save.heroes[0].story, Story::default());
     }
 
     #[test]

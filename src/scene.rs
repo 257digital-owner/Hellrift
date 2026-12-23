@@ -17,6 +17,7 @@ use crate::gpu;
 use crate::loot::Rarity;
 use crate::look::Part;
 use crate::player::{class_def, Class};
+use crate::realm_ui::gate_color;
 use crate::rift::LEAVE;
 use crate::skills::{skills, Kind};
 use crate::zones;
@@ -33,6 +34,10 @@ enum Figure {
     Arch(Vec2),
     Shrine(usize),
     Vault(usize),
+    Folk(usize),
+    Stone(usize),
+    Altar(usize),
+    Portal(usize),
 }
 
 impl Game {
@@ -116,7 +121,7 @@ impl Game {
         if !mirror && self.mirror.near < 0.02 {
             // Names and numbers sit on the figures, so they are seen through the same lens.
             set_camera(&gpu::Glass(window));
-            self.draw_nameplates(&view);
+            self.draw_nameplates(&view, window);
             set_default_camera();
         }
         art::flat(true);
@@ -125,6 +130,10 @@ impl Game {
         }
         if self.bag_open {
             self.draw_bag(art);
+        } else if self.talk.is_some() {
+            self.draw_talk(art);
+        } else if self.shop.is_some() {
+            self.draw_counter(art);
         } else if self.quest.choosing() {
             self.draw_offer();
         } else if self.evolving() {
@@ -142,6 +151,7 @@ impl Game {
         }
         dungeon::circles(&self.map, view, self.quest.open.is_some(), 1.0 - 0.9 * self.mirror.near);
         self.draw_marks(view);
+        self.draw_world_marks(view);
         for b in &self.blazes {
             if view.sees(b.pos, 90.0) {
                 b.draw_floor(view);
@@ -400,9 +410,13 @@ impl Game {
         for &p in self.map.arches.iter().filter(|p| seen(**p, 330.0)) {
             order.push((p.y, Figure::Arch(p)));
         }
-        if seen(self.map.gate, 330.0) {
+        if !self.map.open_world && seen(self.map.gate, 330.0) {
             order.push((self.map.gate.y, Figure::Gate));
         }
+        order.extend(self.map.portals.iter().enumerate().filter(|(_, p)| seen(p.0, 330.0)).map(|(i, p)| (p.0.y, Figure::Portal(i))));
+        order.extend(self.map.folk.iter().enumerate().filter(|(_, p)| !alone && seen(**p, 200.0)).map(|(i, p)| (p.y, Figure::Folk(i))));
+        order.extend(self.map.stones.iter().enumerate().filter(|(_, p)| seen(**p, 250.0)).map(|(i, p)| (p.y, Figure::Stone(i))));
+        order.extend(self.map.altars.iter().enumerate().filter(|(_, p)| seen(**p, 200.0)).map(|(i, p)| (p.y, Figure::Altar(i))));
         order.push((player.pos.y, Figure::Hero));
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
 
@@ -429,7 +443,7 @@ impl Game {
                     stage.hand = lights.lit(WHITE, self.map.gate);
                     let feet = view.screen(self.map.gate) + vec2(0.0, 14.0);
                     stage.flush();
-                    self.draw_portal(feet);
+                    self.draw_portal(feet, self.quest.open, Color::new(0.78, 0.42, 1.0, 1.0));
                     stage.furniture(cast, Scenery::Gate, feet, 0.98, WHITE, 1.0);
                 }
                 Figure::Shrine(i) => {
@@ -458,6 +472,18 @@ impl Game {
                         glow(feet - vec2(0.0, 34.0), 90.0, 66.0, alpha(c, 0.40 + 0.15 * (self.time * 2.6).sin()));
                     }
                 }
+                Figure::Portal(i) => {
+                    let (p, door) = self.map.portals[i];
+                    stage.hand = lights.lit(WHITE, p);
+                    let feet = view.screen(p) + vec2(0.0, 14.0);
+                    stage.flush();
+                    let c = gate_color(door);
+                    self.draw_portal(feet, self.story.open(door).then_some(9.0), c);
+                    stage.furniture(cast, Scenery::Gate, feet, 0.98, mix(WHITE, c, 0.22), 1.0);
+                }
+                Figure::Folk(i) => self.draw_folk(&mut stage, art, view, lights, i),
+                Figure::Stone(i) => self.draw_waystone(&mut stage, art, view, lights, i),
+                Figure::Altar(i) => self.draw_altar(&mut stage, art, view, lights, i),
                 Figure::Hero => self.draw_hero(&mut stage, art, view, lights, hero_feet),
                 Figure::Foe(i) => self.draw_foe(&mut stage, art, view, lights, &self.enemies[i]),
             }
@@ -612,12 +638,12 @@ impl Game {
     }
 
     /// Light swirling inside the gate.
-    fn draw_portal(&self, feet: Vec2) {
+    fn draw_portal(&self, feet: Vec2, open: Option<f32>, hue: Color) {
         let mid = feet - vec2(0.0, 96.0);
         let t = self.time;
-        let (c, k) = match self.quest.open {
-            Some(age) => (Color::new(0.78, 0.42, 1.0, 1.0), (age * 1.6).min(1.0)),
-            None => (Color::new(0.45, 0.30, 0.75, 1.0), 0.22 + 0.05 * (t * 1.3).sin()),
+        let (c, k) = match open {
+            Some(age) => (hue, (age * 1.6).min(1.0)),
+            None => (scale(hue, 0.6), 0.22 + 0.05 * (t * 1.3).sin()),
         };
         let r = vec2(76.0, 57.0);
         stamp(GLOW, mid, r * 1.5, 0.0, alpha(c, k), 1.0, 0.3 * k);
@@ -628,7 +654,7 @@ impl Game {
             patch(RUNE, [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)], [alpha(c, k * (0.55 + 0.2 * i as f32)); 4], 1.0, 0.6);
         }
         stamp(RAYS, mid, r * 1.1, -t * 0.5, alpha(c, k * 0.8), 1.0, 0.6);
-        if self.quest.open.is_some() {
+        if open.is_some() {
             stamp(STAR, mid, vec2(70.0, 70.0) * (0.9 + 0.15 * (t * 4.0).sin()), t * 0.3, alpha(c, k), 1.0, 1.0);
             for i in 0..10u32 {
                 // Sparks drawn in towards the light.
@@ -679,7 +705,8 @@ impl Game {
     }
 
     /// Health bars, names, loot labels and floating text.
-    fn draw_nameplates(&self, view: &View) {
+    fn draw_nameplates(&self, view: &View, window: Rect) {
+        self.draw_signs(view, window);
         art::plain();
         for l in &self.loot {
             if view.sees(l.pos, 80.0) {
@@ -689,7 +716,7 @@ impl Game {
         for e in self.enemies.iter().filter(|e| view.sees(e.pos, 200.0) && !e.boss) {
             let feet = self.feet(view, e);
             let top = feet.y - e.kind.height(e.radius * FOE_SCALE) - 10.0;
-            if e.elite && e.awake {
+            if e.elite && e.awake && !crate::hud::covered(window, vec2(feet.x, top - 8.0)) {
                 let c = mix(e.affixes.first().map_or(GOLD, |a| a.color()), WHITE, 0.25);
                 centered_text(&e.title(), feet.x, top - 8.0, 19.0, c);
             }

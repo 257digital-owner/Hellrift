@@ -89,6 +89,8 @@ pub struct Enemy {
     pub pattern: u32,
     /// The way a charge is aimed.
     pub aim: Vec2,
+    /// Set for those the tale knows by name.
+    pub name: Option<&'static str>,
 }
 
 impl Enemy {
@@ -100,6 +102,9 @@ impl Enemy {
         if self.boss { 0.0 } else if self.elite { 6.0 } else { 1.0 }
     }
     pub fn title(&self) -> String {
+        if let Some(name) = self.name {
+            return name.to_owned();
+        }
         let names: Vec<&str> = self.affixes.iter().map(|a| a.name()).collect();
         format!("{} Brute", names.join(" "))
     }
@@ -190,7 +195,7 @@ impl Game {
             pos: self.map.slide(pos, radius * 0.7), hp, max_hp: hp, speed, damage: dmg, radius, kind,
             elite, boss, affixes, shield: (ward, ward), thief: None, awake: true, pack, rest: vec2(a.cos(), a.sin()), tint,
             attack_cd: 0.0, knockback: Vec2::ZERO, slow: 0.0, flash: 0.0, stagger: 0.0,
-            vel: Vec2::ZERO, step: pos, think: 0.0, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, affix_cd: 2.0, pattern: 0, aim: Vec2::ZERO,
+            vel: Vec2::ZERO, step: pos, think: 0.0, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, affix_cd: 2.0, pattern: 0, aim: Vec2::ZERO, name: None,
         });
         self.enemies.len() - 1
     }

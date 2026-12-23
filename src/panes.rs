@@ -10,13 +10,14 @@ use crate::evolve::{title, Attr, Perk, EVOLVE_AT};
 use crate::game::Game;
 use crate::hud::panel;
 use crate::sound::Sfx;
+use crate::story::{Door, Place};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab { Gear, Growth, Look }
 
 /// What the pause menu was asked to do.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Pause { Resume, Sound, Shake, Graphics, Save, Quit }
+pub enum Pause { Resume, Sound, Shake, Graphics, Save, Quit, Town }
 
 pub fn tab_rect(i: usize) -> Rect {
     let f = frame();
@@ -33,10 +34,10 @@ fn pause_rect(i: usize) -> Rect {
     Rect::new(screen_width() / 2.0 - 180.0, screen_height() / 2.0 - 140.0 + i as f32 * 54.0, 360.0, 46.0)
 }
 
-/// Which pause-menu button is under `at`.
-pub fn pause_click(at: Vec2) -> Option<Pause> {
-    let all = [Pause::Resume, Pause::Sound, Pause::Shake, Pause::Graphics, Pause::Save, Pause::Quit];
-    (0..6).find(|&i| pause_rect(i).contains(at)).map(|i| all[i])
+/// Which pause-menu button is under `at`. Only down a gate is there a way back to town.
+pub fn pause_click(at: Vec2, below: bool) -> Option<Pause> {
+    let all = [Pause::Resume, Pause::Sound, Pause::Shake, Pause::Graphics, Pause::Save, Pause::Quit, Pause::Town];
+    (0..6 + usize::from(below)).find(|&i| pause_rect(i).contains(at)).map(|i| all[i])
 }
 
 impl Game {
@@ -116,7 +117,8 @@ impl Game {
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.03, 0.0, 0.07, 0.70 * k));
         glow(vec2(sw / 2.0, sh / 2.0 - 160.0), 420.0, 110.0, Color::new(0.70, 0.35, 1.0, 0.50 * k));
         centered_text("CHOOSE A BOON", sw / 2.0, sh / 2.0 - 158.0, 52.0, alpha(GOLD, k));
-        centered_text(&format!("It stays with you. Beyond the gate lies Rift {}.", self.wave + 1), sw / 2.0, sh / 2.0 - 112.0, 24.0, alpha(WHITE, k));
+        let beyond = if self.place == Place::Rift(Door::Deep) { format!("Rift {}", self.wave + 1) } else { "the Reach".to_owned() };
+        centered_text(&format!("It stays with you. Beyond the gate lies {beyond}."), sw / 2.0, sh / 2.0 - 112.0, 24.0, alpha(WHITE, k));
         for (i, b) in self.quest.offer.iter().enumerate() {
             // The cards rise into place one after another.
             let rise = (1.0 - ((t - 0.08 * i as f32) * 4.0).clamp(0.0, 1.0)).powi(2) * 130.0;
@@ -161,7 +163,9 @@ impl Game {
     pub fn draw_pause(&self) {
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.06, 0.62));
-        panel(sw / 2.0 - 230.0, sh / 2.0 - 214.0, 460.0, 440.0, EDGE);
+        let below = self.place != Place::Reach;
+        let extra = if below { 54.0 } else { 0.0 };
+        panel(sw / 2.0 - 230.0, sh / 2.0 - 214.0, 460.0, 440.0 + extra, EDGE);
         centered_text("PAUSED", sw / 2.0, sh / 2.0 - 160.0, 46.0, GOLD);
         let sound = if self.muted { "SOUND: OFF" } else { "SOUND: ON" };
         let shake = if self.still { "VIBRATION: OFF" } else { "VIBRATION: ON" };
@@ -169,11 +173,14 @@ impl Game {
         for (i, text) in ["RESUME", sound, shake, &graphics, "SAVE GAME", "SAVE AND QUIT"].into_iter().enumerate() {
             button(pause_rect(i), text, true);
         }
+        if below {
+            button(pause_rect(6), "RETURN TO TOWN", true);
+        }
         let (note, c) = if self.saved_for > 0.0 {
             ("Game saved", GREEN)
         } else {
-            ("You return to the start of this Rift", DIM)
+            ("You will wake in Lastlight", DIM)
         };
-        centered_text(note, sw / 2.0, sh / 2.0 + 206.0, 19.0, c);
+        centered_text(note, sw / 2.0, sh / 2.0 + 206.0 + extra, 19.0, c);
     }
 }

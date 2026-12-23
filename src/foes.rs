@@ -480,7 +480,8 @@ impl Game {
         }
         self.shots.retain(|s| s.life > 0.0);
         if blows > 0 {
-            self.wound(hurt);
+            // Blows that land in the same instant count as one, so no moment takes more than one may.
+            self.wound(hurt.min(worst));
         }
         if std::mem::take(&mut self.near_miss) {
             self.perfect_dodge();

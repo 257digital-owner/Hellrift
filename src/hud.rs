@@ -11,6 +11,7 @@ use crate::evolve::title;
 use crate::game::Game;
 use crate::player::class_def;
 use crate::skills::{skills, Kind};
+use crate::story::{land, Door, Goal, Place};
 use crate::touch::{self, Thumbs};
 use crate::zones::theme;
 
@@ -241,6 +242,23 @@ fn stick(thumbs: Thumbs, sh: f32) {
     frame_ring(k, 31.0, alpha(BRIGHT, if held { 1.0 } else { 0.55 }));
 }
 
+/// Where the large map lies on screen, and how much it is shrunk.
+/// Whether the life bar, the task or the little map lie over this spot, so that no name in the
+/// world should be written there. `at` is a point of the view, and `window` the part of the view
+/// that fills the screen.
+pub fn covered(window: Rect, at: Vec2) -> bool {
+    let at = (at - vec2(window.x, window.y)) * (screen_width() / window.w);
+    let sw = screen_width();
+    let life = at.y < 100.0 && at.x < 380.0;
+    let task = at.y < 95.0 && (at.x - sw / 2.0).abs() < 200.0;
+    life || task || (at.y < 185.0 && at.x > sw - 270.0)
+}
+
+pub fn atlas(size: Vec2, sw: f32, sh: f32) -> (Rect, f32) {
+    let k = ((sw - 120.0) / size.x).min((sh - 130.0) / size.y);
+    (Rect::new(sw / 2.0 - size.x * k / 2.0, sh / 2.0 + 14.0 - size.y * k / 2.0, size.x * k, size.y * k), k)
+}
+
 /// Where the small map lies.
 pub fn chart_rect(sw: f32) -> Rect {
     Rect::new(sw - 206.0, 12.0, 194.0, 142.0)
@@ -314,7 +332,9 @@ impl Game {
         if !self.dead {
             self.draw_streak();
             self.draw_vitals(art);
-            self.draw_tracker(sw);
+            if !self.map_open {
+                self.draw_tracker(sw);
+            }
             self.draw_chart(art, sw);
             if touching {
                 stick(self.thumbs, sh);
@@ -404,7 +424,7 @@ impl Game {
         if let Some(e) = self.enemies.iter().find(|e| e.boss && e.awake) {
             let r = Rect::new(mid - 250.0, 34.0, 500.0, 18.0);
             glow(vec2(mid, 38.0), 330.0, 44.0, Color::new(0.75, 0.10, 0.55, 0.35));
-            label("RIFT GUARDIAN", vec2(mid, 19.0), 25.0, mix(GOLD, WHITE, 0.2));
+            label(&e.name.unwrap_or("Rift Guardian").to_uppercase(), vec2(mid, 19.0), 25.0, mix(GOLD, WHITE, 0.2));
             gauge(r, e.hp / e.max_hp, self.ghost_boss, Color::new(0.80, 0.10, 0.50, 1.0));
             // It grows furious below this mark.
             draw_rectangle(r.x + r.w * 0.4 - 1.0, r.y - 2.0, 2.0, r.h + 4.0, BRIGHT);
@@ -420,6 +440,19 @@ impl Game {
             return;
         }
         let q = &self.quest;
+        if self.place == Place::Reach {
+            let chapter = self.story.now();
+            label(&self.whereabouts(), vec2(mid, 16.0), 24.0, GOLD);
+            label(chapter.title, vec2(mid, 38.0), 17.0, mix(GOLD, WHITE, 0.55));
+            label(&self.task(), vec2(mid, 58.0), 17.0, Color::new(0.90, 0.86, 0.96, 1.0));
+            // The four seals, filled as they are won.
+            for n in 0..4 {
+                let x = mid - 27.0 + n as f32 * 18.0;
+                diamond(x, 77.0, 7.0, BRONZE);
+                diamond(x, 77.0, 4.5, if n < self.story.seals() { Color::new(1.0, 0.86, 0.36, 1.0) } else { NIGHT });
+            }
+            return;
+        }
         let r = Rect::new(mid - 150.0, 32.0, 300.0, 9.0);
         let (text, share, c) = if q.open.is_some() {
             ("Step through the gate".to_owned(), 1.0, Color::new(0.78, 0.45, 1.0, 1.0))
@@ -428,7 +461,7 @@ impl Game {
         } else {
             (format!("Clear the Rift   {:.0}%", q.share() * 100.0), q.share(), Color::new(1.0, 0.58, 0.16, 1.0))
         };
-        label(&format!("RIFT {}", self.wave), vec2(mid, 16.0), 24.0, GOLD);
+        label(&self.whereabouts(), vec2(mid, 16.0), 24.0, GOLD);
         gauge(r, share, share, c);
         draw_rectangle_lines(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, 3.0, BRONZE);
         diamond(r.x + r.w + 3.0, r.y + 4.5, 9.0, BRONZE);
@@ -457,7 +490,9 @@ impl Game {
     fn chart_marks(&self) -> Vec<(Vec2, f32, Color, bool)> {
         let known = |p: Vec2| self.map.seen[self.map.cell(p)];
         let mut out = Vec::new();
-        if known(self.map.start) {
+        if self.place == Place::Reach {
+            self.world_marks(&mut out);
+        } else if known(self.map.start) {
             out.push((self.map.start, 3.5, Color::new(0.45, 0.72, 1.0, 1.0), true));
         }
         for s in self.quest.shrines.iter().filter(|s| s.used.is_none() && known(s.pos)) {
@@ -466,7 +501,7 @@ impl Game {
         for v in self.quest.vaults.iter().filter(|v| v.open.is_none() && known(v.pos)) {
             out.push((v.pos, 5.0, GOLD, true));
         }
-        if known(self.map.gate) || self.quest.open.is_some() {
+        if self.place != Place::Reach && (known(self.map.gate) || self.quest.open.is_some()) {
             out.push((self.map.gate, 6.5, Color::new(0.85, 0.45, 1.0, 1.0), true));
         }
         for l in &self.loot {
@@ -477,6 +512,32 @@ impl Game {
             out.push((e.pos, r, c, false));
         }
         out
+    }
+
+    /// The people, gates and stones of the open world, and where the tale points.
+    fn world_marks(&self, out: &mut Vec<(Vec2, f32, Color, bool)>) {
+        let known = |p: Vec2| self.map.seen[self.map.cell(p)];
+        if let Some(&p) = self.map.folk.first() {
+            out.push((p, 5.0, GOLD, true));
+        }
+        for &(p, door) in self.map.portals.iter().filter(|g| known(g.0)) {
+            out.push((p, 6.0, crate::realm_ui::gate_color(door), true));
+        }
+        for (i, &p) in self.map.stones.iter().enumerate().filter(|(_, p)| known(**p)) {
+            let c = if self.story.stone_woken(i) { SKYBLUE } else { GREY };
+            out.push((p, 4.6, c, true));
+        }
+        if matches!(self.story.now().goal, Goal::Cleanse(_)) {
+            for (_, &p) in self.map.altars.iter().enumerate().filter(|a| !self.story.altar_done(a.0)) {
+                out.push((p, 5.0, RED, true));
+            }
+        }
+        for &p in &self.tokens {
+            out.push((p, 3.0, LIME, true));
+        }
+        if let Some((p, _)) = self.tale_goal() {
+            out.push((p, 7.0, Color::new(1.0, 0.92, 0.30, 1.0), true));
+        }
     }
 
     fn draw_chart(&self, art: &Art, sw: f32) {
@@ -509,9 +570,11 @@ impl Game {
         let f = self.player.facing.normalize_or_zero();
         glow(mid, 13.0, 13.0, Color::new(1.0, 1.0, 0.85, 0.7));
         draw_triangle(mid + f * 8.5, mid - f * 5.0 + f.perp() * 5.5, mid - f * 5.0 - f.perp() * 5.5, WHITE);
-        let zone = theme(self.map.zone_at(self.player.pos));
-        let w = measure_text(zone.name, None, 15, 1.0).width;
-        shadow_text(zone.name, r.x + r.w - w, r.y + r.h + 19.0, 15.0, mix(zone.mote, WHITE, 0.3));
+        let here = self.map.zone_at(self.player.pos);
+        let zone = theme(here);
+        let name = if self.place == Place::Reach { land(here) } else { zone.name };
+        let w = measure_text(name, None, 15, 1.0).width;
+        shadow_text(name, r.x + r.w - w, r.y + r.h + 19.0, 15.0, mix(zone.mote, WHITE, 0.3));
     }
 
     /// The whole floor, as far as it has been explored.
@@ -519,8 +582,7 @@ impl Game {
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.015, 0.008, 0.035, 0.86));
         let Some(chart) = &art.chart else { return };
         let size = chart.size * Chart::GRAIN;
-        let k = ((sw - 120.0) / size.x).min((sh - 130.0) / size.y);
-        let r = Rect::new(sw / 2.0 - size.x * k / 2.0, sh / 2.0 + 14.0 - size.y * k / 2.0, size.x * k, size.y * k);
+        let (r, k) = atlas(size, sw, sh);
         Self::lay_chart(chart, r, size * 0.5, size.x);
         let at = |p: Vec2| vec2(r.x, r.y) + p * k;
         for (p, s, c, big) in self.chart_marks() {
@@ -535,9 +597,25 @@ impl Game {
         let (me, f) = (at(self.player.pos), self.player.facing.normalize_or_zero());
         glow(me, 26.0, 26.0, Color::new(1.0, 1.0, 0.85, 0.7));
         draw_triangle(me + f * 14.0, me - f * 8.0 + f.perp() * 9.0, me - f * 8.0 - f.perp() * 9.0, WHITE);
-        centered_text(&format!("RIFT {}", self.wave), sw / 2.0, 42.0, 34.0, GOLD);
+        let reach = self.place == Place::Reach;
+        if reach {
+            // The names of the lands, over where they lie.
+            for zone in [crate::zones::Zone::Crypt, crate::zones::Zone::Forge, crate::zones::Zone::Grotto, crate::zones::Zone::Shrine] {
+                if let Some(t) = self.map.thrones.iter().find(|t| t.1 == zone) {
+                    let q = at(t.0.lerp(self.map.start, 0.25));
+                    centered_text(land(zone), q.x, q.y, 20.0, mix(theme(zone).mote, WHITE, 0.4));
+                }
+            }
+        }
+        let title = if reach { format!("THE ASHEN REACH  -  {} of 4 seals", self.story.seals()) } else { self.whereabouts() };
+        centered_text(&title, sw / 2.0, 42.0, 34.0, GOLD);
         let mut x = sw / 2.0 - 330.0;
-        for (c, text) in [(Color::new(0.45, 0.72, 1.0, 1.0), "You arrived here"), (Color::new(0.85, 0.45, 1.0, 1.0), "Gate"), (SKYBLUE, "Shrine"), (GOLD, "Chest"), (RED, "Monsters")] {
+        let legend: &[(Color, &str)] = if reach {
+            &[(Color::new(1.0, 0.92, 0.30, 1.0), "Your task"), (SKYBLUE, "Waystone: tap to travel"), (Color::new(0.85, 0.45, 1.0, 1.0), "Gates"), (RED, "Monsters")]
+        } else {
+            &[(Color::new(0.45, 0.72, 1.0, 1.0), "You arrived here"), (Color::new(0.85, 0.45, 1.0, 1.0), "Gate"), (SKYBLUE, "Shrine"), (GOLD, "Chest"), (RED, "Monsters")]
+        };
+        for &(c, text) in legend {
             diamond(x, sh - 27.0, 7.0, c);
             shadow_text(text, x + 13.0, sh - 21.0, 18.0, LIGHTGRAY);
             x += 42.0 + measure_text(text, None, 18, 1.0).width;
@@ -546,11 +624,17 @@ impl Game {
     }
 
     fn draw_banner(&self, sw: f32) {
+        // Panels have the screen to themselves.
+        if self.talk.is_some() || self.shop.is_some() || self.map_open || self.evolving() || self.quest.choosing() {
+            return;
+        }
         let place = &self.quest.place;
         if place.1 > 0.0 && self.quest.age > 3.0 && !self.dead {
             let a = (place.1 * 1.6).min(1.0) * ((2.6 - place.1) * 3.0).clamp(0.0, 1.0);
-            let t = theme(self.map.rooms[place.0].zone);
-            centered_text(t.name, sw / 2.0, 188.0, 26.0, alpha(mix(t.mote, WHITE, 0.25), a));
+            let zone = self.map.rooms[place.0].zone;
+            let t = theme(zone);
+            let name = if self.place == Place::Reach { land(zone) } else { t.name };
+            centered_text(name, sw / 2.0, 188.0, 26.0, alpha(mix(t.mote, WHITE, 0.25), a));
         }
         if self.banner_timer <= 0.0 {
             return;
@@ -577,7 +661,13 @@ impl Game {
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.12, 0.0, 0.01, 0.55 * a));
         glow(vec2(sw / 2.0, sh / 2.0 - 90.0), 420.0, 120.0, Color::new(0.9, 0.05, 0.08, 0.40 * a));
         centered_text("YOU DIED", sw / 2.0, sh / 2.0 - 62.0, 84.0, alpha(Color::new(0.95, 0.12, 0.14, 1.0), a));
-        centered_text(&format!("Rift {}   Level {}   Kills {}   Gold {}", self.wave, self.player.level, self.kills, self.player.gold),
+        let place = match self.place {
+            Place::Rift(Door::Deep) => format!("Rift {}", self.wave),
+            Place::Reach => "The Ashen Reach".to_owned(),
+            Place::Rift(Door::Furnace) => "The Furnace Deep".to_owned(),
+            Place::Rift(Door::Throne) => "The Warden's Throne".to_owned(),
+        };
+        centered_text(&format!("{place}   Level {}   Kills {}   Gold {}", self.player.level, self.kills, self.player.gold),
             sw / 2.0, sh / 2.0 + 4.0, 28.0, alpha(WHITE, a));
         if a < 0.5 {
             return;
@@ -599,8 +689,9 @@ impl Game {
         let zone = theme(self.map.zone_at(self.player.pos));
         art::flat(true);
         glow(vec2(sw / 2.0, sh / 2.0), 460.0, 130.0, alpha(zone.mote, 0.30));
-        centered_text(&format!("RIFT {}", self.wave), sw / 2.0, sh / 2.0 - 8.0, 64.0, GOLD);
-        centered_text(zone.name, sw / 2.0, sh / 2.0 + 36.0, 28.0, mix(zone.mote, WHITE, 0.3));
+        let (title, under) = if self.place == Place::Reach { ("THE ASHEN REACH".to_owned(), "LASTLIGHT") } else { (self.whereabouts(), zone.name) };
+        centered_text(&title, sw / 2.0, sh / 2.0 - 8.0, 64.0, GOLD);
+        centered_text(under, sw / 2.0, sh / 2.0 + 36.0, 28.0, mix(zone.mote, WHITE, 0.3));
         art::flat(false);
     }
 

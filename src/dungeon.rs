@@ -138,7 +138,14 @@ pub fn light_scene(map: &Map, view: &View, lights: &mut Lights) {
             }
         }
     }
-    lights.lamp(map.gate, 95.0, Color::new(0.55, 0.40, 1.10, 1.0), 330.0);
+    let violet = Color::new(0.55, 0.40, 1.10, 1.0);
+    if map.open_world {
+        for &(p, _) in map.portals.iter().filter(|p| view.sees(p.0, 340.0)) {
+            lights.lamp(p, 95.0, violet, 330.0);
+        }
+    } else {
+        lights.lamp(map.gate, 95.0, violet, 330.0);
+    }
 }
 
 fn flicker(time: f32, salt: u32) -> f32 {
@@ -244,7 +251,7 @@ pub fn floor(art: &Art, map: &Map, view: &View, lights: &Lights) {
         let mid = (h.doors.0 + h.doors.1) * 0.5;
         if view.sees(mid, 200.0) {
             let way = (h.b - h.a).normalize_or_zero();
-            let (side, deep) = (way.perp() * 124.0, way * 15.0);
+            let (side, deep) = (way.perp() * (h.half + 4.0), way * 15.0);
             put(layers.on(map.rooms[h.rooms.1].zone), [mid - side - deep, mid + side - deep, mid + side + deep, mid - side + deep], [WHITE; 4],
                 (0.0, 0.2515, 0.26, 0.0285), vec4(way.perp().x, way.perp().y, 0.0, 0.0));
         }

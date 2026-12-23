@@ -10,7 +10,12 @@ use crate::art::noise;
 use crate::props::{Prop, PropKind};
 use crate::rng::Rng;
 use crate::scenery::Monument;
+use crate::story::Door;
 use crate::zones::{Zone, ZONES};
+
+/// The open world, laid out by hand-picked regions rather than a wandering path.
+#[path = "map_world.rs"]
+mod world;
 
 /// Side of a floor slab.
 pub const SLAB: f32 = 96.0;
@@ -113,7 +118,7 @@ impl Room {
 pub struct Passage {
     pub a: Vec2,
     pub b: Vec2,
-    half: f32,
+    pub half: f32,
     pub rooms: (usize, usize),
     /// Just inside each of the two rooms it joins.
     pub doors: (Vec2, Vec2),
@@ -237,6 +242,17 @@ pub struct Map {
     pub seen: Vec<bool>,
     /// Goes up whenever `seen` changes, so the drawn map knows to refresh.
     pub sketch: u32,
+    /// The things only the open world has; all empty on a Rift floor.
+    pub open_world: bool,
+    /// Gates that lead down into Rifts.
+    pub portals: Vec<(Vec2, Door)>,
+    /// Where the three people of the town stand.
+    pub folk: Vec<Vec2>,
+    pub altars: Vec<Vec2>,
+    /// Waystones: the town's first, then one in each land.
+    pub stones: Vec<Vec2>,
+    /// Where each land's champion waits.
+    pub thrones: Vec<(Vec2, Zone)>,
 }
 
 /// Steps to a goal from every path-finding cell.
@@ -261,42 +277,28 @@ fn bilinear(grid: &[f32], size: (usize, usize), p: Vec2) -> f32 {
 impl Map {
     /// Grows floor number `rift`. The same seed always gives the same floor.
     pub fn new(seed: u64, rift: u32) -> Self {
+        Self::floor(seed, rift, rift.is_multiple_of(5), None)
+    }
+
+    /// As `new`, choosing whether a Guardian waits and, for story floors, which land it lies under.
+    pub fn floor(seed: u64, rift: u32, boss: bool, only: Option<Zone>) -> Self {
         let mut rng = Rng::new(seed);
         loop {
             // An outline that pinches itself shut is thrown away and grown again.
-            if let Some(map) = Self::grow(&mut rng, rift) {
+            if let Some(map) = Self::grow(&mut rng, rift, boss, only) {
                 return map;
             }
         }
     }
 
-    fn grow(rng: &mut Rng, rift: u32) -> Option<Self> {
-        let boss = rift.is_multiple_of(5);
-        let (rooms, passages) = lay_out(rng, rift, boss);
-        let far = |f: fn(f32, f32) -> f32, pick: fn(&Room) -> f32| rooms.iter().map(pick).fold(0.0, f);
-        let cols = ((far(f32::max, |r| r.mid.x + r.half.x) / SLAB).ceil() as i32 + MARGIN) as usize;
-        let rows = ((far(f32::max, |r| r.mid.y + r.half.y) / SLAB).ceil() as i32 + MARGIN) as usize;
-        let per = (SLAB / STEP) as usize;
-        let size = (cols * per + 1, rows * per + 1);
-        let mut raw = vec![0.0f32; size.0 * size.1];
-        for j in 0..size.1 {
-            for i in 0..size.0 {
-                let p = vec2(i as f32, j as f32) * STEP;
-                let r = rooms.iter().map(|r| r.reach(p)).fold(f32::MAX, f32::min);
-                let h = passages.iter().map(|h| h.reach(p)).fold(f32::MAX, f32::min);
-                raw[j * size.0 + i] = -r.min(h);
+    fn grow(rng: &mut Rng, rift: u32, boss: bool, only: Option<Zone>) -> Option<Self> {
+        let (mut rooms, passages) = lay_out(rng, rift, boss);
+        if let Some(zone) = only {
+            for r in &mut rooms {
+                r.zone = zone;
             }
         }
-        let loops = outline(&raw, size)?;
-        let wall = distances(&raw, size, &loops);
-        let nav = (cols * 2, rows * 2);
-        let mut map = Self {
-            rooms, passages, size,
-            pools: Vec::new(), edges: Vec::new(), lamps: Vec::new(), runners: Vec::new(), medals: Vec::new(),
-            monuments: Vec::new(), packs: Vec::new(), start: Vec2::ZERO, gate: Vec2::ZERO, shrines: Vec::new(), vaults: Vec::new(), arches: Vec::new(),
-            solid: wall.clone(), water: vec![-FAR; wall.len()], wall,
-            slabs: Vec::new(), cols, nav, open: Vec::new(), links: Vec::new(), seen: vec![false; nav.0 * nav.1], sketch: 0,
-        };
+        let (mut map, loops, rows) = Self::raise(rooms, passages)?;
         map.build_walls(&loops, rng);
         map.furnish(rng);
         map.settle();
@@ -311,6 +313,63 @@ impl Map {
         }
         map.pave(rows, rng);
         Some(map)
+    }
+
+    /// The bare rock and floor for a set of rooms and the ways between them.
+    fn raise(rooms: Vec<Room>, passages: Vec<Passage>) -> Option<(Self, Vec<Vec<Vec2>>, usize)> {
+        let far = |f: fn(f32, f32) -> f32, pick: fn(&Room) -> f32| rooms.iter().map(pick).fold(0.0, f);
+        let cols = ((far(f32::max, |r| r.mid.x + r.half.x) / SLAB).ceil() as i32 + MARGIN) as usize;
+        let rows = ((far(f32::max, |r| r.mid.y + r.half.y) / SLAB).ceil() as i32 + MARGIN) as usize;
+        let per = (SLAB / STEP) as usize;
+        let size = (cols * per + 1, rows * per + 1);
+        let mut raw = vec![-999.0f32; size.0 * size.1];
+        // Each shape only needs looking at close by: further off it is certainly rock.
+        let mut carve = |mid: Vec2, half: Vec2, reach: &dyn Fn(Vec2) -> f32| {
+            let lo = ((mid - half - vec2(200.0, 200.0)) / STEP).max(Vec2::ZERO);
+            let hi = (mid + half + vec2(200.0, 200.0)) / STEP;
+            for j in lo.y as usize..=(hi.y as usize).min(size.1 - 1) {
+                for i in lo.x as usize..=(hi.x as usize).min(size.0 - 1) {
+                    let k = j * size.0 + i;
+                    raw[k] = raw[k].max(-reach(vec2(i as f32, j as f32) * STEP));
+                }
+            }
+        };
+        for r in &rooms {
+            carve(r.mid, r.half, &|p| r.reach(p));
+        }
+        for h in &passages {
+            carve((h.a + h.b) * 0.5, (h.b - h.a).abs() * 0.5 + vec2(h.half, h.half), &|p| h.reach(p));
+        }
+        let loops = outline(&raw, size)?;
+        let wall = distances(&raw, size, &loops);
+        let nav = (cols * 2, rows * 2);
+        let map = Self {
+            rooms, passages, size,
+            pools: Vec::new(), edges: Vec::new(), lamps: Vec::new(), runners: Vec::new(), medals: Vec::new(),
+            monuments: Vec::new(), packs: Vec::new(), start: Vec2::ZERO, gate: Vec2::ZERO, shrines: Vec::new(), vaults: Vec::new(), arches: Vec::new(),
+            solid: wall.clone(), water: vec![-FAR; wall.len()], wall,
+            slabs: Vec::new(), cols, nav, open: Vec::new(), links: Vec::new(), seen: vec![false; nav.0 * nav.1], sketch: 0,
+            open_world: false, portals: Vec::new(), folk: Vec::new(), altars: Vec::new(), stones: Vec::new(), thrones: Vec::new(),
+        };
+        Some((map, loops, rows))
+    }
+
+    /// Places that nothing may be set down on.
+    fn landmarks(&self) -> impl Iterator<Item = Vec2> + '_ {
+        self.portals.iter().map(|p| p.0).chain(self.folk.iter().copied()).chain(self.altars.iter().copied())
+            .chain(self.stones.iter().copied()).chain(self.thrones.iter().map(|t| t.0))
+    }
+
+    /// Lights up everything of the rooms and ways walked before.
+    pub fn recall(&mut self, found: u64) {
+        let known = |i: usize| i < 64 && found & (1 << i) != 0;
+        for i in 0..self.seen.len() {
+            let at = self.cell_mid(i);
+            let room = (0..self.rooms.len()).any(|r| known(r) && self.rooms[r].reach(at) < 40.0);
+            let way = self.passages.iter().any(|h| (known(h.rooms.0) || known(h.rooms.1)) && h.reach(at) < 40.0);
+            self.seen[i] |= room || way;
+        }
+        self.sketch += 1;
     }
 
     // ------------------------------------------------------------ asking about places
@@ -441,7 +500,11 @@ impl Map {
     pub fn weights(&self, p: Vec2) -> [f32; 5] {
         let mut w = [0.0f32; 5];
         for r in &self.rooms {
-            w[r.zone as usize] += (-r.reach(p).max(0.0) / 70.0).exp();
+            // A room a long way off adds nothing that could be seen.
+            let out = (p - r.mid).abs() - r.half;
+            if out.x.max(out.y) < 500.0 {
+                w[r.zone as usize] += (-r.reach(p).max(0.0) / 70.0).exp();
+            }
         }
         let sum = w.iter().sum::<f32>();
         if sum > 1e-9 { w.map(|k| k / sum) } else { [0.2; 5] }
@@ -715,6 +778,7 @@ impl Map {
             && p.distance(self.start) > r + 150.0
             && p.distance(self.gate) > r + 190.0
             && self.shrines.iter().chain(&self.vaults).all(|s| s.distance(p) > r + 110.0)
+            && self.landmarks().all(|s| s.distance(p) > r + 130.0)
     }
 
     fn doors(&self) -> impl Iterator<Item = Vec2> + '_ {
@@ -911,7 +975,7 @@ impl Map {
                 for n in 0..2 + rng.below(4) {
                     let pos = p + vec2(rng.range(-46.0, 46.0), rng.range(-34.0, 34.0));
                     let apart = out.iter().all(|q| q.pos.distance(pos) > 27.0);
-                    if self.free(pos) < 24.0 || !apart || pos.distance(self.start) < 170.0 || pos.distance(self.gate) < 190.0 {
+                    if self.free(pos) < 24.0 || !apart || pos.distance(self.start) < 170.0 || pos.distance(self.gate) < 190.0 || self.landmarks().any(|s| s.distance(pos) < 150.0) {
                         continue;
                     }
                     let kind = if n == 0 && chest {
@@ -968,9 +1032,12 @@ impl Map {
                 self.solid[k] = self.solid[k].min(-water - 6.0);
             }
         }
-        let gate = [(-62.0, 30.0), (0.0, 26.0), (62.0, 30.0)].map(|(x, r)| (self.gate + vec2(x, 0.0), r));
+        let gates: Vec<Vec2> = if self.open_world { self.portals.iter().map(|p| p.0).collect() } else { vec![self.gate] };
+        let posts = [(-62.0, 30.0), (0.0, 26.0), (62.0, 30.0)];
+        let gate: Vec<(Vec2, f32)> = gates.iter().flat_map(|&g| posts.map(|(x, r)| (g + vec2(x, 0.0), r))).collect();
         let round = self.monuments.iter().filter(|m| m.radius > 0.0).map(|m| (m.pos, m.radius))
             .chain(self.shrines.iter().chain(&self.vaults).map(|&p| (p, 30.0)))
+            .chain(self.altars.iter().chain(&self.stones).map(|&p| (p, 26.0)))
             .chain(gate);
         for (c, r) in round {
             let span = |v: f32, n: usize| (((v - FAR) / STEP).max(0.0) as usize, (((v + FAR) / STEP) as usize + 1).min(n - 1));
@@ -1025,7 +1092,8 @@ impl Map {
     fn joined(&self) -> bool {
         let front = vec2(0.0, 80.0);
         let goals = self.shrines.iter().chain(&self.vaults).chain([&self.gate]).map(|&p| p + front);
-        self.doors().chain(self.packs.iter().map(|p| p.pos)).chain(goals)
+        let world = self.landmarks().map(|p| p + front);
+        self.doors().chain(self.packs.iter().map(|p| p.pos)).chain(goals).chain(world)
             .all(|p| self.cell_mid(self.footing(p)).distance(p) < 85.0)
     }
 
