@@ -190,13 +190,32 @@ fn draw_loading(share: f32, painting: Option<&Texture2D>) {
     draw_text(&words, x + (w - wide) / 2.0, y + h * 0.905, size, Color::new(0.95, 0.87, 0.75, 1.0));
 }
 
-/// The loading painting. A browser shows its own copy before the game has even arrived.
-fn loading_painting() -> Option<Texture2D> {
+/// The loading painting: the last hero played, or the whole company for a newcomer.
+/// A browser shows its own copy before the game has even arrived.
+fn loading_painting(hero: Option<Class>) -> Option<Texture2D> {
     #[cfg(target_arch = "wasm32")]
-    return None;
+    {
+        let _ = hero;
+        None
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let image = art::picture(include_bytes!("../web/loading.jpg"));
+        let bytes: &[u8] = match hero {
+            Some(Class::Barbarian) => include_bytes!("../web/loading_barbarian.jpg"),
+            Some(Class::Wizard) => include_bytes!("../web/loading_wizard.jpg"),
+            Some(Class::Monk) => include_bytes!("../web/loading_monk.jpg"),
+            Some(Class::Necromancer) => include_bytes!("../web/loading_necromancer.jpg"),
+            Some(Class::DemonHunter) => include_bytes!("../web/loading_demonhunter.jpg"),
+            Some(Class::Crusader) => include_bytes!("../web/loading_crusader.jpg"),
+            Some(Class::Druid) => include_bytes!("../web/loading_druid.jpg"),
+            Some(Class::Sorceress) => include_bytes!("../web/loading_sorceress.jpg"),
+            Some(Class::Paladin) => include_bytes!("../web/loading_paladin.jpg"),
+            Some(Class::Hexer) => include_bytes!("../web/loading_hexer.jpg"),
+            Some(Class::Huntress) => include_bytes!("../web/loading_huntress.jpg"),
+            Some(Class::Assassin) => include_bytes!("../web/loading_assassin.jpg"),
+            None => include_bytes!("../web/loading.jpg"),
+        };
+        let image = art::picture(bytes);
         Some(Texture2D::from_rgba8(image.width, image.height, &image.bytes))
     }
 }
@@ -345,7 +364,7 @@ async fn main() {
     let looks = CLASSES.map(|c| save.hero(c).map_or((Look::default(), 0), |h| (h.look, h.perks.len())));
     #[cfg(not(target_arch = "wasm32"))]
     studio_splash().await;
-    let painting = loading_painting();
+    let painting = loading_painting(save.latest());
     draw_loading(0.0, painting.as_ref());
     next_frame().await;
     let mut art = Art::new();

@@ -48,7 +48,11 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   await card(0); await shot(page, 'mirror');       // brand new Barbarian
   await tap(476, 560, 3500);
   await shot(page, 'begun');
-  await page.reload(); await page.waitForTimeout(15000); await saved('reloaded'); await shot(page, 'menu-after');
+  await page.reload(); await page.waitForTimeout(1000);
+  const painting = await page.evaluate(() => [document.getElementById('art').style.backgroundImage, JSON.parse(localStorage.getItem('hellrift-save')).heroes.slice(-1)[0].class]);
+  console.log('MEASURE loading painting: ' + painting.join(' for '));
+  if (!painting[0].includes('loading_' + painting[1].toLowerCase() + '.jpg')) { problems.push('loading painting is not the last hero: ' + painting.join(' for ')); }
+  await page.waitForTimeout(14000); await saved('reloaded'); await shot(page, 'menu-after');
   await card(0); await page.waitForTimeout(5000); await shot(page, 'resumed');
   // Walk up to the captain, hear her out, look at the map, then go west and fight.
   const cdp = await phone.newCDPSession(page);

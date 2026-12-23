@@ -67,6 +67,12 @@ impl Save {
         self.heroes.iter().find(|h| h.class == class)
     }
 
+    /// The hero played last: `put` moves whoever it saves to the end. The loading screen is theirs.
+    /// (The web page reads the same thing out of the save for itself.)
+    pub fn latest(&self) -> Option<Class> {
+        self.heroes.last().map(|h| h.class)
+    }
+
     pub fn put(&mut self, hero: Hero) {
         self.heroes.retain(|h| h.class != hero.class);
         self.heroes.push(hero);
@@ -152,6 +158,32 @@ mod tests {
         let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1 };
         let text = serde_json::to_string(&save).unwrap();
         assert_eq!(serde_json::from_str::<Save>(&text).unwrap(), save);
+    }
+
+    #[test]
+    fn the_loading_screen_belongs_to_whoever_was_saved_last() {
+        let hero = |class| Hero {
+            class,
+            level: 1,
+            xp: 0.0,
+            gold: 0,
+            rift: 1,
+            kills: 0,
+            gear: Default::default(),
+            bag: Vec::new(),
+            look: Look::default(),
+            attrs: [0; 4],
+            perks: Vec::new(),
+            boons: Vec::new(),
+            story: Story::default(),
+            stones: Default::default(),
+            sockets: Default::default(),
+            peril: Peril::default(),
+            mark: None,
+        };
+        assert_eq!(Save::default().latest(), None);
+        let save = Save { heroes: vec![hero(Class::Monk), hero(Class::Hexer)], ..Save::default() };
+        assert_eq!(save.latest(), Some(Class::Hexer));
     }
 
     #[test]

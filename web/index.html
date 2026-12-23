@@ -31,8 +31,8 @@
     @keyframes leave { to { opacity: 0; visibility: hidden; } }
     #loading { position: fixed; inset: 0; z-index: 1; background: #0b0503; transition: opacity .4s; }
     /* The same painting, dimmed, fills whatever the screen's shape leaves over. */
-    #loading .wide { position: absolute; inset: 0; background: url(loading.jpg) center / cover; filter: blur(14px) brightness(.4); transform: scale(1.1); }
-    #art { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); background: url(loading.jpg) center / contain no-repeat; }
+    #loading .wide { position: absolute; inset: 0; background-position: center; background-size: cover; filter: blur(14px) brightness(.4); transform: scale(1.1); }
+    #art { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); background-position: center; background-size: contain; background-repeat: no-repeat; }
     /* The bar sits inside the frame that is painted for it. */
     #bar { position: absolute; left: 32.9%; width: 35%; top: 92.75%; height: 1.55%; }
     #fill { width: 0; height: 100%; border-radius: 99px; background: linear-gradient(#ffe9a8, #ff8a1e 55%, #b83a06); box-shadow: 0 0 10px 2px rgba(255,140,30,.65); }
@@ -48,6 +48,28 @@
     <div class="wide"></div>
     <div id="art"><div id="words">Loading...</div><div id="bar"><div id="fill"></div></div></div>
   </div>
+  <script>
+    // The loading painting of the hero played last (the game moves them to the end of the save).
+    // A newcomer, or a browser that keeps nothing, sees the whole company.
+    (function () {
+      var all = "barbarian wizard monk necromancer demonhunter crusader druid sorceress paladin hexer huntress assassin".split(" ");
+      var file = "loading.jpg";
+      try {
+        var heroes = JSON.parse(localStorage.getItem("hellrift-save")).heroes;
+        var name = heroes[heroes.length - 1].class.toLowerCase();
+        if (all.indexOf(name) >= 0) { file = "loading_" + name + ".jpg"; }
+      } catch (e) { }
+      var show = function (f) {
+        document.querySelector("#loading .wide").style.backgroundImage = document.getElementById("art").style.backgroundImage = "url(" + f + ")";
+      };
+      show(file);
+      if (file !== "loading.jpg") {
+        var test = new Image();
+        test.onerror = function () { show("loading.jpg"); };
+        test.src = file;
+      }
+    })();
+  </script>
   <canvas id="glcanvas" tabindex="1"></canvas>
   <div id="turn">
     <div>Turn your phone sideways to play</div>
