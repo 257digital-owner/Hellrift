@@ -98,11 +98,19 @@ def effects():
     effect(out, "fallen", room(mix(bell(38, 4.0, .7) * .9, skin(42, 2.0, .3, 2.2) * 1.3, *(choir(n, 1.6, "oh", .3, 1.8, 5) * .6 for n in (45, 50, 53))), VAST, .55), -14, 4)
     many("click", 2, lambda i: mix(ring(snap(.04, 500, 5000, 130), 1150 + 180 * i, 5), thud(210, .04, 90) * .4), -23)
 
-    # Feet, by what is under them.
-    many("stone", 5, lambda i: room(mix(thud(105 + 9 * i, .08, 55) * .8, snap(.05, 700, 3800, 90) * .8, later(snap(.05, 1500, 6000, 80) * .35, .035)), wet=.10), -28)
-    many("wet", 4, lambda i: room(mix(thud(95, .07, 60) * .6, later(wet(.10) * .9, .01), later(chirp(pick(420, 620), pick(900, 1300), .05, 30) * .22, pick(.03, .08)), band(noise(.12), 1200, 5000) * decay(T(.12), 36) * .4), STONE, .16), -27)
-    many("iron", 4, lambda i: room(mix(thud(120, .07, 55) * .7, metal(.22, (pick(620, 760), pick(1450, 1700), 2700), 26) * .28, snap(.04, 900, 4500, 110) * .6), wet=.14), -28)
-    many("soft", 4, lambda i: room(mix(thud(82, .09, 48) * .9, band(noise(.12), 300, 1700) * decay(T(.12), 42) * .8, crackle(.09, 70, 1500, 5000) * .4), wet=.06), -28)
+    # Feet, by what is under them. They repeat all the time, so each is a dull, soft thump with
+    # nothing sharp or ringing in it, which on a small speaker sounds like treading on glass.
+    def tread(f, lo, hi, dur, k, grain=.8):
+        body = band(noise(dur), lo, hi) * decay(T(dur), k) * np.clip(T(dur) / .007, 0, 1)
+        return mix(thud(f, .09, 50) * np.clip(T(.09) / .006, 0, 1), body * grain)
+
+    def feet(name, count, make, loud):
+        many(name, count, lambda i: low(room(make(i), wet=.05), 800, 4), loud)
+
+    feet("stone", 5, lambda i: tread(92 + 7 * i, 160, 750, .09, 48), -31)
+    feet("wet", 4, lambda i: mix(tread(88, 180, 900, .14, 30), later(tread(70 + 6 * i, 220, 650, .08, 45) * .5, .035)), -31)
+    feet("iron", 4, lambda i: mix(tread(110 + 6 * i, 200, 850, .09, 45), ring(tread(100, 150, 600, .08, 60), 380 + 25 * i, 3) * .35), -31)
+    feet("soft", 4, lambda i: tread(78 + 4 * i, 120, 520, .12, 36, 1.0), -31)
 
 
 # ------------------------------------------------------------- music

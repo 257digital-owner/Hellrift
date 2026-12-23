@@ -79,6 +79,12 @@ fn window_conf() -> macroquad::conf::Conf {
             window_height: 720,
             high_dpi: true,
             sample_count: 4, // smooths the edges of the shapes
+            // 257digital's icon; a browser takes its own from the page.
+            icon: Some(macroquad::miniquad::conf::Icon {
+                small: *include_bytes!("../assets/branding/window_icon_16.rgba"),
+                medium: *include_bytes!("../assets/branding/window_icon_32.rgba"),
+                big: *include_bytes!("../assets/branding/window_icon_64.rgba"),
+            }),
             ..Default::default()
         },
         // Every draw call keeps buffers of this size for good. Quads need four corners for six
@@ -132,6 +138,33 @@ impl Backdrop {
         }
         dungeon::atmosphere(&self.map, &view);
         art.gpu.end(gpu::Mood { shade: self.map.mood(cam, |t| t.shade), hurt: 0.0, drain: 0.15, dark: 0.42, far: 0.0, glow: 1.0 });
+    }
+}
+
+/// How long the studio's mark is up before the game loads, in seconds.
+#[cfg(not(target_arch = "wasm32"))]
+const SPLASH: f64 = 1.5;
+
+/// The studio's mark on black, fading in and out. A browser's page shows its own.
+#[cfg(not(target_arch = "wasm32"))]
+async fn studio_splash() {
+    let image = art::picture(include_bytes!("../assets/branding/257digital_games_lockup_hellrift_1500.png"));
+    let mark = Texture2D::from_rgba8(image.width, image.height, &image.bytes);
+    let start = get_time();
+    loop {
+        let t = get_time() - start;
+        if t >= SPLASH {
+            break;
+        }
+        let shown = (t / 0.35).min((SPLASH - t) / 0.35).clamp(0.0, 1.0) as f32;
+        clear_background(BLACK);
+        let w = screen_width() * 0.5;
+        let h = w * mark.height() / mark.width();
+        let mut picture = art::Batch::new(art::Ink::Plain, Some(mark.clone()));
+        let (x, y) = ((screen_width() - w) / 2.0, (screen_height() - h) / 2.0);
+        picture.quad([vec2(x, y), vec2(x + w, y), vec2(x + w, y + h), vec2(x, y + h)], [Color::new(1.0, 1.0, 1.0, shown); 4], (0.0, 0.0, 1.0, 1.0), [Vec4::ZERO; 4]);
+        picture.flush();
+        next_frame().await;
     }
 }
 
@@ -310,6 +343,8 @@ async fn main() {
     }
     let mut save = Save::load();
     let looks = CLASSES.map(|c| save.hero(c).map_or((Look::default(), 0), |h| (h.look, h.perks.len())));
+    #[cfg(not(target_arch = "wasm32"))]
+    studio_splash().await;
     let painting = loading_painting();
     draw_loading(0.0, painting.as_ref());
     next_frame().await;

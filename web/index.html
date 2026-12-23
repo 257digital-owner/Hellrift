@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>Hellrift</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
   <style>
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
@@ -23,6 +24,11 @@
       font: bold 24px/1.5 sans-serif; text-align: center; padding: 32px; box-sizing: border-box;
       flex-direction: column; align-items: center; justify-content: center;
     }
+    /* The studio's mark, over the loading screen for its first second and a half. */
+    #studio { position: fixed; inset: 0; z-index: 3; background: #000; display: flex; align-items: center; justify-content: center; pointer-events: none; animation: leave .3s 1.5s forwards; }
+    #studio img { width: min(60vw, 560px); height: auto; animation: show 1.5s both; }
+    @keyframes show { 0% { opacity: 0; } 22% { opacity: 1; } 78% { opacity: 1; } 100% { opacity: 0; } }
+    @keyframes leave { to { opacity: 0; visibility: hidden; } }
     #loading { position: fixed; inset: 0; z-index: 1; background: #0b0503; transition: opacity .4s; }
     /* The same painting, dimmed, fills whatever the screen's shape leaves over. */
     #loading .wide { position: absolute; inset: 0; background: url(loading.jpg) center / cover; filter: blur(14px) brightness(.4); transform: scale(1.1); }
@@ -37,6 +43,7 @@
   </style>
 </head>
 <body>
+  <div id="studio"><img src="studio.png" alt="257digital Games"></div>
   <div id="loading">
     <div class="wide"></div>
     <div id="art"><div id="words">Loading...</div><div id="bar"><div id="fill"></div></div></div>
@@ -103,12 +110,18 @@
       imports.env.hellrift_loading = function (share) {
         hrProgress(0.7 + 0.3 * share, "Preparing the Reach...");
       };
-      // ?bot=1 or ?bot=all plays the game by itself; &hero=monk and &secs=60 narrow it down.
+      // ?bot=1 or ?bot=all plays the game by itself; &hero=monk or &hero=druid, and &secs=60 narrow it down.
       var ask = new URLSearchParams(location.search);
       imports.env.hellrift_bot = function (which) {
         if (which === 0) { return { "1": 1, "all": 2 }[ask.get("bot")] || 0; }
         if (which === 1) {
-          return ["barbarian", "wizard", "monk", "necromancer", "demonhunter", "crusader"].indexOf((ask.get("hero") || "").toLowerCase().replace(/[^a-z]/g, ""));
+          // In the game's order; the later six also answer to their second name alone.
+          var names = ["barbarian", "wizard", "monk", "necromancer", "demonhunter", "crusader",
+            "thorndruid", "embersorceress", "dawnpaladin", "mirehexer", "javelinhuntress", "veilassassin"];
+          var short = ["druid", "sorceress", "paladin", "hexer", "huntress", "assassin"];
+          var hero = (ask.get("hero") || "").toLowerCase().replace(/[^a-z]/g, "");
+          var later = short.indexOf(hero);
+          return later < 0 ? names.indexOf(hero) : 6 + later;
         }
         if (which === 2) { return Math.max(0, Math.min(3600, parseInt(ask.get("secs"), 10) || 0)); }
         if (which === 3) { return hrWork; }
