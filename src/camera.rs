@@ -29,7 +29,7 @@ impl Eye {
     }
     /// Where the middle of the view rests for a hero standing at `p`.
     fn rest(&self, p: Vec2) -> Vec2 {
-        p - vec2(0.0, LOW * screen_height() / (SQUASH * self.closeness()))
+        p - vec2(0.0, LOW * crate::mirror::tall() / (SQUASH * self.closeness()))
     }
 }
 
