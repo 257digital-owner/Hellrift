@@ -537,7 +537,7 @@ impl Game {
             let zone = self.map.rooms[place.0].zone;
             let t = theme(zone);
             let name = if self.place == Place::Reach { land(zone) } else { t.name };
-            centered_text(name, sw / 2.0, 188.0, 26.0, alpha(mix(t.mote, WHITE, 0.25), a));
+            centered_text(name, sw / 2.0, 160.0, 26.0, alpha(mix(t.mote, WHITE, 0.25), a));
         }
         if self.banner_timer <= 0.0 {
             return;
