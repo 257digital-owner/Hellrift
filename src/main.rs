@@ -35,6 +35,7 @@ mod map;
 mod mirror;
 mod panes;
 mod phone;
+mod pilot;
 mod player;
 mod props;
 mod realm;
@@ -314,13 +315,21 @@ async fn main() {
     let mut kept = 0.0;
     let mut sure = None;
     let mut fingers = touch::Tracker::default();
+    // Only when the address asks for it; everything below that mentions it is skipped otherwise.
+    let mut pilot = pilot::Pilot::called(u64::from(rand::rand()) << 32 | u64::from(rand::rand()));
     let mut backdrop = Backdrop { map: map::Map::new(u64::from(rand::rand()), 1), ready: false };
     art.gpu.set(save.graphics);
 
     loop {
         // Read every frame, menu included, so a finger is only "new" once.
         let aimed = game.as_ref().map_or([false; 4], |g| [0, 1, 2, 3].map(|i| skills::skills(g.player.class)[i].kind.aimed()));
-        let mut thumbs = fingers.read(aimed);
+        let mut thumbs = match &mut pilot {
+            Some(p) => {
+                let playing = p.fingers(game.as_ref(), get_frame_time());
+                fingers.follow(aimed, screen_width(), screen_height(), &playing)
+            }
+            None => fingers.read(aimed),
+        };
         if is_key_pressed(KeyCode::N) {
             audio.hear = audio.hear.next();
             save.sound = audio.hear as u8;
@@ -332,6 +341,16 @@ async fn main() {
             get_frame_time().min(0.1),
         );
         match &mut game {
+            None if pilot.is_some() => {
+                let Some(p) = &mut pilot else { continue };
+                if p.finished() {
+                    backdrop.draw(&mut art, get_time() as f32);
+                    p.draw_results();
+                } else {
+                    backdrop.ready = false;
+                    game = p.begin();
+                }
+            }
             None => {
                 let time = get_time() as f32;
                 let cards: Vec<Sitting> = CLASSES.iter().enumerate().map(|(i, c)| Sitting::Hero(*c, card_pose(i, time), CARD_SIZE)).collect();
@@ -362,7 +381,8 @@ async fn main() {
             }
             Some(g) => {
                 let click = is_mouse_button_pressed(MouseButton::Left);
-                let tap = click.then(|| vec2(mouse_position().0, mouse_position().1));
+                let mouse = click.then(|| vec2(mouse_position().0, mouse_position().1));
+                let tap = if pilot.is_some() { thumbs.tap } else { mouse };
                 let idle = !g.dead && !g.paused && !g.floor_new && !g.quest.choosing() && g.quest.depart.is_none() && g.talk.is_none() && g.shop.is_none();
                 let on_chart = tap.is_some_and(|at| hud::chart_rect(screen_width()).contains(at)) && !g.bag_open;
                 if g.map_open {
@@ -493,7 +513,7 @@ async fn main() {
                     g.floor_new = false;
                 }
                 // A long gap means the player was away: hold the game until they are ready.
-                if get_frame_time() > 1.0 && !g.dead && !g.floor_new && !g.fresh && !g.bag_open {
+                if get_frame_time() > 1.0 && pilot.is_none() && !g.dead && !g.floor_new && !g.fresh && !g.bag_open {
                     g.paused = true;
                 }
                 // A checkpoint every couple of seconds.
@@ -508,11 +528,22 @@ async fn main() {
                     audio.play(s);
                     shake = shake.max(phone::weight(s));
                 }
-                if !save.still {
+                if !save.still && pilot.is_none() {
                     phone::buzz(shake);
                 }
                 art.chart(&g.map);
                 g.draw(&mut art);
+                if let Some(p) = &mut pilot {
+                    // A test hero is never saved over a real one.
+                    g.save_wanted = false;
+                    let over = p.watch(g, get_frame_time());
+                    p.draw_panel();
+                    if over {
+                        game = None;
+                        next_frame().await;
+                        continue;
+                    }
+                }
                 if std::mem::take(&mut g.save_wanted) {
                     save.put(g.to_save());
                     kept = get_time();

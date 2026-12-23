@@ -528,6 +528,7 @@ impl Game {
         if p.has(Perk::IronWill) {
             damage *= 0.85;
         }
+        crate::pilot::taken(damage.min(p.hp.max(0.0)));
         p.hp -= damage;
         self.sfx.push(Sfx::Hurt);
         self.feel.hurt = 1.0;

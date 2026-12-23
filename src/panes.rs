@@ -28,7 +28,7 @@ fn attr_rect(i: usize) -> Rect {
     let f = frame();
     Rect::new(f.x + 330.0, f.y + 112.0 + i as f32 * 62.0, 54.0, 48.0)
 }
-fn power_rect(i: usize) -> Rect {
+pub fn power_rect(i: usize) -> Rect {
     Rect::new(screen_width() / 2.0 - 435.0 + i as f32 * 295.0, screen_height() / 2.0 - 60.0, 280.0, 210.0)
 }
 /// The first and the last button are as wide as the panel; the rest stand in pairs.

@@ -19,6 +19,18 @@ GitHub Pages. In the repository, set Settings > Pages > Source to
 "GitHub Actions", then push. It works with a keyboard and mouse, or by touch
 on a phone held sideways.
 
+## Playtest bot
+Add `?bot=1` to the page's address and the game plays itself with a random hero; `?bot=all` plays
+all six in turn. Each gets two minutes: `&secs=300` changes that, and `&hero=monk` picks one hero.
+On a computer without a browser: `HELLRIFT_BOT=all cargo run --release` (also `HELLRIFT_SECS`, and
+`HELLRIFT_HERO` as 0 to 5).
+
+The bot's fingers go through the same reader as real ones (`src/touch.rs`), so it presses the
+controls a thumb would. Its heroes are new each time and are never saved. The panel and the
+browser console (lines starting `BOT`) give Rift, time, kills, deaths, damage, average FPS and the worst frame, and
+every place where the hero stayed within 24 units for 3 seconds: `blocked` (pushing and getting
+nowhere, so worth a look at the map), `pacing` (the bot dithering) or `idle`. The code is `src/pilot.rs`.
+
 ## Touch controls
 | Touch | Action |
 |---|---|

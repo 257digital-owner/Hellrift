@@ -274,6 +274,7 @@ pub fn hurt_enemy(
         burst(particles, e.pos, Affix::Warded.color(), if e.shield.0 <= 0.0 { 40 } else { 4 }, 240.0);
         return;
     }
+    crate::pilot::dealt(dmg.min(e.hp.max(0.0)));
     e.hp -= dmg;
     e.knockback += dir * knock;
     FloatText::put(texts, FloatText { pos: spot, text: format!("{}", dmg as i32), life: 0.62, color: if crit { ORANGE } else { WHITE } });

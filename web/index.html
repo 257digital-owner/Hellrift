@@ -103,6 +103,18 @@
       imports.env.hellrift_loading = function (share) {
         hrProgress(0.7 + 0.3 * share, "Preparing the Reach...");
       };
+      // ?bot=1 or ?bot=all plays the game by itself; &hero=monk and &secs=60 narrow it down.
+      var ask = new URLSearchParams(location.search);
+      imports.env.hellrift_bot = function (which) {
+        if (which === 0) { return { "1": 1, "all": 2 }[ask.get("bot")] || 0; }
+        if (which === 1) {
+          return ["barbarian", "wizard", "monk", "necromancer", "demonhunter", "crusader"].indexOf((ask.get("hero") || "").toLowerCase().replace(/[^a-z]/g, ""));
+        }
+        return Math.max(0, Math.min(3600, parseInt(ask.get("secs"), 10) || 0));
+      };
+      imports.env.hellrift_log = function (at, len) {
+        console.log(new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice()));
+      };
       imports.env.hellrift_buzz = function (millis) {
         if (navigator.vibrate) { try { navigator.vibrate(millis); } catch (e) { } }
       };
