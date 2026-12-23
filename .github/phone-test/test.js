@@ -20,7 +20,7 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   const fit = Math.min(1, 915 / 1150, 412 / 600), sw = 915 / fit, sh = 412 / fit;
   const tap = async (x, y, ms = 1200) => { await page.touchscreen.tap(x * fit, y * fit); await page.waitForTimeout(ms); };
   const fx = sw / 2 - 480, fy = Math.max(62, sh / 2 - 262);
-  await page.goto('http://127.0.0.1:8000/'); await page.waitForTimeout(1200); await shot(page, 'loading'); await page.waitForTimeout(13800);
+  await page.goto('http://127.0.0.1:8000/'); await page.waitForTimeout(700); await shot(page, 'splash'); await page.waitForTimeout(1600); await shot(page, 'loading'); await page.waitForTimeout(12700);
   await shot(page, 'menu');
   const card = i => tap(sw / 2 - 555 + 185 * i + 92, sh / 2, 3500);
   await card(5);                                   // the old-format Crusader, level 10
