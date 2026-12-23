@@ -818,20 +818,42 @@ pub enum Foe {
 }
 
 impl Foe {
-    /// Who guards the way out: each boss floor has another.
-    pub fn guard_of(wave: u32) -> Self {
-        [Foe::RiftBrute, Foe::Hag, Foe::Maw, Foe::Valkyrie, Foe::Guardian][(wave / 5).saturating_sub(1) as usize % 5]
+    /// Everyone who may guard the way out: the great ones, and giants of the lesser kinds. No brutes:
+    /// those are met on the way.
+    pub const GUARDIANS: [Foe; 8] = [Foe::Hag, Foe::Skeleton, Foe::Maw, Foe::Spider, Foe::Valkyrie, Foe::Goatman, Foe::Guardian, Foe::Cultist];
+    /// Who guards the floor grown from this seed, so that every new attempt may meet another, and a
+    /// floor come back to has the same one.
+    pub fn guard_of(seed: u64) -> Self {
+        let n = (seed ^ (seed >> 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40;
+        Self::GUARDIANS[n as usize % Self::GUARDIANS.len()]
     }
     pub fn modelled(self) -> bool {
         great(self).is_some()
     }
-    pub fn guards(self) -> bool {
-        matches!(self, Foe::Guardian) || great(self).is_some()
+    /// Either kind of brute.
+    pub fn brute(self) -> bool {
+        matches!(self, Foe::Brute | Foe::RiftBrute)
     }
-    /// What it is called when it has no name of its own.
+    /// What an elite of this kind is called, after its powers.
+    pub fn rank(self) -> &'static str {
+        match self {
+            Foe::Imp => "Arch Imp",
+            Foe::Spider => "Broodmother",
+            Foe::Skeleton => "Bone Reaver",
+            Foe::Goatman => "Horned Warlord",
+            Foe::Cultist => "High Cultist",
+            Foe::RiftBrute => "Ogre",
+            Foe::Brute => "Brute",
+            _ => "Champion",
+        }
+    }
+    /// What it is called as a Guardian without a name of its own.
     pub fn title(self) -> &'static str {
         match self {
-            Foe::RiftBrute => "Rift Brute",
+            Foe::Skeleton => "Bone Colossus",
+            Foe::Spider => "Brood Queen",
+            Foe::Goatman => "Horned Tyrant",
+            Foe::Cultist => "Arch Cultist",
             Foe::Hag => "Rift Hag",
             Foe::Maw => "Rift Maw",
             Foe::Valkyrie => "Rift Valkyrie",
@@ -842,7 +864,10 @@ impl Foe {
     /// Each has its own order.
     pub fn attack(self, pattern: u32) -> u32 {
         let turn: &[u32] = match self {
-            Foe::RiftBrute => &[0, 1, 0, 2],
+            Foe::Skeleton => &[0, 2, 0, 1],
+            Foe::Spider => &[1, 2, 1, 3],
+            Foe::Goatman => &[1, 0, 1, 2],
+            Foe::Cultist => &[2, 3, 0, 3],
             Foe::Hag => &[2, 0, 3, 0],
             Foe::Maw => &[3, 1, 2, 0],
             Foe::Valkyrie => &[1, 2, 1, 0],
@@ -859,7 +884,8 @@ impl Foe {
             Foe::Cultist => radius * 4.0,
             Foe::Goatman => radius * 4.3,
             Foe::Thief => radius * 4.3,
-            Foe::Guardian | Foe::RiftBrute => radius * 4.6,
+            Foe::Guardian => radius * 4.6,
+            Foe::RiftBrute => radius * 4.0,
             Foe::Hag => radius * 5.0,
             Foe::Maw => radius * 4.4,
             Foe::Valkyrie => radius * 4.8,
