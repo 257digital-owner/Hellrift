@@ -14,9 +14,10 @@ use crate::foes::Danger;
 use crate::game::{Game, TAU};
 use crate::loot::Orb;
 use crate::props::PropKind;
-use crate::player::{class_def, SWING, SWING_HEAVY};
+use crate::player::{Class, SWING, SWING_HEAVY, class_def};
 use crate::skills::Projectile;
 use crate::sound::Sfx;
+use crate::stones::Stone;
 
 /// How long after a swing the next one still counts as part of the combo.
 pub const COMBO_GRACE: f32 = 0.5;
@@ -105,11 +106,21 @@ impl Game {
         let crit = if self.player.sure_crit > 0.0 { 1.0 } else { self.player.crit() };
         self.player.sure_crit = 0.0;
         self.boon_attack(aim);
+        if let (Some(power), true) = (self.player.stone(Stone::Cinderheart), finisher) {
+            let far = nearest.unwrap_or(95.0).clamp(60.0, def.range);
+            let at = self.map.throw(self.player.pos, self.player.pos + aim * far);
+            self.blast(at, 110.0, dmg * power / 100.0, Stone::Cinderheart.color());
+        }
 
-        self.sfx.push(match (def.melee, finisher) {
-            (false, _) => Sfx::Bolt,
-            (true, false) => Sfx::Swing,
-            (true, true) => Sfx::Heavy,
+        self.sfx.push(match (self.player.class, finisher) {
+            (Class::Wizard, _) => Sfx::Orb,
+            (Class::Necromancer, _) => Sfx::Soul,
+            (Class::DemonHunter, true) => Sfx::Volley,
+            (Class::DemonHunter, false) => Sfx::Arrow,
+            (Class::Monk, false) => Sfx::Claw,
+            (Class::Crusader, false) => Sfx::Flail,
+            (Class::Barbarian, false) => Sfx::Swing,
+            (_, true) => Sfx::Heavy,
         });
 
         if !def.melee {
@@ -218,7 +229,7 @@ impl Game {
             self.boon_kill(pos);
             if e.thief.is_some() {
                 self.spill(pos, 60 + 22 * self.wave, 26);
-                self.drop_loot(pos, true, false);
+                self.drop_loot(pos, true, false, e.peril);
                 self.banner = "THE THIEF IS CAUGHT!".to_owned();
                 self.banner_timer = 2.0;
                 self.sfx.push(Sfx::Legendary);
@@ -241,28 +252,34 @@ impl Game {
             self.bleed(pos, knock, kind, radius);
             self.sfx.push(match kind {
                 Foe::Guardian => Sfx::Roar,
-                Foe::Imp | Foe::Thief => Sfx::Death3,
-                Foe::Spider | Foe::Cultist => Sfx::Death1,
-                Foe::Goatman => Sfx::Death2,
-                Foe::Skeleton => Sfx::Smash,
-                Foe::Brute => Sfx::Death2,
+                Foe::Imp | Foe::Thief => Sfx::Imp,
+                Foe::Spider => Sfx::Bug,
+                Foe::Cultist => Sfx::Cultist,
+                Foe::Goatman => Sfx::Beast,
+                Foe::Skeleton => Sfx::Bones,
+                Foe::Brute => Sfx::Brute,
             });
             let soul = if boss { MAGENTA } else { Color::new(1.0, 0.45, 0.25, 1.0) };
             self.effects.push(Effect::new(Shape::Soul, pos, soul));
             // Deeper Rifts teach more.
             let depth = 1.0 + 0.22 * (self.wave as f32 - 1.0);
-            self.gain_xp(depth * if boss { 170.0 } else if elite { 26.0 } else { 4.5 });
+            let pay = e.peril.pay();
+            self.gain_xp(pay * depth * if boss { 170.0 } else if elite { 26.0 } else { 4.5 });
             if self.player.has(Perk::Bloodthirst) {
                 self.player.heal(1.0);
             }
             self.player.charge_ult(if elite || boss { 10.0 } else { 1.0 });
             let luck = if self.player.blessed(Blessing::Fortune) { 0.26 } else { 0.13 };
             if boss || elite || self.rng.chance(luck) {
-                self.drop_loot(pos, elite, boss);
+                self.drop_loot(pos, elite, boss, e.peril);
+            }
+            if boss || (elite && self.rng.chance(e.peril.gems())) {
+                self.drop_stone(pos);
             }
             if boss || elite || self.rng.chance(0.30) {
                 let gold = if boss { 90 } else if elite { 18 } else { 2 + self.rng.below(4) as u32 };
-                self.spill(pos, gold + self.wave * if boss { 30 } else if elite { 5 } else { 1 }, if boss { 30 } else if elite { 9 } else { 2 });
+                let gold = gold + self.wave * if boss { 30 } else if elite { 5 } else { 1 };
+                self.spill(pos, (gold as f32 * pay) as u32, if boss { 30 } else if elite { 9 } else { 2 });
             }
             if self.rng.chance(0.09) {
                 self.orbs.push(Orb { pos });
@@ -343,8 +360,8 @@ impl Game {
             let chest = kind == PropKind::Chest;
             let gold = (2 + self.rng.below(6) as u32 + self.wave) * if chest { 5 } else { 1 };
             if chest {
-                self.drop_loot(pos, false, false);
-                self.drop_loot(pos + vec2(34.0, 12.0), false, false);
+                self.drop_loot(pos, false, false, self.peril);
+                self.drop_loot(pos + vec2(34.0, 12.0), false, false, self.peril);
                 self.sfx.push(Sfx::Legendary);
             }
             self.spill(pos, gold, if chest { 14 } else { 4 });

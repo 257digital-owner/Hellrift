@@ -8,6 +8,7 @@ use crate::art::{EMBER, GLOW, RAYS, RING, SHADE, SHAFT, STAR};
 use crate::dungeon::View;
 use crate::game::Game;
 use crate::gear::{Item, Slot};
+use crate::stones::Peril;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Rarity { Common, Magic, Rare, Legendary }
@@ -58,13 +59,14 @@ pub struct Coin {
 }
 
 impl Game {
-    pub fn drop_loot(&mut self, pos: Vec2, elite: bool, boss: bool) {
+    pub fn drop_loot(&mut self, pos: Vec2, elite: bool, boss: bool, peril: Peril) {
         let roll = self.rng.unit();
+        let (from_elite, from_any) = peril.legends();
         let rarity = if boss {
             Rarity::Legendary
         } else if elite {
-            if roll < 0.35 { Rarity::Legendary } else { Rarity::Rare }
-        } else if roll < 0.02 {
+            if roll < from_elite { Rarity::Legendary } else { Rarity::Rare }
+        } else if roll < from_any {
             Rarity::Legendary
         } else if roll < 0.14 {
             Rarity::Rare
@@ -73,11 +75,11 @@ impl Game {
         } else {
             Rarity::Common
         };
-        self.drop_item(pos, rarity);
+        self.drop_item(pos, rarity, peril);
     }
 
-    pub fn drop_item(&mut self, pos: Vec2, rarity: Rarity) {
-        let base = 4.0 + self.wave as f32 * 1.7 + self.player.level as f32;
+    pub fn drop_item(&mut self, pos: Vec2, rarity: Rarity, peril: Peril) {
+        let base = (4.0 + self.wave as f32 * 1.7 + self.player.level as f32) * peril.craft();
         let item = Item::roll(&mut self.rng, rarity, base);
         self.loot.push(Loot { pos: self.map.slide(pos, 14.0), item });
     }

@@ -1,214 +1,345 @@
-"""Synthesises every sound and piece of music in Hellrift. All original: no samples.
-Usage: python3 make_sound.py ../../assets/sound"""
-import sys, wave
-import numpy as np
-
-SR = 22050
-rng = np.random.default_rng(7)
-T = lambda s: np.arange(int(s * SR)) / SR
-
-
-def lp(x, fc):  # one-pole low-pass applied twice, in the frequency domain
-    f = np.fft.rfftfreq(len(x), 1 / SR)
-    return np.fft.irfft(np.fft.rfft(x) / (1 + (f / fc) ** 2) ** 1.0, len(x))
-
-
-def band(x, lo, hi):
-    f = np.fft.rfftfreq(len(x), 1 / SR)
-    return np.fft.irfft(np.fft.rfft(x) / (1 + (f / hi) ** 4) / (1 + (lo / (f + 1)) ** 4), len(x))
-
-
-def noise(s): return rng.standard_normal(int(s * SR))
-def decay(t, k): return np.exp(-t * k)
-def sweep(t, a, b, k): return np.sin(2 * np.pi * np.cumsum(b + (a - b) * np.exp(-t * k)) / SR)
-
-
-def room(x, secs=0.5, mix=0.25, dark=2600):
-    ir = lp(noise(secs) * decay(T(secs), 7 / secs), dark)
-    ir /= np.sqrt((ir ** 2).sum())
-    n = len(x) + len(ir)
-    wet = np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(ir, n), n)
-    return np.pad(x, (0, len(ir))) + wet * mix
-
-
-def save(name, x, peak, fade=True):
-    x = np.tanh(x / np.abs(x).max() * 1.15) / np.tanh(1.15) * peak
-    if fade:
-        end = np.nonzero(np.abs(x) > 0.004)[0][-1] + 1
-        x = x[:end]
-        n = min(300, len(x) // 4)
-        x[-n:] *= np.linspace(1, 0, n)
-        x[:20] *= np.linspace(0, 1, 20)
-    with wave.open(f"{out}/{name}.wav", "wb") as w:
-        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
-        w.writeframes((x * 32767).astype("<i2").tobytes())
+"""Makes every sound and piece of music in Hellrift. All original, all computed: no samples.
+Usage: python3 make_sound.py ../../assets/sound [effects] [music] [places]"""
+import sys
+from synth import *
 
 
 # ------------------------------------------------------------- effects
-def effects():
-    t = T(.28); env = np.sin(np.pi * np.clip(t / .2, 0, 1)) ** 2
-    save("swing", band(noise(.28), 500, 2600) * env, .42)
-    t = T(.36); env = np.sin(np.pi * np.clip(t / .3, 0, 1)) ** 2
-    save("heavy", band(noise(.36), 180, 1500) * env + .4 * sweep(t, 180, 70, 8) * env, .55)
-    t = T(.22)
-    save("hit", band(noise(.22), 200, 1900) * decay(t, 38) + 1.6 * sweep(t, 210, 60, 30) * decay(t, 22), .55)
-    t = T(.5); ring = sum(np.sin(2 * np.pi * f * t) * decay(t, k) for f, k in [(1710, 16), (2580, 20), (3890, 26)])
-    save("crunch", room(band(noise(.5), 120, 2600) * decay(t, 20) + 2 * sweep(t, 160, 38, 18) * decay(t, 11) + .22 * ring, .35, .2), .8)
-    t = T(.3)
-    save("bolt", (sweep(t, 1500, 420, 16) + .5 * sweep(t, 2260, 640, 16)) * decay(t, 15) * .6 + band(noise(.3), 1500, 6000) * decay(t, 24) * .5, .30)
-    t = T(.9)
-    save("nova", room(band(noise(.9), 90, 1800) * decay(t, 5) + 1.4 * sweep(t, 120, 36, 7) * decay(t, 5) + .5 * sweep(t, 300, 1500, 3) * decay(t, 6), .6, .3), .75)
-    t = T(.42); env = np.sin(np.pi * np.clip(t / .38, 0, 1))
-    save("dash", band(noise(.42), 300, 3600) * env * np.linspace(.3, 1, len(t)), .55)
-    t = T(.8); x = np.zeros(len(t))
-    for k in range(6):
-        i = int(k * .035 * SR); tt = t[:len(t) - i]; x[i:] += sweep(tt, 1300 + k * 160, 380 + k * 40, 13) * decay(tt, 13)
-    save("volley", room(x + .25 * band(noise(.8), 1200, 5000) * decay(t, 11), .4, .25), .5)
-    t = T(1.5)
-    save("slam", room(lp(noise(1.5), 900) * decay(t, 5) * 1.6 + 2.4 * sweep(t, 110, 27, 9) * decay(t, 3.6) + band(noise(1.5), 800, 3000) * decay(t, 14), .9, .35), .95)
-    t = T(2.2); ch = sum(np.sin(2 * np.pi * f * t * (1 + .002 * np.sin(31 * t))) * a for f, a in [(146.8, 1), (220, .8), (293.7, .9), (440, .6), (587.3, .4), (880, .2)])
-    save("ultimate", room(ch * np.clip(t / .12, 0, 1) * decay(t, 1.6) + 2 * sweep(t, 90, 30, 6) * decay(t, 2.5) + .6 * band(noise(2.2), 300, 5000) * np.clip(t / .25, 0, 1) * decay(t, 3.5), 1.0, .5), .9)
-    t = T(.75); x = np.zeros(len(t))
-    for k in range(5):
-        i = int(k * .10 * SR); tt = t[:len(t) - i]; x[i:] += sweep(tt, 260 + 45 * k, 620 + 60 * k, 26) * decay(tt, 20)
-    save("potion", room(x, .3, .2), .5)
-    t = T(.45); save("gold", sum(np.sin(2 * np.pi * f * t) * decay(t, k) for f, k in [(2093, 12), (3136, 15), (4720, 22)]) + np.roll(np.sin(2 * np.pi * 2637 * t) * decay(t, 13), int(.06 * SR)) * (t > .06), .28)
-    x = np.zeros(int(2.4 * SR))
-    for k, f in enumerate([293.7, 440, 587.3, 698.5, 880]):
-        i = int(k * .09 * SR); tt = T(2.4)[:len(x) - i]; x[i:] += sum(np.sin(2 * np.pi * f * m * tt) * decay(tt, 2 + 2 * m) / m for m in (1, 2.01, 3.02))
-    save("legendary", room(x, 1.2, .5), .7)
-    x = np.zeros(int(1.8 * SR))
-    for k, f in enumerate([293.7, 349.2, 440, 587.3]):
-        i = int(k * .12 * SR); tt = T(1.8)[:len(x) - i]; x[i:] += sum(np.sin(2 * np.pi * f * m * tt) / m ** 1.4 for m in range(1, 7)) * np.clip(tt / .02, 0, 1) * decay(tt, 2.6)
-    save("level", room(lp(x, 3200), .9, .4), .6)
-    t = T(.3); save("hurt", lp(noise(.3), 700) * decay(t, 20) * 2 + 1.5 * sweep(t, 150, 55, 20) * decay(t, 14), .62)
+def whoosh(s, lo, hi, peak, sharp=1.6):
+    """Air parting: a band of noise that rises to a pitch and falls away."""
+    t = T(s)
+    shape = np.exp(-((t / s - peak) / .17) ** 2)
+    track = lo + (hi - lo) * np.exp(-((t / s - peak) / .22) ** 2)
+    return moving(noise(s), track, sharp) * shape
 
-    def voice(s, f0, f1, k, formants, rough):
-        t = T(s); f = f1 + (f0 - f1) * np.exp(-t * k); ph = 2 * np.pi * np.cumsum(f * (1 + rough * lp(noise(s), 40) * 6)) / SR
-        saw = sum(np.sin(m * ph) / m for m in range(1, 26)); src = saw + .5 * noise(s)
-        return sum(band(src, c * .8, c * 1.25) * g for c, g in formants)
-    for n, (a, b) in enumerate([(210, 80), (150, 58), (290, 110)]):
-        t = T(.55); save(f"death{n + 1}", room(voice(.55, a, b, 5, [(520, 1), (1150, .7), (2300, .3)], .05) * np.clip(t / .015, 0, 1) * decay(t, 6), .4, .25), .5)
-    t = T(2.4); env = np.clip(t / .18, 0, 1) * np.clip((2.4 - t) / 1.5, 0, 1)
-    save("roar", room((voice(2.4, 95, 46, 1.5, [(330, 1), (700, .9), (1500, .5)], .09) + .6 * sweep(t, 70, 34, 2)) * env, 1.4, .5, 1800), 1.0)
-    t = T(.5); x = band(noise(.5), 400, 3200) * decay(t, 16)
-    for _ in range(9):
-        i = int(rng.uniform(.01, .26) * SR); tt = t[:len(t) - i]; x[i:] += np.sin(2 * np.pi * rng.uniform(300, 1300) * tt) * decay(tt, 45) * rng.uniform(.6, 1.6)
-    save("smash", x, .55)
-    t = T(3.0); x = sum(np.sin(2 * np.pi * f * t) * a for f, a in [(73.4, 1), (77.8, .7), (110, .6), (146.8, .4)]) * decay(t, 1.3)
-    save("fallen", room(x + 2 * sweep(t, 90, 26, 4) * decay(t, 2), 1.4, .6), .85)
-    t = T(.09); save("click", np.sin(2 * np.pi * 620 * t) * decay(t, 60) + .5 * band(noise(.09), 1000, 4000) * decay(t, 90), .35)
+
+def thud(f=70, s=.3, k=16): return slide(T(s), f * 2.6, f, 38) * decay(T(s), k) * np.clip(T(s) / .0015, 0, 1)
+def snap(s=.05, lo=1500, hi=8000, k=120): return band(noise(s), lo, hi) * decay(T(s), k)
+
+
+def wet(s=.12):
+    """Something soft giving way."""
+    t = T(s)
+    return moving(noise(s), 380 + 1500 * decay(t, 30), 2.2) * decay(t, 26)
+
+
+def crackle(s, rate, lo=900, hi=6500):
+    x = np.zeros(int(s * SR))
+    for _ in range(int(s * rate)):
+        c = snap(pick(.004, .02), lo, hi, pick(180, 500)) * pick(.2, 1) ** 2
+        i = int(pick(0, max(0.001, s - .03)) * SR)
+        x[i:i + len(c)] += c[:len(x) - i]
+    return x
+
+
+def chirp(a, b, s, k=9): return slide(T(s), a, b, k) * env(T(s), .004, 0, s - .004)
+
+
+def chime(notes, gap, s=1.6, dark=1.2): return mix(*(later(bell(n, s, dark) * .8 ** (i * .3), i * gap) for i, n in enumerate(notes)))
+
+
+def effects():
+    def many(name, count, make, loud, quality=3):
+        for i in range(count):
+            effect(out, f"{name}{i + 1}", make(i), loud, quality)
+
+    # Weapons cutting the air: each class sounds like what it holds.
+    many("swing", 3, lambda i: low(room(mix(whoosh(.26 + .03 * i, 420, 2300 + 260 * i, .42), .25 * whoosh(.26, 1800, 5200, .46, 1)), wet=.12), 4200, 1), -19)
+    many("heavy", 3, lambda i: room(mix(whoosh(.40 + .03 * i, 150, 1050 + 130 * i, .45) * 1.3, .4 * whoosh(.40, 900, 3000, .5, 1), later(thud(48, .3, 12) * .4, .12)), wet=.15), -16)
+    many("claw", 3, lambda i: low(room(mix(whoosh(.15, 900, 3600, .4), later(whoosh(.15, 1100, 4300 + 300 * i, .4), .045), later(whoosh(.13, 1300, 5000, .4) * .8, .085)), wet=.1), 4800, 1), -20)
+    many("flail", 3, lambda i: room(mix(whoosh(.38, 170, 1200, .5) * 1.2, *(later(metal(.09, (pick(2100, 3600), pick(4200, 5600)), 60) * .16, pick(0, .22)) for _ in range(7))), wet=.14), -17)
+
+    # Shots.
+    many("arrow", 3, lambda i: low(room(mix(thud(120 + 14 * i, .12, 40) * .8, ring(snap(.16, 300, 3000, 34), 410 + 45 * i, 7) * .9, snap(.03, 2000, 9000, 220) * .8, later(whoosh(.24, 1100, 3800, .25, 1.2) * .45, .02)), wet=.12), 5200, 1), -18)
+    many("orb", 3, lambda i: room(mix(chirp(1500 + 140 * i, 460, .34, 13) * .5, chirp(2260 + 210 * i, 690, .30, 13) * .28, whoosh(.32, 900, 5200, .2) * .9, thud(90, .2, 22) * .5), wet=.25), -19)
+    many("soul", 3, lambda i: room(mix(throat(.42, 330 + 40 * i, 190, 6, ((520, 1), (1250, .7), (2600, .4)), .02, .9) * env(T(.42), .03, .05, .34) * .8, whoosh(.40, 500, 2600, .3) * .8, thud(66, .25, 18) * .5), STONE, .3), -19)
+    many("bolt", 3, lambda i: room(mix(chirp(900 - 70 * i, 240, .3, 15) * .5, crackle(.28, 90) * .8, whoosh(.3, 600, 3000, .2) * .8), wet=.2), -20)
+
+    # Blows landing.
+    many("hit", 5, lambda i: room(mix(thud(86 + 9 * (i % 3), .2, 26) * 1.1, wet(.11) * .9, snap(.03, 900, 5200, 160) * .9, metal(.12, (pick(1500, 2100), pick(2900, 3900)), 55) * (.10 if i % 2 else .03)), wet=.10), -17)
+    many("crunch", 4, lambda i: room(mix(thud(52 + 5 * i, .5, 10) * 1.5, wet(.18) * 1.2, snap(.05, 600, 6000, 85) * 1.4, crackle(.12, 190, 500, 3000) * 1.1, metal(.6, (820 + 60 * i, 1710, 2580, 3890), 13) * .13), wet=.22), -13)
+    many("smash", 3, lambda i: room(mix(snap(.06, 500, 4500, 70) * 1.2, *(later(ring(snap(.09, 250, 3500, 55), pick(380, 1150), 9) * pick(.5, 1.2), pick(0, .20) ** 1.2) for _ in range(12)), thud(95, .15, 30) * .6), wet=.16), -17)
+    many("bones", 3, lambda i: room(mix(*(later(ring(snap(.06, 700, 6000, 90), pick(900, 2700), 14) * pick(.5, 1.3), pick(0, .34) ** 1.1) for _ in range(16)), thud(100, .14, 34) * .4), wet=.22), -18)
+    many("hurt", 3, lambda i: mix(thud(64, .28, 15) * 1.2, wet(.12) * .7, throat(.26, 165 + 14 * i, 112, 9, ((620, 1), (1150, .6), (2500, .25)), .05, .25) * env(T(.26), .008, .05, .2) * .8), -17)
+
+    # Magic, by what it is made of.
+    t = T(1.1)
+    many("nova", 2, lambda i: room(mix(band(noise(1.1), 90, 1500) * decay(t, 5) * 1.2, thud(40 + 5 * i, 1.0, 4.5) * 1.5, moving(noise(1.1), 260 + 3200 * (1 - decay(t, 5)), 1.6) * decay(t, 5) * .9, chirp(240, 1300, .5, 5) * .16), STONE, .4), -13)
+    many("frost", 2, lambda i: room(mix(crackle(.7, 130, 2500, 9500) * decay(T(.7), 3) * 1.3, whoosh(.6, 1300, 5600, .25) * .7, chime([91 + 2 * i, 98, 103], .035, .8, 3) * .22, thud(70, .3, 14) * .8), STONE, .35), -17)
+    many("holy", 2, lambda i: room(mix(choir(62 + 5 * i, .5, "ah", .04, .8, 5) * .8, choir(69 + 5 * i, .5, "ah", .04, .8, 5) * .6, bell(74 + 5 * i, 1.6, 1.4) * .5, thud(52, .5, 9) * 1.3, snap(.05, 1200, 7000, 80) * .7), STONE, .45), -14)
+    many("blood", 2, lambda i: room(mix(wet(.3) * 1.2, whoosh(.5, 250, 1500, .35) * 1.1, thud(48, .5, 8) * 1.3, throat(.5, 120, 60, 5, ((300, 1), (800, .5)), .08, .3) * env(T(.5), .02, .1, .38) * .5), STONE, .3), -15)
+    many("dash", 3, lambda i: room(mix(whoosh(.34, 260, 2600 + 250 * i, .28) * 1.1, whoosh(.24, 1600, 6000, .3, 1) * .3, thud(70, .12, 34) * .35), wet=.08), -19)
+    many("volley", 2, lambda i: room(mix(*(later(whoosh(.2, 1200, 4600 + 300 * k, .3, 1.3) * .8, .042 * k) for k in range(5)), *(later(ring(snap(.1, 300, 2800, 45), 430 + 22 * k, 7) * .6, .042 * k) for k in range(5))), wet=.2), -17)
+    ts = T(1.8)
+    many("slam", 3, lambda i: room(mix(thud(33 + 3 * i, 1.6, 3.4) * 2.0, low(noise(1.8), 700) * decay(ts, 6) * 1.6, snap(.08, 400, 5200, 55) * 1.6, *(later(ring(snap(.08, 200, 2200, 60), pick(180, 620), 6) * pick(.2, .6), pick(.08, .7)) for _ in range(12))), STONE, .35), -11)
+    t = T(2.6)
+    effect(out, "ultimate", room(mix(*(choir(n, 1.3, "ah", .10, 1.1, 6) * g for n, g in ((50, .9), (57, .8), (62, .8), (65, .7), (69, .6))), thud(30, 2.2, 2.4) * 2.2, whoosh(1.0, 200, 4200, .5) * 1.2,
+                                     *(later(bell(n, 1.8, 1.5) * .35, .12 + .07 * i) for i, n in enumerate((74, 77, 81, 86)))), VAST, .5), -11, 4)
+    many("roar", 2, lambda i: room(mix(throat(2.3, 104 - 14 * i, 47, 1.5, ((290, 1), (620, .95), (1400, .55), (2600, .3)), .11, .5, .05) * env(T(2.3), .16, .7, 1.4) * 1.3, slide(T(2.3), 74, 35, 2) * env(T(2.3), .16, .5, 1.6) * .7), VAST, .4), -11, 4)
+
+    # The dying, each in its own voice.
+    many("imp", 3, lambda i: room(throat(.42, 760 + 110 * i, 330, 6, ((900, 1), (1900, .9), (3300, .5)), .06, .25, .05) * env(T(.42), .01, .08, .32), STONE, .22), -20)
+    many("bug", 2, lambda i: room(mix(band(noise(.5), 2600, 8500) * env(T(.5), .01, .08, .4) * (1 + .7 * np.sign(np.sin(TAU * (34 + 9 * i) * T(.5)))) * .5, later(wet(.2) * 1.3, .05), throat(.4, 420, 180, 8, ((1300, 1), (2700, .8)), .1, .6) * env(T(.4), .01, .05, .33) * .5), wet=.2), -20)
+    many("beast", 3, lambda i: room(throat(.75, 235 - 25 * i, 128, 3.5, ((480, 1), (1020, .8), (2300, .35)), .07, .25, .075) * env(T(.75), .02, .2, .5), STONE, .25), -18)
+    many("brute", 3, lambda i: room(mix(throat(1.0, 112 - 10 * i, 52, 3, ((270, 1), (560, .9), (1300, .35)), .09, .4) * env(T(1.0), .04, .25, .7) * 1.1, later(thud(44, .4, 9) * .8, .3)), STONE, .28), -15)
+    many("cult", 3, lambda i: room(throat(.6, 210 - 22 * i, 105, 5, ((700, 1), (1150, .8), (2500, .35)), .035, .6) * env(T(.6), .012, .1, .48), STONE, .35), -19)
+
+    # Fortune.
+    many("gold", 4, lambda i: room(mix(*(later(metal(.4, (pick(2050, 2500), pick(3600, 4300), pick(5600, 6600)), 15) * pick(.5, 1), k * pick(.028, .06)) for k in range(4))), wet=.12), -23)
+    effect(out, "rare", room(chime([69, 76, 81], .07, 1.4, 1.5) * .8, STONE, .35), -20)
+    effect(out, "legendary", room(mix(chime([62, 69, 74, 77, 81, 86], .085, 2.6, .8), later(choir(62, 1.0, "ah", .25, 1.4, 6) * .7, .2), later(choir(69, 1.0, "ah", .25, 1.4, 6) * .6, .2), thud(44, .8, 5) * .9), VAST, .45), -14, 4)
+    effect(out, "level", room(mix(*(later(horn(n, .28 if i < 3 else 1.1, 1.3, .02, .3) * .7, i * .13) for i, n in enumerate((57, 62, 66, 69))), later(horn(62, 1.1, 1.2, .03, .5) * .5, .39), later(chime([81, 86, 90], .05, 1.6, 1) * .35, .42), later(skin(55, 1.2) * .7, .39)), STONE, .4), -14, 4)
+    effect(out, "quest", room(mix(*(later(plucked(n, 1.8) * .9, i * .11) for i, n in enumerate((62, 69, 74, 77)))), STONE, .4), -18)
+    effect(out, "gem", room(mix(chime([86, 93, 98], .045, 1.4, 1.3) * .7, metal(.25, (3100, 4700, 6900), 20) * .25, snap(.03, 1500, 7000, 150) * .8, thud(150, .1, 40) * .5), STONE, .3), -18)
+    many("equip", 2, lambda i: room(mix(ring(snap(.09, 200, 2600, 50), 320 + 60 * i, 4) * 1.1, later(metal(.35, (1900 + 160 * i, 3150, 4800), 16) * .22, .05), later(snap(.05, 500, 3000, 70) * .7, .07)), wet=.12), -19)
+    effect(out, "potion", room(mix(*(later(chirp(pick(240, 330) * (1 + .13 * i), pick(520, 760) * (1 + .1 * i), .085, 20) * .8, .075 * i) for i in range(5)), later(chime([79, 83, 88], .06, 1.0, 2) * .28, .3), snap(.02, 1200, 5000, 200) * .5), wet=.2), -19)
+    effect(out, "bless", room(mix(choir(69, .9, "oo", .2, 1.0, 5), choir(76, .9, "oo", .25, 1.0, 5) * .8, chime([81, 88, 93], .12, 1.8, 1) * .4), VAST, .4), -17)
+    effect(out, "gate", room(mix(slide(T(1.7), 48, 130, 1.1) * env(T(1.7), .3, .4, 1.0) * 1.1, moving(noise(1.7), 180 + 1800 * np.sin(np.pi * T(1.7) / 1.7) ** 2, 2.5) * env(T(1.7), .4, .3, 1.0), choir(57, .9, "oh", .3, .7, 5) * .5, choir(64, .9, "oh", .3, .7, 5) * .4), VAST, .45), -15, 4)
+    effect(out, "fallen", room(mix(bell(38, 4.0, .7) * .9, skin(42, 2.0, .3, 2.2) * 1.3, *(choir(n, 1.6, "oh", .3, 1.8, 5) * .6 for n in (45, 50, 53))), VAST, .55), -14, 4)
+    many("click", 2, lambda i: mix(ring(snap(.04, 500, 5000, 130), 1150 + 180 * i, 5), thud(210, .04, 90) * .4), -23)
+
+    # Feet, by what is under them.
+    many("stone", 5, lambda i: room(mix(thud(105 + 9 * i, .08, 55) * .8, snap(.05, 700, 3800, 90) * .8, later(snap(.05, 1500, 6000, 80) * .35, .035)), wet=.10), -28)
+    many("wet", 4, lambda i: room(mix(thud(95, .07, 60) * .6, later(wet(.10) * .9, .01), later(chirp(pick(420, 620), pick(900, 1300), .05, 30) * .22, pick(.03, .08)), band(noise(.12), 1200, 5000) * decay(T(.12), 36) * .4), STONE, .16), -27)
+    many("iron", 4, lambda i: room(mix(thud(120, .07, 55) * .7, metal(.22, (pick(620, 760), pick(1450, 1700), 2700), 26) * .28, snap(.04, 900, 4500, 110) * .6), wet=.14), -28)
+    many("soft", 4, lambda i: room(mix(thud(82, .09, 48) * .9, band(noise(.12), 300, 1700) * decay(T(.12), 42) * .8, crackle(.09, 70, 1500, 5000) * .4), wet=.06), -28)
 
 
 # ------------------------------------------------------------- music
-class Track:
-    """A loop: everything that rings past the end wraps round to the start."""
-    def __init__(self, bpm, bars):
-        self.beat = 60 / bpm; self.n = int(bars * 4 * self.beat * SR); self.x = np.zeros(self.n); self.send = np.zeros(self.n)
-
-    def put(self, beat, y, gain, wet=.3):
-        i = np.arange(len(y)) + int(beat * self.beat * SR)
-        np.add.at(self.x, i % self.n, y * gain); np.add.at(self.send, i % self.n, y * gain * wet)
-
-    def done(self, name, peak, secs=2.2, dark=2400):
-        ir = lp(noise(secs) * decay(T(secs), 6.5 / secs), dark); ir /= np.sqrt((ir ** 2).sum())
-        ir = np.bincount(np.arange(len(ir)) % self.n, ir, self.n)
-        wet = np.fft.irfft(np.fft.rfft(self.send) * np.fft.rfft(ir), self.n)
-        save(name, self.x + wet * .9, peak, fade=False)
+MINOR, MAJOR = (0, 3, 7), (0, 4, 7)
+D, Eb, F, G, A, Bb, C = 50, 51, 53, 55, 57, 58, 48
 
 
-def hz(n): return 440 * 2 ** ((n - 69) / 12)
+def loop(name, score, loud, quality=3):
+    x = circular(score.done(), lambda v: high(v, 32))
+    write(out, name, level(x, loud), quality)
 
 
-def strings(n, s, bright=1500, attack=.25, release=.5):
-    t = T(s + release); x = np.zeros(len(t))
-    for d in (-.06, -.02, .03, .07):
-        ph = 2 * np.pi * hz(n + d) * t + rng.uniform(0, 6) + .12 * np.sin(2 * np.pi * 5.1 * t + d * 40)
-        x += sum(np.sin(m * ph) / m for m in range(1, 16) if hz(n) * m < 9000)
-    return lp(x, bright) * np.clip(t / attack, 0, 1) * np.clip((s + release - t) / release, 0, 1) * .25
+def theme():
+    """Choosing a hero: slow and solemn. A lone cello, answered by horns and a choir."""
+    s = Score(66, 48)
+    chords = [(D, MINOR), (Bb - 12, MAJOR), (G - 12, MINOR), (A - 12, MAJOR), (D, MINOR), (F, MAJOR), (C, MAJOR), (G - 12, MINOR),
+              (Bb - 12, MAJOR), (C, MAJOR), (D, MINOR), (A - 12, MAJOR)]
+    bar = 4 * s.beat
+    for i, (root, kind) in enumerate(chords):
+        at, late = i * 4, i >= 4
+        s.put(at, bowed(root - 12, bar, 900, .5, .9, 4), .50, .25, .05, .2)
+        for k, step in enumerate(kind):
+            s.put(at, bowed(root + step, bar, 1500 + 500 * late, .7, 1.0, 5), .22, (-.5, .1, .5)[k], .05, .35)
+            if late:
+                s.put(at, choir(root + 12 + step, bar, "oh" if i < 8 else "ah", .8, 1.2, 6), .17, (.5, -.4, 0)[k], .0, .6)
+        harp = [root, root + 7, root + 12, root + 12 + kind[1], root + 19, root + 12 + kind[1], root + 12, root + 7]
+        for k, n in enumerate(harp):
+            s.put(at + k * .5, plucked(n + 12, 2.4, .35), .15 + .05 * (k == 0), -.35 + .1 * k, .1, .35)
+        if i % 4 == 0:
+            s.put(at, bell(root + 12, 5), .10, .4, 0, .8)
+        if late:
+            for b, g in ((0, .55), (2.5, .25), (3, .4)):
+                s.put(at + b, skin(52, 1.6, .3), g, -.1, .1, .35)
+    tune = [(0, 2, 62), (2, 1, 65), (3, 1, 64), (4, 3, 62), (7, 1, 65), (8, 2, 67), (10, 1, 70), (11, 1, 69), (12, 3, 69), (15, 1, 73),
+            (16, 2, 74), (18, 1, 72), (19, 1, 69), (20, 3, 72), (23, 1, 69), (24, 2, 67), (26, 2, 64), (28, 2, 70), (30, 2, 67),
+            (32, 2, 65), (34, 1, 67), (35, 1, 69), (36, 3, 67), (39, 1, 72), (40, 3, 69), (43, 1, 65), (44, 2, 64), (46, 2, 61)]
+    for at, long, n in tune:
+        if at < 16:
+            s.put(at, bowed(n, long * s.beat, 2600, .16, .35, 2, .008), .46, -.12, .15, .4)
+        else:
+            s.put(at, horn(n - 12, long * s.beat * .96, 1.0, .09, .3), .30, .2, .1, .5)
+            s.put(at, bowed(n, long * s.beat, 3000, .14, .35, 5, .006), .26, -.25, .1, .45)
+    loop("theme", s, -17)
 
 
-def choir(n, s):
-    t = T(s + .9); x = np.zeros(len(t))
-    for d in (-.09, 0, .08):
-        ph = 2 * np.pi * hz(n + d) * t + rng.uniform(0, 6) + .22 * np.sin(2 * np.pi * 4.6 * t + d * 30)
-        x += sum(np.sin(m * ph) / m ** .8 for m in range(1, 22) if hz(n) * m < 9000)
-    y = band(x, 430, 760) + .6 * band(x, 900, 1250) + .12 * band(x, 2300, 3000)
-    return y * np.clip(t / .6, 0, 1) * np.clip((s + .9 - t) / .9, 0, 1) * .5
+def town():
+    """Lastlight: a lute, a flute, and somebody still awake."""
+    s = Score(92, 48)
+    Dm, Cj, Am, Fj, Gj, Bj = (D, MINOR), (C, MAJOR), (A - 12, MINOR), (F, MAJOR), (G - 12, MAJOR), (Bb - 12, MAJOR)
+    chords = [Dm, Cj, Dm, Am, Fj, Gj, Dm, Cj, Bj, Fj, Cj, Dm, Bj, Cj, Dm, Am]
+    for i, (root, kind) in enumerate(chords):
+        at = i * 3
+        up = [root, root + 7, root + 12, root + 12 + kind[1], root + 12, root + 7]
+        for k, n in enumerate(up):
+            s.put(at + k * .5 + pick(0, .02), plucked(n, 2.2, .45), (.44 if k == 0 else .26) * pick(.88, 1.08), -.3, .25, .12)
+        if i % 2 == 1:
+            s.put(at + 2, plucked(root + 12 + kind[2], 1.8, .4), .18, .35, .2, .2)
+        for k, step in enumerate(kind):
+            s.put(at, bowed(root + 12 + step, 3 * s.beat, 1100, .7, 1.0, 4), .085, (-.4, .4, .1)[k], .05, .35)
+        s.put(at, frame(.35, 150), .13, .2, .3, .1)
+        s.put(at + 2, frame(.2, 230), .06, .25, .3, .1)
+    tune = [(12, 2, 69), (14, 1, 72), (15, 2, 71), (17, 1, 67), (18, 1.5, 69), (19.5, .5, 67), (20, 1, 65), (21, 3, 64), (24, 2, 62), (26, 1, 65),
+            (27, 2, 69), (29, 1, 67), (30, 1.5, 67), (31.5, .5, 69), (32, 1, 64), (33, 3, 62), (36, 1, 65), (37, 1, 67), (38, 1, 69), (39, 2, 72),
+            (41, 1, 67), (42, 3, 69)]
+    for at, long, n in tune:
+        s.put(at, flute(n, long * s.beat * .94), .24, .3, .25, .4)
+    loop("town", s, -21)
 
 
-def harp(n, s=1.6):
-    t = T(s); f = hz(n); return sum(np.sin(2 * np.pi * f * m * t) * decay(t, 2.2 + 1.5 * m) / m ** 1.2 for m in range(1, 9))
+WILD = [(D, MINOR), (D, MINOR), (Eb, MAJOR), (D, MINOR), (Bb - 12, MAJOR), (C, MINOR), (Eb, MAJOR), (A - 12, MAJOR)]
 
 
-def bell(n, s=3.2):
-    t = T(s); f = hz(n); return sum(np.sin(2 * np.pi * f * m * t) * decay(t, k) * a for m, k, a in [(1, 1.3, 1), (2.0, 2, .5), (2.76, 3, .35), (5.4, 6, .15)])
+def wilds():
+    """Out in the dark: long low notes, far bells, a few plucked strings. `battle` fits on top."""
+    s = Score(96, 64)
+    bar = 8 * s.beat
+    for i, (root, kind) in enumerate(WILD):
+        at = i * 8
+        s.put(at, bowed(root - 12, bar, 620, 1.4, 1.8, 4), .55, 0, .05, .25)
+        s.put(at, bowed(D - 12, bar, 420, 1.4, 1.8, 3), .30, -.3, 0, .2)
+        for k, step in enumerate(kind):
+            s.put(at, choir(root + step + (12 if k < 2 else 0), bar, "oo", 1.8, 2.2, 6), .15, (-.6, .6, 0)[k], 0, .7)
+            s.put(at + 4, bowed(root + 12 + step, bar * .5, 1300, 1.2, 1.4, 4), .10, (.5, -.5, .1)[k], 0, .5)
+        for b, n, g in ((0, root + 12, .28), (1.5, root + 19, .17), (3, root + 12 + kind[1], .22), (5.5, root + 24, .12), (6, root + (22 if i % 2 else 21 if kind == MAJOR else 20), .13)):
+            s.put(at + b, plucked(n, 3.0, .3), g, pick(-.6, .6), .1, .55)
+        s.put(at, skin(44, 2.2, .1, 2.4), .34, 0, .1, .5)
+        s.put(at + 5, skin(50, 1.6, .1, 3.2), .15, .3, .1, .5)
+        if i % 2 == 0:
+            s.put(at + 2, bell(root + 24, 5, .8), .045, pick(-.8, .8), 0, 1.0)
+    s.put(31, horn(D, 3.2, .6, 1.2, 1.4), .15, .5, 0, .9)
+    s.put(62, horn(A - 12, 3.0, .6, 1.2, 1.4), .15, -.5, 0, .9)
+    loop("wilds", s, -21)
 
 
-def drum(f=62, s=1.1, k=4.5): t = T(s); return sweep(t, f * 2.2, f, 24) * decay(t, k) * 1.4 + lp(noise(s), 500) * decay(t, 16) * 1.1
-def tick(s=.12): return band(noise(s), 2500, 8000) * decay(T(s), 45)
-def snare(s=.35): return band(noise(s), 300, 3800) * decay(T(s), 14) + .6 * sweep(T(s), 260, 150, 30) * decay(T(s), 18)
+def battle():
+    """The same bars with drums and bows: it rises under `wilds` when there is fighting."""
+    s = Score(96, 64)
+    for i, (root, kind) in enumerate(WILD):
+        at = i * 8
+        run = [0, 0, 12, 0, kind[1], 0, 12, 7]
+        for k in range(32):
+            n, on = root - 12 + run[k % 8], k % 8 == 0
+            s.put(at + k * .25, spiccato(n + 12, .13, 2500 + 700 * on), (.44 if on else .25 if k % 2 == 0 else .17), -.35, .12, .08)
+            if k % 2 == 0:
+                s.put(at + k * .25, spiccato(n, .2, 1500), .30, .35, .1, .08)
+        for b, g in ((0, .95), (1.5, .5), (2, .7), (3.25, .4), (3.5, .5), (4, .95), (5.5, .6), (6, .75), (7, .55), (7.5, .6), (7.75, .45)):
+            s.put(at + b, skin(56 if b in (0, 4) else 76, 1.0, .8, 6), g * .62, .12 if b % 1 else -.12, .16, .12)
+        for k in range(16):
+            s.put(at + k * .5, shake(), .10 if k % 2 else .05, .5, .1, .05)
+        for b in (2, 6):
+            s.put(at + b, band(noise(.3), 350, 4200) * decay(T(.3), 17), .26, .05, .25, .2)
+        for k, step in enumerate((0, kind[2], 12)):
+            s.put(at, horn(root - 12 + step, .9 * s.beat, 1.4, .03, .3), .22, (-.3, .3, 0)[k], .1, .3)
+            s.put(at + 1.5, horn(root - 12 + step, .35 * s.beat, 1.3, .02, .2), .15, (-.3, .3, 0)[k], .1, .3)
+    loop("battle", s, -19)
 
 
-def horn(n, s):
-    t = T(s + .3); f = hz(n); ph = 2 * np.pi * f * t + .1 * np.sin(2 * np.pi * 4.8 * t)
-    return lp(sum(np.sin(m * ph) / m ** .9 for m in range(1, 12)), 1100) * np.clip(t / .09, 0, 1) * np.clip((s + .3 - t) / .3, 0, 1) * .6
+def boss():
+    """Something very large: a gallop of drums, brass and a choir that wants you dead."""
+    s = Score(140, 64)
+    Dm, Bj, Cj, Ej, Aj, Gm = (D, MINOR), (Bb - 12, MAJOR), (C, MAJOR), (Eb, MAJOR), (A - 12, MAJOR), (G - 12, MINOR)
+    chords = [Dm, Dm, Bj, Cj, Dm, Dm, Ej, Aj, Gm, Bj, Dm, Aj, Bj, Cj, Ej, Aj]
+    bar = 4 * s.beat
+    for i, (root, kind) in enumerate(chords):
+        at = i * 4
+        for k in range(8):
+            up = (0, 12, 0, 12 + kind[1], 0, 12, 7, 12)[k]
+            s.put(at + k * .5, spiccato(root + up, .13, 3200), .42 if k % 4 == 0 else .27, -.35, .1, .08)
+            s.put(at + k * .5, spiccato(root - 12, .16, 1700), .34, .3, .1, .06)
+        for b, g in ((0, 1), (.75, .45), (1, .7), (1.75, .45), (2, .95), (2.5, .5), (3, .8), (3.5, .6), (3.75, .5)):
+            s.put(at + b, skin(52 if b in (0, 2) else 78, .9, .9, 6.5), g * .64, .14 if b % 1 else -.1, .15, .12)
+        for b in (1, 3):
+            s.put(at + b, band(noise(.34), 300, 5200) * decay(T(.34), 15), .33, .05, .25, .22)
+        if i % 4 == 0:
+            s.put(at, metal(1.6, (410, 1020, 1730, 2810, 4100), 3), .10, .4, .1, .5)
+        s.put(at, bowed(root - 12, bar, 1000, .1, .3, 4), .34, 0, .05, .15)
+        for k, step in enumerate(kind):
+            s.put(at, choir(root + 12 + step, bar * .9, "ah", .10, .5, 7), .20, (-.5, .5, 0)[k], .1, .45)
+        for b, long in ((0, 1.4), (2, .45), (2.75, .45)):
+            for k, step in enumerate((0, kind[2], 12)):
+                s.put(at + b, horn(root - 12 + step, long * s.beat, 1.7, .02, .2), .17, (-.4, .4, 0)[k], .1, .25)
+    tune = [(16, 3, 69), (19, 1, 70), (20, 2, 69), (22, 2, 65), (24, 3, 67), (27, 1, 70), (28, 4, 73), (32, 3, 70), (35, 1, 69), (36, 2, 70), (38, 2, 74),
+            (40, 3, 77), (43, 1, 74), (44, 4, 73), (48, 2, 74), (50, 2, 70), (52, 2, 72), (54, 2, 76), (56, 3, 75), (59, 1, 79), (60, 4, 73)]
+    for at, long, n in tune:
+        s.put(at, horn(n - 12, long * s.beat * .95, 1.8, .03, .25), .34, .15, .12, .3)
+        s.put(at, bowed(n, long * s.beat, 3600, .06, .25, 6), .26, -.2, .1, .3)
+    loop("boss", s, -15)
 
 
-CH = {"Dm": (38, 62, 65, 69), "Bb": (34, 58, 62, 65), "Gm": (31, 58, 62, 67), "A": (33, 57, 61, 64), "F": (29, 60, 65, 69), "Eb": (27, 58, 63, 67), "C": (36, 60, 64, 67)}
+# ------------------------------------------------------------- places
+def air(n, lo, hi):
+    """Wind that meets itself again after n samples."""
+    f = np.fft.rfftfreq(n, 1 / SR)
+    spectrum = rng.standard_normal(len(f)) + 1j * rng.standard_normal(len(f))
+    spectrum *= 1 / (1 + (lo / (f + 1)) ** 4) / (1 + (f / hi) ** 4)
+    x = np.fft.irfft(spectrum, n)
+    return x / x.std()
 
 
-def theme():  # class select: slow, solemn
-    k = Track(76, 12)
-    for b, c in enumerate("Dm Bb Gm A Dm F Eb A Bb C Dm A".split()):
-        root, *tri = CH[c]
-        k.put(b * 4, strings(root, 4 * k.beat, 700, .5), .55); k.put(b * 4, strings(root + 12, 4 * k.beat, 900, .5), .28)
-        for n in tri: k.put(b * 4, choir(n, 4 * k.beat), .30, .6); k.put(b * 4, strings(n, 4 * k.beat, 1100, .7), .10)
-        arp = [root + 12, tri[0], tri[1], tri[2], tri[0] + 12, tri[2], tri[1], tri[0]]
-        for i, n in enumerate(arp): k.put(b * 4 + i * .5, harp(n), .13, .5)
-        k.put(b * 4, drum(48, 1.8, 2.6), .50, .5)
-        if b % 4 == 3: [k.put(b * 4 + 2 + i * .5, drum(52, 1.2, 4), .22 + .08 * i, .5) for i in range(4)]
-    tune = [(0, 74, 3), (3, 76, 1), (4, 77, 2), (6, 74, 2), (8, 70, 2), (10, 72, 1), (11, 74, 1), (12, 73, 4),
-            (16, 69, 1.5), (17.5, 74, .5), (18, 77, 2), (20, 81, 3), (23, 79, 1), (24, 79, 2), (26, 75, 2), (28, 76, 2), (30, 73, 2),
-            (32, 74, 2), (34, 77, 2), (36, 79, 1.5), (37.5, 77, .5), (38, 76, 2), (40, 74, 4), (44, 73, 2), (46, 69, 2)]
-    for b, n, d in tune: k.put(b, bell(n), .15, .7); k.put(b, strings(n - 12, d * k.beat * .95, 1500, .12, .35), .40, .5)
-    k.done("theme", .62)
+def gusts(n, times, depth=.6):
+    t = np.arange(n) / n
+    return 1 - depth + depth * sum(np.sin(TAU * k * t + pick(0, 6)) ** 2 for k in times) / len(times)
 
 
-def dungeon():  # exploring and fighting: a low, driving pulse
-    k = Track(104, 12)
-    for b, c in enumerate("Dm Dm Bb A Dm Dm Eb A Gm Gm Eb A".split()):
-        root, *tri = CH[c]; r = root if root >= 33 else root + 12
-        for i in range(8): k.put(b * 4 + i * .5, strings(r + (12 if i in (3, 6) else 0), .16, 1300, .012, .10), .85 if i % 4 == 0 else .58, .15)
-        k.put(b * 4, strings(r - 12, 4 * k.beat, 420, .3), .35)
-        if b % 4 > 1:
-            for n in tri: k.put(b * 4, choir(n, 4 * k.beat), .20, .7)
-        for at, g in [(0, .75), (1.5, .4), (2, .55), (3.5, .38)]: k.put(b * 4 + at, drum(56, 1.0, 5), g, .3)
-        for i in range(8): k.put(b * 4 + i * .5 + .25, tick(), .05 + .03 * (i % 2), .3)
-        if b % 4 == 3: [k.put(b * 4 + 3 + i * .25, drum(74, .7, 8), .28 + .07 * i, .4) for i in range(4)]
-    for b, n, d in [(4, 62, 3), (7, 61, 1), (8, 58, 4), (20, 65, 3), (23, 64, 1), (24, 63, 4), (32, 62, 2), (34, 67, 2), (36, 70, 3), (39, 69, 1), (40, 67, 3), (44, 64, 4)]:
-        k.put(b, horn(n, d * k.beat * .95), .30, .6)
-    k.done("dungeon", .55, 1.8)
+def drip(): return chirp(pick(700, 1100), pick(1500, 2300), pick(.03, .06), 40) * .8 + 0
 
 
-def boss():  # the Rift Guardian: fast, with choir stabs
-    k = Track(138, 16)
-    for b, c in enumerate("Dm Dm Eb Eb Dm Dm Bb A Gm Gm Eb Eb Dm Eb Bb A".split()):
-        root, *tri = CH[c]; r = root if root >= 33 else root + 12
-        pat = [0, 0, 12, 0, 1, 0, 12, 7] if c == "Dm" else [0, 0, 12, 0, 7, 0, 12, 7]
-        for i, p in enumerate(pat): k.put(b * 4 + i * .5, strings(r + p, .13, 1700, .008, .08), .8 if i % 2 == 0 else .6, .12)
-        for at in (0, 1.5, 3): [k.put(b * 4 + at, choir(n, .30), .34, .7) for n in tri] if b % 2 == 0 else None
-        if b % 2: [k.put(b * 4, choir(n, 3.5 * k.beat), .24, .7) for n in tri]
-        for at, g in [(0, .8), (.75, .45), (1.5, .6), (2.5, .6), (3.25, .45)]: k.put(b * 4 + at, drum(52, .8, 6), g, .25)
-        for at in (1, 3): k.put(b * 4 + at, snare(), .28, .35)
-        for i in range(16): k.put(b * 4 + i * .25, tick(.07), .05 + .04 * (i % 4 == 0), .1)
-    for b, n, d in [(0, 62, 1.5), (1.5, 65, 1.5), (3, 69, 5), (8, 70, 1.5), (9.5, 67, 1.5), (11, 63, 5), (16, 74, 3), (19, 72, 1), (20, 69, 4), (24, 70, 4), (28, 69, 2), (30, 73, 2),
-                    (32, 74, 3), (35, 70, 1), (36, 67, 4), (40, 75, 3), (43, 72, 1), (44, 67, 4), (48, 74, 4), (52, 75, 4), (56, 77, 4), (60, 76, 2), (62, 73, 2)]:
-        k.put(b, horn(n - 12, d * k.beat * .9), .42, .5); k.put(b, strings(n, d * k.beat * .9, 1900, .05, .2), .25, .5)
-    k.done("boss", .60, 1.4)
+def places():
+    def place(name, loud, make, secs=13):
+        s = Score(60, secs)
+        make(s)
+        x = s.done()
+        write(out, name, level(circular(x.mean(0), lambda v: high(v, 40)), loud), 2)
+
+    def scatter(s, count, make, gain, far=.6, near=.2):
+        for _ in range(count):
+            s.put(pick(0, s.n / SR), make(), gain * pick(.35, 1), pick(-.8, .8), near, far)
+
+    def base(s, *layers):
+        for lo, hi, gain, times in layers:
+            s.dry += air(s.n, lo, hi) * gusts(s.n, times) * gain
+
+    def hall_(s):
+        base(s, (140, 420, .05, (1, 2, 3)), (420, 900, .012, (2, 5)))
+        scatter(s, 5, lambda: metal(.5, (pick(900, 1300), pick(2100, 2900), 4100), 9), .03, 1.0)
+        scatter(s, 1, lambda: bell(50, 5, .8), .05, 1.2)
+
+    def crypt(s):
+        base(s, (90, 260, .05, (1, 3)), (1500, 5200, .008, (2, 3)))
+        scatter(s, 22, drip, .16, .9)
+        scatter(s, 4, lambda: wet(.25), .05, .9)
+
+    def forge(s):
+        base(s, (30, 95, .12, (1, 2)), (200, 620, .02, (3, 4)))
+        for _ in range(26):
+            s.put(pick(0, 13), crackle(.4, 60, 700, 5200), .12 * pick(.3, 1), pick(-.7, .7), .1, .1)
+        scatter(s, 4, lambda: metal(1.0, (610, 1480, 2410, 3900), 5), .035, 1.1)
+        scatter(s, 9, lambda: chirp(pick(70, 110), pick(150, 230), .18, 12), .14, .2)
+
+    def grotto(s):
+        base(s, (80, 240, .05, (1, 2)))
+        t = np.arange(s.n) / SR
+        for f, r, g in ((4250, 17, .0045), (5130, 23, .0035), (3610, 13, .004)):
+            s.dry += np.sin(TAU * round(f * 13) / 13 * t) * np.clip(np.sin(TAU * r * t), 0, 1) ** 2 * gusts(s.n, (3, 5, 7), 1.0) ** 2 * g
+        scatter(s, 26, lambda: chirp(pick(150, 330), pick(420, 900), pick(.05, .12), 18), .13, .35)
+        scatter(s, 8, drip, .08, .9)
+
+    def shrine(s):
+        base(s, (45, 120, .07, (1, 2)))
+        for _ in range(12):
+            long = pick(.7, 1.5)
+            t = T(long)
+            words = np.clip(np.sin(TAU * pick(3, 5) * t + pick(0, 6)) + .3, 0, 1)
+            s.put(pick(0, 13), band(noise(long), pick(900, 1500), pick(2600, 5200)) * words * env(t, .15, long - .45, .3), .05, pick(-.9, .9), .1, .9)
+        for n in (38, 45, 51):
+            s.put(pick(0, 13), choir(n, 4.0, "oo", 1.5, 2.0, 5), .09, pick(-.5, .5), 0, 1.0)
+        for b in range(0, 13):
+            s.put(b, skin(40, .5, .02, 9), .10, 0, 0, .1)
+            s.put(b + .28, skin(38, .4, .02, 11), .06, 0, 0, .1)
+
+    def lastlight(s):
+        base(s, (110, 330, .035, (1, 2, 3)))
+        for _ in range(38):
+            s.put(pick(0, 13), crackle(.35, 45, 900, 6000), .10 * pick(.2, 1), .3, .15, .05)
+        base(s, (200, 520, .012, (4, 5)))
+
+    for name, loud, make in (("in_hall", -34, hall_), ("in_crypt", -32, crypt), ("in_forge", -31, forge), ("in_grotto", -33, grotto), ("in_shrine", -32, shrine), ("in_town", -34, lastlight)):
+        place(name, loud, make)
 
 
 if __name__ == "__main__":
     out = sys.argv[1]
-    import os; os.makedirs(out, exist_ok=True)
-    effects(); theme(); dungeon(); boss()
+    want = sys.argv[2:] or ["effects", "music", "places"]
+    if "effects" in want:
+        effects()
+    if "music" in want:
+        for tune in (theme, town, wilds, battle, boss):
+            tune()
+    if "places" in want:
+        places()

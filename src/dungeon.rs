@@ -21,7 +21,7 @@ pub struct View {
 }
 
 /// How much smaller the floor is at the top edge of the shown picture than in its middle.
-const DEPTH: f32 = 0.22;
+const DEPTH: f32 = 0.44;
 
 impl View {
     pub fn new(cam: Vec2, time: f32) -> Self {

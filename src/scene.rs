@@ -4,7 +4,7 @@ use std::f32::consts::PI;
 
 use macroquad::prelude::*;
 
-use crate::actors::{Pose, Scenery, Stage};
+use crate::actors::{Foe, Scenery, Sitting, Stage, PORTRAIT, PORTRAIT_SIZE};
 use crate::adorn;
 use crate::art::{GOLD, self, alpha, centered_text, decal, glow, hash, mix, patch, scale, stamp, unit, Art};
 use crate::art::{EMBER, GLOW, RAYS, RING, RUNE, SHADE, SOLID, STAR, TARGET, WISP};
@@ -17,10 +17,13 @@ use crate::gpu;
 use crate::loot::Rarity;
 use crate::look::Part;
 use crate::player::{class_def, Class};
-use crate::realm_ui::gate_color;
+use crate::gait::Pose;
+use crate::realm_ui::{folk_class, gate_color};
 use crate::rift::LEAVE;
-use crate::skills::{skills, Kind};
-use crate::zones;
+use crate::skills::{skills, Kind, Minion};
+use crate::story::Who;
+use crate::sound::Scene;
+use crate::zones::{self, Zone};
 
 /// Something standing on the floor, to be drawn back to front.
 #[derive(Clone, Copy)]
@@ -104,6 +107,7 @@ impl Game {
         let lights = self.lights(&view);
         let feet = view.screen(self.player.seen_at()) + vec2(0.0, 18.0);
         let window = self.window(feet);
+        art.cast.sit(&self.sitters(&view, screen_width() / window.w));
         art.gpu.begin(&self.map, &view, &lights.list, |p| lights.ambient(p), window);
         let art = &*art;
         self.draw_world(art, &view, &lights);
@@ -197,6 +201,9 @@ impl Game {
             if view.sees(o.pos, 80.0) {
                 o.draw(view);
             }
+        }
+        for f in self.fallen_stones.iter().filter(|f| view.sees(f.pos, 320.0)) {
+            f.draw(view);
         }
         self.draw_figures(art, view, lights);
         dungeon::front_walls(art, &self.map, view, lights);
@@ -341,23 +348,23 @@ impl Game {
             return self.mirror.pose(self.time);
         }
         let p = &self.player;
+        let roll = (p.roll / 0.10).min((crate::player::ROLL - p.roll) / 0.05);
+        let rush = p.rush.1 / crate::blows::RUSH;
         Pose {
-            look: p.facing,
-            walk: p.anim,
-            moving: p.moving,
             swing: if p.swing > 0.0 { (1.0 - p.swing / p.swing_len).max(0.01) } else { 0.0 },
             step: p.step,
-            time: self.time,
             fallen: if self.dead { (self.fallen / 0.6).clamp(0.01, 1.0) } else { 0.0 },
+            dash: if p.roll > 0.0 { roll.clamp(0.0, 1.0) } else { rush.clamp(0.0, 1.0) * 0.8 },
+            tumble: if p.roll > 0.0 { (1.0 - p.roll / crate::player::ROLL).clamp(0.001, 1.0) } else { 0.0 },
+            ..p.gait.pose(self.time)
         }
     }
 
     fn foe_pose(&self, e: &Enemy) -> Pose {
         if !e.awake {
             // Asleep on their feet, swaying a little.
-            return Pose { look: e.rest, walk: 0.0, moving: false, swing: 0.0, step: 0, time: self.time * 0.5 + e.speed, fallen: 0.0 };
+            return Pose::still(e.rest, self.time * 0.5 + e.speed);
         }
-        let to = self.player.pos - e.pos;
         // An attack lasts 0.35 seconds from the moment it lands.
         let since = if e.boss { 1.8 } else { 0.85 } - e.attack_cd;
         let swing = match e.mood {
@@ -367,17 +374,58 @@ impl Game {
             Mood::Chase if e.attack_cd > 0.0 && since < 0.35 => (since / 0.35).clamp(0.01, 1.0),
             Mood::Chase => 0.0,
         };
-        let walking = e.vel.length() > 24.0 && e.stagger <= 0.0;
-        Pose {
-            // Round a corner they look where they are going.
-            look: if walking && (e.thief.is_some() || e.step.distance(self.player.pos) > 60.0) { e.vel.normalize_or_zero() } else { to.normalize_or_zero() },
-            walk: self.time * e.speed / 13.0 + e.speed,
-            moving: walking,
-            swing,
-            step: 0,
-            time: self.time + e.speed,
-            fallen: 0.0,
+        Pose { swing, ..e.gait.pose(self.time + e.speed) }
+    }
+
+    /// Where the game is, for the music.
+    pub fn scene_heard(&self) -> Scene {
+        let zone = self.map.zone_at(self.player.pos);
+        if self.dead {
+            return Scene::Silence;
         }
+        if self.enemies.iter().any(|e| e.boss && e.awake) {
+            return Scene::Boss(zone);
+        }
+        // One stray imp is not a battle; a pack or a brute is.
+        let danger: f32 = self.enemies.iter().filter(|e| e.awake && e.pos.distance(self.player.pos) < 620.0).map(|e| if e.elite { 1.0 } else { 0.3 }).sum();
+        if danger < 0.1 && self.map.open_world && zone == Zone::Hall {
+            return Scene::Town;
+        }
+        Scene::Wilds { zone, heat: danger.min(1.0) }
+    }
+
+    /// Keeps the legs of every monster in step, and turns them to where they look.
+    pub fn tick_gaits(&mut self, dt: f32) {
+        let hero = self.player.pos;
+        for e in self.enemies.iter_mut().filter(|e| e.awake) {
+            let going = if e.stagger > 0.0 { Vec2::ZERO } else { e.vel };
+            // Round a corner they look where they are going.
+            let ahead = going.length() > 24.0 && (e.thief.is_some() || e.step.distance(hero) > 60.0);
+            let look = if ahead { going } else { hero - e.pos };
+            e.gait.tick(look, going, e.speed, e.kind.height(e.radius * FOE_SCALE), false, dt);
+            let hit = (e.flash / 0.11).clamp(0.0, 1.0) * if e.boss { 0.12 } else if e.elite { 0.4 } else { 1.0 };
+            e.gait.reel = e.gait.reel.max(hit);
+        }
+    }
+
+    /// Everyone who has to be posed before this frame is drawn. It has to agree with what is
+    /// drawn afterwards: whoever is missing here is not seen.
+    fn sitters(&self, view: &View, zoom: f32) -> Vec<Sitting> {
+        let class = self.player.class;
+        let deep = |p: Vec2| view.depth().size(view.screen(p).y) * zoom;
+        let mut all = vec![Sitting::Hero(class, PORTRAIT, PORTRAIT_SIZE)];
+        all.push(Sitting::Hero(class, self.hero_pose(), HERO_SIZE * deep(self.player.pos)));
+        all.extend(self.trail.iter().map(|(at, pose, _)| Sitting::Hero(class, *pose, HERO_SIZE * deep(*at))));
+        all.extend(self.likeness());
+        if self.mirror_open() {
+            return all;
+        }
+        all.extend(self.enemies.iter().filter(|e| view.sees(e.pos, 260.0)).map(|e| Sitting::Foe(e.kind, self.foe_pose(e), e.radius * FOE_SCALE * deep(e.pos))));
+        all.extend(self.corpses.iter().filter_map(|c| c.sitting(view)));
+        all.extend(self.works.minions.iter().map(|m| Sitting::Foe(Foe::Skeleton, m.pose(self.time), Minion::SIZE * deep(m.pos))));
+        let folk = self.map.folk.iter().enumerate().filter(|(_, p)| view.sees(**p, 200.0));
+        all.extend(folk.map(|(i, p)| Sitting::Hero(folk_class(Who::FOLK[i], class), self.folk_pose(i), HERO_SIZE * deep(*p))));
+        all
     }
 
     /// Everyone and everything that stands, back to front.
@@ -555,7 +603,8 @@ impl Game {
             }
             return;
         }
-        let frames = art.cast.attack_frames(player.class) as f32;
+        const FRAMES: f32 = 14.0;
+        let frames = FRAMES;
         let now = ((pose.swing * frames) as i32).min(frames as i32 - 1);
         // It lingers a moment after the sweep, then goes.
         let fade = ((0.85 - pose.swing) * 4.0).clamp(0.0, 1.0);
@@ -606,15 +655,14 @@ impl Game {
         }
         stage.flush();
         self.draw_aura(feet, false);
-        // Low and stretched while rolling.
-        let tuck = if player.roll > 0.0 { vec2(0.0, 6.0) } else { Vec2::ZERO };
-        let size = if player.roll > 0.0 { HERO_SIZE * 0.86 } else { HERO_SIZE };
-        let stand = feet + lean + tuck - vec2(0.0, player.lift());
+        let size = HERO_SIZE;
+        let stand = feet + lean - vec2(0.0, player.lift());
         let marks = art.cast.marks(player.class, stand, size, &pose);
         let (look, own, t) = (&player.look, player.color(), self.time);
         let (wings, charm) = (look.get(Part::Wings), look.get(Part::Weapon));
         let fists = player.class == Class::Monk;
-        let worn = !self.dead;
+        // Nothing hangs on a hero who is head over heels.
+        let worn = !self.dead && player.roll <= 0.0;
         if worn {
             adorn::wings(wings, &marks, own, stage.hand, t, false);
             if !marks.near {
@@ -634,6 +682,7 @@ impl Game {
             adorn::aura(look.get(Part::Aura), feet, 1.0, own, t, true);
         }
         self.draw_aura(feet, true);
+        self.draw_guard(view);
         if player.ward > 0.0 || player.blessed(crate::boons::Blessing::Stone) {
             let shell = feet - vec2(0.0, 50.0);
             let a = player.ward.max(player.blessing.map_or(0.0, |b| b.1)).min(1.0);

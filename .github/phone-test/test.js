@@ -7,7 +7,7 @@ async function shot(page, name) {
   for (let i = 0; i < data.length; i += 3000) console.log(`SHOT ${name} ${data.slice(i, i + 3000)}`);
 }
 const item = (slot, rarity, power, name, bonuses) => ({ slot, rarity, power, name, bonuses });
-const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, kills: 240, gear: [item('Weapon', 'Rare', 48, 'Barrow Weapon of Ruin', [['Damage', 8]]), null, null, null, null, null], bag: [] };
+const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones: [4, 0, 1, 0, 0, 0, 0, 2], sockets: [null, null, 'VultureEye', null, null, null], kills: 240, gear: [item('Weapon', 'Rare', 48, 'Barrow Weapon of Ruin', [['Damage', 8]]), null, null, null, null, null], bag: [] };
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const phone = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
@@ -16,7 +16,7 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, kills: 
   page.on('pageerror', e => problems.push(`pageerror: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`after ${stage}: ${m.text().slice(0, 200)}`); });
   const saved = async tag => { const s = JSON.parse(await page.evaluate(() => localStorage.getItem('hellrift-save')));
-    console.log(`MEASURE save ${tag} ` + s.heroes.map(h => `${h.class} lv${h.level} rift${h.rift} chapter=${h.story && h.story.chapter} attrs=${h.attrs} perks=${h.perks} look=${JSON.stringify(h.look)}`).join(' | ')); };
+    console.log(`MEASURE save ${tag} ` + s.heroes.map(h => `${h.class} lv${h.level} rift${h.rift} chapter=${h.story && h.story.chapter} attrs=${h.attrs} perks=${h.perks} stones=${h.stones} sockets=${h.sockets} peril=${h.peril} look=${JSON.stringify(h.look)}`).join(' | ')); };
   const fit = Math.min(1, 915 / 1150, 412 / 600), sw = 915 / fit, sh = 412 / fit;
   const tap = async (x, y, ms = 1200) => { await page.touchscreen.tap(x * fit, y * fit); await page.waitForTimeout(ms); };
   const fx = sw / 2 - 480, fy = Math.max(62, sh / 2 - 262);
@@ -32,6 +32,8 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, kills: 
   await shot(page, 'winged');
   await saved('evolved');
   await tap(sw - 240, 96);
+  await tap(fx + 478 + 65, fy + 30); await tap(fx + 150, fy + 58 + 21); await tap(fx + 344 + 30, fy + 402 + 26); // gear tab, the weapon, the first gem
+  await shot(page, 'gems');
   await tap(fx + 478 + 138 + 65, fy + 30);         // growth tab
   await tap(fx + 330 + 27, fy + 112 + 24); await tap(fx + 330 + 27, fy + 112 + 24);
   await shot(page, 'growth');
@@ -41,8 +43,8 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, kills: 
   await tap(fx + 960 - 35, fy + 30);
   await tap(sw - 298, sh - 300, 250); await shot(page, 'dodge');
   await page.waitForTimeout(9000); await shot(page, 'fight');
-  await tap(sw - 240, 36); await shot(page, 'pause'); await tap(sw / 2, sh / 2 + 99, 900); await saved('save-button');
-  await tap(sw / 2, sh / 2 + 153, 2500);            // save and quit
+  await tap(sw - 240, 36); await shot(page, 'pause'); await tap(sw / 2 - 133, sh / 2 + 76, 900); await saved('save-button');
+  await tap(sw / 2 + 133, sh / 2 + 76, 2500);       // save and quit
   await card(0); await shot(page, 'mirror');       // brand new Barbarian
   await tap(476, 560, 3500);
   await shot(page, 'begun');

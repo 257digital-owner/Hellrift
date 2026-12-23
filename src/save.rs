@@ -7,6 +7,7 @@ use crate::evolve::Perk;
 use crate::gear::Item;
 use crate::look::Look;
 use crate::player::Class;
+use crate::stones::{Peril, Stone};
 use crate::story::Story;
 
 /// One hero as saved.
@@ -31,6 +32,14 @@ pub struct Hero {
     pub boons: Vec<Boon>,
     #[serde(default)]
     pub story: Story,
+    #[serde(default)]
+    pub stones: [u16; Stone::KINDS],
+    #[serde(default)]
+    pub sockets: [Option<Stone>; 6],
+    #[serde(default)]
+    pub peril: Peril,
+    #[serde(default)]
+    pub mark: Option<crate::checkpoint::Mark>,
 }
 
 /// At most one hero of each class.
@@ -43,6 +52,9 @@ pub struct Save {
     /// The phone is not to shake.
     #[serde(default)]
     pub still: bool,
+    /// What is heard: 0 everything, 1 no music, 2 nothing.
+    #[serde(default)]
+    pub sound: u8,
 }
 
 impl Save {
@@ -132,8 +144,12 @@ mod tests {
             perks: vec![Perk::Bloodthirst, Perk::IronWill],
             boons: vec![Boon::ArcSpark, Boon::ArcSpark, Boon::ThickHide],
             story: Story { seed: 77, chapter: 6, count: 2, done: 5, found: 1 << 20 },
+            stones: [3, 0, 1, 0, 0, 15, 0, 6],
+            sockets: [Some(Stone::Oathstone), None, None, Some(Stone::Cinderheart), None, None],
+            peril: Peril::Merciless,
+            mark: None,
         };
-        let save = Save { heroes: vec![hero], graphics: 2, still: true };
+        let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1 };
         let text = serde_json::to_string(&save).unwrap();
         assert_eq!(serde_json::from_str::<Save>(&text).unwrap(), save);
     }
@@ -145,6 +161,7 @@ mod tests {
         let save: Save = serde_json::from_str(old).unwrap();
         assert_eq!((save.heroes[0].level, save.heroes[0].attrs, save.heroes[0].look), (7, [0; 4], Look::default()));
         assert_eq!(save.heroes[0].story, Story::default());
+        assert_eq!((save.heroes[0].peril, save.heroes[0].stones, save.sound), (Peril::Ashen, [0; 8], 0));
     }
 
     #[test]

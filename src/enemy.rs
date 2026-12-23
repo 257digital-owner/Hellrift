@@ -3,6 +3,8 @@
 use macroquad::prelude::*;
 
 use crate::actors::{vary, Foe};
+use crate::gait::Gait;
+use crate::stones::Peril;
 use crate::art::mix;
 use crate::foes::Mood;
 use crate::fx::{burst, FloatText, Particle};
@@ -77,6 +79,7 @@ pub struct Enemy {
     /// Seconds left reeling from a blow: no walking or attacking.
     pub stagger: f32,
     pub vel: Vec2,
+    pub gait: Gait,
     /// Where it is walking to, and when it next thinks about that.
     pub step: Vec2,
     pub think: f32,
@@ -92,6 +95,12 @@ pub struct Enemy {
     /// How far off the floor it has been thrown, and how fast it is rising.
     pub air: f32,
     pub rise: f32,
+    /// How much more than usual a blow hurts it.
+    pub frail: f32,
+    /// Struck since the gems last looked, and whether critically.
+    pub struck: (bool, bool),
+    /// The peril it was met in, which decides what it leaves behind.
+    pub peril: Peril,
     /// Set for those the tale knows by name.
     pub name: Option<&'static str>,
 }
@@ -139,7 +148,7 @@ fn stain(zone: Zone) -> Color {
 /// Life on the first floor. A lesser monster takes three to five blows, an elite 20 to 30 seconds
 /// and a boss 60 to 90.
 const TRASH_HP: f32 = 140.0;
-const ELITE_HP: f32 = 4800.0;
+const ELITE_HP: f32 = 5400.0;
 const BOSS_HP: f32 = 18500.0;
 
 /// How much tougher and how much stronger monsters are on a floor than on the first one. Heroes
@@ -153,6 +162,8 @@ impl Game {
     /// Adds a monster and returns its place in the list.
     pub fn spawn_at(&mut self, pos: Vec2, boss: bool, elite: bool, pack: usize) -> usize {
         let (tough, strong) = depth(self.wave);
+        let (more_life, more_harm) = self.peril.foes();
+        let (tough, strong) = (tough * more_life, strong * more_harm);
         let (hp, dmg, mut speed, radius) = if boss {
             (BOSS_HP * tough, 12.5 * strong, 95.0, 46.0)
         } else if elite {
@@ -198,7 +209,8 @@ impl Game {
             pos: self.map.slide(pos, radius * 0.7), hp, max_hp: hp, speed, damage: dmg, radius, kind,
             elite, boss, affixes, shield: (ward, ward), thief: None, awake: true, pack, rest: vec2(a.cos(), a.sin()), tint,
             attack_cd: 0.0, knockback: Vec2::ZERO, slow: 0.0, flash: 0.0, stagger: 0.0,
-            vel: Vec2::ZERO, step: pos, think: 0.0, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, affix_cd: 2.0, pattern: 0, aim: Vec2::ZERO, air: 0.0, rise: 0.0, name: None,
+            vel: Vec2::ZERO, gait: Gait::new(vec2(a.cos(), a.sin()), a * 5.0), step: pos, think: 0.0, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, affix_cd: 2.0, pattern: 0, aim: Vec2::ZERO, air: 0.0, rise: 0.0, name: None,
+            frail: 1.0, struck: (false, false), peril: self.peril,
         });
         self.enemies.len() - 1
     }
@@ -248,8 +260,9 @@ pub fn hurt_enemy(
     texts: &mut Vec<FloatText>, particles: &mut Vec<Particle>,
 ) {
     // Nothing can brace itself in mid-air.
-    let base = if e.air > 4.0 { base * 1.2 } else { base };
+    let base = if e.air > 4.0 { base * 1.2 } else { base } * e.frail;
     let (dmg, crit) = roll_damage(base, crit);
+    e.struck = (true, e.struck.1 || crit);
     e.awake = true;
     e.flash = 0.11;
     let dir = (e.pos - from).normalize_or_zero();

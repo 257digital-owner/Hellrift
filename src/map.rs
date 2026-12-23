@@ -35,6 +35,9 @@ pub const COPING: f32 = 26.0;
 pub const REPEAT: f32 = 768.0;
 /// Bodies keep at least this far from anything solid when finding a way.
 const CLEAR: f32 = 20.0;
+/// How much slimmer bodies are when moving than when finding a way, so nobody jams in a gap that only
+/// just fits.
+const SLACK: f32 = 1.5;
 /// The eight neighbours of a cell, in the order of the bits in `Map::links`.
 const NEXT: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
 const FAR: f32 = 240.0;
@@ -301,6 +304,7 @@ impl Map {
         let (mut map, loops, rows) = Self::raise(rooms, passages)?;
         map.build_walls(&loops, rng);
         map.furnish(rng);
+        map.space_out();
         map.settle();
         if !map.joined() {
             // Something blocks a way through; that is always a pool or a pillar.
@@ -396,6 +400,7 @@ impl Map {
 
     /// Moves a round body out of anything solid.
     pub fn slide(&self, p: Vec2, body: f32) -> Vec2 {
+        let body = body - SLACK;
         let mut p = p.clamp(Vec2::ZERO, self.extent());
         for _ in 0..4 {
             let gap = body - self.free(p);
@@ -410,8 +415,9 @@ impl Map {
             let way = slope.normalize_or_zero();
             p += if way == Vec2::ZERO { vec2(0.6, 0.8) } else { way } * (gap + 0.2);
         }
-        // Wedged somewhere impossible: step back onto open floor.
-        if self.free(p) < body - 12.0 { self.cell_mid(self.footing(p)) } else { p }
+        // Wedged somewhere impossible: step back onto open floor. Bodies too big for a corridor are not
+        // wedged in it, only squeezed.
+        if self.free(p) < (body - 2.5).min(14.0) { self.cell_mid(self.footing(p)) } else { p }
     }
 
     /// The furthest point from `a` towards `b` that a body can reach in a straight line.
@@ -464,7 +470,7 @@ impl Map {
         let long = a.distance(b);
         let way = (b - a).normalize_or_zero();
         // Somebody already pressed against something may still leave it.
-        let tight = (self.free(a) - 0.25).min(body);
+        let tight = (self.free(a) - 0.25).min(body - SLACK);
         let mut t = 6.0;
         while t < long {
             let gap = self.free(a + way * t) - if t < 40.0 { tight } else { body };
@@ -645,7 +651,8 @@ impl Map {
             }
             i = next;
             after = after.or(Some(self.cell_mid(i)));
-            if !self.walkable(p, self.cell_mid(i), body) {
+            // Cutting a corner takes a little to spare, or the next pace could lose sight of the goal.
+            if !self.walkable(p, self.cell_mid(i), if best.is_some() { body + SLACK } else { body }) {
                 break;
             }
             best = Some(self.cell_mid(i));
@@ -653,11 +660,61 @@ impl Map {
         if best.is_some() {
             return best;
         }
-        // No clear line to the next step. Going by way of the middle of this cell helps if there is
-        // one from there; if not, or when already there, brush past whatever is in the way.
-        let (first, after) = (self.cell_mid(start), after.unwrap_or(self.cell_mid(start)));
-        let detour = first.distance(p) > 8.0 && (start != here || self.walkable(first, after, body) && !self.walkable(p, after, body - 2.5));
-        Some(if detour { first } else { after })
+        // Only brushing a corner: carry on, and sliding along it does the rest. From the middle of a
+        // cell the way to the next is known to be clear, so being a step off it does not matter.
+        let slim = body - if self.cell_mid(start).distance(p) < 5.0 { 4.5 } else { SLACK };
+        if let Some(next) = after.filter(|next| self.walkable(p, *next, slim)) {
+            return Some(next);
+        }
+        // Of all the places close by that can be walked straight to, take the one with the shortest
+        // way on: every step then brings the goal nearer, so nobody pushes against a corner for ever.
+        let (cx, cy) = (here as i32 % w, here as i32 / w);
+        let around = (-3..=3).flat_map(|dy| (-3..=3).map(move |dx| (cx + dx, cy + dy)));
+        let way_out = around
+            .filter(|&(x, y)| x >= 0 && y >= 0 && x < w && y < h)
+            .map(|(x, y)| (y * w + x) as usize)
+            .filter(|&i| self.open[i] && steps(i) != NOWHERE)
+            .map(|i| (self.cell_mid(i), f32::from(steps(i)) * NAV / 5.0))
+            .filter(|(at, _)| at.distance(p) > 3.0 && self.walkable(p, *at, body))
+            .min_by(|a, b| (a.1 + a.0.distance(p)).total_cmp(&(b.1 + b.0.distance(p))));
+        way_out.map(|w| w.0).or_else(|| self.squeeze(p, body)).or(after).or(Some(self.cell_mid(start)))
+    }
+
+    /// The way out of a nook the path grid is too coarse to see into: feels around in small steps for
+    /// the nearest open ground, and answers with a place a little way along that path.
+    fn squeeze(&self, p: Vec2, body: f32) -> Option<Vec2> {
+        const STEP: f32 = 8.0;
+        const REACH: i32 = 16;
+        const SIDE: i32 = REACH * 2 + 1;
+        let at = |i: usize| p + vec2((i as i32 % SIDE - REACH) as f32, (i as i32 / SIDE - REACH) as f32) * STEP;
+        let floor = self.free(p).min(body) - 5.0;
+        let start = (REACH * SIDE + REACH) as usize;
+        let mut from = vec![usize::MAX; (SIDE * SIDE) as usize];
+        from[start] = start;
+        let mut queue = std::collections::VecDeque::from([start]);
+        while let Some(i) = queue.pop_front() {
+            let q = at(i);
+            let cell = self.cell(q);
+            if i != start && self.open[cell] && self.free(q) >= body && self.walkable(q, self.cell_mid(cell), body) {
+                let mut path = vec![i];
+                while path[path.len() - 1] != start {
+                    path.push(from[path[path.len() - 1]]);
+                }
+                return Some(at(path[path.len().saturating_sub(4)]));
+            }
+            for (dx, dy) in NEXT {
+                let (x, y) = (i as i32 % SIDE + dx, i as i32 / SIDE + dy);
+                if x < 0 || y < 0 || x >= SIDE || y >= SIDE {
+                    continue;
+                }
+                let j = (y * SIDE + x) as usize;
+                if from[j] == usize::MAX && self.free(at(j)) >= floor {
+                    from[j] = i;
+                    queue.push_back(j);
+                }
+            }
+        }
+        None
     }
 
     /// Marks what can be seen from `p` as explored.
@@ -1015,6 +1072,65 @@ impl Map {
         }
     }
 
+    /// The round things that always stand where they are: shrines, vaults, altars, stones and gateposts.
+    fn fixtures(&self) -> Vec<(Vec2, f32)> {
+        let gates: Vec<Vec2> = if self.open_world { self.portals.iter().map(|p| p.0).collect() } else { vec![self.gate] };
+        let posts = [(-62.0, 30.0), (0.0, 26.0), (62.0, 30.0)];
+        let gate = gates.iter().flat_map(|&g| posts.map(|(x, r)| (g + vec2(x, 0.0), r)));
+        self.shrines.iter().chain(&self.vaults).map(|&p| (p, 30.0))
+            .chain(self.altars.iter().chain(&self.stones).map(|&p| (p, 26.0)))
+            .chain(gate).collect()
+    }
+
+    /// Moves pillars and statues so the gap to a wall or a shore is either wide enough to walk through or
+    /// plainly shut. One in between is where bodies used to jam.
+    fn space_out(&mut self) {
+        const SHUT: f32 = 20.0;
+        const WIDE: f32 = 52.0;
+        let wet = |map: &Self, p: Vec2| map.pools.iter().map(|q| -q.depth(p) - 6.0).fold(FAR, f32::min);
+        for i in 0..self.monuments.len() {
+            let Monument { pos: old, radius, .. } = self.monuments[i];
+            if radius == 0.0 {
+                continue;
+            }
+            let mut p = old;
+            let awkward = |gap: f32| gap > SHUT && gap < WIDE;
+            for _ in 0..3 {
+                let near = self.wall(p).min(wet(self, p));
+                let gap = near - radius;
+                if !awkward(gap) {
+                    break;
+                }
+                let at = |q: Vec2| self.wall(q).min(wet(self, q));
+                let away = vec2(at(p + vec2(9.0, 0.0)) - at(p - vec2(9.0, 0.0)), at(p + vec2(0.0, 9.0)) - at(p - vec2(0.0, 9.0))).normalize_or_zero();
+                // Towards a wall if that is nearer, but never into the water.
+                let shut = gap < (SHUT + WIDE) * 0.5 && wet(self, p) > near + 60.0;
+                p += away * if shut { SHUT - 10.0 - gap } else { WIDE + 1.0 - gap };
+            }
+            if p == old {
+                continue;
+            }
+            self.monuments[i].pos = p;
+            for lamp in self.lamps.iter_mut().filter(|l| l.pos.distance(old) < 1.0) {
+                lamp.pos += p - old;
+                lamp.hook += p - old;
+            }
+        }
+        // Pillars that ended up with such a gap to something else that stands: they go.
+        let fixed = self.fixtures();
+        let mut keep: Vec<Monument> = Vec::new();
+        for m in std::mem::take(&mut self.monuments) {
+            let jams = |&(at, r): &(Vec2, f32)| m.radius > 0.0 && at.distance(m.pos) - r - m.radius < WIDE - 2.0;
+            let others = keep.iter().filter(|q| q.radius > 0.0).map(|q| (q.pos, q.radius));
+            if others.chain(fixed.iter().copied()).any(|q| jams(&q)) {
+                self.lamps.retain(|l| l.pos.distance(m.pos) > 1.0);
+            } else {
+                keep.push(m);
+            }
+        }
+        self.monuments = keep;
+    }
+
     /// Writes pools and solid things into the grids once everything stands.
     fn settle(&mut self) {
         let (w, h) = self.size;
@@ -1032,13 +1148,7 @@ impl Map {
                 self.solid[k] = self.solid[k].min(-water - 6.0);
             }
         }
-        let gates: Vec<Vec2> = if self.open_world { self.portals.iter().map(|p| p.0).collect() } else { vec![self.gate] };
-        let posts = [(-62.0, 30.0), (0.0, 26.0), (62.0, 30.0)];
-        let gate: Vec<(Vec2, f32)> = gates.iter().flat_map(|&g| posts.map(|(x, r)| (g + vec2(x, 0.0), r))).collect();
-        let round = self.monuments.iter().filter(|m| m.radius > 0.0).map(|m| (m.pos, m.radius))
-            .chain(self.shrines.iter().chain(&self.vaults).map(|&p| (p, 30.0)))
-            .chain(self.altars.iter().chain(&self.stones).map(|&p| (p, 26.0)))
-            .chain(gate);
+        let round = self.monuments.iter().filter(|m| m.radius > 0.0).map(|m| (m.pos, m.radius)).chain(self.fixtures());
         for (c, r) in round {
             let span = |v: f32, n: usize| (((v - FAR) / STEP).max(0.0) as usize, (((v + FAR) / STEP) as usize + 1).min(n - 1));
             let ((x0, x1), (y0, y1)) = (span(c.x, w), span(c.y, h));
@@ -1410,17 +1520,18 @@ mod tests {
         (0..60u32).map(|k| Map::new(u64::from(k) * 7919 + 3, 1 + k % 12))
     }
 
-    /// Bodies pressed against things still find their way to the goal. A random drop can, rarely,
-    /// land one in a nook the path grid does not see out of; more than one in the lot is a fault.
+    /// Bodies pressed against things still find their way to the goal.
     #[test]
     fn nobody_gets_stuck_on_the_way() {
         let mut snags = Vec::new();
-        for seed in 0..60 {
-            let map = Map::new(seed * 131 + 9, 1 + seed as u32 % 6);
+        let rifts = (0..60).map(|seed| (seed, Map::new(seed * 131 + 9, 1 + seed as u32 % 6), 30));
+        let worlds = (100..112).map(|seed| (seed, Map::world(seed * 57 + 1), 220));
+        for (seed, map, drops) in rifts.chain(worlds) {
             let mut flow = Flow::default();
-            map.lead(&mut flow, map.gate + vec2(0.0, 40.0));
+            let end = if map.open_world { map.start } else { map.gate + vec2(0.0, 40.0) };
+            map.lead(&mut flow, end);
             let mut rng = Rng::new(seed);
-            for _ in 0..30 {
+            for _ in 0..drops {
                 let raw = vec2(rng.range(0.0, map.extent().x), rng.range(0.0, map.extent().y));
                 if map.wall(raw) < 1.0 {
                     continue;
@@ -1440,7 +1551,7 @@ mod tests {
                 }
             }
         }
-        assert!(snags.len() <= 1, "{snags:#?}");
+        assert!(snags.is_empty(), "{} of them: {snags:#?}", snags.len());
     }
 
     #[test]

@@ -12,6 +12,7 @@ use crate::enemy::Affix;
 use crate::fx::{burst, streak, Effect, FloatText, Shape};
 use crate::game::{Game, TAU};
 use crate::sound::Sfx;
+use crate::stones::Stone;
 use crate::zones::{theme, Liquid};
 
 /// No single blow may take more than this share of the hero's life.
@@ -439,7 +440,7 @@ impl Game {
                 continue;
             }
             if d.venom {
-                self.sfx.push(Sfx::Death1);
+                self.sfx.push(Sfx::Bug);
                 burst(&mut self.particles, d.pos, LIME, 16, 200.0);
                 continue;
             }
@@ -501,7 +502,7 @@ impl Game {
         p.sure_crit = 1.8;
         p.charge_ult(12.0);
         self.feel.slow(0.55);
-        self.sfx.push(Sfx::Level);
+        self.sfx.push(Sfx::Bless);
         let at = p.pos;
         let c = p.color();
         self.texts.push(FloatText { pos: at + vec2(0.0, -80.0), text: "PERFECT!".to_owned(), life: 1.1, color: SKYBLUE });
@@ -509,17 +510,21 @@ impl Game {
     }
 
     /// The hero takes damage, unless mid-dodge.
-    fn wound(&mut self, mut damage: f32) {
+    fn wound(&mut self, damage: f32) {
         use crate::evolve::Perk;
-        let p = &mut self.player;
-        if p.roll > 0.0 {
+        if self.player.roll > 0.0 {
             self.near_miss = true;
             return;
         }
+        let Some(mut damage) = self.blocked(damage) else { return };
+        let p = &mut self.player;
         if p.ward > 0.0 || p.blessed(Blessing::Stone) {
             damage *= 0.5;
         }
         damage *= 1.0 - 0.04 * p.boonf(Boon::ThickHide);
+        if p.hp < p.max_hp * 0.5 {
+            damage *= 1.0 - p.stone(Stone::BarrowMoss).unwrap_or(0.0) / 100.0;
+        }
         if p.has(Perk::IronWill) {
             damage *= 0.85;
         }
@@ -557,6 +562,7 @@ impl Game {
         p.roll_dir = dir.normalize_or_zero();
         p.roll_cd = if p.has(Perk::QuickFeet) { 0.95 } else { 1.4 } * (1.0 - 0.08 * p.boonf(Boon::LongStride));
         p.graceful = false;
+        p.dance = crate::player::ROLL + 3.0;
         p.move_target = None;
         p.swing = 0.0;
         self.sfx.push(Sfx::Dash);

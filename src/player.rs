@@ -6,9 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::boons::{Blessing, Boon};
 use crate::evolve::{Attr, Perk};
+use crate::gait::Gait;
 use crate::gear::{Item, Stats};
 use crate::look::Look;
 use crate::save::Hero;
+use crate::stones::Stone;
 
 /// How long an attack animation lasts, in seconds.
 /// How long a blow is shown for; long enough to watch the arm go up and come down.
@@ -16,8 +18,8 @@ pub const SWING: f32 = 0.34;
 /// The heavy third blow takes longer.
 pub const SWING_HEAVY: f32 = 0.46;
 /// How long a dodge lasts, and how fast it goes.
-pub const ROLL: f32 = 0.30;
-pub const ROLL_SPEED: f32 = 640.0;
+pub const ROLL: f32 = 0.40;
+pub const ROLL_SPEED: f32 = 520.0;
 /// How long the Ultimate lasts, in seconds.
 pub const ULT_SECS: f32 = 6.0;
 /// The Ultimate charges at most this fast: about 45 seconds of fighting from
@@ -96,6 +98,7 @@ pub struct Player {
     pub roll: f32,
     pub roll_dir: Vec2,
     pub roll_cd: f32,
+    pub guard: crate::guard::Guard,
     pub look: Look,
     /// Points spent, in `Attr` order.
     pub attrs: [u32; 4],
@@ -130,12 +133,19 @@ pub struct Player {
     pub gear: [Option<Item>; 6],
     pub bag: Vec<Item>,
     pub stats: Stats,
+    /// How many of each gem have been found, and which is worn with each piece of gear.
+    pub stones: [u16; Stone::KINDS],
+    pub sockets: [Option<Stone>; 6],
+    /// Seconds left of the Dancer's Pearl, and until the Ruby and the Stormknot can act again.
+    pub dance: f32,
+    pub ruby_rest: f32,
+    pub storm_wait: f32,
     /// Seconds left of taking half damage.
     pub ward: f32,
     pub gold: u32,
-    // Animation only: walk-cycle angle, walking this frame, attack time left.
-    pub anim: f32,
+    // Animation only: walking this frame, how the legs go, attack time left.
     pub moving: bool,
+    pub gait: Gait,
     pub swing: f32,
     /// How long the blow now showing lasts from start to finish.
     pub swing_len: f32,
@@ -158,7 +168,7 @@ impl Player {
             vel: Vec2::ZERO,
             roll: 0.0,
             roll_dir: vec2(1.0, 0.0),
-            roll_cd: 0.0,
+            roll_cd: 0.0, guard: crate::guard::Guard::fresh(),
             leap: (0.0, 1.0, 0.0),
             rush: (Vec2::ZERO, 0.0),
             look: Look::default(),
@@ -186,10 +196,15 @@ impl Player {
             gear: Default::default(),
             bag: Vec::new(),
             stats: Stats::default(),
+            stones: [0; Stone::KINDS],
+            sockets: [None; 6],
+            dance: 0.0,
+            ruby_rest: 0.0,
+            storm_wait: 0.0,
             ward: 0.0,
             gold: 0,
-            anim: 0.0,
             moving: false,
+            gait: Gait::new(vec2(0.0, 1.0), 0.0),
             swing: 0.0,
             swing_len: SWING,
             combo: 0,
@@ -214,6 +229,8 @@ impl Player {
             p.attrs = [0; 4]; // more points than the level allows: hand them back
         }
         p.bag = h.bag.clone();
+        p.stones = h.stones;
+        p.sockets = h.sockets;
         p.refresh();
         p.hp = p.max_hp;
         p
@@ -280,7 +297,8 @@ impl Player {
             * (1.0 + self.attr(Attr::Might) * 0.025 + self.form() as f32 * 0.06);
         let level_mult = 1.0 + (self.level as f32 - 1.0) * 0.12;
         let ult_mult = if self.ult_timer > 0.0 { 2.0 } else { 1.0 };
-        let boons = 1.0 + 0.10 * self.boonf(Boon::KeenFang) + if self.blessed(Blessing::Wrath) { 0.35 } else { 0.0 };
+        let boons = 1.0 + 0.10 * self.boonf(Boon::KeenFang) + if self.blessed(Blessing::Wrath) { 0.35 } else { 0.0 }
+            + if self.dance > 0.0 { self.stone(Stone::DancersPearl).unwrap_or(0.0) / 100.0 } else { 0.0 };
         base * level_mult * ult_mult * boons
     }
 }

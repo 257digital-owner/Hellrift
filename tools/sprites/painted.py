@@ -1,15 +1,16 @@
-"""Turns the hand-supplied character paintings into animated sprite sheets.
-Usage: python3 -I painted.py <folder of cut-outs> <assets/sprites> [preview folder]
-Each painting is one pose. It is bent on a triangle mesh: every limb has an outline and a joint,
-and the frames for standing, walking, striking and falling move those. The files match the other
-sheets (see pack.py) but hold one facing, which the game mirrors, and a full alpha picture."""
-import ctypes, os, struct, subprocess, sys, tempfile
+"""Turns the hand-supplied character paintings into figures that the game bends as it draws them.
+Usage: python3 -I painted.py <folder of cut-outs> <assets/sprites>
+Each painting is one pose. It is taken apart into layers (body, arms, legs), each laid on a mesh
+whose corners know which joints pull on them. One file holds the picture of every layer, the other
+the meshes, the joints and the numbers of each figure's own way of moving; `src/gait.rs` moves them."""
+import os, struct, sys
 import cv2
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-IDLE, WALK, DEATH = 8, 10, 8
-PAD = 2
+PAD = 3
+# The width of every picture, and how many of its pixels a figure gets for each unit of `height`.
+WIDE, HERO_FINE, FOE_FINE = 1024, 1.75, 1.5
 
 # Shoulder and elbow angles, cocked and struck, for a figure with forearms of their own.
 CHOP = dict(
@@ -242,7 +243,7 @@ SPEC.update({
             armL=((0.26, 0.38), [(0.12, 0.33), (0.33, 0.40), (0.32, 0.44), (0.37, 0.46), (0.34, 0.51), (0.27, 0.58), (0.25, 0.62), (0.24, 0.69), (0.19, 0.67), (0.18, 0.62), (0.12, 0.69), (0.21, 0.70), (0.17, 0.80), (0.10, 0.85), (0.04, 0.83), (0.00, 0.72), (0.00, 0.61), (0.09, 0.64), (0.15, 0.58), (0.12, 0.50)]),
             armR=((0.86, 0.38), [(0.78, 0.41), (0.90, 0.35), (1.00, 0.35), (1.00, 0.56), (0.95, 0.62), (0.91, 0.68), (0.92, 0.72), (0.93, 0.66), (0.99, 0.66), (0.99, 0.80), (0.90, 0.91), (0.86, 0.84), (0.80, 0.76), (0.82, 0.69), (0.84, 0.60), (0.83, 0.50)]))),
     "wizard_side": dict(
-        SIDE, anchor=(0.44, 0.970), bob=0.018, hem=0.55, lean=0.5, stride=1.2, head=(0.45, 0.08), solid=[(0.42, 0.26), (0.62, 0.26), (0.62, 0.62), (0.36, 0.62), (0.37, 0.40)], cuff=0.905, knee=0.80, weapon=((0.14, 0.38), (0.17, 0.28)), back=(0.66, 0.26),
+        SIDE, anchor=(0.44, 0.970), bob=0.018, hem=0.55, lean=0.5, stride=0.75, head=(0.45, 0.08), solid=[(0.42, 0.26), (0.62, 0.26), (0.62, 0.62), (0.36, 0.62), (0.37, 0.40)], cuff=0.905, knee=0.80, weapon=((0.14, 0.38), (0.17, 0.28)), back=(0.66, 0.26),
         flames=[[(0.00, 0.12), (0.34, 0.12), (0.34, 0.34), (0.00, 0.34)]],
         chop=dict(right=dict(armR=((38, 0), (-20, 0))), left=dict(armR=((-46, 0), (10, 0))), both=dict(armR=((52, 0), (-34, 0)))),
         parts=dict(
@@ -353,179 +354,16 @@ def smooth(x):
     return x * x * (3.0 - 2.0 * x)
 
 
-def ease(t):
-    return float(smooth(t))
-
-
-def curve(t):
-    """Drawn back (-1), thrown forward (+1), and home again. It starts already drawn back a good
-    way, because the game shows the first frame while a monster winds up."""
-    if t < 0.20:
-        return -0.75 - 0.25 * ease(t / 0.20)
-    if t < 0.46:
-        return -1.0 + 2.0 * ease((t - 0.20) / 0.26)
-    if t < 0.62:
-        return 1.0
-    return 1.0 - ease((t - 0.62) / 0.38)
-
-
-def strike(t):
-    """A hero's blow as (how far cocked, how far through the sweep, how far home again). The
-    first frame is already cocked, because the blow lands in the game as the swing starts."""
-    return (1.0, ease((t - 0.16) / 0.30), ease((t - 0.70) / 0.30))
-
-
-def chop(spec, limb, kind, t):
-    """(shoulder, elbow) angles of one arm on this frame of a blow."""
-    _, go, home = strike(t)
-    (a0, e0), (a1, e1) = spec["chop"][kind][limb]
-    a, e = a0 + (a1 - a0) * go, e0 + (e1 - e0) * go
-    # An arm that came over the top finishes its circle on the way home.
-    back_a, back_e = (360.0 if a1 > 180 else 0.0), (360.0 if e1 > 180 else 0.0)
-    return a + (back_a - a) * home, e + (back_e - e) * home
-
-
-def crawl(spec, anim, t, g, limb):
-    """A many-legged thing: its legs step in turn, it rears and snaps forward to bite, and it
-    goes down flat with its legs drawn in."""
-    tau = 2.0 * np.pi
-    a = tau * t
-    if anim == "idle":
-        b = np.sin(a)
-        g.update(sy=1.0 + 0.014 * b)
-        limb("sack", 1.6 * b)
-        limb("fang1", 4.0 * b)
-        limb("fang2", -4.0 * b)
-    elif anim == "walk":
-        g.update(dy=-abs(np.sin(a * 2.0)) * spec["bob"], angle=1.5 * np.sin(a))
-        for i in range(1, 7):
-            way = 1.0 if i % 2 else -1.0
-            limb(f"leg{i}", 9.0 * way * np.cos(a * 2.0), dy=-max(0.0, way * np.sin(a * 2.0)) * 0.05)
-        limb("sack", 2.5 * np.sin(a * 2.0 - 0.8))
-    elif anim == "attack":
-        k = curve(t)
-        w, h = max(0.0, -k), max(0.0, k)
-        g.update(angle=-14.0 * w + 11.0 * h, dx=-0.05 * w + 0.16 * h, dy=-0.05 * w, sy=1.0 + 0.04 * w - 0.06 * h)
-        limb("fang1", 34.0 * w - 16.0 * h)
-        limb("fang2", -30.0 * w + 14.0 * h)
-        for i, turn in ((5, -30.0), (6, -18.0), (4, 16.0)):
-            limb(f"leg{i}", turn * w - 0.3 * turn * h)
-    else:
-        e = ease(t)
-        g.update(sy=1.0 - 0.45 * e, sx=1.0 + 0.08 * e, angle=-8.0 * e)
-        for i in range(1, 7):
-            limb(f"leg{i}", (22.0 if i <= 3 else -22.0) * e)
-        limb("sack", 8.0 * e)
-
-
-def move(spec, anim, t, step):
-    """Where the whole figure and each limb go. Angles are degrees, clockwise on the screen (the
-    figure faces right, so clockwise leans forward); shifts are fractions of the height."""
-    g = dict(angle=0.0, dx=0.0, dy=0.0, sx=1.0, sy=1.0)
-    p = {name: dict(angle=0.0, dx=0.0, dy=0.0) for name in spec["parts"]}
-
-    def limb(name, angle=0.0, dx=0.0, dy=0.0):
-        if name in p:
-            p[name]["angle"] += angle
-            p[name]["dx"] += dx
-            p[name]["dy"] += dy
-
-    tau = 2.0 * np.pi
-    if spec.get("crawls"):
-        crawl(spec, anim, t, g, limb)
-    elif anim == "idle":
-        b = np.sin(tau * t)
-        g.update(sy=1.0 + 0.011 * b, sx=1.0 - 0.005 * b)
-        limb("armL", 1.3 * b)
-        limb("armR", -1.3 * b)
-        limb("head", dy=-0.003 * np.sin(tau * t - 0.6))
-        limb("sack", 0.9 * np.sin(tau * t - 1.0))
-    elif anim == "walk":
-        a = tau * t
-        s, c, bob = np.sin(a), np.cos(a), spec["bob"]
-        g.update(angle=2.0 + 2.4 * s, dx=0.008 * s, dy=-abs(s) * bob, sy=1.0 + 0.012 * abs(s), sx=1.0 - 0.006 * abs(s))
-        lift = 0.055
-        wide = spec.get("stride", 1.0)
-        if wide == 1.0:
-            limb("legL", -10.0 * c, 0.032 * c, -max(0.0, -s) * lift)
-            limb("legR", 10.0 * c, -0.032 * c, -max(0.0, s) * lift)
-        else:  # from the side: whole legs from the hip, with a knee
-            limb("legL", -11.0 * c * wide, dy=-max(0.0, -s) * 0.02)
-            limb("legR", 11.0 * c * wide, dy=-max(0.0, s) * 0.02)
-            for name, up in (("legL", -s), ("legR", s)):
-                if name in p:
-                    p[name]["knee"] = (4.0 + 26.0 * max(0.0, up)) * wide
-        limb("armL", 7.0 * s)
-        limb("armR", -7.0 * s if wide == 1.0 else -11.0 * c)
-        limb("head", dy=-0.006 * abs(np.sin(a - 0.5)))
-        limb("sack", 5.0 * np.sin(a - 0.9), dy=-0.022 * abs(np.sin(a - 0.7)))
-    elif anim == "attack" and "chop" in spec:
-        kind = spec["moves"][step]
-        _, go, home = strike(t)
-        w, h = (1.0 - go) * (1.0 - home), go * (1.0 - home)
-        lean = spec.get("lean", 1.0)
-        heavy = (1.6 if kind == "both" else 1.0) * lean
-        g.update(angle=(-9.0 * w + 13.0 * h) * heavy, dx=(-0.035 * w + 0.095 * h) * heavy,
-                 sy=1.0 + (0.035 * w - 0.065 * h) * heavy, sx=1.0 - 0.015 * w + 0.045 * h)
-        for name in spec["chop"][kind]:
-            a, e = chop(spec, name, kind, t)
-            limb(name, a)
-            p[name]["elbow"] = e
-        brace = 1.0 if spec.get("facing", 0) < 8 else 0.4
-        if "stride" in spec:
-            limb("legR", -17.0 * h + 5.0 * w)
-            limb("legL", 17.0 * h - 6.0 * w)
-        else:
-            limb("legR", -9.0 * h * brace, dx=0.045 * h * brace)
-            limb("legL", 9.0 * h * brace, dx=-0.040 * h * brace)
-        limb("head", dy=0.012 * h)
-    elif anim == "attack":
-        k = curve(t)
-        w, h = max(0.0, -k), max(0.0, k)
-        kind = spec["moves"][step]
-        g.update(angle=-7.0 * w + 10.0 * h, dx=-0.022 * w + 0.065 * h, sy=1.0 + 0.022 * w - 0.050 * h, sx=1.0 - 0.012 * w + 0.040 * h)
-        if kind == "right":
-            limb("armR", -44.0 * w + 30.0 * h)
-            limb("armL", 8.0 * w - 6.0 * h)
-        elif kind == "left":
-            limb("armL", 40.0 * w - 40.0 * h)
-            limb("armR", -8.0 * w + 6.0 * h, dx=0.035 * h)
-        else:
-            limb("armR", -52.0 * w + 24.0 * h, dy=-0.02 * w)
-            limb("armL", 46.0 * w - 30.0 * h, dy=-0.02 * w)
-            g.update(angle=-10.0 * w + 14.0 * h, sy=1.0 + 0.045 * w - 0.085 * h, sx=1.0 - 0.02 * w + 0.06 * h)
-        limb("legR", dx=0.022 * h)
-        limb("legL", dx=-0.022 * h)
-        limb("head", dy=0.012 * h)
-        limb("sack", -8.0 * w + 8.0 * h)
-    else:  # falling, on the back
-        e = ease(t)
-        g.update(angle=-80.0 * e, dx=0.34 * e, dy=-0.07 * e - 0.03 * np.sin(np.pi * t), sy=1.0 - 0.12 * e, sx=1.0 + 0.02 * e)
-        limb("armL", -40.0 * e)
-        limb("armR", 12.0 * e)
-        limb("head", -14.0 * e)
-        limb("legR", -16.0 * e)
-        limb("sack", 16.0 * e)
-    return g, p
-
-
-def turn_about(points, pivot, angle, sx=1.0, sy=1.0):
-    a = np.radians(angle)
-    c, s = np.cos(a), np.sin(a)
-    q = (points - pivot) * np.array([sx, sy], np.float32)
-    return pivot + np.stack([q[..., 0] * c - q[..., 1] * s, q[..., 0] * s + q[..., 1] * c], -1)
-
-
 class Figure:
-    """One painting at working size (twice the sheet's), with its mesh and limb weights."""
+    """One painting at the size it is stored, taken apart into layers, with its joints and weights."""
 
     def __init__(self, name, spec, folder):
         im = cv2.imread(f"{folder}/{name}.png", cv2.IMREAD_UNCHANGED).astype(np.float32) / 255.0
-        high = spec["height"] * 2
+        high = int(spec["height"] * (HERO_FINE if spec.get("hero") else FOE_FINE)) // 2 * 2
         wide = int(round(im.shape[1] * high / im.shape[0]))
         pm = im.copy()
         pm[..., :3] *= pm[..., 3:]
-        self.pm = np.ascontiguousarray(cv2.resize(pm, (wide, high), interpolation=cv2.INTER_AREA))
+        self.pm = finish(cv2.resize(pm, (wide, high), interpolation=cv2.INTER_AREA))
         self.spec, self.w, self.h = spec, wide, high
         flip = spec.get("turned", False)
         if flip:
@@ -535,7 +373,7 @@ class Figure:
         if os.path.exists(f"{folder}/{name}.bare.png"):
             im = cv2.imread(f"{folder}/{name}.bare.png", cv2.IMREAD_UNCHANGED).astype(np.float32) / 255.0
             im[..., :3] *= im[..., 3:]
-            im = cv2.resize(im, (wide, high), interpolation=cv2.INTER_AREA)
+            im = finish(cv2.resize(im, (wide, high), interpolation=cv2.INTER_AREA))
             self.bare = im[:, ::-1] if flip else im
         self.at = lambda u, v: np.array([(1.0 - u if flip else u) * wide, v * high], np.float32)
         yy, xx = np.mgrid[0:high, 0:wide].astype(np.float32)
@@ -555,8 +393,9 @@ class Figure:
                     cv2.fillPoly(fill, [np.array([self.at(u, v) for u, v in outline], np.int32)], 1.0)
                     fore = cv2.GaussianBlur(fill, (0, 0), 1.0)
                     cut["fore" + limb] = fore
-                    # The upper arm is what is left of the outline.
-                    cut[limb] = cut[limb] * (1.0 - fore)
+                    # The upper arm is what is left of the outline, and a little that the forearm hides.
+                    inner = cv2.erode(fill, np.ones((7, 7), np.uint8))
+                    cut[limb] = cut[limb] * (1.0 - cv2.GaussianBlur(inner, (0, 0), 1.0))
                     self.weight["fore" + limb] = np.ones((high, wide), np.float32)
                     # A rigid upper arm, overlapping the elbow so that no gap opens there.
                     self.weight[limb] = far
@@ -594,19 +433,6 @@ class Figure:
             for outline in spec["flames"]:
                 cv2.fillPoly(fill, [np.array([self.at(u, v) for u, v in outline], np.int32)], 1.0)
             self.flame = cv2.GaussianBlur(fill, (0, 0), high * 0.012)
-        step = 6
-        xs = np.linspace(-step, wide + step, wide // step + 3)
-        ys = np.linspace(-step, high + step, high // step + 3)
-        gx, gy = np.meshgrid(xs, ys)
-        self.grid = np.stack([gx, gy], -1).astype(np.float32).reshape(-1, 2)
-        n, m = len(xs), len(ys)
-        i = np.arange(n * m).reshape(m, n)
-        a, b, c, d = i[:-1, :-1].ravel(), i[:-1, 1:].ravel(), i[1:, :-1].ravel(), i[1:, 1:].ravel()
-        self.tris = np.ascontiguousarray(np.concatenate([np.stack([a, b, c], 1), np.stack([b, d, c], 1)]).astype(np.int32))
-        level = np.zeros(len(self.grid), np.uint8)
-        if "head" in self.weight:
-            level[self.sample(self.weight["head"], self.grid) > 0.35] = 1
-        self.level = np.ascontiguousarray(level[self.tris].max(1))
 
     def gather(self, cut):
         """Pieces cut off from the body, like the tip of a blade, go with the nearest arm."""
@@ -636,13 +462,11 @@ class Figure:
             k = (top - y) % (2 * strip)
             near[y] = near[top + min(k, 2 * strip - k)]
         dx, dy = spec.get("far", (-0.05, -0.030))
-        shift = np.float32([[1, 0, (-dx if spec.get("turned") else dx) * self.h], [0, 1, dy * self.h]])
-        far = cv2.warpAffine(near, shift, (self.w, self.h))
-        far[..., :3] *= 0.58
+        self.far = ((-dx if spec.get("turned") else dx) * self.h, dy * self.h)
         self.hip = self.at(*spec["parts"]["legR"][0])
-        self.pivot["legL"] = self.hip + shift[:, 2]
+        self.pivot["legL"] = self.hip + np.array(self.far, np.float32)
         self.knee = self.at(0.0, spec.get("knee", 0.80))[1]
-        return [("legL", np.ascontiguousarray(far)), ("legR", np.ascontiguousarray(near))]
+        return [("legR", np.ascontiguousarray(near))]
 
     def lift_off(self, cut):
         """The painting without its arms. Near each shoulder it keeps them, so that no gap opens,
@@ -687,85 +511,22 @@ class Figure:
         y = np.clip(points[..., 1].astype(int), 0, self.h - 1)
         return field[y, x]
 
-    def bend(self, points, anim, t, step, clock, layer=None):
-        """Where each point of one layer (an arm, or the body) lands on this frame, measured
-        from the feet."""
-        g, limbs = move(self.spec, anim, t, step)
-        high = float(self.h)
-        out = points.copy()
-        for limb, m in limbs.items():
-            if (limb.startswith("arm") or layer) and limb != layer:
-                continue
-            w = self.sample(self.weight[limb], points)[..., None]
-            if limb.startswith("leg") and layer:
-                shin = smooth((points[..., 1:] - self.knee) / (0.05 * high) + 0.5)
-                hinge = np.array([self.pivot[limb][0], self.knee], np.float32)
-                bent = points + shin * (turn_about(points, hinge, m.get("knee", 0.0)) - points)
-                out = turn_about(bent, self.pivot[limb], m["angle"]) + np.array([m["dx"], m["dy"]], np.float32) * high
-                continue
-            to = turn_about(points, self.pivot[limb], m["angle"]) + np.array([m["dx"], m["dy"]], np.float32) * high
-            out += w * (to - points)
-        if layer and layer.startswith("fore"):
-            # The elbow bends first, then the whole thing swings from the shoulder.
-            arm = layer[4:]
-            m = limbs[arm]
-            bent = turn_about(points, self.pivot[layer], m.get("elbow", 0.0))
-            out = turn_about(bent, self.pivot[arm], m["angle"]) + np.array([m["dx"], m["dy"]], np.float32) * high
-        x, y = points[..., 0], points[..., 1]
-        if self.flame is not None:
-            w = self.sample(self.flame, points)
-            a = 2.0 * np.pi * clock
-            out[..., 0] += w * np.sin(y * 0.11 + a * 2.0 + x * 0.05) * high * 0.008
-            out[..., 1] += w * (np.sin(y * 0.07 + x * 0.13 - a * 2.0) - 0.6) * high * 0.011
-        if "hem" in self.spec and not layer:
-            low = np.clip(y / high - self.spec["hem"], 0.0, 1.0)
-            swing = {"walk": 0.075, "idle": 0.018, "attack": 0.040}.get(anim, 0.0)
-            out[..., 0] += low * np.sin(2.0 * np.pi * clock + y * 0.030 + x * 0.018) * high * swing
-        feet = self.at(*self.spec["anchor"])
-        out = turn_about(out, feet, g["angle"], g["sx"], g["sy"]) - feet
-        return out + np.array([g["dx"], g["dy"]], np.float32) * high
-
-
-class Raster:
-    def __init__(self):
-        so = os.path.join(tempfile.mkdtemp(), "warp.so")
-        subprocess.run(["gcc", "-O3", "-march=native", "-ffast-math", "-shared", "-fPIC", "-o", so, f"{HERE}/warp.c", "-lm"], check=True)
-        self.lib = ctypes.CDLL(so)
-
-    def __call__(self, fig, anim, t, step, clock):
-        """Draws one frame at sheet size; returns it with the feet's place in it."""
-        W, H = int(fig.h * 3.4) // 2 * 2, int(fig.h * 3.0) // 2 * 2
-        ax, ay = W // 2, int(H * 0.66) // 2 * 2
-        out = np.zeros((H, W, 4), np.float32)
-        one = np.zeros((H, W, 4), np.float32)
-        ptr = lambda a: a.ctypes.data_as(ctypes.c_void_p)
-        for layer, pm in fig.layers:
-            dest = fig.bend(fig.grid, anim, t, step, clock, layer) + np.array([ax, ay], np.float32)
-            verts = np.ascontiguousarray(np.concatenate([dest, fig.grid], 1).astype(np.float32))
-            self.lib.raster(ptr(pm), fig.w, fig.h, ptr(verts), ptr(fig.tris), ptr(fig.level), len(fig.tris), ptr(one), W, H)
-            out = one + out * (1.0 - one[..., 3:])
-        assert out[0, :, 3].max() < 0.02 and out[-1, :, 3].max() < 0.02 and out[:, 0, 3].max() < 0.02 and out[:, -1, 3].max() < 0.02, f"a frame of {anim} {t:.2f} runs off the canvas"
-        return cv2.resize(out, (W // 2, H // 2), interpolation=cv2.INTER_AREA), (ax // 2, ay // 2)
-
 
 def finish(pm):
-    """Straight colour and alpha, a touch brighter and crisper, with a thin light along the upper
-    edges so that dark figures stand off a dark floor."""
-    a = pm[..., 3]
+    """A touch brighter and crisper, with a thin light along the upper edges so that dark figures
+    stand off a dark floor. Colours stay multiplied by their cover."""
+    a = np.clip(pm[..., 3], 0, 1)
     rgb = pm[..., :3] / np.maximum(a, 1e-4)[..., None]
-    rgb = np.clip(rgb, 0, 1) ** 0.90
+    rgb = np.clip(rgb, 0, 1) ** 0.88
     grey = rgb.mean(2, keepdims=True)
-    rgb = np.clip(grey + (rgb - grey) * 1.08, 0, 1)
-    rgb = np.clip(rgb + 0.45 * (rgb - cv2.GaussianBlur(rgb, (0, 0), 0.9)), 0, 1)
-    shifted = cv2.warpAffine(a, np.float32([[1, 0, 1.2], [0, 1, 2.2]]), (a.shape[1], a.shape[0]))
+    rgb = np.clip(grey + (rgb - grey) * 1.10, 0, 1)
+    rgb = np.clip(rgb + 0.50 * (rgb - cv2.GaussianBlur(rgb, (0, 0), 1.1)), 0, 1)
+    k = pm.shape[0] / 265.0
+    shifted = cv2.warpAffine(a, np.float32([[1, 0, 1.2 * k], [0, 1, 2.2 * k]]), (a.shape[1], a.shape[0]))
     rim = np.clip(a - shifted, 0, 1)[..., None]
-    rgb = np.clip(rgb + rim * np.array([0.10, 0.17, 0.26], np.float32) * 1.3, 0, 1)
-    a = np.where(a < 0.03, 0.0, np.clip(a, 0, 1))
-    # Crumbs left behind by a moved limb.
-    n, labels, stats, _ = cv2.connectedComponentsWithStats((a > 0.1).astype(np.uint8), 8)
-    small = np.flatnonzero(stats[:, cv2.CC_STAT_AREA] < 40)
-    a = np.where(np.isin(labels, small[small > 0]), 0.0, a)
-    return (np.dstack([rgb, a]) * 255 + 0.5).astype(np.uint8)
+    rgb = np.clip(rgb + rim * np.array([0.10, 0.17, 0.26], np.float32) * 1.2, 0, 1)
+    a = np.where(a < 0.03, 0.0, a)
+    return np.ascontiguousarray(np.dstack([rgb * a[..., None], a]).astype(np.float32))
 
 
 def shelves(sizes, width):
@@ -798,83 +559,149 @@ def bleed(rgb, a):
     return out.astype(np.uint8)
 
 
-def build(name, spec, folder, out, raster, preview):
-    fig = Figure(name, spec, folder)
-    steps = len(spec["moves"]) if spec.get("hero") else 1
-    attack = 8
-    plan = [("idle", i / IDLE, 0, i / IDLE) for i in range(IDLE)]
-    plan += [("walk", i / WALK, 0, i / WALK) for i in range(WALK)]
-    plan += [("attack", (i + 0.5) / attack, s, (i + 0.5) / attack) for s in range(steps) for i in range(attack)]
-    plan += [("death", (i + 1) / DEATH, 0, 0.0) for i in range(DEATH)]
-    frames, offsets, joints = [], [], []
-    for anim, t, step, clock in plan:
-        pm, (ax, ay) = raster(fig, anim, t, step, clock)
-        img = finish(pm)
-        ys, xs = np.nonzero((img[..., 3] > 6).any(1))[0], np.nonzero((img[..., 3] > 6).any(0))[0]
-        l, r, u, d = xs[0], xs[-1] + 1, ys[0], ys[-1] + 1
-        frames.append(img[u:d, l:r])
-        offsets.append((int(l) - ax, int(u) - ay))
-        if spec.get("hero"):
-            marks = np.array([fig.at(*spec["head"]), fig.at(*spec["weapon"][0]), fig.at(*spec["weapon"][1]), fig.at(*spec["back"])])
-            head, _, _, back = fig.bend(marks, anim, t, step, clock) / 2.0
-            held, ends = spec["wield"], marks[1:3]
-            if anim == "attack" and spec["moves"][step] in spec.get("swap", {}):
-                held, a, b = spec["swap"][spec["moves"][step]]
-                ends = np.array([fig.at(*a), fig.at(*b)])
-            w0, w1 = fig.bend(ends, anim, t, step, clock, ("fore" if held in spec.get("fore", {}) else "") + held) / 2.0
-            q = lambda v: int(round(float(v) * 8))
-            joints.append(struct.pack("<14h", q(head[0]), q(head[1]), 0, 0, 0, 0, q(w0[0]), q(w0[1]), q(w1[0]), q(w1[1]), 1, q(back[0]), q(back[1]), spec.get("facing", 0)))
-    place, height = shelves([(f.shape[1], f.shape[0]) for f in frames], 2048)
-    rgb, alpha = np.zeros((height, 2048, 3), np.uint8), np.zeros((height, 2048), np.uint8)
-    records = []
-    for i, f in enumerate(frames):
-        x, y = place[i]
-        h, w = f.shape[:2]
-        rgb[y:y + h, x:x + w], alpha[y:y + h, x:x + w] = f[..., :3], f[..., 3]
-        records.append(struct.pack("<4H2h", x, y, w, h, *offsets[i]))
-    # Sixteen steps of alpha keep the edges soft and the file small.
-    alpha = ((alpha.astype(np.uint16) + 8) // 17 * 17).astype(np.uint8)
-    head = struct.pack("<8H", 1, IDLE, WALK, attack, steps, DEATH, 160 if not spec.get("hero") else 200, len(frames))
-    cv2.imwrite(f"{out}/p_{name}.jpg", bleed(rgb, alpha), [cv2.IMWRITE_JPEG_QUALITY, 77 if spec.get("facing") else 84])
-    cv2.imwrite(f"{out}/p_{name}.a.png", alpha, [cv2.IMWRITE_PNG_COMPRESSION, 9])
-    open(f"{out}/p_{name}.idx", "wb").write(head + b"".join(records) + b"".join(joints))
-    kb = sum(os.path.getsize(f"{out}/p_{name}{e}") for e in (".jpg", ".a.png", ".idx")) // 1024
-    print(f"p_{name}: 2048x{height}, {len(frames)} frames, {kb} KB", flush=True)
-    if preview:
-        sheet(frames, offsets, plan, f"{preview}/{name}.png")
+BONES = ["armL", "armR", "forearmL", "forearmR", "legL", "legR", "head", "sack",
+         "leg1", "leg2", "leg3", "leg4", "leg5", "leg6", "fang1", "fang2"]
+KINDS = ["right", "left", "both"]
 
 
-def sheet(frames, offsets, plan, path):
-    """A contact sheet for looking at: one row for each movement, feet lined up."""
-    rows = {}
-    for i, (anim, _, step, _) in enumerate(plan):
-        rows.setdefault((anim, step), []).append(i)
-    left = max(-o[0] for o in offsets)
-    right = max(o[0] + f.shape[1] for f, o in zip(frames, offsets))
-    top = max(-o[1] for o in offsets)
-    low = max(o[1] + f.shape[0] for f, o in zip(frames, offsets))
-    cw, ch = left + right + 6, top + low + 6
-    cols = max(len(r) for r in rows.values())
-    img = np.zeros((ch * len(rows), cw * cols, 3), np.float32)
-    img[:] = (78, 96, 80)
-    for y, ids in enumerate(rows.values()):
-        img[y * ch + top + 3, :] = (110, 140, 110)
-        for x, i in enumerate(ids):
-            f, o = frames[i], offsets[i]
-            u, l = y * ch + top + 3 + o[1], x * cw + left + 3 + o[0]
-            a = f[..., 3:].astype(np.float32) / 255
-            view = img[u:u + f.shape[0], l:l + f.shape[1]]
-            view[:] = f[..., :3] * a + view * (1 - a)
-    cv2.imwrite(path, img.astype(np.uint8))
+class Mesh:
+    """One layer: which part of the painting it shows, on a grid of cells."""
+
+    def __init__(self, fig, bone, picture, shift=(0.0, 0.0), shade=1.0):
+        self.fig, self.bone, self.shift, self.shade = fig, bone, shift, shade
+        self.step = fig.h / (30.0 if fig.spec.get("hero") else 15.0)
+        cover = picture[..., 3] > 0.02
+        ys, xs = np.flatnonzero(cover.any(1)), np.flatnonzero(cover.any(0))
+        self.box = (max(xs[0] - 1, 0), max(ys[0] - 1, 0), min(xs[-1] + 2, fig.w), min(ys[-1] + 2, fig.h))
+        x0, y0, x1, y1 = self.box
+        self.picture = picture[y0:y1, x0:x1]
+        n, m = max(1, round((x1 - x0) / self.step)), max(1, round((y1 - y0) / self.step))
+        gx, gy = np.linspace(x0, x1, n + 1), np.linspace(y0, y1, m + 1)
+        cells = []
+        for j in range(m):
+            for i in range(n):
+                if cover[int(gy[j]):int(np.ceil(gy[j + 1])) + 1, int(gx[i]):int(np.ceil(gx[i + 1])) + 1].any():
+                    cells.append((i, j))
+        if bone is None and "head" in fig.weight:
+            # The head lies over the shoulders when it nods into them.
+            over = lambda c: fig.sample(fig.weight["head"], np.array([(gx[c[0]] + gx[c[0] + 1]) / 2, (gy[c[1]] + gy[c[1] + 1]) / 2])) > 0.35
+            cells.sort(key=lambda c: bool(over(c)))
+        used, self.points, self.cells = {}, [], []
+        for i, j in cells:
+            corners = []
+            for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)):
+                if (a, b) not in used:
+                    used[a, b] = len(self.points)
+                    self.points.append((gx[a], gy[b]))
+                corners.append(used[a, b])
+            self.cells.append(corners)
+
+    def bytes(self, place):
+        out = struct.pack("<hHHH", -1 if self.bone is None else BONES.index(self.bone), int(self.shade * 255), len(self.points), len(self.cells))
+        for x, y in self.points:
+            out += vertex(self.fig, self.bone, x, y, self.shift, (x - self.box[0] + place[0], y - self.box[1] + place[1]))
+        return out + b"".join(struct.pack("<4H", *c) for c in self.cells)
+
+
+def vertex(fig, bone, x, y, shift=(0.0, 0.0), uv=(0.0, 0.0)):
+    """A corner: where it is, measured from the feet in heights of the figure; its place in the
+    picture; how strongly flame stirs it; and up to three joints with their pull."""
+    p, feet = np.array([x, y], np.float32), fig.at(*fig.spec["anchor"])
+    if bone is None:
+        pull = [(BONES.index(n), float(fig.sample(w, p))) for n, w in fig.weight.items() if not n.startswith(("arm", "fore"))]
+    elif bone.startswith("arm"):
+        pull = [(BONES.index(bone), float(fig.sample(fig.weight[bone], p)))]
+    else:
+        pull = [(BONES.index(bone), 1.0)]
+    pull = sorted((q for q in pull if q[1] > 0.004), key=lambda q: -q[1])[:3]
+    pull += [(0, 0.0)] * (3 - len(pull))
+    flame = float(fig.sample(fig.flame, p)) if fig.flame is not None else 0.0
+    at = (p + np.array(shift, np.float32) - feet) / fig.h
+    small = lambda v: int(np.clip(round(v * 255), 0, 255))
+    return struct.pack("<4h8B", *(int(round(v * 8192)) for v in at), *(int(round(v * 8)) for v in uv), small(flame), 0, *(b for n, w in pull for b in (n, small(w))))
+
+
+def numbers(fig):
+    """Everything about this figure's way of moving, in the order `src/rig.rs` reads it."""
+    spec, feet = fig.spec, fig.at(*fig.spec["anchor"])
+    away = lambda p: tuple((np.array(p, np.float32) - feet) / fig.h)
+    out = [spec["height"], spec.get("facing", 0), spec["bob"], spec.get("lean", 1.0), spec.get("stride", 0.0) if fig.legs or spec.get("stride") else 0.0,
+           spec.get("hem", 2.0), away((0.0, fig.knee if fig.legs else 0.0))[1], away((0, 0))[1], float(bool(spec.get("crawls"))), float(fig.legs)]
+    for name in BONES:
+        at = fig.pivot.get(name.replace("forearm", "forearm"), None)
+        out += [0.0, 0.0, 0.0] if at is None else [1.0, *away(at)]
+    moves = spec["moves"]
+    out += [float((KINDS + ["bite"]).index(moves[min(i, len(moves) - 1)])) for i in range(3)]
+    out.append(float("chop" in spec))
+    for kind in KINDS:
+        for limb in ("armL", "armR"):
+            turn = spec.get("chop", {}).get(kind, {}).get(limb)
+            out += [0.0] * 5 if turn is None else [1.0, *map(float, turn[0]), *map(float, turn[1])]
+    return out
+
+
+def marks(fig):
+    """The head, the back, and for each blow the bone that holds the weapon and its two ends."""
+    spec = fig.spec
+    if not spec.get("hero"):
+        return b""
+    out = vertex(fig, None, *fig.at(*spec["head"])) + vertex(fig, None, *fig.at(*spec["back"]))
+    for kind in [None, *spec["moves"]]:
+        held, a, b = spec.get("swap", {}).get(kind, (spec["wield"], *spec["weapon"]))
+        bone = ("fore" if held in spec.get("fore", {}) else "") + held
+        out += struct.pack("<h", BONES.index(bone)) + vertex(fig, bone, *fig.at(*a)) + vertex(fig, bone, *fig.at(*b))
+    return out
+
+
+def build(sheet, names, folder, out):
+    """Packs the layers of several figures into one picture."""
+    figs, meshes = [], []
+    for name in names:
+        fig = Figure(name, SPEC[name], folder)
+        layers = [Mesh(fig, bone, picture) for bone, picture in fig.layers if bone != "legL" or not fig.legs]
+        if fig.legs:
+            # The far leg is the near one again, a little further off and in shade.
+            near = dict(fig.layers)["legR"]
+            layers.insert(0, Mesh(fig, "legL", near, fig.far, 0.60))
+            layers[0].same = layers[1]
+        figs.append((fig, layers))
+        meshes += [m for m in layers if not hasattr(m, "same")]
+    place, height = shelves([(m.picture.shape[1], m.picture.shape[0]) for m in meshes], WIDE)
+    rgb, alpha = np.zeros((height, WIDE, 3), np.uint8), np.zeros((height, WIDE), np.uint8)
+    spot = {}
+    for i, m in enumerate(meshes):
+        x, y = spot[id(m)] = place[i]
+        h, w = m.picture.shape[:2]
+        a = m.picture[..., 3]
+        colour = np.clip(m.picture[..., :3] / np.maximum(a, 1e-3)[..., None], 0, 1)
+        rgb[y:y + h, x:x + w] = (colour * 255 + 0.5).astype(np.uint8)
+        alpha[y:y + h, x:x + w] = (np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)
+    # Thirty-two steps of alpha keep the edges soft and the file small.
+    alpha = ((alpha.astype(np.uint16) + 4) * 31 // 255 * 255 // 31).astype(np.uint8)
+    cv2.imwrite(f"{out}/{sheet}.jpg", bleed(rgb, alpha), [cv2.IMWRITE_JPEG_QUALITY, 86])
+    cv2.imwrite(f"{out}/{sheet}.a.png", alpha, [cv2.IMWRITE_PNG_COMPRESSION, 9])
+    data = struct.pack("<H", len(figs))
+    for fig, layers in figs:
+        n = numbers(fig)
+        data += struct.pack(f"<H{len(n)}f", len(n), *n)
+        mark = marks(fig)
+        data += struct.pack("<H", 1 if mark else 0) + mark
+        data += struct.pack("<H", len(layers)) + b"".join(m.bytes(spot[id(getattr(m, "same", m))]) for m in layers)
+    open(f"{out}/{sheet}.rig", "wb").write(data)
+    kb = sum(os.path.getsize(f"{out}/{sheet}{e}") for e in (".jpg", ".a.png", ".rig")) // 1024
+    print(f"{sheet}: {WIDE}x{height}, {kb} KB, cells", [sum(len(m.cells) for m in layers) for _, layers in figs], flush=True)
+
+
+HEROES = ["barbarian", "wizard", "monk", "necromancer", "hunter", "crusader"]
+# In the order of `Foe` in `src/actors.rs`.
+FOES = ["imp", "spider", "skeleton", "brute", "thief", "goatman", "cultist", "warden"]
 
 
 def main():
     folder, out = sys.argv[1:3]
-    preview = sys.argv[3] if len(sys.argv) > 3 else None
-    only = sys.argv[4:] or list(SPEC)
-    raster = Raster()
-    for name in only:
-        build(name, SPEC[name], folder, out, raster, preview)
+    for name in HEROES:
+        build(f"p_{name}", [name, f"{name}_side", f"{name}_back"], folder, out)
+    build("p_foes", FOES, folder, out)
 
 
 if __name__ == "__main__":

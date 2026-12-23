@@ -3,11 +3,12 @@
 
 use macroquad::prelude::*;
 
-use crate::actors::{Foe, Pose, Scenery, Stage};
+use crate::actors::{Foe, Scenery, Sitting, Stage};
 use crate::art::{self, alpha, centered_text, decal, glow, mix, shadow_text, stamp, Art, GOLD};
 use crate::art::{EMBER, GLOW, RUNE, STAR};
 use crate::bag::{button, DIM};
 use crate::dungeon::{Lights, View};
+use crate::gait::Pose;
 use crate::game::{Game, HERO_SIZE};
 use crate::hud::panel;
 use crate::player::Class;
@@ -92,9 +93,29 @@ impl Game {
         }
     }
 
+    /// The clock of the panel runs on while the world waits.
+    fn likeness_pose(&self) -> Pose {
+        Pose::still(vec2(0.0, 1.0), self.talk.as_ref().map_or(0.0, |t| t.age) + self.shop.as_ref().map_or(0.0, |s| s.age))
+    }
+
+    /// Whoever has to be posed for the open panel.
+    pub fn likeness(&self) -> Option<Sitting> {
+        let who = match (&self.talk, &self.shop) {
+            (Some(t), _) => t.lines.get(t.at)?.0,
+            (None, Some(s)) => s.who,
+            _ => return None,
+        };
+        let pose = self.likeness_pose();
+        Some(match who {
+            Who::Tale => return None,
+            Who::Warden => Sitting::Foe(Foe::Guardian, pose, 30.0),
+            _ => Sitting::Hero(folk_class(who, self.player.class), pose, 1.15),
+        })
+    }
+
     /// A person or monster standing still in a panel.
     fn draw_likeness(&self, art: &Art, who: Who, feet: Vec2) {
-        let pose = Pose { look: vec2(0.35, 1.0), walk: 0.0, moving: false, swing: 0.0, step: 0, time: get_time() as f32, fallen: 0.0 };
+        let pose = self.likeness_pose();
         let mut stage = Stage::plain(&art.gpu);
         match who {
             Who::Tale => {}
@@ -204,13 +225,17 @@ impl Game {
         }
     }
 
+    /// They turn to a hero who comes near.
+    pub fn folk_pose(&self, i: usize) -> Pose {
+        let p = self.map.folk[i];
+        let look = if p.distance(self.player.pos) < 420.0 { (self.player.pos - p).normalize_or_zero() } else { vec2(0.0, 1.0) };
+        // Side on at most: nobody turns their back on a customer.
+        Pose::still(vec2(look.x, look.y.max(-0.2)), self.time + i as f32 * 1.7)
+    }
+
     /// One of the townsfolk, watching the hero.
     pub fn draw_folk(&self, stage: &mut Stage, art: &Art, view: &View, lights: &Lights, i: usize) {
-        let p = self.map.folk[i];
-        let who = Who::FOLK[i];
-        let look = (self.player.pos - p).normalize_or_zero();
-        let look = if p.distance(self.player.pos) < 420.0 { look } else { vec2(0.0, 1.0) };
-        let pose = Pose { look, walk: 0.0, moving: false, swing: 0.0, step: 0, time: self.time + i as f32 * 1.7, fallen: 0.0 };
+        let (p, who, pose) = (self.map.folk[i], Who::FOLK[i], self.folk_pose(i));
         stage.hand = lights.lit(WHITE, p);
         let feet = view.screen(p) + vec2(0.0, 18.0);
         stage.hero(&art.cast, folk_class(who, self.player.class), feet, HERO_SIZE * 0.96, WHITE, pose, 0.0);

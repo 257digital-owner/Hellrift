@@ -62,6 +62,20 @@ fn boot(p: Vec2) {
     }
 }
 
+fn shield(p: Vec2) {
+    let steel = Color::new(0.74, 0.80, 0.90, 1.0);
+    draw_rectangle(p.x - 12.0, p.y - 13.0, 24.0, 15.0, steel);
+    draw_triangle(p + vec2(-12.0, 2.0), p + vec2(12.0, 2.0), p + vec2(0.0, 16.0), steel);
+    draw_rectangle(p.x - 2.0, p.y - 9.0, 4.0, 18.0, scale(steel, 0.5));
+}
+
+fn house(p: Vec2) {
+    let wall = Color::new(0.90, 0.84, 0.70, 1.0);
+    draw_triangle(p + vec2(-13.0, -1.0), p + vec2(13.0, -1.0), p + vec2(0.0, -13.0), Color::new(0.45, 0.75, 1.0, 1.0));
+    draw_rectangle(p.x - 9.0, p.y - 1.0, 18.0, 12.0, wall);
+    draw_rectangle(p.x - 3.0, p.y + 3.0, 6.0, 8.0, scale(wall, 0.35));
+}
+
 /// A drawstring pouch.
 fn satchel(p: Vec2) {
     let hide = Color::new(0.72, 0.50, 0.30, 1.0);
@@ -209,6 +223,17 @@ impl Game {
         let (at, r) = place(touch::DODGE);
         let cd = self.player.roll_cd;
         knob(&Knob { at, r, wait: cd / 1.4, secs: cd, ready: cd <= 0.0, lit: SKYBLUE, label: "" }, boot);
+        label("ROLL", at + vec2(0.0, r - 1.0), 14.0, WHITE);
+
+        let (at, r) = place(touch::GUARD);
+        let g = &self.player.guard;
+        let spent = 1.0 - g.left / crate::guard::STRENGTH;
+        knob(&Knob { at, r, wait: spent, secs: g.lock, ready: g.up || g.lock <= 0.0, lit: SKYBLUE, label: "" }, shield);
+        label("BLOCK", at + vec2(0.0, r - 1.0), 14.0, WHITE);
+        if !self.in_town() {
+            let (at, r) = place(touch::HOME);
+            knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: self.recalling.is_some(), lit: SKYBLUE, label: "" }, house);
+        }
     }
 
     fn ultimate_knob(&self, (at, r): (Vec2, f32), key: &str) {
@@ -245,6 +270,12 @@ impl Game {
             } else {
                 self.keyboard_bar(art, sw, sh);
             }
+        }
+        if let Some((spent, _)) = self.recalling {
+            let (w, x, y) = (260.0, sw / 2.0 - 130.0, sh * 0.68);
+            draw_rectangle(x, y, w, 12.0, Color::new(0.05, 0.05, 0.10, 0.85));
+            draw_rectangle(x, y, w * spent / crate::checkpoint::RECALL, 12.0, SKYBLUE);
+            label("RECALLING TO TOWN - stand still", vec2(sw / 2.0, y - 14.0), 18.0, WHITE);
         }
         art::layer();
         self.draw_banner(sw);
@@ -619,7 +650,7 @@ impl Game {
         label(&format!("x{}", self.player.potions), at + vec2(26.0, -26.0), 18.0, GREEN);
         let cd = self.player.roll_cd;
         knob(&Knob { at: vec2(x(7.0), y), r: 34.0, wait: cd / 1.4, secs: cd, ready: cd <= 0.0, lit: SKYBLUE, label: "SHIFT" }, boot);
-        centered_text("WASD or right-click: move    Hold left mouse: attack    M map    Tab hero    P pause    N sound",
+        centered_text("WASD or right-click: move    Hold left mouse: attack    Hold G: block    T recall    M map    Tab hero    P pause    N sound",
             sw / 2.0, sh - 126.0, 16.0, Color::new(0.82, 0.80, 0.90, 0.75));
     }
 

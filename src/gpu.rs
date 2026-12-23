@@ -32,6 +32,7 @@ pub struct Light {
 
 /// The shaders that draw the world.
 pub struct Inks {
+    paste: Material,
     fx: Material,
     figure: Material,
     ground: Material,
@@ -42,6 +43,7 @@ impl Inks {
     pub fn get(&self, ink: Ink) -> Option<&Material> {
         match ink {
             Ink::Plain => None,
+            Ink::Paste => Some(&self.paste),
             Ink::Fx => Some(&self.fx),
             Ink::Figure => Some(&self.figure),
             Ink::Ground => Some(&self.ground),
@@ -125,7 +127,7 @@ pub struct Gpu {
 }
 
 /// Draws into a texture with its first row at the top, as the rest of the game expects.
-struct Sheet<'a>(&'a RenderTarget, Rect);
+pub struct Sheet<'a>(pub &'a RenderTarget, pub Rect);
 
 impl Camera for Sheet<'_> {
     fn matrix(&self) -> Mat4 {
@@ -167,6 +169,11 @@ attribute vec3 position; attribute vec2 texcoord; attribute vec4 color0; attribu
 uniform mat4 Model; uniform mat4 Projection;
 varying highp vec2 uv; varying highp vec4 tint; varying highp vec4 nd;
 void main() { gl_Position = Projection * Model * vec4(position, 1.0); uv = texcoord; tint = color0 / 255.0; nd = normal; }";
+
+const PASTE: &str = "#version 100
+precision mediump float;
+varying vec2 uv; varying vec4 tint; varying vec4 nd; uniform sampler2D Texture;
+void main() { gl_FragColor = texture2D(Texture, uv) * tint; }";
 
 const FX: &str = "#version 100
 precision highp float;
@@ -436,6 +443,7 @@ fn compile() -> Result<(Inks, Passes), macroquad::Error> {
     let world: &[(&str, UniformType, usize)] = &[("Screen", Float4, 1), ("Eye", Float4, 1), ("Field", Float4, 1)];
     let maps = &["Light", "Grid", "Noise"];
     let fx = build(BASE, FX, over, &[], &[])?;
+    let paste = build(BASE, PASTE, over, &[], &[])?;
     let figure = build(FIGURE_V, FIGURE, over, &[("Screen", Float4, 1), ("Texel", Float4, 1)], &["Light"])?;
     let ground = build(WORLD, GROUND, over, world, &["Light", "Grid"])?;
     let liquid = build(WORLD, LIQUID, over, world, maps)?;
@@ -445,7 +453,7 @@ fn compile() -> Result<(Inks, Passes), macroquad::Error> {
     let up = build(BASE, SPREAD, add, &[], &[])?;
     let finish = build(BASE, FINISH, None, &[("Tone", Float4, 1), ("Extra", Float4, 1)], &["Bloom"])?;
     let passes = Passes { light, bright, down, up, finish, figure: figure.clone(), ground: ground.clone(), liquid: liquid.clone() };
-    Ok((Inks { fx, figure, ground, liquid }, passes))
+    Ok((Inks { paste, fx, figure, ground, liquid }, passes))
 }
 
 impl Gpu {
