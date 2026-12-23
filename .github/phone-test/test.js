@@ -20,7 +20,11 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   const fit = Math.min(1, 915 / 1150, 412 / 600), sw = 915 / fit, sh = 412 / fit;
   const tap = async (x, y, ms = 1200) => { await page.touchscreen.tap(x * fit, y * fit); await page.waitForTimeout(ms); };
   const fx = sw / 2 - 480, fy = Math.max(62, sh / 2 - 262);
-  await page.goto('http://127.0.0.1:8000/'); await page.waitForTimeout(700); await shot(page, 'splash'); await page.waitForTimeout(1600); await shot(page, 'loading'); await page.waitForTimeout(12700);
+  // Holding the game back a few seconds keeps the loading screen up long enough to photograph.
+  const late = async route => { await new Promise(done => setTimeout(done, 4000)); await route.continue(); };
+  await page.route('**/*.wasm', late);
+  await page.goto('http://127.0.0.1:8000/'); await page.waitForTimeout(700); await shot(page, 'splash'); await page.waitForTimeout(1900); await shot(page, 'loading'); await page.waitForTimeout(12400);
+  await page.unroute('**/*.wasm', late);
   await shot(page, 'menu');
   const card = i => tap(sw / 2 - 555 + 185 * i + 92, sh / 2, 3500);
   await card(5);                                   // the old-format Crusader, level 10
@@ -48,11 +52,12 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   await card(0); await shot(page, 'mirror');       // brand new Barbarian
   await tap(476, 560, 3500);
   await shot(page, 'begun');
-  await page.reload(); await page.waitForTimeout(1000);
+  await page.route('**/*.wasm', late);
+  await page.reload(); await page.waitForTimeout(2600); await shot(page, 'loading-hero');
   const painting = await page.evaluate(() => [document.getElementById('art').style.backgroundImage, JSON.parse(localStorage.getItem('hellrift-save')).heroes.slice(-1)[0].class]);
   console.log('MEASURE loading painting: ' + painting.join(' for '));
   if (!painting[0].includes('loading_' + painting[1].toLowerCase() + '.jpg')) { problems.push('loading painting is not the last hero: ' + painting.join(' for ')); }
-  await page.waitForTimeout(14000); await saved('reloaded'); await shot(page, 'menu-after');
+  await page.waitForTimeout(12400); await saved('reloaded'); await page.unroute('**/*.wasm', late); await shot(page, 'menu-after');
   await card(0); await page.waitForTimeout(5000); await shot(page, 'resumed');
   // Walk up to the captain, hear her out, look at the map, then go west and fight.
   const cdp = await phone.newCDPSession(page);
