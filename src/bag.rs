@@ -15,6 +15,7 @@ use crate::mirror;
 use crate::panes::{tab_rect, Tab};
 use crate::player::class_def;
 use crate::sound::Sfx;
+use crate::stones::{gem_icon, Stone};
 
 pub const BAG_SIZE: usize = 12;
 pub const EDGE: Color = Color::new(0.62, 0.43, 0.18, 1.0);
@@ -55,6 +56,11 @@ fn salvage_rect() -> Rect {
 fn temper_rect() -> Rect {
     let f = frame();
     Rect::new(f.x + 640.0, f.y + f.h - 66.0, 296.0, 50.0)
+}
+
+fn stone_rect(i: usize) -> Rect {
+    let f = frame();
+    Rect::new(f.x + 344.0 + (i % 4) as f32 * 68.0, f.y + 402.0 + (i / 4) as f32 * 58.0, 60.0, 52.0)
 }
 
 /// A plain frame for a slot; the riveted `panel` is too busy at this size.
@@ -135,6 +141,7 @@ impl Game {
         for i in 0..6 {
             if worn_rect(i).contains(at) {
                 self.pick = Some(Pick::Worn(i));
+                self.gem_look = None;
                 self.sfx.push(Sfx::Click);
             }
         }
@@ -146,6 +153,18 @@ impl Game {
         }
         if temper_rect().contains(at) {
             self.temper();
+            return;
+        }
+        if let (Some(Pick::Worn(slot)), Some(i)) = (self.pick, (0..Stone::KINDS).find(|&i| stone_rect(i).contains(at))) {
+            let s = Stone::ALL[i];
+            self.gem_look = Some(s);
+            if self.player.stones[i] > 0 {
+                self.player.set_stone(slot, s);
+                self.save_wanted = true;
+                self.sfx.push(Sfx::Gem);
+            } else {
+                self.sfx.push(Sfx::Click);
+            }
             return;
         }
         let Some(Pick::Bag(i)) = self.pick.filter(|_| equip_rect().contains(at) || salvage_rect().contains(at)) else {
@@ -162,7 +181,7 @@ impl Game {
             }
             self.player.refresh();
             self.pick = Some(Pick::Worn(slot));
-            self.sfx.push(Sfx::Smash);
+            self.sfx.push(Sfx::Equip);
         } else {
             self.player.gold += item.gold();
             self.pick = None;
@@ -191,8 +210,8 @@ impl Game {
             item.plus += 1;
             self.player.gold -= cost;
             self.player.refresh();
-            self.sfx.push(Sfx::Smash);
-            self.sfx.push(Sfx::Gold);
+            self.sfx.push(Sfx::Equip);
+            self.sfx.push(Sfx::Crunch);
             self.save_wanted = true;
             burst(&mut self.particles, self.player.pos, GOLD, 30, 260.0);
         }
@@ -242,6 +261,10 @@ impl Game {
                 }
                 None => shadow_text(&format!("{} - empty", slot.name()), r.x + 46.0, r.y + 27.0, 16.0, alpha(DIM, 0.6)),
             }
+            match p.sockets[i] {
+                Some(s) => gem_icon(s, vec2(r.x + r.w - 17.0, r.y + r.h - 14.0), 9.0, 1.0),
+                None => draw_circle(r.x + r.w - 17.0, r.y + r.h - 14.0, 5.0, Color::new(0.16, 0.13, 0.20, 1.0)),
+            }
         }
 
         let lines = [
@@ -252,7 +275,9 @@ impl Game {
             shadow_text(line, f.x + 22.0, f.y + 372.0 + i as f32 * 24.0, 18.0, WHITE);
         }
 
-        mirror::hint(vec2(f.x + 22.0, f.y + f.h - 44.0));
+        if !matches!(self.pick, Some(Pick::Worn(_))) {
+            mirror::hint(vec2(f.x + 22.0, f.y + f.h - 44.0));
+        }
         shadow_text(&format!("Bag {}/{}     Gold {}", p.bag.len(), BAG_SIZE, p.gold), f.x + 344.0, f.y + 74.0, 18.0, DIM);
         for i in 0..BAG_SIZE {
             let r = bag_rect(i);
@@ -285,10 +310,9 @@ impl Game {
                 }
                 self.difference(item, f.x + 344.0, f.y + 396.0);
             }
-            Some(Pick::Worn(i)) if p.gear[i].is_some() => {
-                if let Some(item) = &p.gear[i] {
-                    self.describe(item, "Worn", x, f.y + 74.0);
-                }
+            Some(Pick::Worn(i)) => {
+                let y = p.gear[i].as_ref().map_or(f.y + 74.0, |item| self.describe(item, "Worn", x, f.y + 74.0));
+                self.draw_stones(i, vec2(x, y + 24.0));
             }
             _ => shadow_text("Tap an item to compare it", x, f.y + 92.0, 18.0, DIM),
         }
@@ -298,7 +322,43 @@ impl Game {
                 None => centered_text("Tempered as far as it goes", temper_rect().x + 148.0, temper_rect().y + 30.0, 18.0, GOLD),
             }
         }
-        shadow_text("Better finds are put on for you. The bag holds the rest.", f.x + 22.0, f.y + f.h - 20.0, 16.0, DIM);
+        if !matches!(self.pick, Some(Pick::Worn(_))) {
+            shadow_text("Better finds are put on for you. The bag holds the rest.", f.x + 22.0, f.y + f.h - 20.0, 16.0, DIM);
+        }
+    }
+
+    /// The gems found so far, and what the one set in this place does, written at `at`.
+    fn draw_stones(&self, slot: usize, at: Vec2) {
+        let p = &self.player;
+        let r = stone_rect(0);
+        shadow_text(&format!("Gems: tap one to set it with your {}", Slot::ALL[slot].name().to_lowercase()), r.x, r.y - 10.0, 16.0, DIM);
+        for (i, s) in Stone::ALL.into_iter().enumerate() {
+            let r = stone_rect(i);
+            let (rank, _) = Stone::rank(p.stones[i]);
+            let here = p.sockets[slot] == Some(s);
+            plate(r, if here { LIT } else if p.sockets.contains(&Some(s)) { s.color() } else { alpha(EDGE, 0.6) });
+            gem_icon(s, vec2(r.x + 30.0, r.y + 23.0), 13.0, if rank > 0 { 1.0 } else { 0.24 });
+            for k in 0..rank {
+                draw_circle(r.x + 30.0 + (f32::from(k) - f32::from(rank - 1) / 2.0) * 8.0, r.y + 44.0, 2.6, GOLD);
+            }
+        }
+        let Some(s) = self.gem_look.or(p.sockets[slot]) else {
+            let words = if p.stones.iter().all(|&n| n == 0) { "Guardians always drop a gem," } else { "No gem is set here." };
+            shadow_text(words, at.x, at.y, 17.0, DIM);
+            if p.stones.iter().all(|&n| n == 0) {
+                shadow_text("and Brutes sometimes do.", at.x, at.y + 21.0, 17.0, DIM);
+            }
+            return;
+        };
+        let count = p.stones[s as usize];
+        let (rank, next) = Stone::rank(count);
+        shadow_text(&if rank > 0 { format!("{}, rank {rank}", s.name()) } else { format!("{} (not found yet)", s.name()) }, at.x, at.y, 19.0, s.color());
+        for (n, line) in s.effect(rank.max(1)).into_iter().enumerate() {
+            shadow_text(&line, at.x, at.y + 23.0 + n as f32 * 21.0, 17.0, WHITE);
+        }
+        if let (Some(next), true) = (next, rank > 0) {
+            shadow_text(&format!("{count} of {next} found for rank {}", rank + 1), at.x, at.y + 66.0, 16.0, DIM);
+        }
     }
 
     /// Writes an item's details and returns the y below them.

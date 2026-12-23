@@ -3,7 +3,7 @@
 
 use macroquad::prelude::*;
 
-use crate::actors::{Cast, Foe, Pose, Stage};
+use crate::actors::{Cast, Foe, Stage};
 use crate::art::{alpha, decal, draw_ellipse, draw_line, draw_triangle, glow, hash, mix, patch, ring, scale, stamp, unit, Piece};
 use crate::art::{BEAM, CHIP, EMBER, GLOW, RUNE, SHADE, SLASH, SOLID, SPARK, STAR};
 use crate::blows::{delay, tone, Strike, RUSH};
@@ -12,6 +12,7 @@ use crate::dungeon::{Lights, View, SQUASH};
 use crate::enemy::hurt_enemy;
 use crate::evolve::Perk;
 use crate::fx::{burst, streak, Decal, Effect, FloatText, Shape};
+use crate::gait::{Gait, Pose};
 use crate::game::{Game, TAU};
 use crate::player::{Class, SWING};
 use crate::sound::Sfx;
@@ -133,9 +134,7 @@ pub struct Projectile {
 /// A raised skeleton.
 pub struct Minion {
     pub pos: Vec2,
-    look: Vec2,
-    walk: f32,
-    moving: bool,
+    gait: Gait,
     attack_cd: f32,
     life: f32,
     mult: f32,
@@ -209,7 +208,7 @@ impl Game {
         match def.kind {
             Kind::Nova { radius, slow } => {
                 let radius = radius * area;
-                self.sfx.push(Sfx::Nova);
+                self.sfx.push(if class == Class::Wizard { Sfx::Frost } else { Sfx::Nova });
                 self.effects.push(Effect::new(if class == Class::Wizard { Shape::Frost { radius } } else { Shape::Gale { radius } }, ppos, color));
                 burst(&mut self.particles, ppos, color, 36, 340.0);
                 for e in self.enemies.iter_mut() {
@@ -282,13 +281,19 @@ impl Game {
             }
             Kind::Storm { radius, secs, heal } => {
                 let radius = radius * area;
-                self.sfx.push(Sfx::Nova);
+                self.sfx.push(match class {
+                    Class::Crusader => Sfx::Holy,
+                    Class::Necromancer => Sfx::Blood,
+                    Class::Wizard => Sfx::Frost,
+                    _ => Sfx::Nova,
+                });
                 // Healing ground belongs under the hero, a storm on the monsters.
                 let pos = if heal > 0.0 { ppos } else { spot };
                 self.works.fields.push(Field { pos, radius, follows: false, left: secs, tick: 0.0, heal, mult: def.mult });
             }
             Kind::Summon { count, secs } => {
-                self.sfx.push(Sfx::Nova);
+                self.sfx.push(Sfx::Bones);
+                self.sfx.push(Sfx::Soul);
                 self.works.minions.clear();
                 for i in 0..count {
                     let a = TAU * i as f32 / count as f32 + 0.5;
@@ -296,13 +301,13 @@ impl Game {
                     burst(&mut self.particles, pos, color, 14, 170.0);
                     self.effects.push(Effect::new(Shape::Pillar, pos, color));
                     self.works.minions.push(Minion {
-                        pos, look: ahead, walk: i as f32, moving: false, attack_cd: 0.4, life: secs, mult: def.mult,
+                        pos, gait: Gait::new(ahead, i as f32), attack_cd: 0.4, life: secs, mult: def.mult,
                     });
                 }
             }
             Kind::Trap { count, radius } => {
                 let radius = radius * area;
-                self.sfx.push(Sfx::Click);
+                self.sfx.push(Sfx::Equip);
                 for i in 0..count {
                     let a = (i as f32 - (count as f32 - 1.0) / 2.0) * 0.8;
                     let pos = self.map.trace(ppos, ppos + turned(ahead, a) * 95.0, 14.0);
@@ -310,11 +315,11 @@ impl Game {
                 }
             }
             Kind::Beam { length, secs } => {
-                self.sfx.push(Sfx::Ultimate);
+                self.sfx.push(Sfx::Holy);
                 self.works.beam = Some(Beam { dir: ahead, length, left: secs, tick: 0.0, mult: def.mult });
             }
             Kind::Ward { heal, secs } => {
-                self.sfx.push(Sfx::Potion);
+                self.sfx.push(Sfx::Bless);
                 self.player.heal(heal);
                 self.player.ward = secs;
                 self.effects.push(Effect::new(Shape::Pillar, ppos, color));
@@ -470,19 +475,18 @@ impl Game {
             // With nothing to fight they keep near the hero.
             let (goal, gap) = prey.as_ref().map_or((ppos, 85.0), |e| (e.pos, e.radius + 26.0));
             let to = goal - m.pos;
-            m.moving = to.length() > gap;
-            if m.moving {
+            let moving = to.length() > gap;
+            let (from, mut look) = (m.pos, to);
+            if moving {
                 // Round corners they follow the way to the hero, which leads to the fight as well.
                 let step = if self.map.walkable(m.pos, goal, 12.0) { goal } else { self.map.follow(&self.flow, m.pos, 14.0).unwrap_or(goal) };
                 let way = (step - m.pos).normalize_or_zero();
                 m.pos += (way + crowd * 0.6) * speed * dt;
-                m.walk += dt * speed / 17.0;
-                m.look = way;
-            } else if to != Vec2::ZERO {
-                m.look = to.normalize_or_zero();
+                look = way;
             }
             m.pos = self.map.slide(m.pos, 14.0);
-            if let (false, true, Some(e)) = (m.moving, m.attack_cd <= 0.0, prey) {
+            m.gait.tick(look, (m.pos - from) / dt.max(0.001), speed, 92.0, false, dt);
+            if let (false, true, Some(e)) = (moving, m.attack_cd <= 0.0, prey) {
                 m.attack_cd = 0.8;
                 hurt_enemy(e, damage * m.mult, crit, m.pos, 60.0, &mut self.texts, &mut self.particles);
                 self.sfx.push(Sfx::Hit);
@@ -498,21 +502,18 @@ impl Game {
 }
 
 impl Minion {
+    pub const SIZE: f32 = 23.0;
+
+    pub fn pose(&self, time: f32) -> Pose {
+        let since = 0.8 - self.attack_cd;
+        Pose { swing: if self.attack_cd > 0.0 && since < 0.35 { (since / 0.35).max(0.01) } else { 0.0 }, ..self.gait.pose(time) }
+    }
+
     pub fn draw(&self, stage: &mut Stage, cast: &Cast, view: &View, lights: &Lights, time: f32) {
         let feet = view.screen(self.pos) + vec2(0.0, 12.0);
-        let since = 0.8 - self.attack_cd;
-        let pose = Pose {
-            look: self.look,
-            walk: self.walk,
-            moving: self.moving,
-            swing: if self.attack_cd > 0.0 && since < 0.35 { (since / 0.35).max(0.01) } else { 0.0 },
-            step: 0,
-            time,
-            fallen: 0.0,
-        };
         let fade = self.life.min(1.0);
         stage.hand = lights.lit(WHITE, self.pos);
-        stage.monster(cast, Foe::Skeleton, feet, 23.0, Color::new(0.42, 1.0, 0.62, fade), 0.0, pose);
+        stage.monster(cast, Foe::Skeleton, feet, Self::SIZE, Color::new(0.42, 1.0, 0.62, fade), 0.0, self.pose(time));
     }
 
     /// The green fire they stand in, under the figures.

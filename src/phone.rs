@@ -24,7 +24,7 @@ pub fn weight(sound: Sfx) -> u32 {
         Sfx::Hurt => 22,
         Sfx::Slam => 26,
         Sfx::Level | Sfx::Legendary => 35,
-        Sfx::Roar => 45,
+        Sfx::Roar | Sfx::Gate => 45,
         Sfx::Ultimate => 60,
         Sfx::Fallen => 140,
         _ => 0,

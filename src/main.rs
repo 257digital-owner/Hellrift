@@ -15,12 +15,16 @@ mod art;
 mod bag;
 mod blows;
 mod boons;
+mod camera;
+mod checkpoint;
+mod guard;
 mod combat;
 mod dungeon;
 mod enemy;
 mod evolve;
 mod foes;
 mod fx;
+mod gait;
 mod game;
 mod gear;
 mod gpu;
@@ -36,12 +40,14 @@ mod props;
 mod realm;
 mod realm_ui;
 mod rift;
+mod rig;
 mod rng;
 mod save;
 mod scene;
 mod scenery;
 mod skills;
 mod sound;
+mod stones;
 mod story;
 mod touch;
 mod zones;
@@ -49,14 +55,15 @@ mod zones;
 use macroquad::prelude::*;
 
 use crate::art::GOLD;
-use actors::{Pose, Stage};
+use actors::{Sitting, Stage};
 use art::{alpha, centered_text, glow, mix, scale, shadow_text, stamp, Art, RAYS, SHADE};
 use game::Game;
+use gait::Pose;
 use look::{Look, Part};
 use panes::{pause_click, Pause, Tab};
 use player::{class_def, Class, CLASSES};
 use save::Save;
-use sound::{Audio, Sfx, Tune};
+use sound::{Audio, Hear, Loading, Scene, Sfx};
 
 fn window_conf() -> macroquad::conf::Conf {
     macroquad::conf::Conf {
@@ -141,16 +148,29 @@ enum Choice {
     Erase(Class),
 }
 
+/// How large the heroes stand on their cards.
+const CARD_SIZE: f32 = 1.62;
+
 fn card_rect(i: usize) -> Rect {
     let w = 190.0;
     Rect::new(screen_width() / 2.0 - w * 3.0 + i as f32 * w + 5.0, screen_height() / 2.0 - 134.0, w - 10.0, 300.0)
 }
 
+/// How a hero stands on their card; pointed at, they show what they can do.
+fn card_pose(i: usize, time: f32) -> Pose {
+    let on = card_rect(i).contains(vec2(mouse_position().0, mouse_position().1));
+    let beat = time.rem_euclid(1.4) / 0.5;
+    Pose {
+        swing: if on && beat < 1.0 { beat.max(0.01) } else { 0.0 },
+        step: ((time / 1.4) as u32 % 3) as u8,
+        ..Pose::still(vec2(0.0, 1.0), time + i as f32)
+    }
+}
+
 /// `sure` is the class whose hero is one more tap away from being erased.
-fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>) -> Option<Choice> {
+fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, time: f32) -> Option<Choice> {
     // A tap arrives as a mouse click as well, so the cards need nothing extra for phones.
     let (sw, sh) = (screen_width(), screen_height());
-    let time = get_time() as f32;
     let mut out = None;
     art::flat(true);
     glow(vec2(sw / 2.0, 70.0), 420.0, 110.0, Color::new(1.0, 0.34, 0.05, 0.50));
@@ -176,19 +196,10 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>) -> Option<Choice>
         glow(stand - vec2(0.0, 70.0), 104.0, 104.0, alpha(d.color, if on { 0.75 } else { 0.45 }));
         stamp(RAYS, stand - vec2(0.0, 74.0), vec2(96.0, 96.0), time * 0.15 + i as f32, alpha(d.color, if on { 0.7 } else { 0.35 }), 1.0, 0.0);
         stamp(SHADE, stand, vec2(44.0, 17.0), 0.0, WHITE, 0.0, 0.0);
-        let beat = time.rem_euclid(1.4) / 0.5;
-        let pose = Pose {
-            look: vec2(if on { (time * 0.9).sin() * 0.8 } else { 0.0 }, 1.0),
-            walk: time * 7.0,
-            moving: false,
-            swing: if on && beat < 1.0 { beat.max(0.01) } else { 0.0 },
-            step: ((time / 1.4) as u32 % 3) as u8,
-            time: time + i as f32,
-            fallen: 0.0,
-        };
+        let pose = card_pose(i, time);
         let look = save.hero(*class).map(|h| h.look).unwrap_or_default();
         let own = look.magic().unwrap_or(d.color);
-        let marks = art.cast.marks(*class, stand, 1.62, &pose);
+        let marks = art.cast.marks(*class, stand, CARD_SIZE, &pose);
         let (wings, aura) = (look.get(Part::Wings), look.get(Part::Aura));
         // Glowing extras need the effect ink, so the layer is broken only for heroes who wear any.
         let adorned = wings + aura + look.get(Part::Weapon) > 0;
@@ -198,7 +209,7 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>) -> Option<Choice>
             adorn::wings(wings, &marks, own, WHITE, time, false);
         }
         let mut stage = Stage::plain(&art.gpu);
-        stage.hero(&art.cast, *class, stand, 1.62, WHITE, pose, 0.0);
+        stage.hero(&art.cast, *class, stand, CARD_SIZE, WHITE, pose, 0.0);
         stage.flush();
         if adorned {
             adorn::weapon(look.get(Part::Weapon), &marks, *class == Class::Monk, own, time);
@@ -256,19 +267,27 @@ async fn main() {
     draw_loading(0.0);
     next_frame().await;
     let mut art = Art::new();
-    draw_loading(0.1);
-    next_frame().await;
-    let mut audio = Audio::new().await;
+    let mut loading = Loading::new();
+    loop {
+        let done = loading.step().await;
+        draw_loading(0.05 + 0.40 * done);
+        next_frame().await;
+        if done >= 1.0 {
+            break;
+        }
+    }
+    let mut audio = Audio::new(loading, Hear::from_save(save.sound));
     // One sheet a frame, so that the bar moves and the phone stays awake.
     loop {
         let done = art.cast.load(&looks);
-        draw_loading(0.2 + 0.8 * done as f32 / actors::Cast::PIECES as f32);
+        draw_loading(0.45 + 0.55 * done as f32 / actors::Cast::PIECES as f32);
         next_frame().await;
         if done == actors::Cast::PIECES {
             break;
         }
     }
     let mut game: Option<Game> = None;
+    let mut kept = 0.0;
     let mut sure = None;
     let mut fingers = touch::Tracker::default();
     let mut backdrop = Backdrop { map: map::Map::new(u64::from(rand::rand()), 1), ready: false };
@@ -279,21 +298,22 @@ async fn main() {
         let aimed = game.as_ref().map_or([false; 4], |g| [0, 1, 2, 3].map(|i| skills::skills(g.player.class)[i].kind.aimed()));
         let mut thumbs = fingers.read(aimed);
         if is_key_pressed(KeyCode::N) {
-            audio.muted = !audio.muted;
+            audio.hear = audio.hear.next();
+            save.sound = audio.hear as u8;
+            save.write();
         }
-        audio.music(
-            match &game {
-                None => Some(Tune::Theme),
-                Some(g) if g.dead => None,
-                Some(g) if g.enemies.iter().any(|e| e.boss && e.awake) => Some(Tune::Boss),
-                Some(_) => Some(Tune::Dungeon),
-            },
-            game.as_ref().is_some_and(|g| g.paused || g.bag_open || g.map_open),
+        audio.listen(
+            game.as_ref().map_or(Scene::Menu, game::Game::scene_heard),
+            game.as_ref().is_some_and(|g| g.paused || g.bag_open || g.map_open || g.talk.is_some() || g.shop.is_some()),
+            get_frame_time().min(0.1),
         );
         match &mut game {
             None => {
-                backdrop.draw(&mut art, get_time() as f32);
-                if let Some(choice) = draw_menu(&art, &save, &mut sure) {
+                let time = get_time() as f32;
+                let cards: Vec<Sitting> = CLASSES.iter().enumerate().map(|(i, c)| Sitting::Hero(*c, card_pose(i, time), CARD_SIZE)).collect();
+                art.cast.sit(&cards);
+                backdrop.draw(&mut art, time);
+                if let Some(choice) = draw_menu(&art, &save, &mut sure, time) {
                     audio.play(Sfx::Click);
                     match choice {
                         Choice::Play(class) => {
@@ -358,11 +378,15 @@ async fn main() {
                 let mut quit = false;
                 if g.paused {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                    let below = g.place != story::Place::Reach;
+                    let below = !g.in_town();
                     let choice = tap.and_then(|at| pause_click(at, below));
                     match choice {
                         Some(Pause::Resume) => g.paused = false,
-                        Some(Pause::Sound) => audio.muted = !audio.muted,
+                        Some(Pause::Sound) => {
+                            audio.hear = audio.hear.next();
+                            save.sound = audio.hear as u8;
+                            save.write();
+                        }
                         Some(Pause::Shake) => {
                             save.still = !save.still;
                             save.write();
@@ -373,6 +397,7 @@ async fn main() {
                             art.gpu.set(save.graphics);
                             save.write();
                         }
+                        Some(Pause::Peril) => g.change_peril(),
                         Some(Pause::Save) => {
                             g.save_wanted = true;
                             g.saved_for = 2.5;
@@ -383,7 +408,7 @@ async fn main() {
                         }
                         Some(Pause::Town) => {
                             g.paused = false;
-                            g.enter_reach(None);
+                            g.recall();
                         }
                         None if is_key_pressed(KeyCode::P) => g.paused = false,
                         None => {}
@@ -434,15 +459,22 @@ async fn main() {
                     continue;
                 }
                 g.thumbs = thumbs;
-                g.muted = audio.muted;
+                g.hear = audio.hear;
                 g.still = save.still;
                 g.graphics = art.gpu.setting();
                 if std::mem::take(&mut g.dress_wanted) {
                     art.cast.dress(g.player.class, &g.player.look, g.player.form());
                 }
-                art.cast.turn_out(g.player.class);
                 if g.floor_new && art.enter(&g.map) {
                     g.floor_new = false;
+                }
+                // A long gap means the player was away: hold the game until they are ready.
+                if get_frame_time() > 1.0 && !g.dead && !g.floor_new && !g.fresh && !g.bag_open {
+                    g.paused = true;
+                }
+                // A checkpoint every couple of seconds.
+                if get_time() - kept > 2.0 && !g.fresh {
+                    g.save_wanted = true;
                 }
                 let dt = get_frame_time().min(1.0 / 30.0);
                 art.gpu.measure(get_frame_time());
@@ -459,6 +491,7 @@ async fn main() {
                 g.draw(&mut art);
                 if std::mem::take(&mut g.save_wanted) {
                     save.put(g.to_save());
+                    kept = get_time();
                 }
             }
         }

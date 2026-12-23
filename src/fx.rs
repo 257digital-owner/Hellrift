@@ -2,12 +2,13 @@
 
 use macroquad::prelude::*;
 
-use crate::actors::{vary, Cast, Foe, Pose, Stage};
+use crate::actors::{vary, Cast, Foe, Sitting, Stage};
 use crate::art::{alpha, blast, bolt, decal, glow, hash, mix, patch, rgb, scale, shadow_text, smoke, splat, stamp, unit, Piece};
 use crate::art::{BEAM, CHIP, CRACK, EMBER, GLOW, RAYS, RING, SCORCH, SHADE, SHAFT, SHARD, SOLID, SPARK, STAR, WISP};
 use crate::blows;
 use crate::dungeon::{Lights, View, SQUASH};
 use crate::player::Class;
+use crate::gait::Pose;
 use crate::game::{FOE_SCALE, TAU};
 
 pub struct Particle {
@@ -429,6 +430,22 @@ impl Corpse {
         Self { pos, kind, radius, push, seed, age: 0.0 }
     }
 
+    /// Falling, or lying there.
+    pub fn pose(&self) -> Pose {
+        let look = if self.push == Vec2::ZERO {
+            let a = unit(self.seed, 1) * TAU;
+            vec2(a.cos(), a.sin())
+        } else {
+            -self.push
+        };
+        Pose { fallen: (self.age / 0.38).clamp(0.01, 1.0), ..Pose::still(look, 0.0) }
+    }
+
+    /// Who this was, for posing them, if they can be seen.
+    pub fn sitting(&self, view: &View) -> Option<Sitting> {
+        view.sees(self.pos, 220.0).then(|| Sitting::Foe(self.kind, self.pose(), self.radius * FOE_SCALE))
+    }
+
     /// Returns false once the corpse should be removed.
     pub fn update(&mut self, dt: f32) -> bool {
         self.age += dt;
@@ -445,18 +462,11 @@ impl Corpse {
         let hop = if self.push == Vec2::ZERO { 0.0 } else { (t * std::f32::consts::PI).sin() * self.radius * 1.5 };
         let feet = view.screen(at) + vec2(0.0, self.radius * 0.65 - hop);
         let fade = ((Self::LIFE - self.age) / 3.0).clamp(0.0, 1.0);
-        let look = if self.push == Vec2::ZERO {
-            let a = unit(self.seed, 1) * TAU;
-            vec2(a.cos(), a.sin())
-        } else {
-            -self.push
-        };
-        let pose = Pose { look, walk: 0.0, moving: false, swing: 0.0, step: 0, time: 0.0, fallen: t.max(0.01) };
         let size = self.radius * FOE_SCALE;
         // The dead are a little darker than the living.
         let tint = scale(vary(self.seed as f32), 0.72);
         stage.hand = lights.lit(WHITE, at);
-        stage.monster(cast, self.kind, feet, size, alpha(tint, fade), 0.0, pose);
+        stage.monster(cast, self.kind, feet, size, alpha(tint, fade), 0.0, self.pose());
     }
 }
 

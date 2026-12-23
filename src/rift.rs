@@ -12,6 +12,7 @@ use crate::game::{Game, TAU};
 use crate::loot::{Coin, Rarity};
 use crate::map::{Flow, Map, Role};
 use crate::sound::Sfx;
+use crate::stones::Peril;
 use crate::story::{Door, Place};
 use crate::zones::{theme, Zone};
 
@@ -82,6 +83,7 @@ impl Game {
         self.blazes.clear();
         self.loot.clear();
         self.orbs.clear();
+        self.fallen_stones.clear();
         self.coins.clear();
         self.corpses.clear();
         self.gibs.clear();
@@ -114,9 +116,10 @@ impl Game {
         p.vel = Vec2::ZERO;
         p.move_target = None;
         p.facing = vec2(0.0, 1.0);
-        self.cam = p.pos;
-        self.map.lead(&mut self.flow, p.pos);
-        self.map.explore(p.pos);
+        let at = p.pos;
+        self.cut_camera();
+        self.map.lead(&mut self.flow, at);
+        self.map.explore(at);
     }
 
     /// Builds the floor for the current Rift and sets the hero down at its start.
@@ -129,8 +132,20 @@ impl Game {
             Place::Reach => Door::Deep,
         };
         if door == Door::Deep {
+            let before = self.depth;
             self.depth = self.wave;
+            self.new_peril = Peril::ALL.into_iter().find(|p| (before + 1..=self.depth).contains(&p.opens_at())).or(self.new_peril);
         }
+        let seed = u64::from(self.rng.below(u32::MAX as usize) as u32) | (u64::from(self.wave) << 32);
+        self.lay_floor(seed);
+    }
+
+    /// Lays the floor grown from `seed` for the gate and depth the hero is at.
+    pub fn lay_floor(&mut self, seed: u64) {
+        let door = match self.place {
+            Place::Rift(door) => door,
+            Place::Reach => Door::Deep,
+        };
         // The gates of the tale lead to a Guardian whatever the depth, under their own land.
         let boss = door != Door::Deep || self.wave.is_multiple_of(5);
         let only = match door {
@@ -138,7 +153,7 @@ impl Game {
             Door::Furnace => Some(Zone::Forge),
             Door::Throne => Some(Zone::Shrine),
         };
-        let seed = u64::from(self.rng.below(u32::MAX as usize) as u32) | (u64::from(self.wave) << 32);
+        self.floor_seed = seed;
         self.map = Map::floor(seed, self.wave, boss, only);
         self.clear_floor();
         self.set_down(self.map.start);
@@ -153,7 +168,7 @@ impl Game {
         let at = self.player.pos;
         self.effects.push(Effect::new(Shape::Pillar, at, Color::new(0.45, 0.70, 1.0, 1.0)));
         self.effects.push(Effect::new(Shape::Nova { radius: 160.0 }, at, Color::new(0.45, 0.70, 1.0, 1.0)));
-        self.sfx.push(Sfx::Nova);
+        self.sfx.push(Sfx::Gate);
     }
 
     /// Lays sleeping packs about the floor.
@@ -228,7 +243,7 @@ impl Game {
             if *age > 0.6 && at.distance(self.map.gate + vec2(0.0, 44.0)) < 74.0 && self.quest.offer.is_empty() {
                 self.quest.offer = Boon::offer(&self.player, &mut self.rng);
                 self.quest.offer_age = 0.0;
-                self.sfx.push(Sfx::Ultimate);
+                self.sfx.push(Sfx::Quest);
                 if self.quest.offer.is_empty() {
                     // Every boon is held already: straight on.
                     self.quest.depart = Some(LEAVE);
@@ -242,7 +257,8 @@ impl Game {
         let Some(&b) = self.quest.offer.get(i) else { return };
         self.player.boons.push(b);
         self.player.refresh();
-        self.sfx.push(Sfx::Legendary);
+        self.sfx.push(Sfx::Bless);
+        self.sfx.push(Sfx::Gate);
         self.quest.depart = Some(LEAVE);
     }
 
@@ -335,7 +351,7 @@ impl Game {
             self.player.blessing = Some((b, Blessing::SECS));
             self.banner = format!("{}: {}", b.name(), b.effect());
             self.banner_timer = 3.0;
-            self.sfx.push(Sfx::Level);
+            self.sfx.push(Sfx::Bless);
             self.sfx.push(Sfx::Nova);
             self.effects.push(Effect::new(Shape::Nova { radius: 240.0 }, pos, b.color()));
             self.effects.push(Effect::new(Shape::Pillar, at, b.color()));
@@ -387,7 +403,10 @@ impl Game {
                 let first = if self.rng.chance(0.30) { Rarity::Legendary } else { Rarity::Rare };
                 for (k, rarity) in [first, Rarity::Rare, Rarity::Magic].into_iter().enumerate() {
                     let spot = self.map.slide(pos + vec2(-70.0 + 70.0 * k as f32, 78.0), 12.0);
-                    self.drop_item(spot, rarity);
+                    self.drop_item(spot, rarity, self.peril);
+                }
+                if self.rng.chance(0.35) {
+                    self.drop_stone(pos + vec2(0.0, 70.0));
                 }
                 self.spill(pos, 40 + 12 * self.wave, 16);
             }

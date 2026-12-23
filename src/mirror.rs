@@ -3,7 +3,7 @@
 
 use macroquad::prelude::*;
 
-use crate::actors::{has_painting, Marks, Pose, Stage};
+use crate::actors::{Marks, Stage};
 use crate::adorn::{self, Print};
 use crate::art::{self, alpha, arc, centered_text, diamond, glow, mix, scale, shadow_text, Art, GOLD};
 use crate::art::{draw_circle, draw_circle_lines, draw_ellipse, draw_rectangle};
@@ -12,6 +12,7 @@ use crate::evolve::title;
 use crate::fx::{Effect, Shape};
 use crate::game::Game;
 use crate::hud::panel;
+use crate::gait::{Pose, Turn};
 use crate::look::{Look, Part};
 use crate::panes::Tab;
 use crate::player::{class_def, Class};
@@ -34,11 +35,14 @@ pub struct Mirror {
     grip: Option<f32>,
     act: Act,
     clock: f32,
+    /// How far into its walk the figure is, and which side of it shows.
+    stride: f32,
+    turned: Turn,
 }
 
 impl Default for Mirror {
     fn default() -> Self {
-        Self { part: Part::Outfit, near: 0.0, turn: 0.4, grip: None, act: Act::Stand, clock: 0.0 }
+        Self { part: Part::Outfit, near: 0.0, turn: 0.4, grip: None, act: Act::Stand, clock: 0.0, stride: 0.0, turned: Turn::default() }
     }
 }
 
@@ -57,13 +61,12 @@ impl Mirror {
     pub fn pose(&self, time: f32) -> Pose {
         let since = self.clock.rem_euclid(ROUND);
         Pose {
-            look: self.way(),
-            walk: self.clock * 9.5,
-            moving: self.act == Act::Walk,
+            walk: self.clock * 11.5,
+            run: self.stride,
             swing: if self.act == Act::Fight && since < BLOW { (since / BLOW).max(0.01) } else { 0.0 },
             step: ((self.clock / ROUND) as u32 % 3) as u8,
-            time,
-            fallen: 0.0,
+            turn: self.turned,
+            ..Pose::still(self.way(), time)
         }
     }
 }
@@ -130,7 +133,7 @@ impl Game {
         let (sw, sh) = (screen_width(), screen_height());
         let k = self.mirror.near;
         let k = k * k * (3.0 - 2.0 * k);
-        let near = closeness();
+        let near = self.eye.closeness();
         let zoom = near + (2.55 - near) * k;
         // In play the camera draws in about the middle of the screen.
         let middle = vec2(sw, sh) / 2.0;
@@ -151,6 +154,10 @@ impl Game {
         self.time += dt;
         let was = self.mirror.clock;
         self.mirror.clock += dt;
+        let goal = if self.mirror.act == Act::Walk { 0.85 } else { 0.0 };
+        self.mirror.stride += (goal - self.mirror.stride) * (1.0 - (-dt * 9.0).exp());
+        let way = self.mirror.way();
+        self.mirror.turned.follow(way, dt, true);
         let struck = |clock: f32| ((clock - BLOW * 0.45) / ROUND).floor();
         if self.mirror.act == Act::Fight && struck(was) != struck(self.mirror.clock) {
             let d = class_def(self.player.class);
@@ -199,7 +206,7 @@ impl Game {
                 return;
             }
         }
-        if has_painting(class) && part_rect(ART).contains(at) {
+        if part_rect(ART).contains(at) {
             look.sculpted = u8::from(look.sculpted == 0);
         }
         let part = self.mirror.part;
@@ -276,12 +283,10 @@ impl Game {
                 draw_circle(r.x + r.w - 9.0, r.y + 9.0, 4.0, dot);
             }
         }
-        if has_painting(p.class) {
-            let r = part_rect(ART);
-            let painting = look.sculpted == 0;
-            plate(r, GOLD);
-            centered_text(if painting { "PAINTED" } else { "SCULPTED" }, r.x + r.w / 2.0, r.y + 31.0, 19.0, WHITE);
-        }
+        let r = part_rect(ART);
+        let painting = look.sculpted == 0;
+        plate(r, GOLD);
+        centered_text(if painting { "PAINTED" } else { "SCULPTED" }, r.x + r.w / 2.0, r.y + 31.0, 19.0, WHITE);
 
         let part = self.mirror.part;
         if is_color(part) {
@@ -356,7 +361,7 @@ impl Game {
         }
         let note = if seen {
             "Darker   -   shade   -   lighter"
-        } else if has_painting(self.player.class) && look.sculpted == 0 {
+        } else if look.sculpted == 0 {
             "Shows on the sculpted hero: tap PAINTED to switch"
         } else {
             "Nothing this hero wears now has this colour"

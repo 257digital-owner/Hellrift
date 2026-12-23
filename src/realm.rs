@@ -14,6 +14,7 @@ use crate::loot::Rarity;
 use crate::map::Map;
 use crate::rift::{Quest, Shrine, Vault, LEAVE};
 use crate::sound::Sfx;
+use crate::stones::Peril;
 use crate::story::{land, Champ, Door, Goal, Line, Place, Who, WARDEN_GREETS};
 use crate::zones::Zone;
 
@@ -24,7 +25,7 @@ pub const DEFENDERS: usize = GUARDS * 3;
 const RESPAWN: f32 = 90.0;
 const UNSEEN: f32 = 1500.0;
 /// How close the hero walks up to someone to speak with them.
-const HAIL: f32 = 100.0;
+pub const HAIL: f32 = 100.0;
 /// How long the hero must stand in a gate to be taken through, so that nobody is pulled
 /// down by running past one.
 pub const GATE_HOLD: f32 = 0.9;
@@ -268,13 +269,13 @@ impl Game {
             (Who::Ysolde, 0) => {
                 self.player.hp = self.player.max_hp;
                 self.player.potions = 5;
-                self.sfx.push(Sfx::Potion);
+                self.sfx.push(Sfx::Bless);
                 "Whole again, and five potions in your belt.".to_owned()
             }
             _ => {
                 let b = Blessing::ALL[self.rng.below(5)];
                 self.player.blessing = Some((b, Blessing::SECS));
-                self.sfx.push(Sfx::Level);
+                self.sfx.push(Sfx::Bless);
                 format!("{}: {}", b.name(), b.effect())
             }
         };
@@ -390,7 +391,8 @@ impl Game {
                 self.save_wanted = true;
                 self.banner = "WAYSTONE WOKEN - TAP IT ON THE MAP TO TRAVEL".to_owned();
                 self.banner_timer = 3.5;
-                self.sfx.push(Sfx::Level);
+                self.sfx.push(Sfx::Quest);
+                self.sfx.push(Sfx::Bless);
                 self.effects.push(Effect::new(Shape::Pillar, p, SKYBLUE));
                 self.effects.push(Effect::new(Shape::Nova { radius: 180.0 }, p, SKYBLUE));
             }
@@ -411,7 +413,7 @@ impl Game {
             self.set_down(to);
             self.near_folk = None;
             self.effects.push(Effect::new(Shape::Pillar, self.player.pos, SKYBLUE));
-            self.sfx.push(Sfx::Nova);
+            self.sfx.push(Sfx::Gate);
         }
         self.map_open = false;
     }
@@ -466,7 +468,7 @@ impl Game {
         }
         self.story.count = (self.story.count + got).min(n);
         self.save_wanted = true;
-        self.sfx.push(Sfx::Potion);
+        self.sfx.push(Sfx::Quest);
         burst(&mut self.particles, at, LIME, 20, 170.0);
         self.texts.push(FloatText { pos: at - vec2(0.0, 70.0), text: format!("Venom sac {}/{n}", self.story.count), life: 1.4, color: LIME });
         if self.story.count >= n {
@@ -493,7 +495,7 @@ impl Game {
         } else if self.at_gate >= GATE_HOLD {
             self.diving = Some(door);
             self.quest.depart = Some(LEAVE);
-            self.sfx.push(Sfx::Ultimate);
+            self.sfx.push(Sfx::Gate);
         }
     }
 
@@ -538,6 +540,7 @@ impl Game {
     pub fn whereabouts(&self) -> String {
         match self.place {
             Place::Reach => land(self.land).to_owned(),
+            Place::Rift(Door::Deep) if self.peril != Peril::Ashen => format!("RIFT {}  -  {}", self.wave, self.peril.name()),
             Place::Rift(Door::Deep) => format!("RIFT {}", self.wave),
             Place::Rift(Door::Furnace) => "THE FURNACE DEEP".to_owned(),
             Place::Rift(Door::Throne) => "THE WARDEN'S THRONE".to_owned(),

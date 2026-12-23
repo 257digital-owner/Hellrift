@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::zones::Zone;
 
 /// A gate that leads down into a Rift.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Door {
     /// The endless Rifts under the old Hall.
     Deep,

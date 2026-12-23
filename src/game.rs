@@ -5,12 +5,12 @@ use macroquad::prelude::*;
 use crate::adorn::Trail;
 use crate::art::GOLD;
 use crate::bag::Pick;
-use crate::actors::Pose;
 use crate::boons::Boon;
 use crate::combat::Feel;
 use crate::dungeon::View;
 use crate::enemy::{hurt_enemy, Enemy};
 use crate::foes::{Blaze, Danger, Shot};
+use crate::gait::Pose;
 use crate::fx::{burst, Corpse, Decal, Effect, FloatText, Gib, Particle, Shape};
 use crate::loot::{Coin, Loot, Orb, Rarity};
 use crate::map::{Flow, Map};
@@ -24,6 +24,7 @@ use crate::rng::Rng;
 use crate::save::Hero;
 use crate::skills::{skills, Kind, Projectile, Works};
 use crate::sound::Sfx;
+use crate::stones::{Fallen, Peril, Stone};
 use crate::story::{Door, Line, Place, Story};
 use crate::zones::Zone;
 use crate::touch::{self, Thumbs};
@@ -47,12 +48,19 @@ pub struct Game {
     pub quest: Quest,
     /// Where the camera looks; it trails the hero and leans the way they run.
     pub cam: Vec2,
+    pub eye: crate::camera::Eye,
     /// A new floor waits for its surfaces to be loaded; nothing moves until then.
     pub floor_new: bool,
     /// How deep the monsters here are a match for: in a Rift, which Rift it is.
     pub wave: u32,
     /// The deepest Rift reached under the old Hall.
     pub depth: u32,
+    pub peril: Peril,
+    /// A peril that has just opened, to be announced.
+    pub new_peril: Option<Peril>,
+    pub fallen_stones: Vec<Fallen>,
+    /// The gem last tapped on the gear page.
+    pub gem_look: Option<Stone>,
     pub story: Story,
     /// In the open world, or down one of its gates.
     pub place: Place,
@@ -78,7 +86,7 @@ pub struct Game {
     pub time: f32,
     pub paused: bool,
     /// Copies for the pause menu: whether the sound is off, and whether the phone stays still.
-    pub muted: bool,
+    pub hear: crate::sound::Hear,
     pub still: bool,
     /// The graphics setting in words, for the pause menu.
     pub graphics: &'static str,
@@ -117,7 +125,6 @@ pub struct Game {
     pub dust: Vec<(Vec2, Vec2, f32)>,
     /// Fading afterimages of a dodge.
     pub trail: Vec<(Vec2, Pose, f32)>,
-    step_timer: f32,
     /// A skill pressed a moment too early, and how long to remember it.
     queued: Option<(usize, f32, Option<Vec2>)>,
     /// Second Wind has been used this Rift.
@@ -138,6 +145,10 @@ pub struct Game {
     pub pick: Option<Pick>,
     /// Set when something worth keeping has changed.
     pub save_wanted: bool,
+    /// Seconds into a recall to town, and the life there was when last looked.
+    pub recalling: Option<(f32, f32)>,
+    /// What the floor underfoot was grown from.
+    pub floor_seed: u64,
     /// Sounds asked for since the last frame.
     pub sfx: Vec<Sfx>,
     /// Seconds since the hero fell.
@@ -182,9 +193,14 @@ impl Game {
             flow_rest: 0.0,
             quest: Quest::default(),
             cam: Vec2::ZERO,
+            eye: Default::default(),
             floor_new: true,
             wave: 1,
             depth: 1,
+            peril: Peril::default(),
+            new_peril: None,
+            fallen_stones: Vec::new(),
+            gem_look: None,
             story: Story::default(),
             place: Place::Reach,
             land: Zone::Hall,
@@ -200,7 +216,7 @@ impl Game {
             kills: 0,
             time: 0.0,
             paused: false,
-            muted: false,
+            hear: Default::default(),
             still: false,
             graphics: "AUTO",
             dead: false,
@@ -227,7 +243,6 @@ impl Game {
             shots: Vec::new(),
             dust: Vec::new(),
             trail: Vec::new(),
-            step_timer: 0.0,
             queued: None,
             wind_spent: false,
             tab: Tab::Gear,
@@ -240,6 +255,8 @@ impl Game {
             bag_open: false,
             pick: None,
             save_wanted: false,
+            recalling: None,
+            floor_seed: 0,
             sfx: Vec::new(),
             fallen: 0.0,
             thumbs: Thumbs::default(),
@@ -259,7 +276,11 @@ impl Game {
         g.kills = hero.kills;
         g.depth = hero.rift.max(1);
         g.story = hero.story.clone();
+        g.peril = hero.peril;
         g.enter_reach(None);
+        if let Some(mark) = &hero.mark {
+            g.go_back(mark);
+        }
         g.sfx.clear();
         g
     }
@@ -269,6 +290,7 @@ impl Game {
         Hero {
             class: p.class, level: p.level, xp: p.xp, gold: p.gold, rift: self.depth, kills: self.kills,
             gear: p.gear.clone(), bag: p.bag.clone(), look: p.look, attrs: p.attrs, perks: p.perks.clone(), boons: p.boons.clone(), story: self.story.clone(),
+            stones: p.stones, sockets: p.sockets, peril: self.peril, mark: self.mark(),
         }
     }
 
@@ -405,7 +427,7 @@ impl Game {
         // On a touch screen the "mouse" is just the last finger down, so it is ignored.
         let thumbs = self.thumbs;
         let mouse = vec2(mouse_position().0, mouse_position().1);
-        let lens = 1.0 / crate::mirror::closeness();
+        let lens = 1.0 / self.eye.closeness();
         let middle = vec2(screen_width(), screen_height()) / 2.0;
         let mouse_world = View::new(self.cam, 0.0).world(middle + (mouse - middle) * lens);
 
@@ -452,6 +474,16 @@ impl Game {
         if thumbs.pressed[touch::DODGE] || is_key_pressed(KeyCode::LeftShift) || is_key_pressed(KeyCode::C) {
             self.dodge(want);
         }
+        let block = thumbs.guard || is_key_down(KeyCode::G);
+        let free = self.player.roll <= 0.0;
+        self.player.guard.tick(block, free, dt);
+        if self.player.guard.up {
+            // Braced: slow on their feet.
+            want *= 0.4;
+        }
+        if thumbs.pressed[touch::HOME] || is_key_pressed(KeyCode::T) {
+            self.recall();
+        }
         if self.player.roll > 0.0 {
             self.player.roll = (self.player.roll - dt).max(0.0);
             // Fast off the mark, easing out at the end.
@@ -472,19 +504,18 @@ impl Game {
         self.player.pos = self.map.slide(self.player.pos + self.player.vel * dt, 18.0);
         let pace = self.player.vel.length();
         self.player.moving = pace > 28.0 && self.player.pos != before;
-        self.step_timer -= dt;
-        if self.player.moving {
-            self.player.anim += dt * pace / 17.0;
-            if self.step_timer <= 0.0 {
-                self.step_timer = 0.22;
-                let back = self.player.vel.normalize_or_zero() * -18.0;
-                self.puff(self.player.pos + back * 0.5, back);
-            }
+        // The hero looks where they strike, and otherwise where they are going.
+        let busy = self.player.swing > 0.0 || self.player.attack_cd > 0.0;
+        let gone = (self.player.pos - before) / dt.max(0.001);
+        let look = if busy || !self.player.moving { self.player.facing } else { self.player.vel };
+        let landed = self.player.gait.tick(look, gone, speed, 102.0, true, dt);
+        self.player.gait.reel = self.player.gait.reel.max(self.feel.hurt * 0.45);
+        if landed && self.player.moving && self.player.roll <= 0.0 {
+            let back = self.player.vel.normalize_or_zero() * -18.0;
+            self.puff(self.player.pos + back * 0.5, back);
+            self.sfx.push(Sfx::step(self.map.zone_at(self.player.pos)));
         }
-        // The camera looks a little ahead of a running hero and follows smoothly.
-        let ahead = self.player.vel.clamp_length_max(260.0) * 0.24;
-        let goal = self.player.pos + ahead;
-        self.cam += (goal - self.cam) * (1.0 - (-dt * 5.5).exp());
+        self.follow_camera(dt);
 
         // ---- aim: nearest enemy in range, else mouse
         let mut aim = if thumbs.active {
@@ -512,12 +543,14 @@ impl Game {
         }
 
         // ---- primary attack (hold LMB or J)
-        let attacking = self.player.roll <= 0.0 && (thumbs.attack
+        let attacking = self.player.roll <= 0.0 && !self.player.guard.up && (thumbs.attack
             || is_key_down(KeyCode::J)
             || (!thumbs.active && is_mouse_button_down(MouseButton::Left)));
         if attacking && self.player.attack_cd <= 0.0 {
             self.primary_attack(aim, nearest.map(|(d, _)| d));
         }
+        let busy = attacking || self.player.guard.up || self.player.roll > 0.0 || want.length() > 0.2;
+        self.tick_recall(busy, dt);
 
         // ---- skills / ultimate / potion
         if is_key_pressed(KeyCode::Q) { self.try_skill(0, mouse_world); }
@@ -656,6 +689,9 @@ impl Game {
         }
 
         self.update_foes(dt);
+        self.tick_gaits(dt);
+        self.update_stones(dt);
+        self.announce_peril();
         self.crowd();
         self.update_adorn(dt);
         if self.dead {
@@ -670,7 +706,11 @@ impl Game {
         while i < self.loot.len() {
             if self.loot[i].pos.distance(self.player.pos) < 54.0 {
                 let item = self.loot.remove(i).item;
-                self.sfx.push(if item.rarity == Rarity::Legendary { Sfx::Legendary } else { Sfx::Gold });
+                self.sfx.push(match item.rarity {
+                    Rarity::Legendary => Sfx::Legendary,
+                    Rarity::Rare => Sfx::Rare,
+                    _ => Sfx::Equip,
+                });
                 let (text, color) = self.take_item(item);
                 self.texts.push(FloatText { pos: self.player.pos + vec2(0.0, -58.0), text, life: 1.6, color });
                 self.save_wanted = true;

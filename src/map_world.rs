@@ -58,6 +58,7 @@ impl Map {
         map.open_world = true;
         map.build_walls(&loops, rng);
         map.furnish_world(rng);
+        map.space_out();
         map.settle();
         if !map.joined() {
             map.pools.clear();

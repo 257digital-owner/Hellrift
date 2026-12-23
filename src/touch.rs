@@ -12,7 +12,9 @@ pub const MAP: usize = 8;
 pub const BAG: usize = 9;
 pub const DODGE: usize = 10;
 /// Attack, the four skills, Ultimate, potion, pause, map, bag, dodge.
-pub const BUTTONS: usize = 11;
+pub const GUARD: usize = 11;
+pub const HOME: usize = 12;
+pub const BUTTONS: usize = 13;
 
 /// How far a thumb travels for full speed.
 pub const STICK_REACH: f32 = 70.0;
@@ -37,6 +39,8 @@ pub fn button(which: usize, sw: f32, sh: f32) -> (Vec2, f32) {
         BAG => (vec2(sw - 240.0, 96.0), 24.0),
         // Round on the outside of the small map, so a tap anywhere on it counts.
         MAP => (vec2(sw - 109.0, 80.0), 80.0),
+        GUARD => (vec2(sw - 182.0, sh - 348.0), 36.0),
+        HOME => (vec2(sw - 240.0, 156.0), 24.0),
         // Just outside the arc of skills, a short slide from the attack button.
         _ => (vec2(sw - 298.0, sh - 300.0), 40.0),
     }
@@ -59,6 +63,8 @@ pub struct Thumbs {
     pub stick: Vec2,
     /// The attack button is being held.
     pub attack: bool,
+    /// The block button is being held.
+    pub guard: bool,
     /// Buttons that went down this frame.
     pub pressed: [bool; BUTTONS],
     /// A skill being aimed by dragging from its button: which, and how far from -1 to 1 each way.
@@ -102,6 +108,8 @@ impl Tracker {
             let new = !self.known.contains(&t.id);
             if !lifted {
                 still_down.push(t.id);
+                let (centre, r) = button(GUARD, sw, sh);
+                now.guard |= at.distance(centre) <= r + 14.0 && self.stick.is_none_or(|s| s.0 != t.id);
             }
             if new {
                 now.tap = Some(at);

@@ -28,12 +28,20 @@ on a phone held sideways.
 | The four round buttons around it | The Q, E, R and F skills, each with its own picture and name |
 | Blue orb | Ultimate, when full |
 | Flask | Potion |
-| Winged boot | Dodge roll the way you are moving |
-| Pause button (top right) | Pause menu: resume, save, save and quit |
+| Winged boot (ROLL) | Tumble the way you are moving |
+| Shield (BLOCK) | Hold to block; press just before a hit to counterattack |
+| House | Recall to town: stand still for 2 seconds |
+| Pause button (top right) | Pause menu: resume, sound, vibration, graphics, peril, save, save and quit |
 | Pouch button | Hero screen: gear, growth and look |
 | Tap the mini-map | Full map |
 
 On a phone dashes follow the stick, and aimed skills go to the nearest monster.
+
+## Checkpoints
+
+The game saves by itself every couple of seconds. Come back after closing it and pick your hero:
+you stand where you were, on the same floor, with the beaten packs still beaten. A hero who has
+fallen wakes in town.
 
 ## Controls
 | Input | Action |
@@ -46,10 +54,12 @@ On a phone dashes follow the stick, and aimed skills go to the nearest monster.
 | Tab | Hero screen: gear, growth and look |
 | Space | Ultimate at 100% (6s: 2x damage, faster attacks, damage pulses). Takes about 45s of fighting to charge |
 | H | Potion (+45% HP, limited charges, +1 per cleared Rift) |
-| Shift / C | Dodge roll: nothing can hit you while rolling |
-| P | Pause menu: resume, save, save and quit |
+| Shift / C | Roll: the hero tumbles, and nothing can hit them while rolling |
+| Hold G | Block: blows do about a third; raise it just before a hit to counterattack |
+| T | Recall to town (2 seconds; moving, fighting or being hit breaks it) |
+| P | Pause menu: resume, sound, vibration, graphics, peril, save, save and quit |
 | M | Full map |
-| N | Sound on or off |
+| N | Sound: everything, no music, or nothing |
 | Enter / Esc (on death) | Try again / class select |
 
 ## Skills
@@ -100,6 +110,36 @@ Every level gives a point for Might, Vigor, Grace or Focus. At levels 5, 10 and
 16 the hero evolves: a new title and aura, a new model from the second
 evolution, and a choice of one power out of three. See `src/evolve.rs`.
 
+## Gems
+Eight legendary gems, each with a power of its own. Rift Guardians always drop one; elites sometimes
+do, and so do guarded chests. A gem is set with one of the six pieces of gear and stays there when
+the gear changes. The first of each kind sets itself in an empty place. Finding more of the same
+kind raises its rank: 3, 6, 10 and 15 of them make ranks 2 to 5. To change them, open the hero
+screen, tap a worn piece and tap a gem.
+
+| Gem | Power, rank 1 to rank 5 |
+|---|---|
+| Cinderheart | The third blow bursts into flame for 60-160% damage |
+| Rimeglass | Blows have a 12-32% chance to chill for 2 seconds |
+| Vulture Eye | +12-36% damage to foes below a third of their life |
+| Widow's Ruby | Critical blows restore 0.40-1.00% of life, at most twice a second |
+| Stormknot | Every 4.0-2.4 seconds lightning finds a foe for 180% damage |
+| Dancer's Pearl | +15-35% damage for 3 seconds after a dodge |
+| Barrow Moss | 10-22% less damage taken while below half life |
+| Oathstone | +8-20% damage to elites and Guardians |
+
+## Peril
+How dangerous the world is, chosen in the pause menu. It counts for monsters that appear from then on.
+
+| Peril | Opens at | Foes' life | Foes' damage | XP and gold | Loot strength | Legendary: elite / lesser | Gem from an elite |
+|---|---|---|---|---|---|---|---|
+| Ashen | the start | x1 | x1 | x1 | x1 | 35% / 2% | 8% |
+| Grim | Rift 5 | x1.55 | x1.3 | x1.4 | x1.15 | 45% / 3% | 12% |
+| Merciless | Rift 12 | x2.4 | x1.7 | x2 | x1.35 | 55% / 4% | 17% |
+| Hellforged | Rift 20 | x3.8 | x2.2 | x2.8 | x1.6 | 65% / 6% | 24% |
+
+No single blow takes more than 18% of a hero's life in any peril. Both are in `src/stones.rs`.
+
 ## Looks
 A new hero starts at the character screen: name, colours for eight parts in
 seven shades, headgear, weapon glow, wings, aura, footsteps, companion and
@@ -133,14 +173,17 @@ urns for a little gold; they do not block movement.
 ## Art and sound
 - The six heroes, every monster and the boss are paintings
   supplied by the project owner. Their cut-outs are in
-  `tools/sprites/painted/`, and `tools/sprites/painted.py` animates them.
+  `tools/sprites/painted/`. `tools/sprites/painted.py` takes each apart into layers on a mesh
+  with joints, and the game bends them live on every frame: `src/gait.rs` says how they move and
+  `src/rig.rs` draws them.
   Each hero has three (`monk`, `monk_side`, `monk_back`). A `.bare.png` beside one is
   the same figure without what the arm holds.
 - The dressable hero models, companions and props are modelled and rendered by code:
   `tools/sprites` (`make.sh`, about 40 minutes).
 - `tools/icons/make_icons.py` paints the pictures on the attack buttons.
-- `tools/sound/make_sound.py` synthesises the effects and the three music
-  loops: class select, dungeon and boss.
+- `tools/sound/make_sound.py` computes every sound; there are no samples. It needs numpy, scipy and
+  ffmpeg. There are 109 takes of 43 effects, five pieces of music (class select, the town, the wilds,
+  drums that join them when there is a fight, and the Guardian) and the sound of six places.
 
 ## Loop
 Follow the tale through the four lands, or go down the Deep Gate and clear Rifts -> elites drop Rare/Legendary, boss every 5th Rift always

@@ -227,6 +227,8 @@ pub fn mix(a: Color, b: Color, t: f32) -> Color {
 pub enum Ink {
     /// macroquad's own: texture times colour.
     Plain,
+    /// The same, but it also writes how solid a picture is, for drawing into another one.
+    Paste,
     Fx,
     Figure,
     Ground,
@@ -455,13 +457,13 @@ pub struct Depth {
 }
 
 /// How far a wall leans for each unit of its height, a unit away from the middle, next to the tilt.
-const LEAN: f32 = 0.55;
+const LEAN: f32 = 0.45;
 
 impl Depth {
     pub const NONE: Depth = Depth { mid: Vec2::ZERO, tilt: 0.0 };
     /// How large things at this height of the screen are drawn.
     pub fn size(&self, y: f32) -> f32 {
-        (1.0 + (y - self.mid.y) * self.tilt).clamp(0.55, 1.6)
+        (1.0 + (y - self.mid.y) * self.tilt).clamp(0.45, 1.8)
     }
     /// Sideways lean of whatever stands at `x`, for each pixel it is tall.
     pub fn lean(&self, x: f32) -> f32 {

@@ -10,6 +10,7 @@ use crate::evolve::{title, Attr, Perk, EVOLVE_AT};
 use crate::game::Game;
 use crate::hud::panel;
 use crate::sound::Sfx;
+use crate::stones::Peril;
 use crate::story::{Door, Place};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -17,7 +18,7 @@ pub enum Tab { Gear, Growth, Look }
 
 /// What the pause menu was asked to do.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Pause { Resume, Sound, Shake, Graphics, Save, Quit, Town }
+pub enum Pause { Resume, Sound, Shake, Graphics, Peril, Save, Quit, Town }
 
 pub fn tab_rect(i: usize) -> Rect {
     let f = frame();
@@ -30,14 +31,21 @@ fn attr_rect(i: usize) -> Rect {
 fn power_rect(i: usize) -> Rect {
     Rect::new(screen_width() / 2.0 - 435.0 + i as f32 * 295.0, screen_height() / 2.0 - 60.0, 280.0, 210.0)
 }
+/// The first and the last button are as wide as the panel; the rest stand in pairs.
 fn pause_rect(i: usize) -> Rect {
-    Rect::new(screen_width() / 2.0 - 180.0, screen_height() / 2.0 - 140.0 + i as f32 * 54.0, 360.0, 46.0)
+    let (x, y) = (screen_width() / 2.0, screen_height() / 2.0 - 136.0);
+    let row = i.div_ceil(2) as f32 * 62.0;
+    match i {
+        0 | 7 => Rect::new(x - 262.0, y + row, 524.0, 52.0),
+        _ => Rect::new(x - 262.0 + if i.is_multiple_of(2) { 266.0 } else { 0.0 }, y + row, 258.0, 52.0),
+    }
 }
 
-/// Which pause-menu button is under `at`. Only down a gate is there a way back to town.
+const PAUSE: [Pause; 8] = [Pause::Resume, Pause::Sound, Pause::Shake, Pause::Graphics, Pause::Peril, Pause::Save, Pause::Quit, Pause::Town];
+
+/// Which pause-menu button is under `at`. The last is there only away from town.
 pub fn pause_click(at: Vec2, below: bool) -> Option<Pause> {
-    let all = [Pause::Resume, Pause::Sound, Pause::Shake, Pause::Graphics, Pause::Save, Pause::Quit, Pause::Town];
-    (0..6 + usize::from(below)).find(|&i| pause_rect(i).contains(at)).map(|i| all[i])
+    (0..7 + usize::from(below)).find(|&i| pause_rect(i).contains(at)).map(|i| PAUSE[i])
 }
 
 impl Game {
@@ -163,24 +171,27 @@ impl Game {
     pub fn draw_pause(&self) {
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.06, 0.62));
-        let below = self.place != Place::Reach;
-        let extra = if below { 54.0 } else { 0.0 };
-        panel(sw / 2.0 - 230.0, sh / 2.0 - 214.0, 460.0, 440.0 + extra, EDGE);
-        centered_text("PAUSED", sw / 2.0, sh / 2.0 - 160.0, 46.0, GOLD);
-        let sound = if self.muted { "SOUND: OFF" } else { "SOUND: ON" };
+        let below = !self.in_town();
+        let extra = if below { 62.0 } else { 0.0 };
+        panel(sw / 2.0 - 292.0, sh / 2.0 - 212.0, 584.0, 392.0 + extra, EDGE);
+        centered_text("PAUSED", sw / 2.0, sh / 2.0 - 158.0, 46.0, GOLD);
         let shake = if self.still { "VIBRATION: OFF" } else { "VIBRATION: ON" };
-        let graphics = format!("GRAPHICS: {}", self.graphics);
-        for (i, text) in ["RESUME", sound, shake, &graphics, "SAVE GAME", "SAVE AND QUIT"].into_iter().enumerate() {
+        let (graphics, peril) = (format!("GRAPHICS: {}", self.graphics), format!("PERIL: {}", self.peril.name()));
+        for (i, text) in ["RESUME", self.hear.label(), shake, &graphics, &peril, "SAVE GAME", "SAVE AND QUIT", "RECALL TO TOWN"].into_iter().enumerate().take(7 + usize::from(below)) {
             button(pause_rect(i), text, true);
         }
-        if below {
-            button(pause_rect(6), "RETURN TO TOWN", true);
-        }
+        let last = pause_rect(6 + usize::from(below));
+        let y = last.y + last.h;
+        // How dangerous the world is, and what it takes to make it worse.
+        let locked = Peril::ALL.into_iter().find(|p| self.depth < p.opens_at());
+        centered_text(&self.peril.terms(), sw / 2.0, y + 25.0, 17.0, self.peril.color());
         let (note, c) = if self.saved_for > 0.0 {
-            ("Game saved", GREEN)
+            ("Game saved".to_owned(), GREEN)
+        } else if let Some(p) = locked {
+            (format!("{} peril opens at Rift {}.", p.name(), p.opens_at()), DIM)
         } else {
-            ("You will wake in Lastlight", DIM)
+            ("You will come back to this spot".to_owned(), DIM)
         };
-        centered_text(note, sw / 2.0, sh / 2.0 + 206.0 + extra, 19.0, c);
+        centered_text(&note, sw / 2.0, y + 49.0, 17.0, c);
     }
 }
