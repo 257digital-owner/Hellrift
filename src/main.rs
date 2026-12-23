@@ -520,9 +520,16 @@ async fn main() {
                 if get_time() - kept > 2.0 && !g.fresh {
                     g.save_wanted = true;
                 }
-                let dt = get_frame_time().min(1.0 / 30.0);
                 art.gpu.measure(get_frame_time());
-                g.update(dt);
+                // Below 30 frames a second the world moves in several short steps for each picture,
+                // so a slow phone gets a rougher picture but not a slower game.
+                let dt = get_frame_time().min(pilot::LONGEST);
+                let steps = (dt * 30.0 - 0.01).ceil().max(1.0);
+                for _ in 0..steps as u32 {
+                    g.update(dt / steps);
+                    // A press counts once, however many steps the frame takes.
+                    g.thumbs.once();
+                }
                 let mut shake = 0;
                 for s in std::mem::take(&mut g.sfx) {
                     audio.play(s);

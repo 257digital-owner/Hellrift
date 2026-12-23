@@ -77,8 +77,11 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   await page.goto('http://127.0.0.1:8000/?turned-off'); await page.waitForTimeout(12000);
   const before = await page.evaluate(() => localStorage.getItem('hellrift-save'));
   await page.goto('http://127.0.0.1:8000/?bot=all&secs=20'); await page.waitForTimeout(35000); await shot(page, 'bot');
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
   for (let i = 0; i < 40 && !botDone; i++) await page.waitForTimeout(5000);
   await page.waitForTimeout(3000); await shot(page, 'bot-results');
+  console.log(`MEASURE graphics level kept: ${await page.evaluate(() => localStorage.getItem('hellrift-ease'))}`);
   console.log(`MEASURE bot left the saves alone: ${before === await page.evaluate(() => localStorage.getItem('hellrift-save'))}`);
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
   await browser.close();

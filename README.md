@@ -29,7 +29,9 @@ The bot's fingers go through the same reader as real ones (`src/touch.rs`), so i
 controls a thumb would. Its heroes are new each time and are never saved. The panel and the
 browser console (lines starting `BOT`) give Rift, time, kills, deaths, damage, average FPS and the worst frame, and
 every place where the hero stayed within 24 units for 3 seconds: `blocked` (pushing and getting
-nowhere, so worth a look at the map), `pacing` (the bot dithering) or `idle`. The code is `src/pilot.rs`.
+nowhere, so worth a look at the map), `pacing` (the bot dithering) or `idle`. `Code` is how long the
+game's own work takes each frame; the rest of a slow frame is the phone drawing it. Time with the page
+in the background is left out. The code is `src/pilot.rs`.
 
 ## Touch controls
 | Touch | Action |

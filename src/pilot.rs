@@ -21,6 +21,8 @@ const TURN: f32 = 120.0;
 /// Standing within this many units for this many seconds is a stop worth writing down.
 const SPOT: f32 = 24.0;
 const STILL: f32 = 3.0;
+/// The most game time one frame may cover; anything slower than this does slow the game down.
+pub const LONGEST: f32 = 0.1;
 const STICK: u64 = 9001;
 const STRIKE: u64 = 9002;
 const PRESS: u64 = 9003;
@@ -61,6 +63,11 @@ struct Score {
     frames: u32,
     clock: f32,
     worst: f32,
+    /// Seconds spent in the game's own code, as the page measured them.
+    work: f32,
+    graphics: &'static str,
+    /// Times the page was put away.
+    aways: u32,
     stops: u32,
     /// Stops where the stick was pushed and the hero did not move.
     blocked: u32,
@@ -70,6 +77,12 @@ struct Score {
 impl Score {
     fn fps(&self) -> f32 {
         if self.clock > 0.0 { self.frames as f32 / self.clock } else { 0.0 }
+    }
+}
+
+impl Score {
+    fn work_ms(&self) -> f32 {
+        if self.frames > 0 { self.work * 1000.0 / self.frames as f32 } else { 0.0 }
     }
 }
 
@@ -187,7 +200,7 @@ impl Pilot {
     /// Where the bot's fingers are this frame, for the same reader that follows real ones.
     pub fn fingers(&mut self, game: Option<&Game>, dt: f32) -> Vec<Finger> {
         let (sw, sh) = (screen_width(), screen_height());
-        let dt = dt.min(1.0 / 30.0);
+        let dt = dt.min(LONGEST);
         match game {
             Some(g) if !g.floor_new => self.decide(g, sw, sh, dt),
             _ => (self.stick, self.strike) = (Vec2::ZERO, false),
@@ -444,11 +457,20 @@ impl Pilot {
             self.was = (g.player.potions, g.loot.len(), g.dead);
             return false;
         }
+        // The page was in the background, or the phone asleep: that says nothing about the game.
+        if phone::bot(4) == 1 || frame > 5.0 {
+            s.aways += 1;
+            self.skip = 10;
+            phone::log(&format!("BOT away hero={name} for={frame:.1}s, not counted"));
+            return false;
+        }
+        s.graphics = g.graphics;
+        s.work += phone::bot(3) as f32 / 1e6;
         s.frames += 1;
         s.clock += frame;
         s.worst = s.worst.max(frame);
         self.left -= frame;
-        let dt = frame.min(1.0 / 30.0);
+        let dt = frame.min(LONGEST);
         let place = g.player.pos;
         if g.dead && !self.was.2 {
             s.deaths += 1;
@@ -511,8 +533,8 @@ impl Pilot {
     fn report(&self, word: &str) {
         let Some((class, s)) = self.scores.last() else { return };
         phone::log(&format!(
-            "BOT {word} hero={} rift={} level={} time={:.0}s longest_life={:.0}s kills={} deaths={} dealt={:.0} taken={:.0} potions={} loot={} fps_avg={:.1} worst_frame={:.0}ms stuck={} blocked={}",
-            class_def(*class).name, s.rift, s.level, s.played, s.longest, s.kills, s.deaths, s.dealt, s.taken, s.potions, s.loot, s.fps(), s.worst * 1000.0, s.stops, s.blocked));
+            "BOT {word} hero={} rift={} level={} time={:.0}s longest_life={:.0}s kills={} deaths={} dealt={:.0} taken={:.0} potions={} loot={} fps_avg={:.1} worst_frame={:.0}ms code={:.1}ms graphics={} canvas={:.0}x{:.0} stuck={} blocked={}",
+            class_def(*class).name, s.rift, s.level, s.played, s.longest, s.kills, s.deaths, s.dealt, s.taken, s.potions, s.loot, s.fps(), s.worst * 1000.0, s.work_ms(), s.graphics, screen_width() * screen_dpi_scale(), screen_height() * screen_dpi_scale(), s.stops, s.blocked));
     }
 
     /// The running score, at the left of the play picture.
@@ -524,11 +546,12 @@ impl Pilot {
             format!("Kills {}   Deaths {}   Loot {}", s.kills, s.deaths, s.loot),
             format!("Dealt {:.0}   Taken {:.0}", s.dealt, s.taken),
             format!("FPS {:.0}   Worst frame {:.0} ms", s.fps(), s.worst * 1000.0),
+            format!("Code {:.1} ms   Graphics {}", s.work_ms(), s.graphics),
             format!("Stuck {} ({} blocked)", s.stops, s.blocked),
             s.last.clone(),
         ];
         art::flat(true);
-        art::draw_rectangle(12.0, 124.0, 268.0, 164.0, Color::new(0.03, 0.02, 0.07, 0.78));
+        art::draw_rectangle(12.0, 124.0, 296.0, 182.0, Color::new(0.03, 0.02, 0.07, 0.78));
         shadow_text("BOT PLAYTEST", 22.0, 143.0, 17.0, GOLD);
         for (i, l) in lines.iter().enumerate() {
             shadow_text(l, 22.0, 163.0 + i as f32 * 18.5, 16.0, WHITE);
@@ -544,20 +567,23 @@ impl Pilot {
         art::flat(true);
         crate::hud::panel(x, y, w, h, crate::hud::BRONZE);
         centered_text("BOT PLAYTEST RESULTS", sw / 2.0, y + 34.0, 28.0, GOLD);
-        let columns = [("Hero", 0.0), ("Rift", 150.0), ("Time", 205.0), ("Longest life", 270.0), ("Kills", 385.0), ("Deaths", 445.0), ("Dealt", 520.0), ("Taken", 610.0), ("FPS", 695.0), ("Worst", 750.0), ("Stuck", 835.0), ("Blocked", 900.0)];
+        let columns = [("Hero", 0.0), ("Rift", 150.0), ("Time", 205.0), ("Longest life", 270.0), ("Kills", 385.0), ("Deaths", 445.0), ("Dealt", 520.0), ("Taken", 610.0), ("FPS", 695.0), ("Worst", 750.0), ("Code", 830.0), ("Stuck", 900.0), ("Blocked", 965.0)];
         for (name, at) in columns {
             shadow_text(name, x + 30.0 + at, y + 66.0, 17.0, LIGHTGRAY);
         }
         for (i, (class, s)) in self.scores.iter().enumerate() {
             let cells = [
                 class_def(*class).name.to_owned(), s.rift.to_string(), format!("{:.0}s", s.played), format!("{:.0}s", s.longest), s.kills.to_string(), s.deaths.to_string(),
-                format!("{:.0}", s.dealt), format!("{:.0}", s.taken), format!("{:.0}", s.fps()), format!("{:.0} ms", s.worst * 1000.0), s.stops.to_string(), s.blocked.to_string(),
+                format!("{:.0}", s.dealt), format!("{:.0}", s.taken), format!("{:.0}", s.fps()), format!("{:.0} ms", s.worst * 1000.0), format!("{:.1} ms", s.work_ms()), s.stops.to_string(), s.blocked.to_string(),
             ];
             for (cell, (_, at)) in cells.iter().zip(columns) {
                 shadow_text(cell, x + 30.0 + at, y + 98.0 + i as f32 * 40.0, 20.0, WHITE);
             }
         }
-        centered_text("Every stop is in the browser console. Open the page without ?bot to play.", sw / 2.0, y + h - 16.0, 17.0, LIGHTGRAY);
+        let end = self.scores.last().map_or("", |s| s.1.graphics);
+        let aways: u32 = self.scores.iter().map(|s| s.1.aways).sum();
+        let last = format!("Graphics {end}   Canvas {:.0} x {:.0}   Put away {aways} times, not counted   Every stop is in the browser console", sw * screen_dpi_scale(), sh * screen_dpi_scale());
+        centered_text(&last, sw / 2.0, y + h - 16.0, 17.0, LIGHTGRAY);
         art::flat(false);
     }
 }
