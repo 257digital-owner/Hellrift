@@ -58,6 +58,7 @@ impl Map {
 
 impl Game {
     pub fn enter_tavern(&mut self) {
+        self.pending = None;
         self.inside = true;
         self.map = Map::tavern();
         self.clear_floor();
@@ -74,6 +75,7 @@ impl Game {
     }
 
     pub fn leave_tavern(&mut self) {
+        self.pending = None;
         self.enter_reach(None);
         if let Some(door) = self.map.doorway(false) {
             self.set_down(door + vec2(0.0, 56.0));

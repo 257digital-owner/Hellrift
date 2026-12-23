@@ -201,8 +201,12 @@ uniform sampler2D Texture;
 void main() {
   vec4 t = texture2D(Texture, uv);
   float v = t.r;
-  vec3 c = tint.rgb * v * (1.0 + 0.10 * nd.y) * (1.0 - 0.30 * nd.x) + vec3(nd.y * v * v * v * v * 0.42);
-  gl_FragColor = vec4(c * tint.a, t.a * tint.a * (1.0 - nd.x));
+  vec3 c = tint.rgb * v * (1.0 + 0.10 * nd.y) * (1.0 - 0.30 * nd.x) + vec3(nd.y * v * v * v * v * 0.26);
+  c *= tint.a;
+  // Light laid on light takes the place of some of what is under it. Otherwise a few spells at once
+  // would add up to plain white, whatever their colours.
+  float most = max(max(c.r, c.g), c.b);
+  gl_FragColor = vec4(c, max(t.a * tint.a * (1.0 - nd.x), nd.x * min(most, 1.0) * 0.72));
 }";
 
 const WORLD: &str = "#version 100
@@ -493,7 +497,8 @@ varying vec2 uv; varying vec4 tint; varying vec4 nd;
 uniform sampler2D Texture; uniform sampler2D Bloom; uniform vec4 Tone; uniform vec4 Extra;
 void main() {
   vec3 c = texture2D(Texture, uv).rgb; vec3 b = texture2D(Bloom, uv).rgb;
-  c = c * c * 1.08 + b * Extra.w;
+  b *= Extra.w; b /= 1.0 + 0.9 * max(max(b.r, b.g), b.b);
+  c = c * c * 1.08 + b;
   c = c * (1.0 + c * 0.10) / (1.0 + c * 0.32);
   c = sqrt(c);
   float g = dot(c, vec3(0.30, 0.59, 0.11));

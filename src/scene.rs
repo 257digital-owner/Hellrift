@@ -346,7 +346,8 @@ impl Game {
 
     pub fn hero_pose(&self) -> Pose {
         if self.mirror_open() {
-            return self.mirror.pose(self.time);
+            let pose = self.mirror.pose(self.time);
+            return Pose { blow: crate::blows::combo(self.player.class)[pose.step as usize % 3], ..pose };
         }
         let p = &self.player;
         let roll = (p.roll / 0.10).min((crate::player::ROLL - p.roll) / 0.05);
@@ -354,6 +355,7 @@ impl Game {
         Pose {
             swing: if p.swing > 0.0 { (1.0 - p.swing / p.swing_len).max(0.01) } else { 0.0 },
             step: p.step,
+            blow: p.blow,
             fallen: if self.dead { (self.fallen / 0.6).clamp(0.01, 1.0) } else { 0.0 },
             dash: if p.roll > 0.0 { roll.clamp(0.0, 1.0) } else { rush.clamp(0.0, 1.0) * 0.8 },
             tumble: if p.roll > 0.0 { (1.0 - p.roll / crate::player::ROLL).clamp(0.001, 1.0) } else { 0.0 },
@@ -370,9 +372,9 @@ impl Game {
         let since = if e.boss { 1.8 } else { 0.85 } - e.attack_cd;
         let swing = match e.mood {
             // Weapon drawn back while winding up, then thrown forward.
-            Mood::Wind(_) => 0.15,
+            Mood::Wind(left) => 0.01 + 0.17 * crate::rig::ease(1.0 - left / 0.6),
             Mood::Rush { .. } => 0.55,
-            Mood::Chase if e.attack_cd > 0.0 && since < 0.35 => (since / 0.35).clamp(0.01, 1.0),
+            Mood::Chase if e.attack_cd > 0.0 && since < 0.35 => (0.18 + 0.82 * since / 0.35).clamp(0.18, 1.0),
             Mood::Chase => 0.0,
         };
         Pose { swing, ..e.gait.pose(self.time + e.speed) }
@@ -782,10 +784,15 @@ impl Game {
                 l.draw_label(view);
             }
         }
+        let mut named: Vec<Vec2> = Vec::new();
         for e in self.enemies.iter().filter(|e| view.sees(e.pos, 200.0) && !e.boss) {
             let feet = self.feet(view, e);
             let top = feet.y - e.kind.height(e.radius * FOE_SCALE) - 10.0;
-            if e.elite && e.awake && !crate::hud::covered(window, vec2(feet.x, top - 8.0)) {
+            // A name that would lie over another is left out; the bar still shows.
+            let at = vec2(feet.x, top - 8.0);
+            let free = named.iter().all(|n| (n.x - at.x).abs() > 170.0 || (n.y - at.y).abs() > 20.0);
+            if e.elite && e.awake && free && !crate::hud::covered(window, at) {
+                named.push(at);
                 let c = mix(e.affixes.first().map_or(GOLD, |a| a.color()), WHITE, 0.25);
                 centered_text(&e.title(), feet.x, top - 8.0, 19.0, c);
             }

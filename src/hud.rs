@@ -391,7 +391,10 @@ impl Game {
         let (text, share, c) = if q.open.is_some() {
             ("Step through the gate".to_owned(), 1.0, Color::new(0.78, 0.45, 1.0, 1.0))
         } else if q.boss {
-            ("Find the Rift Guardian".to_owned(), 0.0, Color::new(0.90, 0.25, 0.35, 1.0))
+            (match self.enemies.iter().find(|e| e.boss) {
+                Some(e) => format!("Find the Rift Guardian   {:.0} paces", e.pos.distance(self.player.pos) / 40.0),
+                None => "Find the Rift Guardian".to_owned(),
+            }, self.enemies.iter().find(|e| e.boss).map_or(0.0, |e| 1.0 - e.pos.distance(self.player.pos) / e.pos.distance(self.map.start).max(1.0)).clamp(0.0, 1.0), Color::new(0.90, 0.25, 0.35, 1.0))
         } else {
             (format!("Clear the Rift   {:.0}%", q.share() * 100.0), q.share(), Color::new(1.0, 0.58, 0.16, 1.0))
         };

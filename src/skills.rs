@@ -3,6 +3,7 @@
 
 use macroquad::prelude::*;
 
+use crate::blows::Blow;
 use crate::actors::{Cast, Foe, Stage};
 use crate::art::{alpha, decal, draw_ellipse, draw_line, draw_triangle, glow, hash, mix, patch, ring, scale, stamp, unit, Piece};
 use crate::art::{BEAM, CHIP, EMBER, GLOW, RUNE, SHADE, SLASH, SOLID, SPARK, STAR};
@@ -196,6 +197,7 @@ impl Game {
         let crit = self.player.crit();
         let ppos = self.player.pos;
         let color = self.player.color();
+        self.player.blow = Blow::Cut;
         self.player.swing_len = SWING;
         self.player.swing = SWING;
         let ahead = (target - ppos).normalize_or_zero();
@@ -271,6 +273,7 @@ impl Game {
                     self.player.leap(wait, 76.0);
                 }
                 self.player.step = 2;
+                self.player.blow = Blow::Smash;
                 self.player.swing_len = wait + 0.16;
                 self.player.swing = wait + 0.16;
             }
@@ -385,8 +388,9 @@ impl Game {
                 // The hero keeps chopping, arm after arm, for as long as the spin lasts.
                 let beat = f.left.max(0.0) * 3.5;
                 self.player.step = (beat as u32 % 3) as u8;
+                self.player.blow = Blow::Spin;
                 self.player.swing_len = SWING;
-                self.player.swing = SWING * (0.15 + 0.85 * beat.fract());
+                self.player.swing = SWING * (0.84 - 0.60 * beat.fract());
             }
             if f.tick <= 0.0 {
                 f.tick += TICK;

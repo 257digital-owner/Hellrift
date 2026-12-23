@@ -188,6 +188,7 @@ fn card_pose(i: usize, time: f32) -> Pose {
     Pose {
         swing: if on && beat < 1.0 { beat.max(0.01) } else { 0.0 },
         step: ((time / 1.4) as u32 % 3) as u8,
+        blow: blows::combo(player::CLASSES[i])[(time / 1.4) as usize % 3],
         ..Pose::still(vec2(0.0, 1.0), time + i as f32)
     }
 }

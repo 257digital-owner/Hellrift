@@ -156,6 +156,7 @@ pub struct Player {
     // Combo: which hit comes next, which is animating, and how long it holds.
     pub combo: u8,
     pub step: u8,
+    pub blow: crate::blows::Blow,
     pub combo_timer: f32,
 }
 
@@ -209,6 +210,7 @@ impl Player {
             swing_len: SWING,
             combo: 0,
             step: 0,
+            blow: crate::blows::Blow::Cut,
             combo_timer: 0.0,
         }
     }

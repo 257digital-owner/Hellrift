@@ -64,6 +64,7 @@ impl Game {
 
     /// Sets the hero in the open world: at the gate they came out of, or in the town.
     pub fn enter_reach(&mut self, from: Option<Door>) {
+        self.pending = None;
         if self.story.seed == 0 {
             self.story.seed = 1 + self.rng.below(u32::MAX as usize - 1) as u64;
         }

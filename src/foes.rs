@@ -15,6 +15,9 @@ use crate::sound::Sfx;
 use crate::stones::Stone;
 use crate::zones::{theme, Liquid};
 
+/// The share of its life a bloodfed monster wins back with each blow that lands. At 0.03 it outran
+/// much of what a strong hero could deal, and one elite took a minute instead of 20 to 30 seconds.
+const BLOOD: f32 = 0.012;
 /// No single blow may take more than this share of the hero's life.
 const WORST_HIT: f32 = 0.18;
 const RED_HOT: Color = Color::new(1.0, 0.22, 0.10, 1.0);
@@ -398,7 +401,7 @@ impl Game {
                     hurt += e.damage.min(worst);
                     blows += 1;
                     if e.is(Affix::Bloodfed) && self.player.roll <= 0.0 {
-                        e.hp = (e.hp + e.max_hp * 0.03).min(e.max_hp);
+                        e.hp = (e.hp + e.max_hp * BLOOD).min(e.max_hp);
                         self.effects.push(Effect::new(Shape::Soul, e.pos, Affix::Bloodfed.color()));
                     }
                 }
@@ -554,10 +557,14 @@ impl Game {
     /// Starts a dodge: a quick roll that nothing can hit.
     pub fn dodge(&mut self, want: Vec2) {
         use crate::evolve::Perk;
-        let p = &mut self.player;
-        if p.roll > 0.0 || p.roll_cd > 0.0 {
+        if self.player.roll > 0.0 || self.player.roll_cd > 0.0 {
             return;
         }
+        // A blow already on its way lands as they go.
+        if let Some(blow) = self.pending.take() {
+            self.land_blow(blow);
+        }
+        let p = &mut self.player;
         let dir = if want == Vec2::ZERO { p.facing } else { want };
         p.roll = crate::player::ROLL;
         p.roll_dir = dir.normalize_or_zero();

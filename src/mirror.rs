@@ -79,7 +79,8 @@ fn side() -> Rect {
 }
 fn part_rect(i: usize) -> Rect {
     let s = side();
-    Rect::new(s.x + 14.0 + (i / 8) as f32 * 112.0, s.y + 62.0 + (i % 8) as f32 * 56.5, 106.0, 50.0)
+    let step = (s.h - 74.0) / 9.0;
+    Rect::new(s.x + 14.0 + (i / 9) as f32 * 112.0, s.y + 62.0 + (i % 9) as f32 * step, 106.0, step - 6.0)
 }
 /// Where the options of a part go.
 fn shelf() -> Rect {
@@ -97,9 +98,9 @@ fn tone_rect(i: usize) -> Rect {
     let w = s.w / 7.0;
     Rect::new(s.x + i as f32 * w, s.y + s.h - 82.0, w, 50.0)
 }
-fn kind_rect(i: usize) -> Rect {
+fn kind_rect(i: usize, of: usize) -> Rect {
     let s = shelf();
-    let (w, h) = (s.w / 2.0, s.h / 5.0);
+    let (w, h) = (s.w / 2.0, s.h / of.div_ceil(2).max(5) as f32);
     Rect::new(s.x + (i % 2) as f32 * w + 3.0, s.y + (i / 2) as f32 * h + 3.0, w - 6.0, h - 6.0)
 }
 /// The buttons under the hero: previous name, next name, a random look, the class's own look,
@@ -211,12 +212,9 @@ impl Game {
                 return;
             }
         }
-        if part_rect(ART).contains(at) {
-            look.sculpted = u8::from(look.sculpted == 0);
-        }
         let part = self.mirror.part;
         for i in 0..Look::count(part) {
-            let r = if is_color(part) { swatch_rect(i) } else { kind_rect(i) };
+            let r = if is_color(part) { swatch_rect(i) } else { kind_rect(i, Look::count(part)) };
             if r.contains(at) {
                 look.set(part, i);
                 // Something that is only seen on the move is shown on the move.
@@ -232,13 +230,12 @@ impl Game {
             for i in 0..7 {
                 if tone_rect(i).contains(at) {
                     look.set_tone(part, i as i8 - 3);
-                    look.sculpted = 1;
                 }
             }
         }
         match (0..5).find(|&i| under(i).contains(at)) {
             Some(i @ (0 | 1)) => look.step(Part::Name, i == 1),
-            Some(2) => look = Look { sculpted: look.sculpted, ..Look::surprise(look.name) },
+            Some(2) => look = Look::surprise(look.name),
             Some(3) => look = Look { name: look.name, ..Look::default() },
             Some(_) => {
                 self.mirror.act = match self.mirror.act {
@@ -251,11 +248,10 @@ impl Game {
             None => {}
         }
         if look != self.player.look {
-            let old = std::mem::replace(&mut self.player.look, look);
+            self.player.look = look;
             self.sfx.push(Sfx::Click);
             self.save_wanted = true;
-            self.dress_wanted |= old.sculpted != look.sculpted;
-            self.dress_wanted |= Part::ALL.into_iter().any(|p| p.painted() && (old.get(p) != look.get(p) || old.tone(p) != look.tone(p)));
+            self.dress_wanted = true;
         }
     }
 
@@ -281,18 +277,13 @@ impl Game {
             }
             let seen = art.cast.shows(p.class, part);
             let c = if on { WHITE } else if seen { DIM } else { alpha(DIM, 0.45) };
-            centered_text(part.title(), r.x + r.w / 2.0, r.y + 31.0, 19.0, c);
+            centered_text(part.title(), r.x + r.w / 2.0, r.y + r.h / 2.0 + 6.0, 19.0, c);
             // A small sign that something other than the class's own look is chosen.
             if look.get(part) > 0 || look.tone(part) != 0 {
                 let dot = Look::option(part, look.get(part)).1.unwrap_or(LIT);
                 draw_circle(r.x + r.w - 9.0, r.y + 9.0, 4.0, dot);
             }
         }
-        let r = part_rect(ART);
-        let painting = look.sculpted == 0;
-        plate(r, GOLD);
-        centered_text(if painting { "Face: painted" } else { "Face: carved" }, r.x + r.w / 2.0, r.y + 31.0, 19.0, WHITE);
-
         let part = self.mirror.part;
         if is_color(part) {
             self.draw_swatches(part, art.cast.shows(p.class, part));
@@ -366,8 +357,6 @@ impl Game {
         }
         let note = if seen {
             "Darker   -   shade   -   lighter"
-        } else if look.sculpted == 0 {
-            "Shows on the carved face: tap Face to switch"
         } else {
             "Nothing this hero wears now has this colour"
         };
@@ -377,35 +366,37 @@ impl Game {
     fn draw_kinds(&self, art: &Art, part: Part) {
         let p = &self.player;
         for i in 0..Look::count(part) {
-            let r = kind_rect(i);
+            let r = kind_rect(i, Look::count(part));
             let on = p.look.get(part) == i;
             plate(r, if on { LIT } else { alpha(EDGE, 0.7) });
             if on {
                 draw_rectangle(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0, Color::new(0.46, 0.28, 0.10, 0.45));
             }
             let name = Look::option(part, i).0;
-            let x = r.x + if part == Part::Build { r.w / 2.0 } else { 84.0 + (r.w - 84.0) / 2.0 };
+            let x = r.x + if plain(part) { r.w / 2.0 } else { 84.0 + (r.w - 84.0) / 2.0 };
             centered_text(name, x, r.y + r.h / 2.0 + 6.0, 19.0, if on { WHITE } else { DIM });
         }
-        if part == Part::Build {
+        if plain(part) {
             return;
         }
         // The pictures glow as the real thing does, so they need the effect ink.
         art::flat(false);
         for i in 0..Look::count(part) {
-            let r = kind_rect(i);
+            let r = kind_rect(i, Look::count(part));
             picture(art, part, i, vec2(r.x + 44.0, r.y + r.h / 2.0), p.class, p.color(), self.time);
         }
         art::flat(true);
     }
 }
 
-/// The place after the last part, where the switch between painting and model sits.
-const ART: usize = Part::ALL.len();
-
 /// Whether a part is chosen from colours.
 fn is_color(part: Part) -> bool {
     part.mark().is_some() || part == Part::Magic
+}
+
+/// Whether the options of a part are told apart by name alone: the hero beside them shows the rest.
+fn plain(part: Part) -> bool {
+    matches!(part, Part::Build | Part::Cape | Part::Shoulders | Part::Detail)
 }
 
 /// A small live picture of an option.
@@ -423,6 +414,9 @@ fn picture(art: &Art, part: Part, i: usize, mid: Vec2, class: Class, c: Color, t
         Part::Head => match i {
             0 => diamond(mid.x, mid.y, 11.0, class_def(class).color),
             1 => none(mid),
+            10 => {
+                draw_ellipse_ring(mid, c);
+            }
             _ => {
                 let mut stage = Stage::plain(&art.gpu);
                 stage.hat(&art.cast, i - 2, mid, 31.0);
@@ -460,6 +454,18 @@ fn picture(art: &Art, part: Part, i: usize, mid: Vec2, class: Class, c: Color, t
             let mut stage = Stage::plain(&art.gpu);
             adorn::friend(&mut stage, &art.cast, i, mid + vec2(0.0, 3.0), 1.05, c, t, vec2(0.25, 0.06));
         }
+    }
+}
+
+/// A band of light, seen from a little above.
+fn draw_ellipse_ring(mid: Vec2, c: Color) {
+    for i in 0..24 {
+        let at = |i: usize| {
+            let (s, c) = (i as f32 / 24.0 * std::f32::consts::TAU).sin_cos();
+            mid + vec2(c * 20.0, s * 8.0)
+        };
+        let (a, b) = (at(i), at(i + 1));
+        art::draw_line(a.x, a.y, b.x, b.y, 4.0, mix(c, WHITE, 0.35));
     }
 }
 

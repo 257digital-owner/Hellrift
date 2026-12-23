@@ -22,6 +22,24 @@ use crate::stones::Stone;
 /// How long after a swing the next one still counts as part of the combo.
 pub const COMBO_GRACE: f32 = 0.5;
 
+/// How far into its swing a blow lands: when the weapon gets there, not when the button is pressed.
+pub const CONTACT: f32 = 0.28;
+
+/// A blow struck but not yet landed.
+#[derive(Clone, Copy)]
+pub struct Pending {
+    wait: f32,
+    total: f32,
+    aim: Vec2,
+    blow: Blow,
+    step: u8,
+    nearest: Option<f32>,
+    dmg: f32,
+    crit: f32,
+    /// How far the hero still steps in to reach.
+    stride: f32,
+}
+
 /// Screen shake, hit-stop and the other things that only affect how it feels.
 /// Hit-stop is the one that touches play: it slows the whole game briefly.
 #[derive(Default)]
@@ -100,18 +118,12 @@ impl Game {
         // Never longer than the wait for the next one, so each blow is seen whole.
         self.player.swing_len = if finisher { SWING_HEAVY } else { SWING }.min(self.player.attack_cd * 0.95);
         self.player.swing = self.player.swing_len;
+        self.player.blow = blow;
         self.player.charge_ult(3.0);
         let dmg = self.player.damage();
         // The first blow after a perfect dodge always strikes true.
         let crit = if self.player.sure_crit > 0.0 { 1.0 } else { self.player.crit() };
         self.player.sure_crit = 0.0;
-        self.boon_attack(aim);
-        if let (Some(power), true) = (self.player.stone(Stone::Cinderheart), finisher) {
-            let far = nearest.unwrap_or(95.0).clamp(60.0, def.range);
-            let at = self.map.throw(self.player.pos, self.player.pos + aim * far);
-            self.blast(at, 110.0, dmg * power / 100.0, Stone::Cinderheart.color());
-        }
-
         self.sfx.push(match (self.player.class, finisher) {
             (Class::Wizard, _) => Sfx::Orb,
             (Class::Necromancer, _) => Sfx::Soul,
@@ -122,6 +134,43 @@ impl Game {
             (Class::Barbarian, false) => Sfx::Swing,
             (_, true) => Sfx::Heavy,
         });
+
+        // Step into the swing to close a gap, unless the player is walking.
+        let reach = def.range * if finisher { 1.35 } else { 1.1 };
+        let stride = match nearest.filter(|&d| def.melee && !self.player.moving && d > 60.0 && d < reach + 60.0) {
+            Some(d) => (d - 60.0).min(if finisher { 36.0 } else { 20.0 }),
+            None => 0.0,
+        };
+        let wait = self.player.swing_len * CONTACT;
+        self.pending = Some(Pending { wait, total: wait, aim, blow, step, nearest, dmg, crit, stride });
+    }
+
+    /// Carries a blow on to where it lands: the step in first, then the hit.
+    pub fn follow_through(&mut self, dt: f32) {
+        let Some(mut p) = self.pending else { return };
+        let share = dt.min(p.wait) / p.total.max(0.001);
+        if p.stride > 0.0 {
+            self.player.pos = self.map.trace(self.player.pos, self.player.pos + p.aim * p.stride * share, 18.0);
+        }
+        p.wait -= dt;
+        self.pending = Some(p);
+        if p.wait <= 0.0 {
+            self.pending = None;
+            self.land_blow(p);
+        }
+    }
+
+    /// The moment the weapon arrives, or the shot leaves.
+    pub fn land_blow(&mut self, p: Pending) {
+        let Pending { aim, blow, step, nearest, dmg, crit, .. } = p;
+        let def = class_def(self.player.class);
+        let finisher = step == 2;
+        self.boon_attack(aim);
+        if let (Some(power), true) = (self.player.stone(Stone::Cinderheart), finisher) {
+            let far = nearest.unwrap_or(95.0).clamp(60.0, def.range);
+            let at = self.map.throw(self.player.pos, self.player.pos + aim * far);
+            self.blast(at, 110.0, dmg * power / 100.0, Stone::Cinderheart.color());
+        }
 
         if !def.melee {
             // Two at once hurt as much as one between them, and a little more if both land.
@@ -148,13 +197,6 @@ impl Game {
         }
 
         let reach = def.range * if finisher { 1.35 } else { 1.1 };
-        // Step into the swing to close a gap, unless the player is walking.
-        if !self.player.moving {
-            if let Some(d) = nearest.filter(|&d| d > 60.0 && d < reach + 60.0) {
-                let stride = (d - 60.0).min(if finisher { 36.0 } else { 20.0 });
-                self.player.pos = self.map.trace(self.player.pos, self.player.pos + aim * stride, 18.0);
-            }
-        }
         let ppos = self.player.pos;
         let shape = match blow {
             Blow::Thrust => Shape::Thrust { dir: aim, reach },

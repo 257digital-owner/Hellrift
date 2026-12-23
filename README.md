@@ -88,6 +88,11 @@ Each class has its own three-blow combo:
 Slams, Gale Circle, the melee finishers and the Wizard's great orb throw lesser monsters into the air, where they
 cannot act and take 20% more damage. The combos and the look of each attack are in `src/blows.rs`.
 
+A blow lands when the weapon arrives, about a tenth of a second after the press, not on the press itself.
+Each kind of blow has its own movement (the back cut answers the other way, the thrust lunges, the smash
+comes from overhead, the spin goes all round), and walking and running are separate gaits. A small push of
+the stick walks.
+
 ## The Ashen Reach
 A new game starts in Lastlight, the town in the middle of an open world of four
 lands: the Drowned March (north-west), the Rotwood (south-west), the Cinderlands
@@ -146,9 +151,8 @@ seven shades, headgear, weapon glow, wings, aura, footsteps, companion and
 build. All of it can be changed later on the Look tab. Drag the hero to turn
 them.
 
-In the world every hero is a solid 3D model and takes the chosen colours. Headgear and weapon
-shapes are not on the models yet. Portraits and menus keep the paintings.
-The Face switch at the foot of the list only changes the portrait.
+In the world every hero is a solid 3D model and takes the chosen colours, headgear, capes,
+shoulders and weapon glow. Portraits and menus keep the paintings.
 
 ## Monsters
 Imps throw fire, spiders pounce or spit poison pools, goatmen lunge with spears,
@@ -180,7 +184,7 @@ urns for a little gold; they do not block movement.
   `src/rig.rs` draws them.
   Each hero has three (`monk`, `monk_side`, `monk_back`). A `.bare.png` beside one is
   the same figure without what the arm holds.
-- The dressable hero models, companions and props are modelled and rendered by code:
+- The companions and props (and older hero pictures no longer built into the game) are modelled and rendered by code:
   `tools/sprites` (`make.sh`, about 40 minutes).
 - `tools/icons/make_icons.py` paints the pictures on the attack buttons.
 - `tools/sound/make_sound.py` computes every sound; there are no samples. It needs numpy, scipy and

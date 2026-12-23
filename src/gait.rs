@@ -6,6 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use macroquad::prelude::*;
 
+use crate::blows::Blow;
 use crate::rig::{ease, Kind, Rig, ARM_L, ARM_R, BONES, CRAWL, FANG, FORE_L, HEAD, LEG_L, LEG_R, SACK};
 
 /// Which side of a figure is seen, and how long it has been.
@@ -69,6 +70,10 @@ pub struct Gait {
     pub walk: f32,
     pub run: f32,
     pub reel: f32,
+    /// Leaning into a start (up) or against a stop (down).
+    pub surge: f32,
+    /// How hard it is turning on the run, to the right being up.
+    pub bank: f32,
 }
 
 impl Gait {
@@ -86,24 +91,30 @@ impl Gait {
         let off = (heading(self.look) - self.yaw + PI).rem_euclid(TAU) - PI;
         self.yaw = (self.yaw + off * (1.0 - (-dt * 16.0).exp())).rem_euclid(TAU);
         self.reel = (self.reel - dt * 4.5).max(0.0);
+        let lean = (off * self.run * 0.9).clamp(-0.6, 0.6);
+        self.bank += (lean - self.bank) * (1.0 - (-dt * 9.0).exp());
         let pace = vel.length();
         let goal = if pace > 14.0 { (pace / (full * 0.92).max(1.0)).clamp(0.12, 1.0) } else { 0.0 };
+        self.surge += ((goal - self.run).clamp(-1.0, 1.0) - self.surge) * (1.0 - (-dt * 10.0).exp());
         self.run += (goal - self.run) * (1.0 - (-dt * if goal > self.run { 15.0 } else { 11.0 }).exp());
         if self.run < 0.004 {
             self.run = 0.0;
             // The next step begins with the feet together.
-            self.walk = (self.walk / PI).round() * PI + PI / 2.0;
+            self.walk = (self.walk / PI).round() * PI;
             return false;
         }
         // Someone who gives ground while facing the enemy steps backwards.
         let way = if vel.normalize_or_zero().dot(self.look) < -0.25 { -1.0 } else { 1.0 };
-        let was = (self.walk / PI).floor();
+        // A footfall is when the legs are furthest apart.
+        let was = (self.walk / PI - 0.5).floor();
         // Shorter steps at a slower pace, so that the feet do not slide.
-        self.walk += way * pace.max(full * 0.12) * dt / (tall * 0.155 * self.run.sqrt().max(0.4));
-        (self.walk / PI).floor() != was
+        // The faster, the longer the stride, so the legs never whirr.
+        let long = 0.125 + 0.105 * ease((self.run - 0.3) / 0.6);
+        self.walk += way * pace.max(full * 0.12) * dt / (tall * long);
+        (self.walk / PI - 0.5).floor() != was
     }
     pub fn pose(&self, time: f32) -> Pose {
-        Pose { look: self.look, turn: self.turn, yaw: self.yaw, walk: self.walk, run: self.run, swing: 0.0, step: 0, time, fallen: 0.0, dash: 0.0, reel: self.reel, tumble: 0.0 }
+        Pose { look: self.look, turn: self.turn, yaw: self.yaw, walk: self.walk, run: self.run, swing: 0.0, step: 0, time, fallen: 0.0, dash: 0.0, reel: self.reel, tumble: 0.0, blow: Blow::Cut, surge: self.surge, bank: self.bank }
     }
 }
 
@@ -133,11 +144,15 @@ pub struct Pose {
     /// How far round a tumbling roll has gone: 0 when not rolling, up to 1. It turns the whole picture,
     /// so it is no part of the key.
     pub tumble: f32,
+    /// What kind of blow is being struck.
+    pub blow: Blow,
+    pub surge: f32,
+    pub bank: f32,
 }
 
 impl Pose {
     pub fn still(look: Vec2, time: f32) -> Self {
-        Self { look, turn: Turn::toward(look), yaw: heading(look), walk: 0.0, run: 0.0, swing: 0.0, step: 0, time, fallen: 0.0, dash: 0.0, reel: 0.0, tumble: 0.0 }
+        Self { look, turn: Turn::toward(look), yaw: heading(look), walk: 0.0, run: 0.0, swing: 0.0, step: 0, time, fallen: 0.0, dash: 0.0, reel: 0.0, tumble: 0.0, blow: Blow::Cut, surge: 0.0, bank: 0.0 }
     }
     /// Two poses with the same key look the same.
     pub fn key(&self) -> [u32; 11] {

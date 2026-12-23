@@ -1,8 +1,7 @@
 //! Heroes, monsters and props, drawn from pictures.
 //!
-//! Heroes and monsters are paintings that bend as they move (`rig.rs`, `gait.rs`), posed afresh
-//! every frame. A hero can also be shown as a model that can be dressed; those come as sheets
-//! of ready pictures from `tools/sprites`, five facings each, the other three being mirrored.
+//! In the world everyone is a solid model (`solid.rs`). Portraits, menus and browsers without
+//! shaders show paintings that bend as they move (`rig.rs`, `gait.rs`), posed afresh every frame.
 
 use macroquad::prelude::*;
 
@@ -83,24 +82,6 @@ struct Frame {
     unit: f32,
 }
 
-/// Where things sit on one painted frame of a hero, in sheet pixels from the feet.
-#[derive(Clone, Copy)]
-struct Joint {
-    head: Vec2,
-    /// The view of the headgear that fits: which direction and mirrored or not, how far it nods,
-    /// and how far it still has to be turned in the picture.
-    view: usize,
-    flip: bool,
-    nod: usize,
-    roll: f32,
-    /// The two ends of the weapon, or both fists, and whether it is nearer than the body.
-    weapon: (Vec2, Vec2),
-    near: bool,
-    back: Vec2,
-    /// Direction faced in the picture: 0 towards the camera, positive to the right.
-    turn: f32,
-}
-
 /// Where glowing extras belong on a hero as drawn, in screen pixels.
 #[derive(Clone, Copy)]
 pub struct Marks {
@@ -110,19 +91,6 @@ pub struct Marks {
     pub turn: f32,
     /// Pixels to one unit of the model; the hero is about 1.8 units tall.
     pub unit: f32,
-}
-
-struct Sheet {
-    texture: Texture2D,
-    size: Vec2,
-    dirs: usize,
-    idle: usize,
-    walk: usize,
-    attack: usize,
-    steps: usize,
-    death: usize,
-    frames: Vec<Frame>,
-    joints: Vec<Joint>,
 }
 
 /// A sheet as it comes from its files: colours, and a byte for each pixel telling how much of it
@@ -136,16 +104,6 @@ impl Leaf {
     fn new(color: &[u8], marks: &[u8]) -> Self {
         let marks = picture(marks).bytes.chunks_exact(4).map(|p| p[0]).collect();
         Self { image: picture(color), marks }
-    }
-
-    /// Copies a rectangle from another sheet.
-    fn copy(&mut self, from: &Leaf, (x, y, w, h): (usize, usize, usize, usize), to: (usize, usize)) {
-        let (a, b) = (from.image.width as usize, self.image.width as usize);
-        for row in 0..h {
-            let (i, j) = ((y + row) * a + x, (to.1 + row) * b + to.0);
-            self.marks[j..j + w].copy_from_slice(&from.marks[i..i + w]);
-            self.image.bytes[j * 4..(j + w) * 4].copy_from_slice(&from.image.bytes[i * 4..(i + w) * 4]);
-        }
     }
 
     /// Sets how solid each pixel is, with colours multiplied by it so that soft edges blend
@@ -162,14 +120,6 @@ impl Leaf {
         }
     }
 
-    /// Which parts of a hero's look there is enough of to see.
-    fn parts(&self) -> u8 {
-        let mut n = [0u32; 8];
-        for m in &self.marks {
-            n[(m >> 3) as usize & 7] += u32::from(m & 7 != 0);
-        }
-        (1..8).filter(|&i| n[i] > 700).fold(0, |all, i| all | 1 << i)
-    }
 }
 
 /// Colours multiplied by their cover, so soft edges blend without a dark fringe.
@@ -204,55 +154,6 @@ fn read_frames(index: &[u8], from: usize, count: usize, down: f32) -> Vec<Frame>
             }
         })
         .collect()
-}
-
-impl Sheet {
-    /// `down` is how far down the texture this sheet begins.
-    fn new(texture: Texture2D, index: &[u8], down: f32) -> Self {
-        let n = |i: usize| number(index, i) as usize;
-        let count = n(7);
-        let first = 8 + count * 6;
-        let joints = (0..(index.len() / 2 - first) / 14)
-            .map(|k| {
-                let v = |i: usize| f32::from(number(index, first + k * 14 + i) as i16);
-                let at = |i: usize| vec2(v(i), v(i + 1)) / 8.0;
-                Joint {
-                    head: at(0), view: v(2) as usize, flip: v(3) != 0.0, nod: v(4) as usize, roll: v(5) / 100.0,
-                    weapon: (at(6), at(8)), near: v(10) != 0.0, back: at(11), turn: v(13) * std::f32::consts::FRAC_PI_8,
-                }
-            })
-            .collect();
-        Self {
-            size: vec2(texture.width(), texture.height()),
-            texture,
-            dirs: n(0),
-            idle: n(1),
-            walk: n(2),
-            attack: n(3),
-            steps: n(4),
-            death: n(5),
-            frames: read_frames(index, 8, count, down),
-            joints,
-        }
-    }
-
-    /// Which frame fits a pose, and whether it is mirrored.
-    fn pick(&self, pose: &Pose) -> (usize, bool) {
-        let turn = pose.look.x.abs().atan2(pose.look.y) / std::f32::consts::PI;
-        let dir = ((turn * (self.dirs - 1) as f32).round() as usize).min(self.dirs - 1);
-        let part = |t: f32, n: usize| ((t.max(0.0) * n as f32) as usize).min(n.saturating_sub(1));
-        let k = if pose.fallen > 0.0 && self.death > 0 {
-            self.idle + self.walk + self.attack * self.steps + part(pose.fallen, self.death)
-        } else if pose.swing > 0.0 && self.attack > 0 {
-            let step = (pose.step as usize).min(self.steps - 1);
-            self.idle + self.walk + step * self.attack + part(pose.swing, self.attack)
-        } else if pose.run > 0.35 && self.walk > 0 {
-            self.idle + part((pose.walk / std::f32::consts::TAU).rem_euclid(1.0), self.walk)
-        } else {
-            part((pose.time * 0.6).rem_euclid(1.0), self.idle)
-        };
-        (dir * (self.frames.len() / self.dirs) + k, pose.look.x < -0.01)
-    }
 }
 
 /// How one frame is to be drawn.
@@ -333,16 +234,6 @@ fn lay(stage: &mut Stage, texture: &Texture2D, size: Vec2, f: &Frame, p: &Paint,
     );
 }
 
-/// A hero as a model: the sheet, what is worn on the head, and how large the head is.
-struct Costume {
-    sheet: Sheet,
-    /// Headgear lies at the foot of the same texture: nine directions with four nods each.
-    gear: Vec<Frame>,
-    /// How large the head is, next to the one the headgear was made for.
-    head: f32,
-    parts: u8,
-}
-
 /// The files of one sheet: colours, cover with parts, and index.
 type Files = [&'static [u8]; 3];
 
@@ -356,16 +247,6 @@ macro_rules! files {
     };
 }
 
-/// Each class in its first form, and as it looks once fully evolved. The second set of files
-/// holds the patches that take the headgear of the class off again.
-static HERO_ART: [[(Files, Option<Files>); 2]; 6] = [
-    [(files!("barbarian"), None), (files!("barbarian2"), Some(files!("barbarian2_b")))],
-    [(files!("wizard"), Some(files!("wizard_b"))), (files!("wizard2"), Some(files!("wizard2_b")))],
-    [(files!("monk"), None), (files!("monk2"), Some(files!("monk2_b")))],
-    [(files!("necromancer"), Some(files!("necromancer_b"))), (files!("necromancer2"), Some(files!("necromancer2_b")))],
-    [(files!("hunter"), Some(files!("hunter_b"))), (files!("hunter2"), Some(files!("hunter2_b")))],
-    [(files!("crusader"), Some(files!("crusader_b"))), (files!("crusader2"), Some(files!("crusader2_b")))],
-];
 macro_rules! pages {
     ($name:literal) => {
         [
@@ -387,93 +268,6 @@ static HEADGEAR: Files = files!("headgear");
 /// Nine directions of 32 frames: eight kinds with four nods each.
 const VIEWS: usize = 9;
 
-/// The frames of one kind of headgear, direction by direction.
-fn headgear(kind: usize) -> Vec<Frame> {
-    let all = read_frames(HEADGEAR[2], 8, VIEWS * 32, 0.0);
-    (0..VIEWS * 4).map(|i| all[i / 4 * 32 + kind * 4 + i % 4]).collect()
-}
-
-impl Costume {
-    fn new(class: Class, look: &Look, form: usize) -> Self {
-        let (files, bare) = &HERO_ART[class as usize][usize::from(form >= 2)];
-        let mut leaf = Leaf::new(files[0], files[1]);
-        let head = look.get(Part::Head);
-        if let (Some([color, marks, index]), true) = (bare, head > 0) {
-            let patch = Leaf::new(color, marks);
-            let frames = read_frames(files[2], 8, number(files[2], 7) as usize, 0.0);
-            for (i, f) in frames.iter().enumerate() {
-                let n = |k: usize| number(index, i * 6 + k) as usize;
-                leaf.copy(&patch, (n(0), n(1), n(2), n(3)), (f.x as usize + n(4), f.y as usize + n(5)));
-            }
-        }
-        look.paint(&mut leaf.image.bytes, &leaf.marks);
-        let mut parts = leaf.parts();
-        let mut gear = Vec::new();
-        if head > 1 {
-            // Only the kind that is worn, laid out in rows below the hero.
-            gear = headgear(head - 2);
-            let all = Leaf::new(HEADGEAR[0], HEADGEAR[1]);
-            let wide = leaf.image.width as usize;
-            let (mut x, mut y, mut row) = (2, 2, 0);
-            let spots: Vec<(usize, usize)> = gear.iter().map(|f| {
-                let (w, h) = (f.w as usize, f.h as usize);
-                if x + w + 2 > wide {
-                    (x, y, row) = (2, y + row + 2, 0);
-                }
-                let at = (x, y);
-                x += w + 2;
-                row = row.max(h);
-                at
-            }).collect();
-            let tall = y + row + 2;
-            let mut own = Leaf { image: Image { bytes: vec![0; wide * tall * 4], width: wide as u16, height: tall as u16 }, marks: vec![0; wide * tall] };
-            for (f, &to) in gear.iter_mut().zip(&spots) {
-                own.copy(&all, (f.x as usize, f.y as usize, f.w as usize, f.h as usize), to);
-                (f.x, f.y) = (to.0 as f32, to.1 as f32 + f32::from(leaf.image.height));
-            }
-            look.paint(&mut own.image.bytes, &own.marks);
-            parts |= own.parts();
-            leaf.image.bytes.append(&mut own.image.bytes);
-            leaf.marks.append(&mut own.marks);
-            leaf.image.height += tall as u16;
-        }
-        leaf.cover();
-        Self {
-            sheet: Sheet::new(upload(&leaf.image), files[2], 0.0),
-            gear,
-            head: [1.0, 0.95, 0.98, 0.94, 0.94, 0.97][class as usize],
-            parts,
-        }
-    }
-
-    /// Draws the hero, then the headgear on top.
-    fn draw(&self, stage: &mut Stage, p: &Paint, pose: &Pose) {
-        let sheet = &self.sheet;
-        let (i, flip) = sheet.pick(pose);
-        let p = &Paint { flip, ..*p };
-        put(stage, &sheet.texture, sheet.size, &sheet.frames[i], p);
-        let (Some(j), false) = (sheet.joints.get(i), self.gear.is_empty()) else { return };
-        let f = &self.gear[j.view.min(VIEWS - 1) * 4 + j.nod.min(3)];
-        let (sin, cos) = j.roll.sin_cos();
-        let corner = |x: f32, y: f32| {
-            let q = vec2((f.left + x) * if j.flip { -1.0 } else { 1.0 }, f.top + y) * self.head;
-            let q = j.head + vec2(q.x * cos - q.y * sin, q.x * sin + q.y * cos);
-            p.feet + vec2(if flip { -q.x } else { q.x }, q.y) * p.size
-        };
-        let side = if flip != j.flip { -1.0 } else { 1.0 };
-        let half = (f.w * 0.5 * p.size.x).max(1.0) * side;
-        place(stage, &sheet.texture, sheet.size, f, p, half, [corner(0.0, 0.0), corner(f.w, 0.0), corner(f.w, f.h), corner(0.0, f.h)]);
-    }
-
-    fn marks(&self, feet: Vec2, size: Vec2, pose: &Pose) -> Marks {
-        let (i, flip) = self.sheet.pick(pose);
-        let side = if flip { -1.0 } else { 1.0 };
-        let at = |p: Vec2| feet + vec2(p.x * side, p.y) * size;
-        let j = &self.sheet.joints[i];
-        Marks { weapon: (at(j.weapon.0), at(j.weapon.1)), near: j.near, back: at(j.back), turn: j.turn * side, unit: 92.0 * size.y }
-    }
-}
-
 struct Furniture {
     texture: Texture2D,
     size: Vec2,
@@ -489,7 +283,7 @@ pub enum Sitting {
 /// The pose for the small portrait beside the life bar, and the size to sit for it at.
 pub const PORTRAIT: Pose = Pose {
     look: vec2(0.0, 1.0), turn: Turn { view: 0, left: false, age: 9.0 }, yaw: 0.0,
-    walk: 0.0, run: 0.0, swing: 0.0, step: 0, time: 0.0, fallen: 0.0, dash: 0.0, reel: 0.0, tumble: 0.0,
+    walk: 0.0, run: 0.0, swing: 0.0, step: 0, time: 0.0, fallen: 0.0, dash: 0.0, reel: 0.0, tumble: 0.0, blow: crate::blows::Blow::Cut, surge: 0.0, bank: 0.0,
 };
 pub const PORTRAIT_SIZE: f32 = 1.55;
 
@@ -537,7 +331,6 @@ pub struct Cast {
     solids: Vec<Solid>,
     looks: [Look; 6],
     /// Models of the heroes whose player has chosen to see one.
-    models: [Option<Costume>; 6],
     /// How large each hero is drawn, from their build and form.
     bulk: [Vec2; 6],
     pieces: usize,
@@ -600,7 +393,7 @@ impl Cast {
     pub const PIECES: usize = 18;
 
     pub fn new() -> Self {
-        Self { studio: Studio::new(), solids: Vec::new(), looks: [Look::default(); 6], models: Default::default(), bulk: [Vec2::ONE; 6], pieces: 0, props: None, folk: None, things: None, pets: None, wardrobe: None }
+        Self { studio: Studio::new(), solids: Vec::new(), looks: [Look::default(); 6], bulk: [Vec2::ONE; 6], pieces: 0, props: None, folk: None, things: None, pets: None, wardrobe: None }
     }
 
     /// Loads one more picture, dressing each hero in the given look and form. Returns how many
@@ -637,7 +430,6 @@ impl Cast {
         let i = class as usize;
         self.looks[i] = *look;
         self.bulk[i] = look.bulk() * (1.0 + 0.045 * form as f32);
-        self.models[i] = (look.sculpted > 0).then(|| Costume::new(class, look, form));
     }
 
     /// Poses everyone who will be drawn this frame, given their heights on the screen. This has
@@ -647,8 +439,6 @@ impl Cast {
         let mut list: Vec<(Who, Pose, f32)> = Vec::with_capacity(wanted.len());
         for s in wanted {
             match *s {
-                // A model comes from its sheet.
-                Sitting::Hero(class, pose, _) if self.models[class as usize].is_some() && pose.run >= 0.0 => {}
                 Sitting::Hero(class, pose, scale) => {
                     let who = hero(class, &pose);
                     list.push((who, pose, self.studio.rig(who).units * 0.5 * HERO_SCALE * scale * dense));
@@ -681,14 +471,10 @@ impl Cast {
 
     /// Whether a part of the look can be seen on this hero as they are dressed now.
     pub fn shows(&self, class: Class, part: Part) -> bool {
-        if self.solids.get(class as usize).is_some_and(|m| m.wears(part)) {
+        if self.solids.get(class as usize).is_some_and(|m| m.wears(part, &self.looks[class as usize])) {
             return true;
         }
-        match &self.models[class as usize] {
-            Some(model) => part.mark().is_none_or(|m| model.parts & (1 << m) != 0),
-            // A painting changes neither its clothes nor its hat.
-            None => part != Part::Head && part.mark().is_none(),
-        }
+        part.mark().is_none()
     }
 
     /// Where the hero's head, weapon and back are.
@@ -699,9 +485,6 @@ impl Cast {
             return Marks { weapon, near, back, turn: pose.yaw, unit: size.y / 1.8 };
         }
         let size = self.hero_size(class, feet, s);
-        if let Some(model) = &self.models[class as usize] {
-            return model.marks(feet, size, pose);
-        }
         let rig = self.studio.rig(hero(class, pose));
         let side = if pose.turn.left { -1.0 } else { 1.0 };
         let [_, back, hand, tip] = rig.marks(pose).unwrap_or_default().map(|p| feet + vec2(p.x * side, p.y) * size * 0.5);
@@ -734,7 +517,7 @@ impl Stage<'_> {
         if let Some(m) = cast.solids.get(TOWNSFOLK + i).filter(|_| self.solid()) {
             let pose = Pose { yaw, ..Pose::still(vec2(yaw.sin(), yaw.cos()), time) };
             if let Some(b) = self.carve(Ink::Solid) {
-                m.draw(b, &pose, &Showing { feet, size: vec2(high, high), tint, flash: 0.0, look: None, behind: 0.0 });
+                m.draw(b, &pose, &Showing { feet, size: vec2(high, high), tint, flash: 0.0, look: Look::default(), own: WHITE, behind: 0.0 });
             }
             return;
         }
@@ -792,24 +575,19 @@ impl Stage<'_> {
     #[allow(clippy::too_many_arguments)]
     pub fn hero(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, tint: Color, pose: Pose, flash: f32) {
         if let Some(m) = cast.solids.get(class as usize).filter(|_| self.solid()) {
-            let show = Showing { feet, size: cast.solid_size(class, feet, s), tint, flash, look: Some(&cast.looks[class as usize]), behind: 0.0 };
+            let show = Showing { feet, size: cast.solid_size(class, feet, s), tint, flash, look: cast.looks[class as usize], own: crate::player::class_def(class).color, behind: 0.0 };
             if let Some(b) = self.carve(Ink::Solid) {
                 m.draw(b, &pose, &show);
             }
             return;
         }
         let p = Paint { feet, size: cast.hero_size(class, feet, s), flip: pose.turn.left, tint, flash };
-        match &cast.models[class as usize] {
-            Some(model) => model.draw(self, &p, &pose),
-            None => {
-                let Some((texture, f)) = cast.shot(hero(class, &pose), &pose) else { return };
-                let p = Paint { size: p.size * 0.5, ..p };
-                if pose.tumble > 0.0 {
-                    tumble(self, texture, crate::rig::STUDIO, &f, &p, pose.tumble);
-                } else {
-                    put(self, texture, crate::rig::STUDIO, &f, &p);
-                }
-            }
+        let Some((texture, f)) = cast.shot(hero(class, &pose), &pose) else { return };
+        let p = Paint { size: p.size * 0.5, ..p };
+        if pose.tumble > 0.0 {
+            tumble(self, texture, crate::rig::STUDIO, &f, &p, pose.tumble);
+        } else {
+            put(self, texture, crate::rig::STUDIO, &f, &p);
         }
     }
 
@@ -817,22 +595,14 @@ impl Stage<'_> {
     pub fn hero_shadow(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, pose: Pose, (lean, dark): (Vec2, f32)) {
         if let Some(m) = cast.solids.get(class as usize).filter(|_| self.solid()) {
             if let Some(b) = self.carve(Ink::Shade) {
-                m.shade(b, &pose, feet, cast.solid_size(class, feet, s), lean, dark);
+                m.shade(b, &pose, &cast.looks[class as usize], feet, cast.solid_size(class, feet, s), (lean, dark));
             }
             return;
         }
         let p = Paint { feet, size: cast.hero_size(class, feet, s), flip: pose.turn.left, tint: Color::new(0.0, 0.0, 0.0, dark), flash: 0.0 };
         let lean = lean * (1.0 - pose.fallen.min(1.0) * 0.75);
-        match &cast.models[class as usize] {
-            Some(Costume { sheet, .. }) => {
-                let (i, flip) = sheet.pick(&pose);
-                lay(self, &sheet.texture, sheet.size, &sheet.frames[i], &Paint { flip, ..p }, lean);
-            }
-            None => {
-                let Some((texture, f)) = cast.shot(hero(class, &pose), &pose) else { return };
-                lay(self, texture, crate::rig::STUDIO, &f, &Paint { size: p.size * 0.5, ..p }, lean);
-            }
-        }
+        let Some((texture, f)) = cast.shot(hero(class, &pose), &pose) else { return };
+        lay(self, texture, crate::rig::STUDIO, &f, &Paint { size: p.size * 0.5, ..p }, lean);
     }
 
     /// Draws a monster with its feet at `feet`. `flash` whitens it when hit.
@@ -850,7 +620,7 @@ impl Stage<'_> {
             // Someone seen through stands back, so as not to hide what is around them.
             let behind = (1.0 - tint.a) * high * 2.2;
             if let Some(b) = self.carve(Ink::Solid) {
-                m.draw(b, &pose, &Showing { feet, size: bent * high, tint, flash, look: None, behind });
+                m.draw(b, &pose, &Showing { feet, size: bent * high, tint, flash, look: Look::default(), own: WHITE, behind });
             }
             return;
         }
@@ -866,7 +636,7 @@ impl Stage<'_> {
         if let Some(m) = cast.solids.get(MONSTERS + kind as usize).filter(|_| self.solid()) {
             let high = kind.height(radius) * crate::art::depth().size(feet.y);
             if let Some(b) = self.carve(Ink::Shade) {
-                m.shade(b, &pose, feet, vec2(high, high), lean, dark * fade);
+                m.shade(b, &pose, &Look::default(), feet, vec2(high, high), (lean, dark * fade));
             }
             return;
         }
@@ -895,16 +665,7 @@ impl Stage<'_> {
                 ((f.x + l / k) / size.x, (f.y + t / k) / size.y, (right - l) / k / size.x, (low - t) / k / size.y), [Vec4::ZERO; 4],
             );
         };
-        // A little below the middle of the head, and 29 of a model's pixels to each side of it.
-        if let Some(Costume { sheet, gear, head, .. }) = &cast.models[class as usize] {
-            self.onto(&sheet.texture);
-            let look = sheet.joints.first().map_or(vec2(0.0, -108.0), |j| j.head) + vec2(0.0, 5.0);
-            batch(self, sheet.size, look, 29.0, &sheet.frames[0], Vec2::ZERO, 1.0);
-            if let (Some(j), false) = (sheet.joints.first(), gear.is_empty()) {
-                batch(self, sheet.size, look, 29.0, &gear[j.view * 4 + j.nod], j.head, *head);
-            }
-            return;
-        }
+        // A little below the middle of the head.
         let (who, pose) = (hero(class, &PORTRAIT), PORTRAIT);
         let Some((texture, f)) = cast.shot(who, &pose) else { return };
         self.onto(texture);

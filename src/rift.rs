@@ -124,6 +124,7 @@ impl Game {
 
     /// Builds the floor for the current Rift and sets the hero down at its start.
     pub fn enter_floor(&mut self) {
+        self.pending = None;
         if self.place == Place::Reach {
             self.place = Place::Rift(Door::Deep);
         }
@@ -487,7 +488,7 @@ impl Game {
         self.gold_shown.1 -= dt;
         if self.gold_shown.1 <= 0.0 && self.gold_shown.0 > 0 {
             let pos = at + vec2(0.0, -62.0);
-            self.texts.push(FloatText { pos, text: format!("+{} gold", self.gold_shown.0), life: 1.0, color: GOLD });
+            FloatText::earn(&mut self.texts, pos, "", self.gold_shown.0, GOLD);
             self.gold_shown.0 = 0;
         }
     }
