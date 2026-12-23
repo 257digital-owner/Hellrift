@@ -18,11 +18,14 @@ use crate::mirror::Mirror;
 use crate::panes::Tab;
 use crate::player::{class_def, Class, Player, ROLL, ROLL_SPEED};
 use crate::props::Prop;
+use crate::realm::{Shop, Talk};
 use crate::rift::Quest;
 use crate::rng::Rng;
 use crate::save::Hero;
 use crate::skills::{skills, Kind, Projectile, Works};
 use crate::sound::Sfx;
+use crate::story::{Door, Line, Place, Story};
+use crate::zones::Zone;
 use crate::touch::{self, Thumbs};
 
 pub const TAU: f32 = std::f32::consts::TAU;
@@ -46,8 +49,31 @@ pub struct Game {
     pub cam: Vec2,
     /// A new floor waits for its surfaces to be loaded; nothing moves until then.
     pub floor_new: bool,
-    /// Which Rift this is.
+    /// How deep the monsters here are a match for: in a Rift, which Rift it is.
     pub wave: u32,
+    /// The deepest Rift reached under the old Hall.
+    pub depth: u32,
+    pub story: Story,
+    /// In the open world, or down one of its gates.
+    pub place: Place,
+    /// The land of the open world the hero stands in.
+    pub land: Zone,
+    pub talk: Option<Talk>,
+    /// Words waiting for a quiet moment.
+    pub pending_talk: Option<(f32, &'static [Line])>,
+    pub shop: Option<Shop>,
+    /// Which of the townsfolk the hero is standing by.
+    pub near_folk: Option<usize>,
+    /// Venom sacs lying about.
+    pub tokens: Vec<Vec2>,
+    /// For each band of the open world, how long it has been wiped out.
+    pub lairs: Vec<f32>,
+    /// The altar being fought over.
+    pub altar_fight: Option<usize>,
+    /// The gate being stepped through.
+    pub diving: Option<Door>,
+    /// Standing in a gate that will not open.
+    pub at_gate: f32,
     pub kills: u32,
     pub time: f32,
     pub paused: bool,
@@ -134,7 +160,14 @@ pub const HERO_SIZE: f32 = 1.28;
 
 impl Game {
     pub fn new(class: Class) -> Self {
-        let mut g = Self {
+        let mut g = Self::blank(class);
+        g.enter_reach(None);
+        g
+    }
+
+    /// A hero who is not anywhere yet.
+    fn blank(class: Class) -> Self {
+        Self {
             player: Player::new(class),
             enemies: Vec::new(),
             projectiles: Vec::new(),
@@ -151,6 +184,19 @@ impl Game {
             cam: Vec2::ZERO,
             floor_new: true,
             wave: 1,
+            depth: 1,
+            story: Story::default(),
+            place: Place::Reach,
+            land: Zone::Hall,
+            talk: None,
+            pending_talk: None,
+            shop: None,
+            near_folk: None,
+            tokens: Vec::new(),
+            lairs: Vec::new(),
+            altar_fight: None,
+            diving: None,
+            at_gate: 0.0,
             kills: 0,
             time: 0.0,
             paused: false,
@@ -203,27 +249,26 @@ impl Game {
             decals: Vec::new(),
             mirror: Mirror::default(),
             wake: Trail::default(),
-        };
-        g.enter_floor();
-        g
+        }
     }
 
-    /// Picks a saved hero up at the start of the Rift they had reached.
+    /// Picks a saved hero up in the town, with the tale and the Rift they had reached.
     pub fn resume(hero: &Hero) -> Self {
-        let mut g = Self::new(hero.class);
+        let mut g = Self::blank(hero.class);
         g.player = Player::from_save(hero);
         g.kills = hero.kills;
+        g.depth = hero.rift.max(1);
+        g.story = hero.story.clone();
+        g.enter_reach(None);
         g.sfx.clear();
-        g.wave = hero.rift.max(1);
-        g.enter_floor();
         g
     }
 
     pub fn to_save(&self) -> Hero {
         let p = &self.player;
         Hero {
-            class: p.class, level: p.level, xp: p.xp, gold: p.gold, rift: self.wave, kills: self.kills,
-            gear: p.gear.clone(), bag: p.bag.clone(), look: p.look, attrs: p.attrs, perks: p.perks.clone(), boons: p.boons.clone(),
+            class: p.class, level: p.level, xp: p.xp, gold: p.gold, rift: self.depth, kills: self.kills,
+            gear: p.gear.clone(), bag: p.bag.clone(), look: p.look, attrs: p.attrs, perks: p.perks.clone(), boons: p.boons.clone(), story: self.story.clone(),
         }
     }
 
@@ -282,7 +327,12 @@ impl Game {
 
     /// Whether the game is waiting for the player to choose a power.
     pub fn evolving(&self) -> bool {
-        self.player.can_evolve() && self.evolve_wait <= 0.0 && !self.dead && !self.bag_open && !self.paused
+        self.player.can_evolve() && self.evolve_wait <= 0.0 && !self.dead && !self.bag_open && !self.paused && !self.counter_open()
+    }
+
+    /// Whether somebody is speaking or selling, so that everything waits.
+    pub fn counter_open(&self) -> bool {
+        self.talk.is_some() || self.shop.is_some()
     }
 
     /// Casts a skill, or remembers it if it is about to be ready.
@@ -306,6 +356,18 @@ impl Game {
             return;
         }
         if self.departing(dt) {
+            return;
+        }
+        if self.talk.is_some() || self.shop.is_some() {
+            // The world waits, but the arrival fade and the banner still run out.
+            self.quest.age += dt;
+            self.banner_timer = (self.banner_timer - dt).max(0.0);
+            if let Some(t) = &mut self.talk {
+                t.age += dt;
+            }
+            if let Some(s) = &mut self.shop {
+                s.age += dt;
+            }
             return;
         }
         if self.quest.choosing() {
@@ -514,6 +576,10 @@ impl Game {
         }
 
         self.update_quest(dt);
+        self.update_tale(dt);
+        if self.counter_open() {
+            return;
+        }
         self.update_boons(dt);
         self.update_works(dt);
 

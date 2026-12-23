@@ -190,6 +190,7 @@ impl Game {
         for e in dead {
             let (pos, elite, boss, knock, kind, radius) = (e.pos, e.elite, e.boss, e.knockback, e.kind, e.radius);
             self.pay_toll(e.worth(), boss);
+            self.tale_kill(&e);
             self.boon_kill(pos);
             if e.thief.is_some() {
                 self.spill(pos, 60 + 22 * self.wave, 26);

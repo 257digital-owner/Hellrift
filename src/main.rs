@@ -32,6 +32,8 @@ mod panes;
 mod phone;
 mod player;
 mod props;
+mod realm;
+mod realm_ui;
 mod rift;
 mod rng;
 mod save;
@@ -39,6 +41,7 @@ mod scene;
 mod scenery;
 mod skills;
 mod sound;
+mod story;
 mod touch;
 mod zones;
 
@@ -315,11 +318,21 @@ async fn main() {
             Some(g) => {
                 let click = is_mouse_button_pressed(MouseButton::Left);
                 let tap = click.then(|| vec2(mouse_position().0, mouse_position().1));
-                let idle = !g.dead && !g.paused && !g.floor_new && !g.quest.choosing() && g.quest.depart.is_none();
+                let idle = !g.dead && !g.paused && !g.floor_new && !g.quest.choosing() && g.quest.depart.is_none() && g.talk.is_none() && g.shop.is_none();
                 let on_chart = tap.is_some_and(|at| hud::chart_rect(screen_width()).contains(at)) && !g.bag_open;
                 if g.map_open {
                     if click || thumbs.tap.is_some() || is_key_pressed(KeyCode::M) || is_key_pressed(KeyCode::Escape) {
-                        g.map_open = false;
+                        // A tap on a woken waystone travels there; anywhere else closes the map.
+                        let stone = tap.zip(art.chart.as_ref()).and_then(|(at, chart)| {
+                            let (r, k) = hud::atlas(chart.size * art::Chart::GRAIN, screen_width(), screen_height());
+                            (0..g.map.stones.len())
+                                .filter(|&i| g.story.stone_woken(i))
+                                .find(|&i| (vec2(r.x, r.y) + g.map.stones[i] * k).distance(at) < 30.0)
+                        });
+                        match stone {
+                            Some(i) => g.travel(i),
+                            None => g.map_open = false,
+                        }
                     }
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
                 } else if (is_key_pressed(KeyCode::M) || thumbs.pressed[touch::MAP] || on_chart) && idle && !g.bag_open && !g.evolving() {
@@ -344,7 +357,8 @@ async fn main() {
                 let mut quit = false;
                 if g.paused {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                    let choice = tap.and_then(pause_click);
+                    let below = g.place != story::Place::Reach;
+                    let choice = tap.and_then(|at| pause_click(at, below));
                     match choice {
                         Some(Pause::Resume) => g.paused = false,
                         Some(Pause::Sound) => audio.muted = !audio.muted,
@@ -366,12 +380,22 @@ async fn main() {
                             save.put(g.to_save());
                             quit = true;
                         }
+                        Some(Pause::Town) => {
+                            g.paused = false;
+                            g.enter_reach(None);
+                        }
                         None if is_key_pressed(KeyCode::P) => g.paused = false,
                         None => {}
                     }
                     if choice.is_some() {
                         audio.play(Sfx::Click);
                     }
+                } else if g.talk.is_some() {
+                    g.talk_input(tap.is_some() || thumbs.tap.is_some());
+                    thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
+                } else if g.shop.is_some() {
+                    g.counter_input(tap);
+                    thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
                 } else if g.quest.choosing() {
                     if let Some(i) = g.picked_boon(tap) {
                         g.take_boon(i);
@@ -397,8 +421,12 @@ async fn main() {
                 // Not before the buttons have appeared.
                 let over = g.dead && g.fallen > 0.9;
                 if over && (is_key_pressed(KeyCode::Enter) || tapped(0)) {
-                    // The hero keeps level and gear and faces the same Rift again.
+                    // The hero keeps level and gear: back to the same gate's Rift, or to town.
+                    let place = g.place;
                     *g = Game::resume(&g.to_save());
+                    if let story::Place::Rift(door) = place {
+                        g.enter_rift(door);
+                    }
                 } else if over && (is_key_pressed(KeyCode::Escape) || tapped(1)) {
                     game = None;
                     next_frame().await;

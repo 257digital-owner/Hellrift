@@ -14,7 +14,7 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, kills: 
   page.on('pageerror', e => problems.push(`pageerror: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`console: ${m.text().slice(0, 200)}`); });
   const saved = async tag => { const s = JSON.parse(await page.evaluate(() => localStorage.getItem('hellrift-save')));
-    console.log(`MEASURE save ${tag} ` + s.heroes.map(h => `${h.class} lv${h.level} rift${h.rift} attrs=${h.attrs} perks=${h.perks} look=${JSON.stringify(h.look)}`).join(' | ')); };
+    console.log(`MEASURE save ${tag} ` + s.heroes.map(h => `${h.class} lv${h.level} rift${h.rift} chapter=${h.story && h.story.chapter} attrs=${h.attrs} perks=${h.perks} look=${JSON.stringify(h.look)}`).join(' | ')); };
   const fit = Math.min(1, 915 / 1150, 412 / 600), sw = 915 / fit, sh = 412 / fit;
   const tap = async (x, y, ms = 1200) => { await page.touchscreen.tap(x * fit, y * fit); await page.waitForTimeout(ms); };
   const fx = sw / 2 - 480, fy = Math.max(62, sh / 2 - 262);
@@ -46,13 +46,19 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, kills: 
   await shot(page, 'begun');
   await page.reload(); await page.waitForTimeout(15000); await saved('reloaded'); await shot(page, 'menu-after');
   await card(0); await page.waitForTimeout(5000); await shot(page, 'resumed');
-  // Walk towards the monsters with the left thumb while the right holds attack.
+  // Walk up to the captain, hear her out, look at the map, then go west and fight.
   const cdp = await phone.newCDPSession(page);
   const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
-  const stick = dx => ({ id: 1, x: (130 + dx) * fit, y: (sh - 130) * fit }), hit = { id: 2, x: (sw - 112) * fit, y: (sh - 112) * fit };
-  await touch('touchStart', [stick(0)]); await touch('touchStart', [stick(0), hit]); await touch('touchMove', [stick(80), hit]);
-  for (let i = 0; i < 6; i++) { await page.waitForTimeout(1300); await shot(page, 'swing' + i); }
-  await touch('touchEnd', []);
+  const hit = { id: 2, x: (sw - 112) * fit, y: (sh - 112) * fit };
+  const lean = (x, y) => ({ id: 1, x: (130 + x) * fit, y: (sh - 130 + y) * fit });
+  await touch('touchStart', [lean(0, 0)]); await touch('touchMove', [lean(-60, -50)]);
+  await page.waitForTimeout(3500); await touch('touchEnd', []); await shot(page, 'talk');
+  for (let i = 0; i < 8; i++) await tap(sw / 2, sh - 120, 2600);
+  await shot(page, 'chapter'); await saved('after-talk');
+  await tap(sw - 110, 80, 2500); await shot(page, 'world-map'); await tap(sw / 2, 60, 2500);
+  await touch('touchStart', [lean(0, 0)]); await touch('touchStart', [lean(0, 0), hit]); await touch('touchMove', [lean(-80, 0), hit]);
+  for (let i = 0; i < 8; i++) { await page.waitForTimeout(2500); await shot(page, 'west' + i); }
+  await touch('touchEnd', []); await saved('end');
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

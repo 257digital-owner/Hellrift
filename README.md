@@ -64,6 +64,23 @@ On a phone dashes follow the stick, and aimed skills go to the nearest monster.
 
 They are data in `src/skills.rs`.
 
+## The Ashen Reach
+A new game starts in Lastlight, the town in the middle of an open world of four
+lands: the Drowned March (north-west), the Rotwood (south-west), the Cinderlands
+(north-east) and the Red Moor (south-east). The line at the top of the screen says
+what to do next, and an arrow by the hero's feet points the way.
+
+- The tale has eleven chapters and an epilogue: kill, gather, cleanse altars, hunt three named
+  champions, go down the Furnace Gate, and face the Crimson Warden behind the sealed gate.
+- Walk up to Captain Maren to hear it. Stop beside Tovin to buy gear, or Sister Ysolde
+  to heal and refill potions for nothing, or buy a blessing.
+- Walk up to a waystone to wake it, then tap it on the full map to travel there.
+- The Deep Gate in the town leads to the endless Rifts. Stand in a gate for a moment to enter it.
+  "Return to town" in the pause menu leads back out.
+- The town is safe and heals. Monsters of the lands come back after a while.
+
+The words and chapters are in `src/story.rs`, the world's layout in `src/map_world.rs`.
+
 ## Growing
 Every level gives a point for Might, Vigor, Grace or Focus. At levels 5, 10 and
 16 the hero evolves: a new title and aura, a new model from the second
@@ -88,10 +105,11 @@ boss takes three attacks in turn. Heavy blows are drawn on the floor in red befo
 The pause menu saves on demand. One hero per class is also saved at each new Rift, on pickups and gear changes, and
 on death: level, gear, bag, gold, growth, looks and Rift. On a computer it goes to `save.json`
 in the folder the game runs from; in a browser, to that browser's storage.
-After dying you keep the hero and face the same Rift again. "Start over" under a
+The chapter, waystones, chests and explored map are saved too. After dying you keep the hero: in a Rift
+"Try again" faces it once more, in the open world you wake in the town. "Start over" under a
 class card erases that hero.
 
-## The dungeon
+## The Rifts
 Five areas: the Summoning Hall in the middle, the Flooded Crypt (north-west),
 Ember Forge (north-east), Venom Grotto (south-west) and Blood Shrine
 (south-east). Lava is decoration and does not burn. Hit barrels, crates and
@@ -107,7 +125,7 @@ urns for a little gold; they do not block movement.
   loops: class select, dungeon and boss.
 
 ## Loop
-Clear Rift waves -> elites drop Rare/Legendary, boss every 5th Rift always
+Follow the tale through the four lands, or go down the Deep Gate and clear Rifts -> elites drop Rare/Legendary, boss every 5th Rift always
 drops Legendary -> loot auto-equips if better, otherwise goes to the bag (plain items become gold)
 -> level up -> waves scale. Health orbs drop from kills.
 

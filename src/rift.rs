@@ -12,7 +12,8 @@ use crate::game::{Game, TAU};
 use crate::loot::{Coin, Rarity};
 use crate::map::{Flow, Map, Role};
 use crate::sound::Sfx;
-use crate::zones::theme;
+use crate::story::{Door, Place};
+use crate::zones::{theme, Zone};
 
 pub struct Shrine {
     pub pos: Vec2,
@@ -38,7 +39,7 @@ pub struct Quest {
     pub boss: bool,
     /// Seconds since the gate opened.
     pub open: Option<f32>,
-    surged: bool,
+    pub surged: bool,
     pub shrines: Vec<Shrine>,
     pub vaults: Vec<Vault>,
     /// Boons on offer at the gate.
@@ -68,10 +69,8 @@ impl Quest {
 }
 
 impl Game {
-    /// Builds the floor for the current Rift and sets the hero down at its start.
-    pub fn enter_floor(&mut self) {
-        let seed = u64::from(self.rng.below(u32::MAX as usize) as u32) | (u64::from(self.wave) << 32);
-        self.map = Map::new(seed, self.wave);
+    /// Sweeps away everything that belonged to the place being left.
+    pub fn clear_floor(&mut self) {
         self.floor_new = true;
         self.save_wanted = true;
         self.wind_spent = false;
@@ -97,22 +96,59 @@ impl Game {
         self.lead = Flow::default();
         self.guide = None;
         self.ghost_boss = 1.0;
+        self.talk = None;
+        self.pending_talk = None;
+        self.shop = None;
+        self.near_folk = None;
+        self.tokens.clear();
+        self.lairs.clear();
+        self.altar_fight = None;
+        self.diving = None;
+        self.at_gate = 0.0;
+    }
+
+    /// Puts the hero on the floor at a place, facing the camera.
+    pub fn set_down(&mut self, at: Vec2) {
         let p = &mut self.player;
-        p.pos = self.map.slide(self.map.start, 18.0);
+        p.pos = self.map.slide(at, 18.0);
         p.vel = Vec2::ZERO;
         p.move_target = None;
         p.facing = vec2(0.0, 1.0);
         self.cam = p.pos;
         self.map.lead(&mut self.flow, p.pos);
         self.map.explore(p.pos);
+    }
 
-        let boss = self.wave.is_multiple_of(5);
+    /// Builds the floor for the current Rift and sets the hero down at its start.
+    pub fn enter_floor(&mut self) {
+        if self.place == Place::Reach {
+            self.place = Place::Rift(Door::Deep);
+        }
+        let door = match self.place {
+            Place::Rift(door) => door,
+            Place::Reach => Door::Deep,
+        };
+        if door == Door::Deep {
+            self.depth = self.wave;
+        }
+        // The gates of the tale lead to a Guardian whatever the depth, under their own land.
+        let boss = door != Door::Deep || self.wave.is_multiple_of(5);
+        let only = match door {
+            Door::Deep => None,
+            Door::Furnace => Some(Zone::Forge),
+            Door::Throne => Some(Zone::Shrine),
+        };
+        let seed = u64::from(self.rng.below(u32::MAX as usize) as u32) | (u64::from(self.wave) << 32);
+        self.map = Map::floor(seed, self.wave, boss, only);
+        self.clear_floor();
+        self.set_down(self.map.start);
+
         let shrines = self.map.shrines.iter().map(|&pos| Shrine { pos, blessing: Blessing::ALL[self.rng.below(5)], used: None }).collect();
         let vaults = self.map.vaults.iter().map(|&pos| Vault { pos, waves: None, open: None }).collect();
         self.quest = Quest { boss, shrines, vaults, visited: vec![false; self.map.rooms.len()], place: (0, 3.2), ..Default::default() };
         self.populate(boss);
         let zone = theme(self.map.zone_at(self.player.pos));
-        self.banner = format!("RIFT {}  -  {}", self.wave, zone.name);
+        self.banner = if door == Door::Deep { format!("RIFT {}  -  {}", self.wave, zone.name) } else { self.whereabouts() };
         self.banner_timer = 3.0;
         let at = self.player.pos;
         self.effects.push(Effect::new(Shape::Pillar, at, Color::new(0.45, 0.70, 1.0, 1.0)));
@@ -216,10 +252,21 @@ impl Game {
         let Some(left) = &mut self.quest.depart else { return false };
         *left -= dt;
         if *left <= 0.0 {
-            self.wave += 1;
+            self.quest.depart = None;
+            if let Some(door) = self.diving.take() {
+                self.enter_rift(door);
+                return true;
+            }
             self.player.potions = (self.player.potions + 1).min(5);
             self.player.heal(25.0);
-            self.enter_floor();
+            match self.place {
+                Place::Rift(Door::Deep) => {
+                    self.wave += 1;
+                    self.enter_floor();
+                }
+                Place::Rift(door) => self.enter_reach(Some(door)),
+                Place::Reach => {}
+            }
         }
         true
     }
@@ -248,9 +295,9 @@ impl Game {
             if d < 95.0 || (d < notice && map.sight(e.pos, at)) {
                 e.awake = true;
                 roused.push(e.pack);
-                if e.boss {
+                if e.boss || e.name.is_some() {
                     self.sfx.push(Sfx::Roar);
-                    self.banner = "THE RIFT GUARDIAN WAKES".to_owned();
+                    self.banner = format!("{} WAKES", e.name.unwrap_or("The Rift Guardian").to_uppercase());
                     self.banner_timer = 2.5;
                 } else if e.thief.is_some() {
                     self.sfx.push(Sfx::Gold);
@@ -427,6 +474,9 @@ impl Game {
 
     /// Where the hero should be heading, for the arrow at the edge of the screen.
     pub fn goal(&self) -> Option<(Vec2, Color)> {
+        if self.place == Place::Reach {
+            return self.tale_goal();
+        }
         if self.quest.open.is_some() {
             return Some((self.map.gate, Color::new(0.85, 0.50, 1.0, 1.0)));
         }
