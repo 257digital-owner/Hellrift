@@ -318,7 +318,7 @@ async fn main() {
             Some(g) => {
                 let click = is_mouse_button_pressed(MouseButton::Left);
                 let tap = click.then(|| vec2(mouse_position().0, mouse_position().1));
-                let idle = !g.dead && !g.paused && !g.floor_new && !g.quest.choosing() && g.quest.depart.is_none();
+                let idle = !g.dead && !g.paused && !g.floor_new && !g.quest.choosing() && g.quest.depart.is_none() && g.talk.is_none() && g.shop.is_none();
                 let on_chart = tap.is_some_and(|at| hud::chart_rect(screen_width()).contains(at)) && !g.bag_open;
                 if g.map_open {
                     if click || thumbs.tap.is_some() || is_key_pressed(KeyCode::M) || is_key_pressed(KeyCode::Escape) {

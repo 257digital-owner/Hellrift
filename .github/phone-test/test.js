@@ -53,9 +53,9 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, kills: 
   const lean = (x, y) => ({ id: 1, x: (130 + x) * fit, y: (sh - 130 + y) * fit });
   await touch('touchStart', [lean(0, 0)]); await touch('touchMove', [lean(-60, -50)]);
   await page.waitForTimeout(3500); await touch('touchEnd', []); await shot(page, 'talk');
-  for (let i = 0; i < 4; i++) await tap(sw / 2, sh - 120, 1500);
+  for (let i = 0; i < 8; i++) await tap(sw / 2, sh - 120, 2600);
   await shot(page, 'chapter'); await saved('after-talk');
-  await tap(sw - 110, 80, 1500); await shot(page, 'world-map'); await tap(sw / 2, 60, 1200);
+  await tap(sw - 110, 80, 2500); await shot(page, 'world-map'); await tap(sw / 2, 60, 2500);
   await touch('touchStart', [lean(0, 0)]); await touch('touchStart', [lean(0, 0), hit]); await touch('touchMove', [lean(-80, 0), hit]);
   for (let i = 0; i < 8; i++) { await page.waitForTimeout(2500); await shot(page, 'west' + i); }
   await touch('touchEnd', []); await saved('end');
