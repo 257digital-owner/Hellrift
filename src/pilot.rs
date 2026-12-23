@@ -551,7 +551,7 @@ impl Pilot {
             s.last.clone(),
         ];
         art::flat(true);
-        art::draw_rectangle(12.0, 124.0, 268.0, 182.0, Color::new(0.03, 0.02, 0.07, 0.78));
+        art::draw_rectangle(12.0, 124.0, 296.0, 182.0, Color::new(0.03, 0.02, 0.07, 0.78));
         shadow_text("BOT PLAYTEST", 22.0, 143.0, 17.0, GOLD);
         for (i, l) in lines.iter().enumerate() {
             shadow_text(l, 22.0, 163.0 + i as f32 * 18.5, 16.0, WHITE);
