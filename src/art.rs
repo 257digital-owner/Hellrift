@@ -149,6 +149,19 @@ impl Art {
         flush();
         let mut b = Batch::new(Ink::Plain, Some(self.icons.clone()));
         let (w, h) = (1.0 / 7.0, 1.0 / 6.0);
+        use crate::player::Class;
+        let (class, which) = match (class, which) {
+            (Class::Druid, 3) => (Class::Monk, 3),
+            (Class::Druid, 5) => (Class::Crusader, 3),
+            (Class::Sorceress, 3) => (Class::DemonHunter, 5),
+            (Class::Paladin, 3) => (Class::Monk, 5),
+            (Class::Hexer, 5) => (Class::Wizard, 3),
+            (Class::Hexer, 2) => (Class::Wizard, 2),
+            (Class::Assassin, n @ 0..=2) => (Class::Monk, n),
+            (Class::Assassin, 5) => (Class::Barbarian, 3),
+            (Class::Assassin, 6) => (Class::Barbarian, 6),
+            (c, n) => (c.kin(), n),
+        };
         b.quad([at + vec2(-r, -r), at + vec2(r, -r), at + vec2(r, r), at + vec2(-r, r)], [tint; 4],
             ((which as f32 + 0.005) * w, (class as u8 as f32 + 0.005) * h, w * 0.99, h * 0.99), [Vec4::ZERO; 4]);
         b.flush();

@@ -310,6 +310,9 @@ impl Pilot {
         }
         let grim = g.enemies.iter().any(|e| (e.elite || e.boss) && e.awake && e.pos.distance(me) < 420.0);
         let close = foes.iter().filter(|f| f.0 < 300.0).count();
+        if g.fatal.ready() && (close >= 3 || grim) {
+            return self.tap(button(touch::FATAL, sw, sh).0);
+        }
         if g.player.ult >= 100.0 && (close >= 3 || grim) {
             return self.tap(button(touch::ULT, sw, sh).0);
         }

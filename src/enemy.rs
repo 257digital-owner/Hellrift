@@ -149,7 +149,7 @@ fn stain(zone: Zone) -> Color {
 /// and a boss 60 to 90.
 const TRASH_HP: f32 = 140.0;
 const ELITE_HP: f32 = 5400.0;
-const BOSS_HP: f32 = 18500.0;
+const BOSS_HP: f32 = 21000.0;
 
 /// How much tougher and how much stronger monsters are on a floor than on the first one. Heroes
 /// find more in the early Rifts than later on, so the curve is steep at first and then settles.
@@ -174,7 +174,7 @@ impl Game {
         let zone = self.map.zone_at(pos);
         let mut luck = self.rng.unit();
         let kind = if boss {
-            Foe::Guardian
+            Foe::guard_of(self.wave)
         } else if elite {
             Foe::Brute
         } else {
@@ -209,7 +209,7 @@ impl Game {
             pos: self.map.slide(pos, radius * 0.7), hp, max_hp: hp, speed, damage: dmg, radius, kind,
             elite, boss, affixes, shield: (ward, ward), thief: None, awake: true, pack, rest: vec2(a.cos(), a.sin()), tint,
             attack_cd: 0.0, knockback: Vec2::ZERO, slow: 0.0, flash: 0.0, stagger: 0.0,
-            vel: Vec2::ZERO, gait: Gait::new(vec2(a.cos(), a.sin()), a * 5.0), step: pos, think: 0.0, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, affix_cd: 2.0, pattern: 0, aim: Vec2::ZERO, air: 0.0, rise: 0.0, name: None,
+            vel: Vec2::ZERO, gait: Gait { solid: kind.modelled(), ..Gait::new(vec2(a.cos(), a.sin()), a * 5.0) }, step: pos, think: 0.0, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, affix_cd: 2.0, pattern: 0, aim: Vec2::ZERO, air: 0.0, rise: 0.0, name: None,
             frail: 1.0, struck: (false, false), peril: self.peril,
         });
         self.enemies.len() - 1

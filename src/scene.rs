@@ -243,6 +243,9 @@ impl Game {
             f.draw_air(view);
         }
         self.draw_through(art, view, lights);
+        for d in self.dangers.iter().filter(|d| view.sees(d.pos, 420.0)) {
+            d.draw_edge(view);
+        }
         dungeon::atmosphere(&self.map, view);
     }
 
@@ -377,7 +380,10 @@ impl Game {
             Mood::Chase if e.attack_cd > 0.0 && since < 0.35 => (0.18 + 0.82 * since / 0.35).clamp(0.18, 1.0),
             Mood::Chase => 0.0,
         };
-        Pose { swing, ..e.gait.pose(self.time + e.speed) }
+        // A Guardian's blows take turns, to match what they do.
+        use crate::blows::Blow;
+        let blow = if e.boss { [Blow::Smash, Blow::Thrust, Blow::Great, Blow::Spin][e.kind.attack(e.pattern) as usize % 4] } else { Blow::Cut };
+        Pose { swing, blow, ..e.gait.pose(self.time + e.speed) }
     }
 
     /// Where the game is, for the music.
@@ -417,18 +423,13 @@ impl Game {
         let class = self.player.class;
         let deep = |p: Vec2| view.depth().size(view.screen(p).y) * zoom;
         let mut all = vec![Sitting::Hero(class, PORTRAIT, PORTRAIT_SIZE)];
-        // In the world everyone is solid, and only the pictures in the panels are painted.
-        if solid {
-            all.extend(self.likeness());
-            return all;
-        }
         all.push(Sitting::Hero(class, self.hero_pose(), HERO_SIZE * deep(self.player.pos)));
         all.extend(self.trail.iter().map(|(at, pose, _)| Sitting::Hero(class, *pose, HERO_SIZE * deep(*at))));
         all.extend(self.likeness());
         if self.mirror_open() {
             return all;
         }
-        all.extend(self.enemies.iter().filter(|e| view.sees(e.pos, 260.0)).map(|e| Sitting::Foe(e.kind, self.foe_pose(e), e.radius * FOE_SCALE * deep(e.pos))));
+        all.extend(self.enemies.iter().filter(|e| view.sees(e.pos, 260.0) && !(solid && e.kind.modelled())).map(|e| Sitting::Foe(e.kind, self.foe_pose(e), e.radius * FOE_SCALE * deep(e.pos))));
         all.extend(self.corpses.iter().filter_map(|c| c.sitting(view)));
         all.extend(self.works.minions.iter().map(|m| Sitting::Foe(Foe::Skeleton, m.pose(self.time), Minion::SIZE * deep(m.pos))));
         all
@@ -582,7 +583,7 @@ impl Game {
         let gap = e.pos - self.player.pos;
         let high = e.kind.height(e.radius * FOE_SCALE);
         let over = ((high * 0.85 - gap.y) / 40.0).min(gap.y / 12.0).min((high * 0.32 + 34.0 - gap.x.abs()) / 24.0).clamp(0.0, 1.0);
-        tint.a = 1.0 - over * if high > 190.0 { 0.55 } else { 0.45 };
+        tint.a = 1.0 - over * if high > 190.0 { 0.34 } else { 0.45 };
         stage.struck(&art.cast, e.kind, feet, e.radius * FOE_SCALE, tint, flash, jolt, pose);
         let middle = feet - vec2(0.0, e.kind.height(e.radius * FOE_SCALE) * 0.45);
         if e.shield.0 > 0.0 {

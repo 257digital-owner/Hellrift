@@ -315,7 +315,7 @@ impl Game {
                 roused.push(e.pack);
                 if e.boss || e.name.is_some() {
                     self.sfx.push(Sfx::Roar);
-                    self.banner = format!("{} WAKES", e.name.unwrap_or("The Rift Guardian").to_uppercase());
+                    self.banner = format!("{} WAKES", e.name.map_or_else(|| format!("The {}", e.kind.title()), str::to_owned).to_uppercase());
                     self.banner_timer = 2.5;
                 } else if e.thief.is_some() {
                     self.sfx.push(Sfx::Gold);

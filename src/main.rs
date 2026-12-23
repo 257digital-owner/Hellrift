@@ -21,7 +21,9 @@ mod guard;
 mod combat;
 mod dungeon;
 mod enemy;
+mod dye;
 mod evolve;
+mod fatal;
 mod foes;
 mod fx;
 mod gait;
@@ -188,13 +190,12 @@ fn card_pose(i: usize, time: f32) -> Pose {
     Pose {
         swing: if on && beat < 1.0 { beat.max(0.01) } else { 0.0 },
         step: ((time / 1.4) as u32 % 3) as u8,
-        blow: blows::combo(player::CLASSES[i])[(time / 1.4) as usize % 3],
         ..Pose::still(vec2(0.0, 1.0), time + i as f32)
     }
 }
 
 /// `sure` is the class whose hero is one more tap away from being erased.
-fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, time: f32) -> Option<Choice> {
+fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize, time: f32) -> Option<Choice> {
     // A tap arrives as a mouse click as well, so the cards need nothing extra for phones.
     let (sw, sh) = (screen_width(), screen_height());
     let mut out = None;
@@ -212,7 +213,26 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, time: f32) -> Opt
 
     let mouse = vec2(mouse_position().0, mouse_position().1);
     let click = is_mouse_button_pressed(MouseButton::Left);
-    for (i, class) in CLASSES.iter().enumerate() {
+    // Six to a page: the first six, then the champions.
+    let pages = CLASSES.len().div_ceil(6);
+    for (back, x) in [(true, card_rect(0).x - 74.0), (false, card_rect(5).x + card_rect(5).w + 14.0)] {
+        let way = if back { pages - 1 } else { 1 };
+        let r = Rect::new(x.clamp(4.0, sw - 64.0), sh / 2.0 - 60.0, 60.0, 120.0);
+        let on = r.contains(mouse);
+        hud::panel(r.x, r.y, r.w, r.h, if on { GOLD } else { hud::BRONZE });
+        let (mid, k) = (vec2(r.x + r.w / 2.0, r.y + r.h / 2.0), if back { -1.0 } else { 1.0 });
+        art::draw_triangle(mid + vec2(-10.0 * k, -20.0), mid + vec2(-10.0 * k, 20.0), mid + vec2(14.0 * k, 0.0), if on { GOLD } else { WHITE });
+        if (on && click) || is_key_pressed(if back { KeyCode::Left } else { KeyCode::Right }) {
+            *page = (*page + way) % pages;
+            *sure = None;
+            art::flat(false);
+            return None;
+        }
+    }
+    for i in 0..pages {
+        art::draw_circle(sw / 2.0 + (i as f32 - (pages as f32 - 1.0) / 2.0) * 22.0, 155.0, 5.0, if i == *page { GOLD } else { Color::new(0.45, 0.40, 0.50, 1.0) });
+    }
+    for (i, class) in CLASSES.iter().skip(*page * 6).take(6).enumerate() {
         let d = class_def(*class);
         let r = card_rect(i);
         let on = r.contains(mouse);
@@ -274,7 +294,7 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, time: f32) -> Opt
             out = Some(Choice::Play(*class));
         }
     }
-    centered_text("On a phone: left thumb moves, right thumb fights. Drag a skill to aim it.    On a computer: tap a card or press 1 to 6.",
+    centered_text("On a phone: left thumb moves, right thumb fights. Drag a skill to aim it.    On a computer: tap a card or press 1 to 6; arrows turn the page.",
         sw / 2.0, sh - 26.0, 18.0, Color::new(0.82, 0.80, 0.90, 0.9));
     art::flat(false);
     out
@@ -317,6 +337,7 @@ async fn main() {
     let mut game: Option<Game> = None;
     let mut kept = 0.0;
     let mut sure = None;
+    let mut page = 0;
     let mut fingers = touch::Tracker::default();
     // Only when the address asks for it; everything below that mentions it is skipped otherwise.
     let mut pilot = pilot::Pilot::called(u64::from(rand::rand()) << 32 | u64::from(rand::rand()));
@@ -356,10 +377,10 @@ async fn main() {
             }
             None => {
                 let time = get_time() as f32;
-                let cards: Vec<Sitting> = CLASSES.iter().enumerate().map(|(i, c)| Sitting::Hero(*c, card_pose(i, time), CARD_SIZE)).collect();
+                let cards: Vec<Sitting> = CLASSES.iter().skip(page * 6).take(6).enumerate().map(|(i, c)| Sitting::Hero(*c, card_pose(i, time), CARD_SIZE)).collect();
                 art.cast.sit(&cards);
                 backdrop.draw(&mut art, time);
-                if let Some(choice) = draw_menu(&art, &save, &mut sure, time) {
+                if let Some(choice) = draw_menu(&art, &save, &mut sure, &mut page, time) {
                     audio.play(Sfx::Click);
                     match choice {
                         Choice::Play(class) => {
@@ -409,7 +430,6 @@ async fn main() {
                 }
                 if g.bag_open {
                     if g.mirror_open() {
-                        art.cast.open_wardrobe();
                         g.hold_mirror();
                     }
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };

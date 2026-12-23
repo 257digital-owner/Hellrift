@@ -74,6 +74,8 @@ pub struct Gait {
     pub surge: f32,
     /// How hard it is turning on the run, to the right being up.
     pub bank: f32,
+    /// A solid figure, which strides out as it runs. The painted ones keep an even step.
+    pub solid: bool,
 }
 
 impl Gait {
@@ -100,18 +102,19 @@ impl Gait {
         if self.run < 0.004 {
             self.run = 0.0;
             // The next step begins with the feet together.
-            self.walk = (self.walk / PI).round() * PI;
+            self.walk = (self.walk / PI).round() * PI + if self.solid { 0.0 } else { PI / 2.0 };
             return false;
         }
         // Someone who gives ground while facing the enemy steps backwards.
         let way = if vel.normalize_or_zero().dot(self.look) < -0.25 { -1.0 } else { 1.0 };
         // A footfall is when the legs are furthest apart.
-        let was = (self.walk / PI - 0.5).floor();
+        let phase = if self.solid { 0.5 } else { 0.0 };
+        let was = (self.walk / PI - phase).floor();
         // Shorter steps at a slower pace, so that the feet do not slide.
         // The faster, the longer the stride, so the legs never whirr.
-        let long = 0.125 + 0.105 * ease((self.run - 0.3) / 0.6);
+        let long = if self.solid { 0.125 + 0.105 * ease((self.run - 0.3) / 0.6) } else { 0.155 * self.run.sqrt().max(0.4) };
         self.walk += way * pace.max(full * 0.12) * dt / (tall * long);
-        (self.walk / PI - 0.5).floor() != was
+        (self.walk / PI - phase).floor() != was
     }
     pub fn pose(&self, time: f32) -> Pose {
         Pose { look: self.look, turn: self.turn, yaw: self.yaw, walk: self.walk, run: self.run, swing: 0.0, step: 0, time, fallen: 0.0, dash: 0.0, reel: self.reel, tumble: 0.0, blow: Blow::Cut, surge: self.surge, bank: self.bank }

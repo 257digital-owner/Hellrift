@@ -1,0 +1,42 @@
+# Cuts the three figures of a sheet out of its dark background.
+import cv2,numpy as np,sys
+B={ # figure boxes at 1920 wide: front, side, back
+'druid':[(50,150,715,1165),(765,215,1220,1175),(1220,155,1835,1160)],
+'sorceress':[(60,190,680,1185),(735,235,1300,1175),(1280,200,1830,1180)],
+'paladin':[(15,225,690,1195),(690,265,1235,1195),(1225,240,1815,1190)],
+'hexer':[(85,110,645,1015),(725,195,1275,1015),(1275,140,1815,1015)],
+'huntress':[(90,75,680,1200),(770,250,1195,1195),(1255,135,1810,1195)],
+'assassin':[(185,205,800,1225),(810,220,1190,1215),(1160,205,1725,1215)],
+'riftbrute':[(5,240,755,1135),(685,265,1180,1140),(1200,255,1895,1135)],
+'hag':[(205,215,745,1185),(770,265,1225,1175),(1215,225,1735,1175)],
+'maw':[(25,265,680,965),(690,250,1225,955),(1255,255,1885,955)],
+'valkyrie':[(40,75,700,1180),(700,195,1300,1175),(1215,115,1890,1180)]}
+def cut(n):
+    im=cv2.imread(f'/tmp/art/{n}.png'); k=im.shape[1]/1920
+    out=[]
+    lab=cv2.cvtColor(im,cv2.COLOR_BGR2LAB).astype(np.float32)
+    for v,(x0,y0,x1,y1) in enumerate(B[n]):
+        a=[int(t*k) for t in (x0,y0,x1,y1)]; c=im[a[1]:a[3],a[0]:a[2]]; f=c.astype(np.float32); h,w=c.shape[:2]
+        g=cv2.cvtColor(c,cv2.COLOR_BGR2GRAY).astype(np.float32)
+        # detail: figures are textured, the background is smooth
+        hp=np.abs(g-cv2.GaussianBlur(g,(0,0),3)); tex=cv2.GaussianBlur(hp,(0,0),2.5)
+        mx=f.max(2)
+        gc=np.full((h,w),cv2.GC_PR_BGD,np.uint8)
+        gc[(mx>52)|(tex>4.0)]=cv2.GC_PR_FGD; gc[(mx>85)&(tex>3)]=cv2.GC_FGD
+        gc[(tex<.9)&(mx<34)]=cv2.GC_BGD
+        gc[:3]=gc[-3:]=0; gc[:,:3]=0; gc[:,-3:]=0
+        feat=np.dstack([np.clip(np.sqrt(mx/255)*330,0,255),np.clip(tex*18,0,255),np.clip((f[...,2]-f[...,0])*2+128,0,255)]).astype(np.uint8)
+        b=np.zeros((1,65));fg=np.zeros((1,65)); cv2.grabCut(feat,gc,None,b,fg,4,cv2.GC_INIT_WITH_MASK)
+        m=((gc==1)|(gc==3)).astype(np.uint8); m=cv2.morphologyEx(m,cv2.MORPH_CLOSE,np.ones((5,5)))
+        nn,lb,st,_=cv2.connectedComponentsWithStats(m); m=np.isin(lb,[i for i in range(1,nn) if st[i,4]>.004*st[1:,4].max()+60]).astype(np.uint8)
+        inv,ls,s2,_=cv2.connectedComponentsWithStats(1-m); 
+        for i in range(1,inv):
+            if s2[i,4]<500*k*k: m[ls==i]=1
+        out.append((c,m))
+    return out
+if __name__=='__main__':
+    for n in sys.argv[1:] or B:
+        t=[]
+        for c,m in cut(n):
+            q=np.where(m[...,None]>0,np.clip(c.astype(float)*1.5+12,0,255),(200,60,200)).astype(np.uint8); s=560/q.shape[0]; t.append(cv2.resize(q,None,fx=s,fy=s,interpolation=cv2.INTER_AREA))
+        cv2.imwrite(f'/tmp/art/cut_{n}.jpg',np.hstack(t),[1,85])

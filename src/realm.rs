@@ -106,6 +106,7 @@ impl Game {
         if door == Door::Throne {
             if let Some(boss) = self.enemies.iter_mut().find(|e| e.boss) {
                 boss.name = Some(Who::Warden.name());
+                boss.kind = crate::actors::Foe::Guardian;
                 // The end of the tale should last longer than any Guardian.
                 boss.max_hp *= 1.2;
                 boss.hp = boss.max_hp;

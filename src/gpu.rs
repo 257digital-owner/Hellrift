@@ -401,12 +401,15 @@ varying vec2 wp;
 void main() {
   // nd: which way the surface faces on the screen, and the feet. uv: a place on the painting, or 2 and more
   // for a plain colour with its glow and how metallic it is. Tens in uv.y are the flash of a blow.
-  float flash = floor((uv.y + 0.02) / 10.0); vec2 t = vec2(uv.x, uv.y - flash * 10.0);
-  float plain = step(1.5, uv.x); float glow = plain * (uv.x - 2.0); float metal = plain * t.y;
+  float flash = floor((uv.y + 0.02) / 10.0); float lamp = step(3.5, uv.x);
+  // Fours in uv.x are paint that gives light.
+  vec2 t = vec2(uv.x - lamp * 4.0, uv.y - flash * 10.0);
+  float plain = step(1.5, uv.x) - lamp; float glow = plain * (uv.x - 2.0) + lamp * 0.92; float metal = plain * t.y;
   vec3 c = tint.rgb;
   // Paintings already hold some shade of their own.
-  if (plain < 0.5) c = min(c * texture2D(Texture, t).rgb * 1.18, 1.0);
-  c *= c;
+  float paint = 1.0 - plain;
+  if (plain < 0.5) c = min(c * texture2D(Texture, t).rgb * 1.22, 1.0);
+  c = mix(c * c, pow(c, vec3(1.76)), paint);
   // From the screen's directions to the floor's: across, towards the viewer, and up.
   vec3 v = vec3(nd.x, nd.y, sqrt(max(1.0 - dot(nd.xy, nd.xy), 0.0)));
   vec3 n = normalize(vec3(v.x, v.z * 0.8253 - v.y * 0.5646, v.y * 0.8253 + v.z * 0.5646));
@@ -414,7 +417,7 @@ void main() {
   float face = max(dot(n, D), 0.0);
   vec3 eye = vec3(0.0, 0.8253, 0.5646);
   float shine = pow(max(dot(n, normalize(D + eye)), 0.0), mix(10.0, 28.0, metal));
-  vec3 col = c * (L * (0.38 + 1.05 * face) + 0.15);
+  vec3 col = c * (L * mix(0.38 + 1.05 * face, 0.62 + 0.74 * face, paint) + mix(0.15, 0.19, paint));
   col += L * mix(vec3(0.05), c * 2.6 + 0.10, metal) * shine;
   // Light caught along the edges.
   float rim = pow(1.0 - v.z, 3.0);
@@ -423,7 +426,7 @@ void main() {
   col *= mix(0.60, 1.0, smoothstep(0.0, 46.0, -wp.y));
   col = sqrt(soft(col) * 1.06);
   float key = max(dot(n, normalize(vec3(-0.62, 0.35, 0.70))), 0.0);
-  col *= 0.60 + 0.64 * key;
+  col *= mix(0.60 + 0.64 * key, 0.86 + 0.30 * key, paint);
   col = mix(min(col, vec3(0.94)), sqrt(c) * 1.02 + 0.05, glow);
   col = mix(col, vec3(1.0, 0.95, 0.88), min(flash * 0.1, 1.0));
   gl_FragColor = vec4(col, 1.0) * tint.a;

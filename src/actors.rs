@@ -1,7 +1,9 @@
 //! Heroes, monsters and props, drawn from pictures.
 //!
-//! In the world everyone is a solid model (`solid.rs`). Portraits, menus and browsers without
-//! shaders show paintings that bend as they move (`rig.rs`, `gait.rs`), posed afresh every frame.
+//! The first six heroes, the monsters and the townsfolk are paintings that bend as they move
+//! (`rig.rs`, `gait.rs`), posed afresh every frame. The six champions and the four great Guardians are
+//! painted skins over solid models (`solid.rs`); menus, and browsers without shaders, show the
+//! paintings those were made from.
 
 use macroquad::prelude::*;
 
@@ -9,9 +11,10 @@ use crate::story::Who as Person;
 use crate::tavern::Furnish;
 use crate::art::{picture, unit, Batch, Ink};
 use crate::gait::{Pose, Turn};
+use crate::dye;
 use crate::gpu::Gpu;
-use crate::look::{Look, Part};
-use crate::player::{Class, CLASSES};
+use crate::look::Look;
+use crate::player::{Class, CLASSES, HEROES};
 use crate::rig::{Studio, Who};
 use crate::solid::{Fight, Showing, Solid};
 
@@ -264,10 +267,6 @@ static PAINTINGS: [crate::rig::Pages; 7] = [
 ];
 const FOES: usize = 6;
 
-static HEADGEAR: Files = files!("headgear");
-/// Nine directions of 32 frames: eight kinds with four nods each.
-const VIEWS: usize = 9;
-
 struct Furniture {
     texture: Texture2D,
     size: Vec2,
@@ -292,47 +291,53 @@ fn hero(class: Class, pose: &Pose) -> Who {
     (class as usize, pose.turn.view as usize)
 }
 
-/// The solid models: heroes in the order of their classes, monsters in the order of their kinds, then
-/// the townsfolk.
-pub static MODELS: [(&str, &[u8], Fight); 22] = [
-    ("barbarian", include_bytes!("../models/heroes/barbarian.glb"), Fight::Strike),
-    ("wizard", include_bytes!("../models/heroes/wizard.glb"), Fight::Cast),
-    ("monk", include_bytes!("../models/heroes/monk.glb"), Fight::Strike),
-    ("necromancer", include_bytes!("../models/heroes/necromancer.glb"), Fight::Cast),
-    ("hunter", include_bytes!("../models/heroes/hunter.glb"), Fight::Shoot),
-    ("crusader", include_bytes!("../models/heroes/crusader.glb"), Fight::Strike),
-    ("imp", include_bytes!("../models/enemies/imp.glb"), Fight::Strike),
-    ("spider", include_bytes!("../models/enemies/spider.glb"), Fight::Bite),
-    ("skeleton", include_bytes!("../models/enemies/skeleton.glb"), Fight::Strike),
-    ("brute", include_bytes!("../models/enemies/brute.glb"), Fight::Strike),
-    ("thief", include_bytes!("../models/enemies/thief.glb"), Fight::Strike),
-    ("goatman", include_bytes!("../models/enemies/goatman.glb"), Fight::Strike),
-    ("cultist", include_bytes!("../models/enemies/cultist.glb"), Fight::Cast),
-    ("guardian", include_bytes!("../models/enemies/guardian.glb"), Fight::Strike),
-    ("maren", include_bytes!("../models/npcs/maren.glb"), Fight::Strike),
-    ("tovin", include_bytes!("../models/npcs/tovin.glb"), Fight::Strike),
-    ("ysolde", include_bytes!("../models/npcs/ysolde.glb"), Fight::Cast),
-    ("bram", include_bytes!("../models/npcs/bram.glb"), Fight::Strike),
-    ("fizz", include_bytes!("../models/npcs/fizz.glb"), Fight::Cast),
-    ("silas", include_bytes!("../models/npcs/silas.glb"), Fight::Strike),
-    ("corwin", include_bytes!("../models/npcs/corwin.glb"), Fight::Cast),
-    ("mort", include_bytes!("../models/npcs/mort.glb"), Fight::Strike),
+/// The solid models: champions in the order of their classes, then Guardians in the order of their kinds.
+pub static MODELS: [(&str, &[u8], Fight); 10] = [
+    ("druid", include_bytes!("../models/painted/druid.glb"), Fight::Strike),
+    ("sorceress", include_bytes!("../models/painted/sorceress.glb"), Fight::Cast),
+    ("paladin", include_bytes!("../models/painted/paladin.glb"), Fight::Strike),
+    ("hexer", include_bytes!("../models/painted/hexer.glb"), Fight::Cast),
+    ("huntress", include_bytes!("../models/painted/huntress.glb"), Fight::Strike),
+    ("assassin", include_bytes!("../models/painted/assassin.glb"), Fight::Strike),
+    ("riftbrute", include_bytes!("../models/painted/riftbrute.glb"), Fight::Strike),
+    ("hag", include_bytes!("../models/painted/hag.glb"), Fight::Cast),
+    ("maw", include_bytes!("../models/painted/maw.glb"), Fight::Bite),
+    ("valkyrie", include_bytes!("../models/painted/valkyrie.glb"), Fight::Strike),
 ];
-/// Where the monsters and the townsfolk begin.
-const MONSTERS: usize = 6;
-const TOWNSFOLK: usize = 14;
+/// How many classes there were before the champions, and which model a champion or a Guardian has.
+const ELDERS: usize = 6;
+fn champion(class: Class) -> Option<usize> {
+    (class as usize).checked_sub(ELDERS)
+}
+fn great(kind: Foe) -> Option<usize> {
+    (kind as usize).checked_sub(Foe::RiftBrute as usize).map(|i| ELDERS + i)
+}
+/// Which painting stands in for a monster that has none of its own.
+fn stand_in(kind: Foe) -> Who {
+    (FOES, if great(kind).is_some() { Foe::Guardian as usize } else { kind as usize })
+}
+/// Where the middle of a champion's face is in their picture, up from the feet, and how much of the
+/// picture a portrait shows to each side of it.
+const FACES: [(Vec2, f32); ELDERS] = [
+    (vec2(0.0, -376.0), 52.0), (vec2(2.0, -374.0), 42.0), (vec2(1.0, -378.0), 46.0),
+    (vec2(5.0, -334.0), 56.0), (vec2(1.0, -372.0), 44.0), (vec2(-1.0, -372.0), 46.0),
+];
+/// How tall a champion is in their picture.
+const PICTURED: f32 = 400.0;
 /// The height of a hero on the screen at their own size, in the same terms as `HERO_SCALE`.
 const HERO_HIGH: f32 = 142.0;
 
 /// Every picture of a figure or a thing. They are loaded one at a time by `load`.
 pub struct Cast {
     studio: Studio,
-    /// Everyone as they walk about in the world.
+    /// Champions and Guardians, in the order of `MODELS`.
     solids: Vec<Solid>,
-    looks: [Look; 6],
-    /// Models of the heroes whose player has chosen to see one.
+    /// The paintings the champions were made from, for the menus.
+    champions: Option<Album>,
+    /// Which heroes wear colours other than their painter's.
+    dyed: [bool; HEROES],
     /// How large each hero is drawn, from their build and form.
-    bulk: [Vec2; 6],
+    bulk: [Vec2; HEROES],
     pieces: usize,
     props: Option<Furniture>,
     /// The townsfolk and the solid furnishings, each a sheet of single pictures.
@@ -340,8 +345,6 @@ pub struct Cast {
     things: Option<Album>,
     /// Companions: five kinds with four frames each, seen from five directions.
     pets: Option<Furniture>,
-    /// Every kind of headgear, for the pictures on the character screen.
-    wardrobe: Option<Furniture>,
 }
 
 /// Pictures packed into one sheet, with a line of numbers for each: left, top, width, height, and
@@ -390,31 +393,41 @@ fn load_props() -> Furniture {
 
 impl Cast {
     /// How many pieces of work `load` is split into.
-    pub const PIECES: usize = 18;
+    pub const PIECES: usize = 21;
 
     pub fn new() -> Self {
-        Self { studio: Studio::new(), solids: Vec::new(), looks: [Look::default(); 6], bulk: [Vec2::ONE; 6], pieces: 0, props: None, folk: None, things: None, pets: None, wardrobe: None }
+        Self { studio: Studio::new(), solids: Vec::new(), champions: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, things: None, pets: None }
     }
 
     /// Loads one more picture, dressing each hero in the given look and form. Returns how many
     /// pieces are done.
-    pub fn load(&mut self, looks: &[(Look, usize); 6]) -> usize {
+    pub fn load(&mut self, looks: &[(Look, usize); HEROES]) -> usize {
+        const MODELLED: usize = 7 + MODELS.len();
         match self.pieces {
-            n @ 0..=6 => self.studio.add(PAINTINGS[n]),
-            n @ 7..=12 => {
-                let (look, form) = &looks[n - 7];
-                self.dress(CLASSES[n - 7], look, *form);
+            n @ 0..=6 => {
+                let look = looks[n.min(ELDERS - 1)].0;
+                self.studio.add(PAINTINGS[n], |b| if n < ELDERS { dye::repaint(b, CLASSES[n], &look) });
             }
-            13 => {
+            n @ 7..MODELLED => {
+                let (_, bytes, fight) = MODELS[n - 7];
+                self.solids.push(Solid::new(bytes, fight));
+            }
+            MODELLED => {
+                self.champions.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/champions.jpg"), include_bytes!("../assets/sprites/champions.a.png"), include_bytes!("../assets/sprites/champions.idx"), 6));
+                for (i, (look, form)) in looks.iter().enumerate() {
+                    // The elders were painted in their colours just now.
+                    self.dyed[i] = i < ELDERS && dye::dyed(CLASSES[i], look);
+                    self.size_up(CLASSES[i], look, *form);
+                    if i >= ELDERS {
+                        self.dress(CLASSES[i], look, *form);
+                    }
+                }
+            }
+            18 => {
                 self.folk.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/folk.jpg"), include_bytes!("../assets/sprites/folk.a.png"), include_bytes!("../assets/sprites/folk.idx"), 4));
             }
-            14 => {
+            19 => {
                 self.things.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/town.jpg"), include_bytes!("../assets/sprites/town.a.png"), include_bytes!("../assets/sprites/town.idx"), 6));
-            }
-            15 | 16 => {
-                let half = MODELS.len() / 2;
-                let part = if self.solids.is_empty() { &MODELS[..half] } else { &MODELS[half..] };
-                self.solids.extend(part.iter().map(|(_, bytes, fight)| Solid::new(bytes, *fight)));
             }
             _ => {
                 self.props.get_or_insert_with(load_props);
@@ -425,11 +438,34 @@ impl Cast {
         self.pieces
     }
 
+    fn size_up(&mut self, class: Class, look: &Look, form: usize) {
+        self.bulk[class as usize] = look.bulk() * (1.0 + 0.045 * form as f32);
+    }
+
     /// Repaints a hero after a change of looks or form.
     pub fn dress(&mut self, class: Class, look: &Look, form: usize) {
-        let i = class as usize;
-        self.looks[i] = *look;
-        self.bulk[i] = look.bulk() * (1.0 + 0.045 * form as f32);
+        self.size_up(class, look, form);
+        let now = dye::dyed(class, look);
+        if std::mem::replace(&mut self.dyed[class as usize], now) || now {
+            let look = *look;
+            match champion(class) {
+                Some(i) => {
+                    if let (Some(m), Some(mut p)) = (self.solids.get_mut(i), Solid::painting(MODELS[i].1)) {
+                        dye::repaint(&mut p.bytes, class, &look);
+                        m.repaint(crate::solid::canvas(&p));
+                    }
+                }
+                None => self.studio.redo(class as usize, PAINTINGS[class as usize], |b| dye::repaint(b, class, &look)),
+            }
+        }
+    }
+
+    /// The solid model of a hero or a monster, if there is one.
+    fn model(&self, class: Class) -> Option<&Solid> {
+        champion(class).and_then(|i| self.solids.get(i))
+    }
+    fn beast(&self, kind: Foe) -> Option<&Solid> {
+        great(kind).and_then(|i| self.solids.get(i))
     }
 
     /// Poses everyone who will be drawn this frame, given their heights on the screen. This has
@@ -439,12 +475,13 @@ impl Cast {
         let mut list: Vec<(Who, Pose, f32)> = Vec::with_capacity(wanted.len());
         for s in wanted {
             match *s {
+                Sitting::Hero(class, ..) if class.champion() => {}
                 Sitting::Hero(class, pose, scale) => {
                     let who = hero(class, &pose);
                     list.push((who, pose, self.studio.rig(who).units * 0.5 * HERO_SCALE * scale * dense));
                 }
                 Sitting::Foe(kind, pose, radius) => {
-                    let who = (FOES, kind as usize);
+                    let who = stand_in(kind);
                     list.push((who, pose, kind.height(radius) * dense));
                 }
             }
@@ -469,31 +506,22 @@ impl Cast {
         self.bulk[class as usize] * (s * HERO_SCALE * crate::art::depth().size(feet.y))
     }
 
-    /// Whether a part of the look can be seen on this hero as they are dressed now.
-    pub fn shows(&self, class: Class, part: Part) -> bool {
-        if self.solids.get(class as usize).is_some_and(|m| m.wears(part, &self.looks[class as usize])) {
-            return true;
-        }
-        part.mark().is_none()
-    }
-
     /// Where the hero's head, weapon and back are.
     pub fn marks(&self, class: Class, feet: Vec2, s: f32, pose: &Pose, solid: bool) -> Marks {
-        if let (true, Some(m)) = (solid, self.solids.get(class as usize)) {
+        if let (true, Some(m)) = (solid, self.model(class)) {
             let size = self.solid_size(class, feet, s);
             let (back, weapon, near) = m.marks(pose, feet, size);
             return Marks { weapon, near, back, turn: pose.yaw, unit: size.y / 1.8 };
         }
         let size = self.hero_size(class, feet, s);
+        if class.champion() {
+            let at = |x: f32, y: f32| feet + vec2(x, y) * size;
+            return Marks { weapon: (at(-34.0, -52.0), at(-46.0, -30.0)), near: true, back: at(0.0, -92.0), turn: 0.0, unit: 92.0 * size.y };
+        }
         let rig = self.studio.rig(hero(class, pose));
         let side = if pose.turn.left { -1.0 } else { 1.0 };
         let [_, back, hand, tip] = rig.marks(pose).unwrap_or_default().map(|p| feet + vec2(p.x * side, p.y) * size * 0.5);
         Marks { weapon: (hand, tip), near: true, back, turn: rig.facing * std::f32::consts::FRAC_PI_8 * side, unit: 92.0 * size.y }
-    }
-
-    /// Gets the pictures of all headgear ready.
-    pub fn open_wardrobe(&mut self) {
-        self.wardrobe.get_or_insert_with(|| load_small(HEADGEAR, VIEWS * 32));
     }
 
     fn scenery(&self, kind: Scenery) -> (&Furniture, &Frame) {
@@ -514,39 +542,47 @@ impl Stage<'_> {
             (Person::Fizz, 0.56), (Person::Silas, 0.40), (Person::Corwin, 0.50), (Person::Mort, 0.45),
         ];
         let Some(i) = ORDER.iter().position(|o| o.0 == who) else { return };
-        if let Some(m) = cast.solids.get(TOWNSFOLK + i).filter(|_| self.solid()) {
-            let pose = Pose { yaw, ..Pose::still(vec2(yaw.sin(), yaw.cos()), time) };
-            if let Some(b) = self.carve(Ink::Solid) {
-                m.draw(b, &pose, &Showing { feet, size: vec2(high, high), tint, flash: 0.0, look: Look::default(), own: WHITE, behind: 0.0 });
-            }
-            return;
-        }
         let Some(album) = &cast.folk else { return };
         let [x, y, w, h, ..] = album.boxes[i];
         // The painter gave the tall ones more pixels, so one scale keeps their heights apart.
         let k = high / 400.0;
+        self.breathing(&album.texture, [x, y, w, h], ORDER[i].1 * w, h * 0.985, feet, vec2(k, k), flip, tint, time);
+    }
+
+    /// A single picture, cut across into bands that sway and rise with each breath. `left` and `up` are
+    /// how far the feet are from its left and its top.
+    #[allow(clippy::too_many_arguments)]
+    fn breathing(&mut self, texture: &Texture2D, [x, y, w, h]: [f32; 4], left: f32, up: f32, feet: Vec2, k: Vec2, flip: bool, tint: Color, time: f32) {
         let side = if flip { -1.0 } else { 1.0 };
         const BANDS: usize = 8;
         let breath = (time * 1.9).sin();
         let edge = |n: usize| {
             let t = n as f32 / BANDS as f32;
-            let up = 1.0 - t;
-            let lift = -breath * 1.3 * (up * std::f32::consts::PI * 0.5).sin();
-            let sway = (time * 0.8).sin() * 1.4 * up * up;
-            let left = feet + vec2(-ORDER[i].1 * w * k * side + sway, -(h * k) * up * 0.985 + lift);
-            (left, left + vec2(w * k * side, 0.0), y + h * t)
+            let rise = 1.0 - t;
+            let lift = -breath * 1.3 * (rise * std::f32::consts::PI * 0.5).sin();
+            let sway = (time * 0.8).sin() * 1.4 * rise * rise;
+            let from = feet + vec2(-left * k.x * side + sway, (h * t - up) * k.y + lift);
+            (from, from + vec2(w * k.x * side, 0.0), y + h * t)
         };
-        let size = vec2(album.texture.width(), album.texture.height());
+        let size = vec2(texture.width(), texture.height());
         let data = vec4(feet.x, feet.y, 0.0, 4000.0);
         let mut c = tint;
         if !self.gpu.on() {
             c = Color::new(c.r * self.hand.r, c.g * self.hand.g, c.b * self.hand.b, c.a);
         }
-        self.onto(&album.texture);
+        self.onto(texture);
         for n in 0..BANDS {
             let ((a, b, v0), (d, e, v1)) = (edge(n), edge(n + 1));
             self.batch.quad([a, b, e, d], [c; 4], (x / size.x, v0 / size.y, w / size.x, (v1 - v0) / size.y), [data; 4]);
         }
+    }
+
+    /// A champion as painted, where there is no solid one to show.
+    #[allow(clippy::too_many_arguments)]
+    fn champion(&mut self, cast: &Cast, i: usize, feet: Vec2, size: Vec2, flip: bool, tint: Color, time: f32) {
+        let Some(album) = &cast.champions else { return };
+        let [x, y, w, h, fx, fy] = album.boxes[i];
+        self.breathing(&album.texture, [x, y, w, h], fx, fy, feet, size * HERO_HIGH / PICTURED, flip, tint, time);
     }
 
     /// A solid furnishing with its foot at `feet`, `scale` times the size it was pictured at.
@@ -574,12 +610,15 @@ impl Stage<'_> {
     /// Draws one of the six heroes with its feet at `feet`.
     #[allow(clippy::too_many_arguments)]
     pub fn hero(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, tint: Color, pose: Pose, flash: f32) {
-        if let Some(m) = cast.solids.get(class as usize).filter(|_| self.solid()) {
-            let show = Showing { feet, size: cast.solid_size(class, feet, s), tint, flash, look: cast.looks[class as usize], own: crate::player::class_def(class).color, behind: 0.0 };
+        if let Some(m) = cast.model(class).filter(|_| self.solid()) {
+            let show = Showing { feet, size: cast.solid_size(class, feet, s), tint, flash, behind: 0.0 };
             if let Some(b) = self.carve(Ink::Solid) {
                 m.draw(b, &pose, &show);
             }
             return;
+        }
+        if let Some(i) = champion(class) {
+            return self.champion(cast, i, feet, cast.hero_size(class, feet, s), pose.turn.left, tint, pose.time);
         }
         let p = Paint { feet, size: cast.hero_size(class, feet, s), flip: pose.turn.left, tint, flash };
         let Some((texture, f)) = cast.shot(hero(class, &pose), &pose) else { return };
@@ -593,9 +632,11 @@ impl Stage<'_> {
 
     #[allow(clippy::too_many_arguments)]
     pub fn hero_shadow(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, pose: Pose, (lean, dark): (Vec2, f32)) {
-        if let Some(m) = cast.solids.get(class as usize).filter(|_| self.solid()) {
-            if let Some(b) = self.carve(Ink::Shade) {
-                m.shade(b, &pose, &cast.looks[class as usize], feet, cast.solid_size(class, feet, s), (lean, dark));
+        if class.champion() {
+            if let (Some(m), true) = (cast.model(class), self.solid()) {
+                if let Some(b) = self.carve(Ink::Shade) {
+                    m.shade(b, &pose, feet, cast.solid_size(class, feet, s), (lean, dark));
+                }
             }
             return;
         }
@@ -615,16 +656,16 @@ impl Stage<'_> {
     #[allow(clippy::too_many_arguments)]
     pub fn struck(&mut self, cast: &Cast, kind: Foe, feet: Vec2, radius: f32, tint: Color, flash: f32, jolt: f32, pose: Pose) {
         let bent = vec2(1.0 + 0.16 * jolt, 1.0 - 0.13 * jolt);
-        if let Some(m) = cast.solids.get(MONSTERS + kind as usize).filter(|_| self.solid()) {
+        if let Some(m) = cast.beast(kind).filter(|_| self.solid()) {
             let high = kind.height(radius) * crate::art::depth().size(feet.y);
             // Someone seen through stands back, so as not to hide what is around them.
             let behind = (1.0 - tint.a) * high * 2.2;
             if let Some(b) = self.carve(Ink::Solid) {
-                m.draw(b, &pose, &Showing { feet, size: bent * high, tint, flash, look: Look::default(), own: WHITE, behind });
+                m.draw(b, &pose, &Showing { feet, size: bent * high, tint, flash, behind });
             }
             return;
         }
-        let who = (FOES, kind as usize);
+        let who = stand_in(kind);
         let Some((texture, f)) = cast.shot(who, &pose) else { return };
         let k = kind.height(radius) / cast.studio.rig(who).units * crate::art::depth().size(feet.y);
         let size = bent * k;
@@ -633,14 +674,14 @@ impl Stage<'_> {
 
     #[allow(clippy::too_many_arguments)]
     pub fn monster_shadow(&mut self, cast: &Cast, kind: Foe, feet: Vec2, radius: f32, pose: Pose, (lean, dark): (Vec2, f32), fade: f32) {
-        if let Some(m) = cast.solids.get(MONSTERS + kind as usize).filter(|_| self.solid()) {
+        if let Some(m) = cast.beast(kind).filter(|_| self.solid()) {
             let high = kind.height(radius) * crate::art::depth().size(feet.y);
             if let Some(b) = self.carve(Ink::Shade) {
-                m.shade(b, &pose, &Look::default(), feet, vec2(high, high), (lean, dark * fade));
+                m.shade(b, &pose, feet, vec2(high, high), (lean, dark * fade));
             }
             return;
         }
-        let who = (FOES, kind as usize);
+        let who = stand_in(kind);
         let Some((texture, f)) = cast.shot(who, &pose) else { return };
         let k = kind.height(radius) / cast.studio.rig(who).units * crate::art::depth().size(feet.y);
         let p = Paint { feet, size: vec2(k, k), flip: pose.turn.left, tint: Color::new(0.0, 0.0, 0.0, dark * fade), flash: 0.0 };
@@ -665,26 +706,21 @@ impl Stage<'_> {
                 ((f.x + l / k) / size.x, (f.y + t / k) / size.y, (right - l) / k / size.x, (low - t) / k / size.y), [Vec4::ZERO; 4],
             );
         };
+        if let Some(i) = champion(class) {
+            let Some(album) = &cast.champions else { return };
+            let ([x, y, _, _, fx, fy], (face, half)) = (album.boxes[i], FACES[i]);
+            let (at, size) = (vec2(x + fx, y + fy) + face, vec2(album.texture.width(), album.texture.height()));
+            self.onto(&album.texture);
+            self.batch.quad([mid + vec2(-r, -r), mid + vec2(r, -r), mid + vec2(r, r), mid + vec2(-r, r)], [WHITE; 4],
+                ((at.x - half) / size.x, (at.y - half) / size.y, half * 2.0 / size.x, half * 2.0 / size.y), [Vec4::ZERO; 4]);
+            return;
+        }
         // A little below the middle of the head.
         let (who, pose) = (hero(class, &PORTRAIT), PORTRAIT);
         let Some((texture, f)) = cast.shot(who, &pose) else { return };
         self.onto(texture);
         let head = cast.studio.rig(who).marks(&pose).map_or(vec2(0.0, -216.0), |m| m[0]);
         batch(self, crate::rig::STUDIO, head + vec2(0.0, 10.0), 58.0, &f, Vec2::ZERO, 1.0);
-    }
-
-    /// A picture of one kind of headgear, at most `r` pixels to each side of `mid`.
-    pub fn hat(&mut self, cast: &Cast, kind: usize, mid: Vec2, r: f32) {
-        let Some(w) = &cast.wardrobe else { return };
-        // Turned a little to the side, head held level.
-        let f = &w.frames[32 + kind * 4 + 1];
-        let k = (r * 2.0 / f.w.max(f.h)).min(1.6);
-        let half = vec2(f.w, f.h) * k * 0.5;
-        self.onto(&w.texture);
-        self.batch.quad(
-            [mid - half, mid + vec2(half.x, -half.y), mid + half, mid + vec2(-half.x, half.y)], [WHITE; 4],
-            (f.x / w.size.x, f.y / w.size.y, f.w / w.size.x, f.h / w.size.y), [Vec4::ZERO; 4],
-        );
     }
 
     /// Draws a companion hovering at `at` and looking along `look`. `beat` runs through its frames.
@@ -774,9 +810,46 @@ pub enum Foe {
     /// Stands off and throws green fire.
     Cultist,
     Guardian,
+    /// The great Guardians, one for every fifth Rift in turn.
+    RiftBrute,
+    Hag,
+    Maw,
+    Valkyrie,
 }
 
 impl Foe {
+    /// Who guards the way out: each boss floor has another.
+    pub fn guard_of(wave: u32) -> Self {
+        [Foe::RiftBrute, Foe::Hag, Foe::Maw, Foe::Valkyrie, Foe::Guardian][(wave / 5).saturating_sub(1) as usize % 5]
+    }
+    pub fn modelled(self) -> bool {
+        great(self).is_some()
+    }
+    pub fn guards(self) -> bool {
+        matches!(self, Foe::Guardian) || great(self).is_some()
+    }
+    /// What it is called when it has no name of its own.
+    pub fn title(self) -> &'static str {
+        match self {
+            Foe::RiftBrute => "Rift Brute",
+            Foe::Hag => "Rift Hag",
+            Foe::Maw => "Rift Maw",
+            Foe::Valkyrie => "Rift Valkyrie",
+            _ => "Rift Guardian",
+        }
+    }
+    /// A Guardian's next attack: 0 three blows from above, 1 a charge, 2 a ring of shots, 3 two rings.
+    /// Each has its own order.
+    pub fn attack(self, pattern: u32) -> u32 {
+        let turn: &[u32] = match self {
+            Foe::RiftBrute => &[0, 1, 0, 2],
+            Foe::Hag => &[2, 0, 3, 0],
+            Foe::Maw => &[3, 1, 2, 0],
+            Foe::Valkyrie => &[1, 2, 1, 0],
+            _ => &[0, 1, 2, 3],
+        };
+        turn[pattern as usize % turn.len()]
+    }
     /// Height in screen pixels for a monster of the given collision radius.
     pub fn height(self, radius: f32) -> f32 {
         match self {
@@ -786,7 +859,10 @@ impl Foe {
             Foe::Cultist => radius * 4.0,
             Foe::Goatman => radius * 4.3,
             Foe::Thief => radius * 4.3,
-            Foe::Guardian => radius * 4.6,
+            Foe::Guardian | Foe::RiftBrute => radius * 4.6,
+            Foe::Hag => radius * 5.0,
+            Foe::Maw => radius * 4.4,
+            Foe::Valkyrie => radius * 4.8,
         }
     }
 }

@@ -38,6 +38,14 @@ pub struct Pending {
     crit: f32,
     /// How far the hero still steps in to reach.
     stride: f32,
+    /// Where a Fatal Blow comes down.
+    fatal: Option<Vec2>,
+}
+
+impl Pending {
+    pub fn fatal(wait: f32, aim: Vec2, at: Vec2, dmg: f32, stride: f32) -> Self {
+        Self { wait, total: wait, aim, blow: Blow::Smash, step: 2, nearest: None, dmg, crit: 1.0, stride, fatal: Some(at) }
+    }
 }
 
 /// Screen shake, hit-stop and the other things that only affect how it feels.
@@ -124,7 +132,7 @@ impl Game {
         // The first blow after a perfect dodge always strikes true.
         let crit = if self.player.sure_crit > 0.0 { 1.0 } else { self.player.crit() };
         self.player.sure_crit = 0.0;
-        self.sfx.push(match (self.player.class, finisher) {
+        self.sfx.push(match (self.player.class.kin(), finisher) {
             (Class::Wizard, _) => Sfx::Orb,
             (Class::Necromancer, _) => Sfx::Soul,
             (Class::DemonHunter, true) => Sfx::Volley,
@@ -133,6 +141,7 @@ impl Game {
             (Class::Crusader, false) => Sfx::Flail,
             (Class::Barbarian, false) => Sfx::Swing,
             (_, true) => Sfx::Heavy,
+            (_, false) => Sfx::Swing,
         });
 
         // Step into the swing to close a gap, unless the player is walking.
@@ -142,7 +151,7 @@ impl Game {
             None => 0.0,
         };
         let wait = self.player.swing_len * CONTACT;
-        self.pending = Some(Pending { wait, total: wait, aim, blow, step, nearest, dmg, crit, stride });
+        self.pending = Some(Pending { wait, total: wait, aim, blow, step, nearest, dmg, crit, stride, fatal: None });
     }
 
     /// Carries a blow on to where it lands: the step in first, then the hit.
@@ -162,6 +171,9 @@ impl Game {
 
     /// The moment the weapon arrives, or the shot leaves.
     pub fn land_blow(&mut self, p: Pending) {
+        if let Some(at) = p.fatal {
+            return self.land_fatal(at, p.dmg);
+        }
         let Pending { aim, blow, step, nearest, dmg, crit, .. } = p;
         let def = class_def(self.player.class);
         let finisher = step == 2;
@@ -265,6 +277,7 @@ impl Game {
             .extract_if(.., |e| e.hp <= 0.0)
             .collect();
         for e in dead {
+            self.fatal.landed += u32::from(e.struck.0);
             let (pos, elite, boss, knock, kind, radius) = (e.pos, e.elite, e.boss, e.knockback, e.kind, e.radius);
             self.pay_toll(e.worth(), boss);
             self.tale_kill(&e);
@@ -293,7 +306,7 @@ impl Game {
             self.feel.streak_left = 2.5;
             self.bleed(pos, knock, kind, radius);
             self.sfx.push(match kind {
-                Foe::Guardian => Sfx::Roar,
+                Foe::Guardian | Foe::RiftBrute | Foe::Hag | Foe::Maw | Foe::Valkyrie => Sfx::Roar,
                 Foe::Imp | Foe::Thief => Sfx::Imp,
                 Foe::Spider => Sfx::Bug,
                 Foe::Cultist => Sfx::Cultist,
@@ -349,7 +362,7 @@ impl Game {
             Foe::Goatman => (Color::new(0.34, 0.03, 0.02, 0.88), Color::new(0.55, 0.20, 0.10, 1.0)),
             Foe::Skeleton => (Color::new(0.30, 0.27, 0.22, 0.55), Color::new(0.93, 0.89, 0.76, 1.0)),
             Foe::Brute => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
-            Foe::Guardian => (Color::new(0.30, 0.00, 0.26, 0.90), Color::new(0.70, 0.12, 0.62, 1.0)),
+            Foe::Guardian | Foe::RiftBrute | Foe::Hag | Foe::Maw | Foe::Valkyrie => (Color::new(0.30, 0.00, 0.26, 0.90), Color::new(0.70, 0.12, 0.62, 1.0)),
         };
         self.add_decal(Decal { pos, size: radius * 0.85, color: stain, age: 0.0 });
         for n in 1..3 {
@@ -357,7 +370,7 @@ impl Game {
             let size = radius * (0.55 - 0.15 * n as f32);
             self.add_decal(Decal { pos: self.map.throw(pos, pos + far), size, color: stain, age: 0.0 });
         }
-        let count = if kind == Foe::Guardian { 34 } else if kind == Foe::Brute { 16 } else { 8 };
+        let count = if kind.guards() { 34 } else if kind == Foe::Brute { 16 } else { 8 };
         let seed = self.kills.wrapping_mul(2654435761);
         Gib::spray(&mut self.gibs, pos, push, chunk, kind == Foe::Skeleton, count, seed);
         burst(&mut self.particles, pos, chunk, 20, 300.0);

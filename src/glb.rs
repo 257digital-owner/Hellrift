@@ -219,22 +219,18 @@ pub struct Corner {
 
 /// A mesh with one surface, where it stands in the whole model.
 pub struct Piece {
-    pub name: String,
-    pub material: String,
     pub corners: Vec<Corner>,
     pub faces: Vec<[u16; 3]>,
-    /// As it looks on a screen, not in the file's own linear terms.
-    pub color: [f32; 3],
-    pub metal: f32,
     pub glow: f32,
-    pub painted: bool,
+    /// For each corner of a jointed skin, the joints that carry it and how much each does.
+    pub binds: Vec<[(u8, f32); 4]>,
 }
 
 pub struct Glb {
     pub pieces: Vec<Piece>,
-    /// How tall the maker says the figure is, without what sticks out above the head.
-    pub high: Option<f32>,
     pub painting: Option<Vec<u8>>,
+    /// The joints of a skin: the name of each and where it is.
+    pub joints: Vec<(String, V)>,
 }
 
 struct File<'a> {
@@ -283,7 +279,7 @@ impl File<'_> {
         let here = over.then(&Place::of(n));
         if let Some(m) = n.get("mesh").index() {
             for p in self.json.get("meshes").item(m).get("primitives").list() {
-                out.push(self.piece(n.get("name").text(), p, &here)?);
+                out.push(self.piece(p, &here)?);
             }
         }
         for c in n.get("children").list() {
@@ -292,7 +288,7 @@ impl File<'_> {
         Some(())
     }
 
-    fn piece(&self, name: &str, p: &Json, here: &Place) -> Option<Piece> {
+    fn piece(&self, p: &Json, here: &Place) -> Option<Piece> {
         let a = p.get("attributes");
         let at = self.table::<3>(a.get("POSITION"))?;
         let normals = self.table::<3>(a.get("NORMAL"))?;
@@ -314,17 +310,15 @@ impl File<'_> {
             return None;
         }
         let m = self.json.get("materials").item(p.get("material").index().unwrap_or(usize::MAX));
-        let (pbr, light) = (m.get("pbrMetallicRoughness"), m.get("emissiveFactor").numbers([0.0; 3]));
-        let [r, g, b, _] = pbr.get("baseColorFactor").numbers([1.0; 4]);
+        let light = m.get("emissiveFactor").numbers([0.0; 3]);
         Some(Piece {
-            name: name.to_owned(),
-            material: m.get("name").text().to_owned(),
             corners,
             faces,
-            color: [r, g, b].map(|c| c.clamp(0.0, 1.0).sqrt()),
-            metal: pbr.get("metallicFactor").number().unwrap_or(0.0).clamp(0.0, 0.99),
             glow: light.iter().fold(0.0, |a: f32, b| a.max(*b)).min(1.0),
-            painted: pbr.get("baseColorTexture").get("index").index().is_some(),
+            binds: match (self.table::<4>(a.get("JOINTS_0")), self.table::<4>(a.get("WEIGHTS_0"))) {
+                (Some(j), Some(w)) => j.iter().zip(&w).map(|(j, w)| std::array::from_fn(|i| (j[i] as u8, w[i]))).collect(),
+                _ => Vec::new(),
+            },
         })
     }
 }
@@ -343,8 +337,13 @@ impl Glb {
         for r in file.json.get("scenes").item(scene).get("nodes").list() {
             file.walk(r.index()?, &Place::HERE, &mut pieces)?;
         }
-        let high = file.json.get("nodes").list().iter().find_map(|n| n.get("extras").get("hellrift").get("height_units").number());
         let painting = file.json.get("images").item(0).get("bufferView").index().and_then(|i| file.view(i)).map(|v| v.0.to_vec());
-        Some(Self { pieces, high, painting })
+        let skin = file.json.get("skins").item(0);
+        let undo = file.table::<16>(skin.get("inverseBindMatrices")).unwrap_or_default();
+        let joints = skin.get("joints").list().iter().zip(&undo).filter_map(|(n, m)| {
+            let name = file.json.get("nodes").item(n.index()?).get("name").text().to_owned();
+            Some((name, [-m[12], -m[13], -m[14]]))
+        }).collect();
+        Some(Self { pieces, painting, joints })
     }
 }

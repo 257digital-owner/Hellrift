@@ -14,7 +14,9 @@ pub const DODGE: usize = 10;
 /// Attack, the four skills, Ultimate, potion, pause, map, bag, dodge.
 pub const GUARD: usize = 11;
 pub const HOME: usize = 12;
-pub const BUTTONS: usize = 13;
+/// The Fatal Blow, when it is charged.
+pub const FATAL: usize = 13;
+pub const BUTTONS: usize = 14;
 
 /// How far a thumb travels for full speed.
 pub const STICK_REACH: f32 = 70.0;
@@ -40,6 +42,7 @@ pub fn button(which: usize, sw: f32, sh: f32) -> (Vec2, f32) {
         // Round on the outside of the small map, so a tap anywhere on it counts.
         MAP => (vec2(sw - 109.0, 80.0), 80.0),
         GUARD => (vec2(sw - 182.0, sh - 348.0), 36.0),
+        FATAL => (vec2(sw - 488.0, sh - 76.0), 50.0),
         HOME => (vec2(sw - 240.0, 156.0), 24.0),
         // Just outside the arc of skills, a short slide from the attack button.
         _ => (vec2(sw - 298.0, sh - 300.0), 40.0),
