@@ -440,6 +440,7 @@ async fn main() {
                 if std::mem::take(&mut g.dress_wanted) {
                     art.cast.dress(g.player.class, &g.player.look, g.player.form());
                 }
+                art.cast.turn_out(g.player.class);
                 if g.floor_new && art.enter(&g.map) {
                     g.floor_new = false;
                 }

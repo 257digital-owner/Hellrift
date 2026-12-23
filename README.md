@@ -107,7 +107,8 @@ build. All of it can be changed later on the Look tab. Drag the hero to turn
 them.
 
 All six heroes are shown as paintings, whatever colours or headgear are chosen.
-Clothing colours and headgear show on the older sculpted model, which you get
+They are painted from the front, the side and behind, and turn to face where
+they walk or strike. Clothing colours and headgear show on the older sculpted model, which you get
 only by tapping the PAINTED switch at the foot of the list.
 
 ## Monsters
@@ -133,6 +134,8 @@ urns for a little gold; they do not block movement.
 - The six heroes, every monster and the boss are paintings
   supplied by the project owner. Their cut-outs are in
   `tools/sprites/painted/`, and `tools/sprites/painted.py` animates them.
+  Each hero has three (`monk`, `monk_side`, `monk_back`). A `.bare.png` beside one is
+  the same figure without what the arm holds.
 - The dressable hero models, companions and props are modelled and rendered by code:
   `tools/sprites` (`make.sh`, about 40 minutes).
 - `tools/icons/make_icons.py` paints the pictures on the attack buttons.
