@@ -110,7 +110,30 @@
         if (which === 1) {
           return ["barbarian", "wizard", "monk", "necromancer", "demonhunter", "crusader"].indexOf((ask.get("hero") || "").toLowerCase().replace(/[^a-z]/g, ""));
         }
-        return Math.max(0, Math.min(3600, parseInt(ask.get("secs"), 10) || 0));
+        if (which === 2) { return Math.max(0, Math.min(3600, parseInt(ask.get("secs"), 10) || 0)); }
+        if (which === 3) { return hrWork; }
+        var hid = hrHid; hrHid = 0; return hid;
+      };
+      // For the bot's report: how long each frame's code runs, and whether the page was put away.
+      var hrWork = 0, hrHid = 0;
+      if (ask.get("bot")) {
+        var hrNext = window.requestAnimationFrame;
+        window.requestAnimationFrame = function (f) {
+          return hrNext.call(window, function (now) {
+            var from = performance.now();
+            f(now);
+            hrWork = Math.round((performance.now() - from) * 1000);
+          });
+        };
+        document.addEventListener("visibilitychange", function () { if (document.hidden) { hrHid = 1; } });
+      }
+      // The graphics level this phone settled on, for the next visit.
+      imports.env.hellrift_ease = function (level) {
+        try {
+          if (level >= 0) { localStorage.setItem("hellrift-ease", level); }
+          var kept = parseInt(localStorage.getItem("hellrift-ease"), 10);
+          return kept >= 0 ? kept : -1;
+        } catch (e) { return -1; }
       };
       imports.env.hellrift_log = function (at, len) {
         console.log(new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice()));
@@ -137,6 +160,12 @@
       hrCanvas.style.transform = "scale(" + fit + ")";
     }
     hrFit();
+    // The world is drawn into a picture of its own, so smoothing the canvas as well would only
+    // cost the phone four times the pixels.
+    var hrContext = hrCanvas.getContext;
+    hrCanvas.getContext = function (kind) {
+      return hrContext.call(hrCanvas, kind, { antialias: false, powerPreference: "high-performance" });
+    };
     // Added before the engine's own resize handler, so it sees the new size.
     window.addEventListener("resize", hrFit);
 

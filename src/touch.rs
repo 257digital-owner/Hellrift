@@ -75,6 +75,13 @@ pub struct Thumbs {
     pub tap: Option<Vec2>,
 }
 
+impl Thumbs {
+    /// Lets go of everything that only happens on the frame it was pressed.
+    pub fn once(&mut self) {
+        (self.pressed, self.loosed, self.tap) = ([false; BUTTONS], None, None);
+    }
+}
+
 /// One finger on the screen, in the game's own units.
 #[derive(Clone, Copy)]
 pub struct Finger {

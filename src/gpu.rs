@@ -76,21 +76,30 @@ pub enum Quality {
     High,
     Medium,
     Low,
+    /// Only reached by measuring, on phones that cannot keep up even with `Low`.
+    Least,
 }
 
 impl Quality {
-    /// Sharpness of the scene, and how many logical pixels one light sample covers.
+    const ALL: [Self; 4] = [Self::High, Self::Medium, Self::Low, Self::Least];
+
+    /// Sharpness of the scene, how many logical pixels one light sample covers, and the most lamps.
     fn terms(self) -> (f32, f32, usize) {
         match self {
+            Quality::Least => (0.45, 9.0, 9),
             Quality::High => (1.0, 4.0, LAMPS),
             Quality::Medium => (0.75, 5.0, 18),
             Quality::Low => (0.55, 7.0, 12),
         }
     }
-    fn lower(self) -> Self {
+    fn step(self, down: i32) -> Self {
+        Self::ALL[(self as i32 + down).clamp(0, 3) as usize]
+    }
+    /// How many times the glow is halved and spread. Each is a pass of its own, which phones feel.
+    fn spreads(self) -> usize {
         match self {
-            Quality::High => Quality::Medium,
-            _ => Quality::Low,
+            Quality::High | Quality::Medium => 4,
+            Quality::Low | Quality::Least => 2,
         }
     }
 }
@@ -120,8 +129,13 @@ pub struct Gpu {
     pub quality: Quality,
     /// `None` lets the game choose by measuring.
     pub fixed: Option<Quality>,
-    slow: f32,
+    /// Seconds and frames measured since the last look, and frames still to let pass first.
+    spent: f32,
     frames: u32,
+    settle: u32,
+    /// Looks in a row at full speed, and whether a better picture has been tried this visit.
+    smooth: u32,
+    tried: bool,
     /// The picture is being shown larger than life.
     close: bool,
 }
@@ -313,7 +327,7 @@ void main() {
 }";
 
 const FIGURE: &str = lit!("
-uniform vec4 Texel; varying vec2 wp;
+uniform vec4 Texel; uniform float Fine; varying vec2 wp;
 // Close to the hero, the painted pixels are larger than the screen's: a smoother curve through
 // them keeps edges crisp where plain blending would blur.
 vec4 sharp(vec2 t) {
@@ -333,14 +347,19 @@ void main() {
   float side = clamp(wp.x / abs(nd.w), -1.0, 1.0);
   // The silhouette says which way the body turns: where the paint runs out to one side, the
   // surface is falling away that way. Arms, legs and cloaks each come out round.
-  vec2 lean = vec2(0.0);
-  for (int i = 1; i <= 2; i++) {
-    float r = float(i * i) * 4.0;
-    vec2 sx = vec2(Texel.x * r, 0.0); vec2 sy = vec2(0.0, Texel.y * r);
-    lean += vec2(texture2D(Texture, uv - sx).a - texture2D(Texture, uv + sx).a,
-                 texture2D(Texture, uv - sy).a - texture2D(Texture, uv + sy).a) * 0.5;
+  // Eight more looks at the painting for every pixel, so only where the phone can afford them.
+  vec3 n = vec3(side * 0.9, 0.42, 0.55);
+  if (Fine > 0.5) {
+    vec2 lean = vec2(0.0);
+    for (int i = 1; i <= 2; i++) {
+      float r = float(i * i) * 4.0;
+      vec2 sx = vec2(Texel.x * r, 0.0); vec2 sy = vec2(0.0, Texel.y * r);
+      lean += vec2(texture2D(Texture, uv - sx).a - texture2D(Texture, uv + sx).a,
+                   texture2D(Texture, uv - sy).a - texture2D(Texture, uv + sy).a) * 0.5;
+    }
+    n = vec3(side * 0.55 + lean.x * sign(nd.w) * 1.2, 0.42, 0.55 + lean.y * 0.75);
   }
-  vec3 n = normalize(vec3(side * 0.55 + lean.x * sign(nd.w) * 1.2, 0.42, 0.55 + lean.y * 0.75));
+  n = normalize(n);
   vec3 c = a.rgb / max(a.a, 0.004); c = c * c * tint.rgb;
   vec3 col = c * (L * (0.42 + 1.20 * max(dot(n, D), 0.0)) + 0.13);
   // Close to the ground less light gets in.
@@ -459,7 +478,7 @@ fn compile() -> Result<(Inks, Passes), macroquad::Error> {
     let maps = &["Light", "Grid", "Noise"];
     let fx = build(BASE, FX, over, &[], &[])?;
     let paste = build(BASE, PASTE, over, &[], &[])?;
-    let figure = build(FIGURE_V, FIGURE, over, &[("Screen", Float4, 1), ("Texel", Float4, 1)], &["Light"])?;
+    let figure = build(FIGURE_V, FIGURE, over, &[("Screen", Float4, 1), ("Texel", Float4, 1), ("Fine", Float1, 1)], &["Light"])?;
     let ground = build(WORLD, GROUND, over, world, &["Light", "Grid"])?;
     let liquid = build(WORLD, LIQUID, over, world, maps)?;
     let light = build(BASE, LIGHT, None, &[("Field", Float4, 1), ("Count", Float1, 1), ("Place", Float4, LAMPS), ("Glow", Float4, LAMPS)], &[])?;
@@ -469,6 +488,11 @@ fn compile() -> Result<(Inks, Passes), macroquad::Error> {
     let finish = build(BASE, FINISH, None, &[("Tone", Float4, 1), ("Extra", Float4, 1)], &["Bloom"])?;
     let passes = Passes { light, bright, down, up, finish, figure: figure.clone(), ground: ground.clone(), liquid: liquid.clone() };
     Ok((Inks { paste, fx, figure, ground, liquid }, passes))
+}
+
+/// What this phone settled on the last time, so that it does not have to stutter to find out again.
+fn remembered() -> Quality {
+    usize::try_from(crate::phone::ease(-1)).ok().and_then(|i| Quality::ALL.get(i).copied()).unwrap_or(Quality::High)
 }
 
 impl Gpu {
@@ -489,7 +513,7 @@ impl Gpu {
             p.liquid.set_texture("Noise", t.clone());
             t
         });
-        Self { passes, targets: None, grid: None, noise, quality: Quality::High, fixed: None, slow: 0.0, frames: 0, close: false }
+        Self { passes, targets: None, grid: None, noise, quality: remembered(), fixed: None, spent: 0.0, frames: 0, settle: 30, smooth: 0, tried: false, close: false }
     }
 
     /// Whether the shaders work here. When they do not, callers shade by hand.
@@ -522,9 +546,8 @@ impl Gpu {
     /// Applies the saved graphics setting: 0 for automatic, then high, medium and low.
     pub fn set(&mut self, choice: u8) {
         self.fixed = [None, Some(Quality::High), Some(Quality::Medium), Some(Quality::Low)][choice as usize % 4];
-        self.quality = self.fixed.unwrap_or(Quality::High);
-        self.frames = 0;
-        self.slow = 0.0;
+        self.quality = self.fixed.unwrap_or_else(remembered);
+        (self.spent, self.frames, self.settle, self.smooth) = (0.0, 0, 30, 0);
     }
     /// The setting in words.
     pub fn setting(&self) -> &'static str {
@@ -532,9 +555,10 @@ impl Gpu {
             (None, Quality::High) => "AUTO (HIGH)",
             (None, Quality::Medium) => "AUTO (MEDIUM)",
             (None, Quality::Low) => "AUTO (LOW)",
+            (None, Quality::Least) => "AUTO (LOWEST)",
             (Some(Quality::High), _) => "HIGH",
             (Some(Quality::Medium), _) => "MEDIUM",
-            (Some(Quality::Low), _) => "LOW",
+            (Some(_), _) => "LOW",
         }
     }
 
@@ -544,12 +568,38 @@ impl Gpu {
             self.quality = q;
             return;
         }
+        // A gap this long is the browser or a new floor, not the picture.
+        if dt > 0.25 {
+            return;
+        }
+        if self.settle > 0 {
+            self.settle -= 1;
+            return;
+        }
         self.frames += 1;
-        self.slow += (dt.min(0.1) - self.slow) * 0.02;
-        if self.frames > 240 && self.slow > 1.0 / 40.0 && self.quality != Quality::Low {
-            self.quality = self.quality.lower();
-            self.frames = 0;
-            self.slow = 0.0;
+        self.spent += dt;
+        if self.frames < 90 {
+            return;
+        }
+        let each = self.spent / self.frames as f32;
+        (self.spent, self.frames) = (0.0, 0);
+        self.smooth = if each < 1.0 / 57.0 { self.smooth + 1 } else { 0 };
+        let down = if each > 1.0 / 26.0 {
+            2
+        } else if each > 1.0 / 45.0 {
+            1
+        } else if self.smooth >= 12 && !self.tried {
+            // Easy going for a while: worth one try at a better picture.
+            self.tried = true;
+            -1
+        } else {
+            0
+        };
+        let next = self.quality.step(down);
+        if next != self.quality {
+            self.quality = next;
+            (self.settle, self.smooth) = (30, 0);
+            crate::phone::ease(next as i32);
         }
     }
 
@@ -651,8 +701,10 @@ impl Gpu {
     pub fn sheet(&self, texture: &Texture2D) {
         if let Some(p) = &self.passes {
             let (w, h) = (texture.width(), texture.height());
-            let (pw, ph) = if self.close { (w, h) } else { (0.0, 0.0) };
+            let fine = self.quality == Quality::High;
+            let (pw, ph) = if self.close && fine { (w, h) } else { (0.0, 0.0) };
             p.figure.set_uniform("Texel", vec4(1.0 / w, 1.0 / h, pw, ph));
+            p.figure.set_uniform("Fine", if fine { 1.0f32 } else { 0.0 });
         }
     }
 
@@ -677,11 +729,14 @@ impl Gpu {
             b.draw_now();
         };
         pass(Some(&t.glow[0]), &t.scene, &p.bright, 1.0);
-        for i in 1..4 {
+        let spreads = self.quality.spreads();
+        for i in 1..spreads {
             pass(Some(&t.glow[i]), &t.glow[i - 1], &p.down, 1.0);
         }
-        for i in (0..3).rev() {
-            pass(Some(&t.glow[i]), &t.glow[i + 1], &p.up, 0.80);
+        // Fewer, wider steps each carry more, so the glow stays about as strong.
+        let carry = if spreads == 4 { 0.80 } else { 1.95 };
+        for i in (0..spreads - 1).rev() {
+            pass(Some(&t.glow[i]), &t.glow[i + 1], &p.up, carry);
         }
         p.finish.set_texture("Bloom", t.glow[0].texture.clone());
         let [r, g, b] = mood.shade;
@@ -689,5 +744,44 @@ impl Gpu {
         p.finish.set_uniform("Extra", vec4(mood.hurt, mood.drain, mood.dark, mood.glow * 0.95));
         pass(None, &t.scene, &p.finish, 1.0);
         gl_use_default_material();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gpu(quality: Quality) -> Gpu {
+        Gpu { passes: None, targets: None, grid: None, noise: None, quality, fixed: None, spent: 0.0, frames: 0, settle: 0, smooth: 0, tried: false, close: false }
+    }
+    fn run(g: &mut Gpu, fps: f32, frames: u32) {
+        (0..frames).for_each(|_| g.measure(1.0 / fps));
+    }
+
+    #[test]
+    fn a_struggling_phone_is_eased_quickly_and_a_quick_one_is_not() {
+        let mut g = gpu(Quality::High);
+        run(&mut g, 22.0, 90);
+        assert_eq!(g.quality, Quality::Low);
+        run(&mut g, 30.0, 120);
+        assert_eq!(g.quality, Quality::Least);
+        let mut g = gpu(Quality::High);
+        run(&mut g, 60.0, 2000);
+        assert_eq!(g.quality, Quality::High);
+        // Being put away for an hour says nothing.
+        g.measure(3600.0);
+        run(&mut g, 60.0, 200);
+        assert_eq!(g.quality, Quality::High);
+    }
+
+    #[test]
+    fn a_better_picture_is_tried_once() {
+        let mut g = gpu(Quality::Low);
+        run(&mut g, 60.0, 90 * 12);
+        assert_eq!(g.quality, Quality::Medium);
+        run(&mut g, 35.0, 130);
+        assert_eq!(g.quality, Quality::Low);
+        run(&mut g, 60.0, 90 * 30);
+        assert_eq!(g.quality, Quality::Low);
     }
 }

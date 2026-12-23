@@ -9,10 +9,14 @@ mod page {
         fn hellrift_buzz(millis: u32);
         fn hellrift_loading(share: f32);
         fn hellrift_bot(which: u32) -> i32;
+        fn hellrift_ease(level: i32) -> i32;
         fn hellrift_log(text: *const u8, len: u32);
     }
     pub fn bot(which: u32) -> i32 {
         unsafe { hellrift_bot(which) }
+    }
+    pub fn ease(level: i32) -> i32 {
+        unsafe { hellrift_ease(level) }
     }
     pub fn log(text: &str) {
         unsafe { hellrift_log(text.as_ptr(), text.len() as u32) };
@@ -35,8 +39,13 @@ mod page {
         match which {
             0 => match of("HELLRIFT_BOT").as_str() { "all" => 2, "1" => 1, _ => 0 },
             1 => of("HELLRIFT_HERO").parse().unwrap_or(-1),
-            _ => of("HELLRIFT_SECS").parse().unwrap_or(0),
+            2 => of("HELLRIFT_SECS").parse().unwrap_or(0),
+            _ => 0,
         }
+    }
+    /// `HELLRIFT_EASE` picks the graphics level to start at, 0 to 3.
+    pub fn ease(_level: i32) -> i32 {
+        std::env::var("HELLRIFT_EASE").ok().and_then(|v| v.parse().ok()).unwrap_or(-1)
     }
     pub fn log(text: &str) {
         println!("{text}");
@@ -69,7 +78,8 @@ pub fn loading(share: f32) {
 }
 
 /// What the page's address asks of the playtest bot. 0: off, one hero or all (0, 1, 2);
-/// 1: which hero, or -1 for any; 2: seconds for each, or 0 for the usual.
+/// 1: which hero, or -1 for any; 2: seconds for each, or 0 for the usual; 3: microseconds of code
+/// in the last frame; 4: whether the page has been out of sight since this was last asked.
 pub fn bot(which: u32) -> i32 {
     page::bot(which)
 }
@@ -77,4 +87,10 @@ pub fn bot(which: u32) -> i32 {
 /// A line in the browser's console.
 pub fn log(text: &str) {
     page::log(text);
+}
+
+/// Keeps the graphics level this phone settled on (0 is the best), or only reads it for -1.
+/// Gives -1 when nothing is kept.
+pub fn ease(level: i32) -> i32 {
+    page::ease(level)
 }
