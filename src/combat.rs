@@ -4,6 +4,7 @@
 use macroquad::prelude::*;
 
 use crate::actors::Foe;
+use crate::blows::{combo, Blow};
 use crate::enemy::hurt_enemy;
 use crate::evolve::Perk;
 use crate::fx::{burst, Corpse, Decal, Effect, Gib, Shape};
@@ -90,6 +91,7 @@ impl Game {
         let rate = def.attacks_per_sec * haste * if self.player.ult_timer > 0.0 { 1.7 } else { 1.0 };
         let step = if self.player.combo_timer > 0.0 { self.player.combo } else { 0 };
         let finisher = step == 2;
+        let blow = combo(self.player.class)[step as usize];
         self.player.attack_cd = if finisher { 1.35 } else { 1.0 } / rate;
         self.player.combo = (step + 1) % 3;
         self.player.combo_timer = self.player.attack_cd + COMBO_GRACE;
@@ -111,17 +113,24 @@ impl Game {
         });
 
         if !def.melee {
-            let spread: &[f32] = if finisher { &[-0.17, 0.0, 0.17] } else { &[0.0] };
+            // Two at once hurt as much as one between them, and a little more if both land.
+            let (spread, mult, big): (&[f32], f32, f32) = match blow {
+                Blow::Twin => (&[-0.055, 0.055], 0.58, 0.85),
+                Blow::Fan => (&[-0.17, 0.0, 0.17], 0.9, 1.0),
+                Blow::Great => (&[0.0], 1.7, 2.1),
+                _ => (&[0.0], 1.0, 1.0),
+            };
             for &angle in spread {
                 let dir = turned(aim, angle);
                 self.projectiles.push(Projectile {
                     pos: self.player.pos + dir * 24.0,
-                    vel: dir * 680.0,
-                    damage: dmg * if finisher { 0.9 } else { 1.0 } * if crit >= 1.0 { 2.0 } else { 1.0 },
+                    vel: dir * if blow == Blow::Great { 600.0 } else { 680.0 },
+                    damage: dmg * mult * if crit >= 1.0 { 2.0 } else { 1.0 },
                     life: def.range / 680.0 + 0.15,
                     color: self.player.color(),
                     pierce: false,
                     hit_boss: false,
+                    big,
                 });
             }
             return;
@@ -136,21 +145,38 @@ impl Game {
             }
         }
         let ppos = self.player.pos;
-        let cone = if finisher { -0.3 } else { 0.15 };
-        self.effects.push(Effect::new(Shape::Swing { dir: aim, reach, step }, ppos, self.player.trail_color()));
+        let shape = match blow {
+            Blow::Thrust => Shape::Thrust { dir: aim, reach },
+            Blow::Smash => Shape::Smash { dir: aim, reach },
+            Blow::Spin => Shape::Spin { dir: aim, reach },
+            _ => Shape::Swing { dir: aim, reach, step },
+        };
+        self.effects.push(Effect::new(shape, ppos, self.player.trail_color()));
+        match blow {
+            Blow::Smash => self.player.leap(self.player.swing_len * 0.55, 26.0),
+            Blow::Spin => self.player.leap(self.player.swing_len, 34.0),
+            _ => {}
+        }
         burst(&mut self.particles, ppos + aim * 55.0, self.player.color(), if finisher { 16 } else { 5 }, 220.0);
 
         let mut hits = 0;
         for e in self.enemies.iter_mut() {
-            let to = e.pos - ppos;
-            let d = to.length();
-            let in_arc = d < e.radius + 14.0 || to.normalize_or_zero().dot(aim) > cone;
-            if d < reach + e.radius && in_arc {
-                let (mult, knock) = if finisher { (1.8, 430.0) } else { (1.0, 150.0) };
+            if blow.lands(ppos, aim, reach, e.pos, e.radius) {
+                let (mult, knock) = match blow {
+                    Blow::Smash | Blow::Spin => (1.8, 260.0),
+                    Blow::Thrust => (1.05, 300.0),
+                    _ => (1.0, 150.0),
+                };
                 let color = self.player.color();
                 hurt_enemy(e, dmg * mult, crit, ppos, knock, &mut self.texts, &mut self.particles);
                 if !e.boss && !e.elite {
                     e.stagger = e.stagger.max(if finisher { 0.45 } else { 0.12 });
+                }
+                if finisher {
+                    e.launch(265.0);
+                    if e.air > 0.0 {
+                        self.effects.push(Effect::new(Shape::Toss, e.pos, color));
+                    }
                 }
                 self.effects.push(Effect::new(Shape::Impact { heavy: finisher }, e.pos, color));
                 hits += 1;
@@ -161,8 +187,7 @@ impl Game {
             self.boon_hit(ppos + aim * 40.0);
         }
         self.smash(|at| {
-            let to = at - ppos;
-            to.length() < reach + 18.0 && (to.length() < 40.0 || to.normalize_or_zero().dot(aim) > cone)
+            blow.lands(ppos, aim, reach, at, 18.0)
         });
         if finisher && self.player.has(Perk::Shockwave) {
             for e in self.enemies.iter_mut().filter(|e| e.pos.distance(ppos) < 150.0 + e.radius) {
@@ -171,7 +196,6 @@ impl Game {
             self.effects.push(Effect::new(Shape::Nova { radius: 150.0 }, ppos, self.player.color()));
         }
         if finisher {
-            self.effects.push(Effect::new(Shape::Nova { radius: reach }, ppos, self.player.color()));
             if hits > 0 {
                 self.feel.stop(0.07);
                 self.feel.quake(8.0);

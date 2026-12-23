@@ -24,8 +24,8 @@ on a phone held sideways.
 |---|---|
 | Tap a class card | Pick class |
 | Drag on the left side | Move (a small drag walks) |
-| Hold the big sword button | Primary attack |
-| The four round buttons around it | The Q, E, R and F skills |
+| Hold the big attack button | The three-blow combo; the button shows the blow that comes next |
+| The four round buttons around it | The Q, E, R and F skills, each with its own picture and name |
 | Blue orb | Ultimate, when full |
 | Flask | Potion |
 | Winged boot | Dodge roll the way you are moving |
@@ -62,7 +62,21 @@ On a phone dashes follow the stick, and aimed skills go to the nearest monster.
 | Demon Hunter | Jaw Traps (3 traps) | Shadow Hop (dash) | Bolt Fan (cone) | Night Barrage (storm) |
 | Crusader | Holy Ground (damage and healing) | Lancer Rush (dash) | Judging Mauls (volley) | Heaven Blade (slam) |
 
-They are data in `src/skills.rs`.
+They are data in `src/skills.rs`. Slams take a moment to come down.
+
+Each class has its own three-blow combo:
+
+| Class | First | Second | Finisher |
+|---|---|---|---|
+| Barbarian | Cut | Back cut | Overhead smash |
+| Wizard | Bolt | Twin bolts | Great orb that bursts |
+| Monk | Straight punch | Back cut | Spinning strike, all round |
+| Necromancer | Shard | Twin shards | Fan of three |
+| Demon Hunter | Bolt | Twin bolts | Fan of three |
+| Crusader | Flail cut | Shield thrust | Overhead smash |
+
+Slams, Gale Circle, the melee finishers and the Wizard's great orb throw lesser monsters into the air, where they
+cannot act and take 20% more damage. The combos and the look of each attack are in `src/blows.rs`.
 
 ## The Ashen Reach
 A new game starts in Lastlight, the town in the middle of an open world of four
@@ -121,6 +135,7 @@ urns for a little gold; they do not block movement.
   `tools/sprites/painted/`, and `tools/sprites/painted.py` animates them.
 - The dressable hero models, companions and props are modelled and rendered by code:
   `tools/sprites` (`make.sh`, about 40 minutes).
+- `tools/icons/make_icons.py` paints the pictures on the attack buttons.
 - `tools/sound/make_sound.py` synthesises the effects and the three music
   loops: class select, dungeon and boss.
 

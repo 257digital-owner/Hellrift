@@ -116,7 +116,7 @@ fn under(i: usize) -> Rect {
 /// How much closer than one pixel to a step the fight is watched. A phone's screen is small, so it
 /// needs more, or nobody could see an arm move.
 pub fn closeness() -> f32 {
-    if screen_height() < 700.0 { 1.35 } else { 1.15 }
+    if screen_height() < 700.0 { 1.35 } else { 1.25 }
 }
 
 impl Game {

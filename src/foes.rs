@@ -176,6 +176,9 @@ impl Game {
             e.slow = (e.slow - dt).max(0.0);
             e.flash = (e.flash - dt).max(0.0);
             e.stagger = (e.stagger - dt).max(0.0);
+            if e.fall(dt) {
+                self.effects.push(Effect::new(Shape::Smoke { size: 40.0 }, e.pos, Color::new(0.55, 0.50, 0.48, 0.6)));
+            }
             let body = e.radius * 0.7;
             let shoved = e.knockback.length();
             if shoved > 4.0 {
@@ -463,7 +466,7 @@ impl Game {
         for s in self.shots.iter_mut() {
             s.pos += s.vel * dt;
             s.life -= dt;
-            if self.map.wall(s.pos) < 6.0 {
+            if self.map.wall(s.pos) < 0.5 {
                 s.life = 0.0;
                 burst(&mut self.particles, s.pos, RED_HOT, 6, 160.0);
             } else if s.pos.distance(ppos) < 22.0 {

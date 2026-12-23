@@ -589,7 +589,7 @@ impl Cast {
 
     /// Where the hero's head, weapon and back are.
     pub fn marks(&self, class: Class, feet: Vec2, s: f32, pose: &Pose) -> Marks {
-        self.heroes[class as usize].marks(feet, s, pose)
+        self.heroes[class as usize].marks(feet, s * crate::art::depth().size(feet.y), pose)
     }
 
     /// How many frames this hero's blow is drawn in.
@@ -612,13 +612,14 @@ impl Stage<'_> {
     /// Draws one of the six heroes with its feet at `feet`.
     #[allow(clippy::too_many_arguments)]
     pub fn hero(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, tint: Color, pose: Pose, flash: f32) {
-        cast.heroes[class as usize].draw(self, feet, s, tint, &pose, flash);
+        cast.heroes[class as usize].draw(self, feet, s * crate::art::depth().size(feet.y), tint, &pose, flash);
     }
 
     #[allow(clippy::too_many_arguments)]
     pub fn hero_shadow(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, pose: Pose, (lean, dark): (Vec2, f32)) {
         let Costume { sheet, bulk, .. } = &cast.heroes[class as usize];
         let (i, flip) = sheet.pick(&pose);
+        let s = s * crate::art::depth().size(feet.y);
         let p = Paint { feet, size: *bulk * (s * HERO_SCALE), flip, tint: Color::new(0.0, 0.0, 0.0, dark), flash: 0.0 };
         lay(self, &sheet.texture, sheet.size, &sheet.frames[i], &p, lean * (1.0 - pose.fallen.min(1.0) * 0.75));
     }
@@ -634,7 +635,7 @@ impl Stage<'_> {
     pub fn struck(&mut self, cast: &Cast, kind: Foe, feet: Vec2, radius: f32, tint: Color, flash: f32, jolt: f32, pose: Pose) {
         let sheet = &cast.foes[kind as usize];
         let (i, flip) = sheet.pick(&pose);
-        let k = kind.scale(radius);
+        let k = kind.scale(radius) * crate::art::depth().size(feet.y);
         let size = vec2(k * (1.0 + 0.16 * jolt), k * (1.0 - 0.13 * jolt));
         put(self, &sheet.texture, sheet.size, &sheet.frames[i], &Paint { feet, size, flip, tint, flash });
     }
@@ -643,7 +644,7 @@ impl Stage<'_> {
     pub fn monster_shadow(&mut self, cast: &Cast, kind: Foe, feet: Vec2, radius: f32, pose: Pose, (lean, dark): (Vec2, f32), fade: f32) {
         let sheet = &cast.foes[kind as usize];
         let (i, flip) = sheet.pick(&pose);
-        let k = kind.scale(radius);
+        let k = kind.scale(radius) * crate::art::depth().size(feet.y);
         let p = Paint { feet, size: vec2(k, k), flip, tint: Color::new(0.0, 0.0, 0.0, dark * fade), flash: 0.0 };
         lay(self, &sheet.texture, sheet.size, &sheet.frames[i], &p, lean * (1.0 - pose.fallen.min(1.0) * 0.75));
     }
@@ -695,6 +696,7 @@ impl Stage<'_> {
     pub fn pet(&mut self, cast: &Cast, kind: usize, at: Vec2, look: Vec2, s: f32, tint: Color, beat: f32) {
         let Some(f) = &cast.pets else { return };
         let dir = ((look.x.abs().atan2(look.y) / std::f32::consts::PI * 4.0).round() as usize).min(4);
+        let s = s * crate::art::depth().size(at.y);
         let frame = &f.frames[dir * 20 + kind * 4 + (beat.rem_euclid(1.0) * 4.0) as usize % 4];
         put(self, &f.texture, f.size, frame, &Paint { feet: at, size: vec2(s, s), flip: look.x < -0.01, tint, flash: 0.0 });
     }
@@ -703,11 +705,22 @@ impl Stage<'_> {
         let (f, frame) = cast.scenery(kind);
         // Colours are stored multiplied by cover, so fading scales the whole pixel.
         let tint = Color::new(tint.r, tint.g, tint.b, fade);
-        put(self, &f.texture, f.size, frame, &Paint { feet, size: vec2(s, s), flip: false, tint, flash: 0.0 });
+        let depth = crate::art::depth();
+        let s = s * depth.size(feet.y);
+        // Tall things lean away from the middle, like the walls do.
+        let lean = depth.lean(feet.x);
+        let corner = |x: f32, y: f32| {
+            let q = vec2(frame.left + x, frame.top + y) * s;
+            feet + vec2(q.x - q.y.min(0.0) * lean, q.y)
+        };
+        let half = (frame.w * 0.5 * s).max(1.0);
+        let p = Paint { feet, size: vec2(s, s), flip: false, tint, flash: 0.0 };
+        place(self, &f.texture, f.size, frame, &p, half, [corner(0.0, 0.0), corner(frame.w, 0.0), corner(frame.w, frame.h), corner(0.0, frame.h)]);
     }
 
     pub fn furniture_shadow(&mut self, cast: &Cast, kind: Scenery, feet: Vec2, s: f32, (lean, dark): (Vec2, f32)) {
         let (f, frame) = cast.scenery(kind);
+        let s = s * crate::art::depth().size(feet.y);
         let p = Paint { feet, size: vec2(s, s), flip: false, tint: Color::new(0.0, 0.0, 0.0, dark), flash: 0.0 };
         lay(self, &f.texture, f.size, frame, &p, lean);
     }

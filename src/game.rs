@@ -392,6 +392,8 @@ impl Game {
         self.player.roll_cd = (self.player.roll_cd - dt).max(0.0);
         self.player.sure_crit = (self.player.sure_crit - dt).max(0.0);
         self.player.ward = (self.player.ward - dt).max(0.0);
+        self.player.leap.0 = (self.player.leap.0 - dt).max(0.0);
+        self.player.rush.1 = (self.player.rush.1 - dt).max(0.0);
         self.player.tick_ult(dt);
         self.player.swing = (self.player.swing - dt).max(0.0);
         self.player.combo_timer = (self.player.combo_timer - dt).max(0.0);
@@ -587,13 +589,14 @@ impl Game {
         for p in self.projectiles.iter_mut() {
             p.pos += p.vel * dt;
             p.life -= dt;
-            if self.map.wall(p.pos) < 5.0 && p.life > 0.0 {
+            if self.map.wall(p.pos) < 0.5 && p.life > 0.0 {
                 p.life = 0.0;
                 self.effects.push(Effect::new(Shape::Impact { heavy: false }, p.pos, p.color));
             }
         }
         let crit = self.player.crit();
         let mut landed = Vec::new();
+        let mut bursts = Vec::new();
         for i in 0..self.projectiles.len() {
             if self.projectiles[i].life <= 0.0 {
                 continue;
@@ -627,6 +630,9 @@ impl Game {
                         let spark = Shape::Impact { heavy: false };
                         self.effects.push(Effect::new(spark, e.pos, self.projectiles[i].color));
                         self.projectiles[i].life = 0.0;
+                        if self.projectiles[i].big > 1.5 {
+                            bursts.push((e.pos, pdmg * 0.5, self.projectiles[i].color));
+                        }
                         break;
                     }
                 }
@@ -634,6 +640,17 @@ impl Game {
             self.smash(|at| at.distance(ppos) < 24.0);
         }
         self.projectiles.retain(|p| p.life > 0.0);
+        // A great orb bursts among those beside the one it struck.
+        for (at, damage, c) in bursts {
+            self.effects.push(Effect::new(Shape::Blast { radius: 95.0 }, at, c));
+            self.sfx.push(Sfx::Nova);
+            for e in self.enemies.iter_mut().filter(|e| e.pos.distance(at) < 95.0 + e.radius) {
+                if e.pos.distance(at) > 1.0 {
+                    hurt_enemy(e, damage, crit, at, 160.0, &mut self.texts, &mut self.particles);
+                }
+                e.launch(230.0);
+            }
+        }
         for at in landed {
             self.boon_hit(at);
         }

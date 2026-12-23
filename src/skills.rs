@@ -6,6 +6,7 @@ use macroquad::prelude::*;
 use crate::actors::{Cast, Foe, Pose, Stage};
 use crate::art::{alpha, decal, draw_ellipse, draw_line, draw_triangle, glow, hash, mix, patch, ring, scale, stamp, unit, Piece};
 use crate::art::{BEAM, CHIP, EMBER, GLOW, RUNE, SHADE, SLASH, SOLID, SPARK, STAR};
+use crate::blows::{delay, tone, Strike, RUSH};
 use crate::combat::turned;
 use crate::dungeon::{Lights, View, SQUASH};
 use crate::enemy::hurt_enemy;
@@ -125,6 +126,8 @@ pub struct Projectile {
     pub pierce: bool,
     /// Set once a piercing bolt has struck the boss, so it cannot strike it again.
     pub hit_boss: bool,
+    /// How large it is; the great ones burst where they land.
+    pub big: f32,
 }
 
 /// A raised skeleton.
@@ -173,6 +176,8 @@ pub struct Works {
     pub traps: Vec<Trap>,
     pub fields: Vec<Field>,
     pub beam: Option<Beam>,
+    /// Heavy blows still on their way down.
+    pub strikes: Vec<Strike>,
 }
 
 impl Game {
@@ -196,17 +201,24 @@ impl Game {
         self.player.swing = SWING;
         let ahead = (target - ppos).normalize_or_zero();
         let ahead = if ahead == Vec2::ZERO { self.player.facing } else { ahead };
+        // Say what it is, over the hero's head, in place of the last one said.
+        self.texts.retain(|t| t.life < 0.0 || !skills(self.player.class).iter().any(|s| t.text.eq_ignore_ascii_case(s.name)));
+        self.texts.push(FloatText { pos: ppos + vec2(0.0, -84.0), text: def.name.to_uppercase(), life: 0.9, color: mix(color, WHITE, 0.35) });
+        let class = self.player.class;
         let spot = self.map.throw(ppos, ppos + (target - ppos).clamp_length_max(520.0));
         match def.kind {
             Kind::Nova { radius, slow } => {
                 let radius = radius * area;
                 self.sfx.push(Sfx::Nova);
-                self.effects.push(Effect::new(Shape::Nova { radius }, ppos, color));
+                self.effects.push(Effect::new(if class == Class::Wizard { Shape::Frost { radius } } else { Shape::Gale { radius } }, ppos, color));
                 burst(&mut self.particles, ppos, color, 36, 340.0);
                 for e in self.enemies.iter_mut() {
                     if e.pos.distance(ppos) < radius + e.radius {
                         e.slow = e.slow.max(slow);
                         hurt_enemy(e, hit, crit, ppos, 260.0, &mut self.texts, &mut self.particles);
+                        if class == Class::Monk {
+                            e.launch(300.0);
+                        }
                     }
                 }
                 self.smash(|at| at.distance(ppos) < radius + 15.0);
@@ -218,8 +230,13 @@ impl Game {
                 let end = self.map.trace(ppos, ppos + ahead * reach, 18.0);
                 self.player.pos = end;
                 self.player.move_target = None;
+                if class != Class::Wizard {
+                    // The eye follows the hero across; only a wizard is simply there.
+                    self.player.rush = (ppos, RUSH);
+                    self.player.leap(RUSH, if class == Class::DemonHunter { 58.0 } else { 18.0 });
+                }
                 burst(&mut self.particles, ppos, color, 22, 200.0);
-                self.effects.push(Effect::new(Shape::Dash { to: end }, ppos, color));
+                self.effects.push(Effect::new(Shape::Rush { to: end, class }, ppos, color));
                 let off = |at: Vec2| {
                     let on = (at - ppos).dot(ahead).clamp(0.0, ppos.distance(end));
                     at.distance(ppos + ahead * on)
@@ -247,20 +264,16 @@ impl Game {
                 }
             }
             Kind::Slam { radius } => {
-                let radius = radius * area;
-                self.sfx.push(Sfx::Slam);
-                self.effects.push(Effect::new(Shape::Slam { radius }, spot, ORANGE));
-                self.effects.push(Effect::new(Shape::Blast { radius: radius * 0.8 }, spot, ORANGE));
-                self.add_decal(Decal { pos: spot, size: 58.0, color: Color::new(0.10, 0.05, 0.03, 0.75), age: 0.0 });
-                burst(&mut self.particles, spot, ORANGE, 50, 380.0);
-                for e in self.enemies.iter_mut() {
-                    if e.pos.distance(spot) < radius + e.radius {
-                        hurt_enemy(e, hit, crit, spot, 340.0, &mut self.texts, &mut self.particles);
-                    }
+                // Not at once: up it goes, and then it comes down.
+                let wait = delay(class);
+                self.sfx.push(Sfx::Heavy);
+                self.works.strikes.push(Strike { left: wait, spot, radius: radius * area, damage: hit, crit });
+                if class != Class::Wizard {
+                    self.player.leap(wait, 76.0);
                 }
-                self.smash(|at| at.distance(spot) < radius + 15.0);
-                self.feel.stop(0.08);
-                self.feel.quake(13.0);
+                self.player.step = 2;
+                self.player.swing_len = wait + 0.16;
+                self.player.swing = wait + 0.16;
             }
             Kind::Whirl { radius, secs } => {
                 let radius = radius * area;
@@ -320,7 +333,27 @@ impl Game {
             color: self.player.color(),
             pierce: true,
             hit_boss: false,
+            big: 1.0,
         });
+    }
+
+    /// A heavy blow reaches the floor.
+    fn land(&mut self, s: &Strike) {
+        let class = self.player.class;
+        let c = tone(class, self.player.color());
+        self.sfx.push(Sfx::Slam);
+        self.effects.push(Effect::new(Shape::Crash { radius: s.radius, class }, s.spot, c));
+        self.add_decal(Decal { pos: s.spot, size: 58.0, color: Color::new(0.10, 0.05, 0.03, 0.75), age: 0.0 });
+        burst(&mut self.particles, s.spot, c, 44, 380.0);
+        for e in self.enemies.iter_mut() {
+            if e.pos.distance(s.spot) < s.radius + e.radius {
+                hurt_enemy(e, s.damage, s.crit, s.spot, 200.0, &mut self.texts, &mut self.particles);
+                e.launch(340.0);
+            }
+        }
+        self.smash(|at| at.distance(s.spot) < s.radius + 15.0);
+        self.feel.stop(0.08);
+        self.feel.quake(13.0);
     }
 
     /// Moves and applies everything skills have left in the world.
@@ -330,6 +363,14 @@ impl Game {
         let crit = self.player.crit();
         let ppos = self.player.pos;
         let color = self.player.color();
+
+        for s in works.strikes.iter_mut() {
+            s.left -= dt;
+            if s.left <= 0.0 {
+                self.land(s);
+            }
+        }
+        works.strikes.retain(|s| s.left > 0.0);
 
         for f in works.fields.iter_mut() {
             f.left -= dt;
@@ -528,14 +569,14 @@ impl Works {
             let fade = (f.left * 3.0).min(1.0);
             // A spin that goes round with the hero is kept faint, so that the hero is seen in it.
             let soft = if f.follows { 0.4 } else { 1.0 };
-            decal(GLOW, s, vec2(1.0, 1.0) * f.radius * 1.35, 0.0, alpha(color, 0.45 * soft * fade), 1.0, 0.0);
-            decal(RUNE, s, vec2(1.0, 1.0) * f.radius, t * 0.7, alpha(color, 0.85 * soft * fade), 1.0, 0.5 * soft);
+            decal(GLOW, s, vec2(1.0, 1.0) * f.radius * 1.35, 0.0, alpha(color, 0.26 * soft * fade), 1.0, 0.0);
+            decal(RUNE, s, vec2(1.0, 1.0) * f.radius, t * 0.7, alpha(color, 0.70 * soft * fade), 1.0, 0.25 * soft);
             ring(s, r * 0.97, r * 1.02, alpha(mix(color, WHITE, 0.5), 0.8 * fade), alpha(color, 0.1 * fade));
         }
     }
 
     /// Blades, falling shards and the beam, over the figures.
-    pub fn draw_air(&self, view: &View, color: Color, hero: Vec2) {
+    pub fn draw_air(&self, view: &View, color: Color, hero: Vec2, class: Class) {
         let t = view.time;
         for f in &self.fields {
             let s = view.screen(f.pos);
@@ -547,6 +588,10 @@ impl Works {
                     let lead = t * 13.0 + arm as f32 * TAU / 3.0;
                     sweep(s - vec2(0.0, 22.0), r, lead - 1.3, lead, 0.78, color, fade * 0.6);
                 }
+                continue;
+            }
+            if class == Class::Necromancer {
+                crate::blows::ribs(view, f.pos, f.radius, fade * ((3.0 - f.left) * 6.0).clamp(0.05, 1.0), t, color);
                 continue;
             }
             // Shards raining down, or motes rising from healing ground.
@@ -591,11 +636,11 @@ impl Works {
     pub fn lights(&self, lights: &mut Lights, color: Color, hero: Vec2) {
         let bright = |k: f32| Color::new(color.r * k, color.g * k, color.b * k, 1.0);
         for f in &self.fields {
-            lights.add(f.pos, bright(if f.follows { 0.45 } else { 1.5 }), f.radius * 1.9);
+            lights.add(f.pos, bright(if f.follows { 0.35 } else { 0.55 }), f.radius * 1.9);
         }
         if let Some(b) = &self.beam {
             for k in 1..4 {
-                lights.add(hero + b.dir * (b.length * k as f32 / 4.0), bright(1.3), 230.0);
+                lights.add(hero + b.dir * (b.length * k as f32 / 4.0), bright(0.6), 230.0);
             }
         }
     }
@@ -606,6 +651,12 @@ impl Projectile {
     pub fn draw(&self, class: Class, view: &View) {
         let ground = view.screen(self.pos);
         let s = ground + vec2(0.0, -28.0);
+        if self.big > 1.5 {
+            let c = self.color;
+            glow(s, 80.0, 80.0, alpha(c, 0.9));
+            stamp(RUNE, s, vec2(46.0, 46.0), view.time * 5.0, alpha(c, 0.9), 1.0, 0.8);
+            stamp(EMBER, s, vec2(30.0, 30.0), 0.0, alpha(WHITE, 0.9), 1.0, 1.0);
+        }
         let d = vec2(self.vel.x, self.vel.y * SQUASH).normalize_or_zero();
         let n = d.perp();
         let c = self.color;

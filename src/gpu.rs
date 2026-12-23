@@ -104,6 +104,8 @@ pub struct Mood {
     pub drain: f32,
     /// 0 to 1: how far the picture is faded to black.
     pub dark: f32,
+    /// 0 to 1: how hazy the far end of the floor is.
+    pub far: f32,
     /// How strongly bright things glow; 1 is usual.
     pub glow: f32,
 }
@@ -173,18 +175,17 @@ uniform sampler2D Texture;
 void main() {
   vec4 t = texture2D(Texture, uv);
   float v = t.r;
-  vec3 c = tint.rgb * v * (1.0 + 0.35 * nd.y) + vec3(nd.y * v * v * v * 0.8);
+  vec3 c = tint.rgb * v * (1.0 + 0.10 * nd.y) * (1.0 - 0.30 * nd.x) + vec3(nd.y * v * v * v * v * 0.42);
   gl_FragColor = vec4(c * tint.a, t.a * tint.a * (1.0 - nd.x));
 }";
 
 const WORLD: &str = "#version 100
 attribute vec3 position; attribute vec2 texcoord; attribute vec4 color0; attribute vec4 normal;
 uniform mat4 Model; uniform mat4 Projection; uniform highp vec4 Screen; uniform highp vec4 Eye;
-varying highp vec2 uv; varying highp vec4 tint; varying highp vec4 nd; varying highp vec2 at; varying highp vec2 wp;
+varying highp vec2 uv; varying highp vec4 tint; varying highp vec4 nd; varying highp vec2 at;
 void main() {
   gl_Position = Projection * Model * vec4(position, 1.0); uv = texcoord; tint = color0 / 255.0; nd = normal;
   at = position.xy * Screen.zw;
-  wp = Eye.xy + (position.xy - Screen.xy * 0.5) / vec2(1.0, 0.82);
 }";
 
 /// What every lit shader needs: the light and its direction at a place on the screen.
@@ -195,10 +196,12 @@ macro_rules! lit {
 precision highp float;
 uniform sampler2D Texture; uniform sampler2D Light; uniform sampler2D Grid; uniform sampler2D Noise;
 uniform vec4 Screen; uniform vec4 Eye; uniform vec4 Field; uniform vec4 _Time;
-varying vec2 uv; varying vec4 tint; varying vec4 nd; varying vec2 at; varying vec2 wp;
+varying vec2 uv; varying vec4 tint; varying vec4 nd; varying vec2 at;
+// The floor seen at this pixel, looking along it.
+vec2 under() { vec2 d = (at - 0.5) * Screen.xy; float y = d.y / max(1.0 + d.y * Eye.z, 0.3); return Eye.xy + vec2(d.x * (1.0 - y * Eye.z), y / 0.82); }
 vec2 spot(vec2 p) { return vec2(clamp(p.x, 0.003, 0.997), clamp(p.y, 0.008, 0.992) * 0.5); }
 vec3 soft(vec3 c) { float m = max(c.r, max(c.g, c.b)); vec3 k = c * (1.0 - exp(-1.15 * m)) / max(m, 0.001); return mix(c / (1.0 + 0.35 * m), k, 0.7); }
-vec3 light(vec2 p) { vec3 l = texture2D(Light, spot(p)).rgb; return l * l * 4.0; }
+vec3 light(vec2 p) { vec3 l = texture2D(Light, spot(p)).rgb; l *= l * 4.0; return l * 1.16 / (1.0 + 0.30 * max(l.r, max(l.g, l.b))); }
 vec3 way(vec2 p) { return texture2D(Light, spot(p) + vec2(0.0, 0.5)).rgb * 2.0 - 1.0; }
 ",
             $body
@@ -208,6 +211,7 @@ vec3 way(vec2 p) { return texture2D(Light, spot(p) + vec2(0.0, 0.5)).rgb * 2.0 -
 
 const GROUND: &str = lit!("
 void main() {
+  vec2 wp = under();
   // nd: which way the picture's x axis runs in the world, whether this is a wall, and what kind of layer.
   vec2 cuv = vec2(uv.x * 0.6666667, uv.y);
   vec2 muv = vec2(0.6666667 + uv.x * 0.3333333, uv.y * 0.5);
@@ -237,6 +241,7 @@ const LIQUID: &str = lit!("
 float pool(vec2 p) { return texture2D(Grid, (p - Field.xy) * Field.zw).b * 255.0 - 128.0; }
 vec3 N(vec2 p) { return texture2D(Noise, fract(p)).rgb; }
 void main() {
+  vec2 wp = under();
   float t = _Time.x; float d = pool(wp);
   if (d < -17.0) { gl_FragColor = vec4(0.0); return; }
   vec3 L = light(at); vec3 D = way(at); vec3 Dn = normalize(D + vec3(0.0, 0.0, 0.02));
@@ -287,6 +292,7 @@ void main() {
   vec3 n = normalize(vec3(w * 0.75, 1.0)); vec3 H = normalize(Dn + vec3(0.0, 0.57, 0.82));
   c += L * pow(max(dot(n, H), 0.0), 46.0) * 1.5 * length(D);
   c += (L * 0.35 + self * body * 3.0) * smoothstep(9.0, 0.0, dn - 6.0 * a.r) * 0.55;
+  c = mix(c, body * (L + self), 0.25) * (0.60 - 0.22 * far);
   gl_FragColor = vec4(sqrt(soft(c) * 1.05), 1.0);
 }");
 
@@ -300,7 +306,7 @@ void main() {
 }";
 
 const FIGURE: &str = lit!("
-uniform vec4 Texel;
+uniform vec4 Texel; varying vec2 wp;
 // Close to the hero, the painted pixels are larger than the screen's: a smoother curve through
 // them keeps edges crisp where plain blending would blur.
 vec4 sharp(vec2 t) {
@@ -399,6 +405,9 @@ void main() {
   c = mix(vec3(g), c, 1.14 * (1.0 - 0.85 * Extra.y));
   c = mix(c, c * c * (3.0 - 2.0 * c), 0.22);
   c += Tone.rgb * (1.0 - g) * (1.0 - g);
+  // The far end sinks into the land's own haze.
+  float far = smoothstep(0.30, 0.0, uv.y) * Tone.w;
+  c = mix(c, c * 0.62 + Tone.rgb * 1.6 + vec3(0.012), far * 0.75);
   vec2 v = uv - 0.5; float r = dot(v, v);
   c *= 1.0 - r * 0.62;
   c = mix(c, vec3(0.62, 0.02, 0.04), clamp(r * 2.6 - 0.12, 0.0, 1.0) * Extra.x);
@@ -564,7 +573,7 @@ impl Gpu {
         let mut b = Batch::new(Ink::Plain, Some(grid.clone()));
         for half in 0..2 {
             let (down, kind) = (h * half as f32, 2.0 * half as f32);
-            const N: (i32, i32) = (12, 7);
+            const N: (i32, i32) = (16, 12);
             let corner = |i: i32, j: i32| vec2(w * i as f32 / N.0 as f32, h * j as f32 / N.1 as f32);
             let shade = |s: Vec2| {
                 let [r, g, b] = ambient(view.world(s)).map(|v| v.max(0.0).sqrt());
@@ -587,8 +596,9 @@ impl Gpu {
                 if sa.x.max(sb.x) < 0.0 || sa.x.min(sb.x) > w {
                     continue;
                 }
-                let up = |s: Vec2, k: f32| vec2(s.x, (s.y - k).clamp(0.0, h) + down);
-                let rise = |s: Vec2, k: f32| s.y - (s.y - k).clamp(0.0, h);
+                let depth = view.depth();
+                let rise = |s: Vec2, k: f32| s.y - (s.y - k * depth.size(s.y)).clamp(0.0, h);
+                let up = |s: Vec2, k: f32| s + vec2(depth.lean(s.x) * rise(s, k), down - rise(s, k));
                 let tint = shade((sa + sb) * 0.5 + vec2(0.0, 30.0));
                 let data = |k: f32| vec4(k, e.normal.x, e.normal.y, 1.0 + kind);
                 b.shape(
@@ -608,7 +618,7 @@ impl Gpu {
             m.set_uniform("Screen", screen);
         }
         for m in [&p.ground, &p.liquid] {
-            m.set_uniform("Eye", vec4(view.cam.x, view.cam.y, 0.0, 0.0));
+            m.set_uniform("Eye", vec4(view.cam.x, view.cam.y, view.tilt, 0.0));
         }
         set_camera(&Sheet(&t.scene, window));
         clear_background(BLACK);
@@ -652,7 +662,7 @@ impl Gpu {
         }
         p.finish.set_texture("Bloom", t.glow[0].texture.clone());
         let [r, g, b] = mood.shade;
-        p.finish.set_uniform("Tone", vec4(r, g, b, 0.0));
+        p.finish.set_uniform("Tone", vec4(r, g, b, mood.far));
         p.finish.set_uniform("Extra", vec4(mood.hurt, mood.drain, mood.dark, mood.glow * 0.95));
         pass(None, &t.scene, &p.finish, 1.0);
         gl_use_default_material();

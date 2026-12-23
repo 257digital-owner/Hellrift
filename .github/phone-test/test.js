@@ -1,6 +1,8 @@
 const { chromium } = require('playwright-core');
 const problems = [];
+let stage = 'start';
 async function shot(page, name) {
+  stage = name;
   const data = (await page.screenshot({ type: 'jpeg', quality: 62, scale: 'css' })).toString('base64');
   for (let i = 0; i < data.length; i += 3000) console.log(`SHOT ${name} ${data.slice(i, i + 3000)}`);
 }
@@ -12,7 +14,7 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, kills: 
   await phone.addInitScript(h => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [h] })); }, hero);
   const page = await phone.newPage();
   page.on('pageerror', e => problems.push(`pageerror: ${e.message}`));
-  page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`console: ${m.text().slice(0, 200)}`); });
+  page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`after ${stage}: ${m.text().slice(0, 200)}`); });
   const saved = async tag => { const s = JSON.parse(await page.evaluate(() => localStorage.getItem('hellrift-save')));
     console.log(`MEASURE save ${tag} ` + s.heroes.map(h => `${h.class} lv${h.level} rift${h.rift} chapter=${h.story && h.story.chapter} attrs=${h.attrs} perks=${h.perks} look=${JSON.stringify(h.look)}`).join(' | ')); };
   const fit = Math.min(1, 915 / 1150, 412 / 600), sw = 915 / fit, sh = 412 / fit;
@@ -59,6 +61,8 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, kills: 
   await touch('touchStart', [lean(0, 0)]); await touch('touchStart', [lean(0, 0), hit]); await touch('touchMove', [lean(-80, 0), hit]);
   for (let i = 0; i < 8; i++) { await page.waitForTimeout(2500); await shot(page, 'west' + i); }
   await touch('touchEnd', []); await saved('end');
+  // Every skill once, to see its shape.
+  for (const [i, [x, y]] of [[280, 112], [257.5, 196], [196, 257.5], [112, 280]].entries()) { await page.touchscreen.tap((sw - x) * fit, (sh - y) * fit); await page.waitForTimeout(450); await shot(page, 'skill' + i); await page.waitForTimeout(1500); }
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

@@ -13,6 +13,7 @@ mod actors;
 mod adorn;
 mod art;
 mod bag;
+mod blows;
 mod boons;
 mod combat;
 mod dungeon;
@@ -117,7 +118,7 @@ impl Backdrop {
             m.shine(&view, self.map.zone_at(m.pos), i as u32 * 7);
         }
         dungeon::atmosphere(&self.map, &view);
-        art.gpu.end(gpu::Mood { shade: zones::blend(self.map.weights(cam), |t| t.shade), hurt: 0.0, drain: 0.15, dark: 0.42, glow: 1.0 });
+        art.gpu.end(gpu::Mood { shade: zones::blend(self.map.weights(cam), |t| t.shade), hurt: 0.0, drain: 0.15, dark: 0.42, far: 0.0, glow: 1.0 });
     }
 }
 

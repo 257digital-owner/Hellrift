@@ -5,7 +5,9 @@ use macroquad::prelude::*;
 use crate::actors::{vary, Cast, Foe, Pose, Stage};
 use crate::art::{alpha, blast, bolt, decal, glow, hash, mix, patch, rgb, scale, shadow_text, smoke, splat, stamp, unit, Piece};
 use crate::art::{BEAM, CHIP, CRACK, EMBER, GLOW, RAYS, RING, SCORCH, SHADE, SHAFT, SHARD, SOLID, SPARK, STAR, WISP};
+use crate::blows;
 use crate::dungeon::{Lights, View, SQUASH};
+use crate::player::Class;
 use crate::game::{FOE_SCALE, TAU};
 
 pub struct Particle {
@@ -75,8 +77,6 @@ impl FloatText {
 pub enum Shape {
     /// A ring racing outwards along the floor.
     Nova { radius: f32 },
-    /// A streak from the effect's position to `to`.
-    Dash { to: Vec2 },
     /// A ground impact with cracks and a shockwave.
     Slam { radius: f32 },
     /// The arc of a melee swing; `step` is its place in the combo, 0 to 2.
@@ -93,6 +93,18 @@ pub enum Shape {
     Bolt { to: Vec2 },
     /// A puff of smoke.
     Smoke { size: f32 },
+    /// The blows of the combo that are not sweeps.
+    Thrust { dir: Vec2, reach: f32 },
+    Smash { dir: Vec2, reach: f32 },
+    Spin { dir: Vec2, reach: f32 },
+    /// A class's slam, landing.
+    Crash { radius: f32, class: Class },
+    /// A class's dash, to a place.
+    Rush { to: Vec2, class: Class },
+    Frost { radius: f32 },
+    Gale { radius: f32 },
+    /// Something flying off its feet.
+    Toss,
 }
 
 /// A short-lived visual. It has no effect on play.
@@ -108,7 +120,6 @@ impl Effect {
     pub fn new(shape: Shape, pos: Vec2, color: Color) -> Self {
         let life = match shape {
             Shape::Nova { .. } => 0.45,
-            Shape::Dash { .. } => 0.35,
             Shape::Slam { .. } => 0.65,
             Shape::Swing { step, .. } => if step == 2 { 0.30 } else { 0.20 },
             Shape::Impact { heavy } => if heavy { 0.22 } else { 0.13 },
@@ -117,6 +128,14 @@ impl Effect {
             Shape::Blast { .. } => 0.55,
             Shape::Bolt { .. } => 0.22,
             Shape::Smoke { .. } => 0.9,
+            Shape::Thrust { .. } => 0.20,
+            Shape::Smash { .. } => 0.46,
+            Shape::Spin { .. } => 0.38,
+            Shape::Crash { .. } => 0.85,
+            Shape::Rush { .. } => 0.42,
+            Shape::Frost { .. } => 0.75,
+            Shape::Gale { .. } => 0.70,
+            Shape::Toss => 0.35,
         };
         Self { shape, pos, color, age: 0.0, life }
     }
@@ -127,7 +146,7 @@ impl Effect {
 
     /// The light the effect throws right now, as (colour, radius).
     pub fn light(&self) -> Option<(Color, f32)> {
-        let k = 1.7 * (1.0 - self.t());
+        let k = 0.95 * (1.0 - self.t());
         let c = Color::new(self.color.r * k, self.color.g * k, self.color.b * k, 1.0);
         match self.shape {
             Shape::Blast { radius } => Some((scale(c, 0.28), radius * 2.0 + 60.0)),
@@ -136,6 +155,10 @@ impl Effect {
             Shape::Nova { radius } => Some((scale(c, 0.22), radius * 1.4)),
             Shape::Slam { radius } => Some((scale(c, 0.35), radius * 1.8)),
             Shape::Pillar => Some((c, 260.0)),
+            Shape::Crash { radius, .. } => Some((scale(c, 0.45), radius * 2.0)),
+            Shape::Smash { reach, .. } => Some((scale(c, 0.30), reach * 2.0)),
+            Shape::Frost { radius } | Shape::Gale { radius } => Some((scale(c, 0.25), radius * 1.5)),
+            Shape::Rush { .. } => Some((scale(c, 0.35), 200.0)),
             _ => None,
         }
     }
@@ -170,6 +193,13 @@ impl Effect {
                 decal(RING, s, flat(34.0 + 66.0 * out), 0.0, alpha(c, k), 1.0, 0.6);
                 decal(GLOW, s, flat(90.0), 0.0, alpha(c, 0.7 * k), 1.0, 0.0);
             }
+            Shape::Smash { dir, reach } => blows::smash_floor(view, self.pos, dir, reach, t, c),
+            Shape::Crash { radius, class } => blows::crash_floor(view, self.pos, radius, class, t, c),
+            Shape::Frost { radius } | Shape::Gale { radius } => {
+                decal(GLOW, s, flat(radius * 1.15), 0.0, alpha(c, 0.35 * k), 1.0, 0.0);
+                decal(RING, s, flat(radius * out / 0.86), 0.0, alpha(c, 0.8 * k), 1.0, 0.5);
+            }
+            Shape::Spin { reach, .. } => decal(RING, s, flat(reach * (0.5 + 0.6 * out) / 0.86), 0.0, alpha(c, 0.6 * k), 1.0, 0.4),
             Shape::Impact { heavy: true } => decal(RING, s, flat(20.0 + 60.0 * out), 0.0, alpha(c, 0.7 * k), 1.0, 0.4),
             _ => {}
         }
@@ -182,12 +212,14 @@ impl Effect {
         let c = self.color;
         let seed = hash(self.pos.x as i32, self.pos.y as i32);
         match self.shape {
-            Shape::Dash { to } => {
-                let lift = vec2(0.0, -30.0);
-                streak(s + lift, view.screen(to) + lift, 46.0 * k + 6.0, c, k);
-                let z = view.screen(to) + lift;
-                glow(z, 70.0 * k + 8.0, 70.0 * k + 8.0, alpha(c, 0.8 * k));
-            }
+            Shape::Thrust { dir, reach } => blows::thrust(view, self.pos, dir, reach, t, c),
+            Shape::Smash { dir, reach } => blows::smash(view, self.pos, dir, reach, t, c),
+            Shape::Spin { dir, reach } => blows::spin(view, self.pos, dir, reach, t, c),
+            Shape::Crash { radius, class } => blows::crash(view, self.pos, radius, class, t, c),
+            Shape::Rush { to, class } => blows::rush(view, self.pos, to, class, t, c),
+            Shape::Frost { radius } => blows::frost(view, self.pos, radius, t, c),
+            Shape::Gale { radius } => blows::gale(view, self.pos, radius, t, c),
+            Shape::Toss => blows::toss(view, self.pos, t, c),
             Shape::Swing { dir, reach, step } => {
                 let mid = s + vec2(0.0, -22.0);
                 let face = (dir.y * SQUASH).atan2(dir.x);
