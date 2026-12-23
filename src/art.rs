@@ -18,6 +18,8 @@ pub struct Art {
     pub gpu: Gpu,
     /// Painted surfaces of each region, loaded when a floor first needs them.
     tiles: [Option<Texture2D>; 5],
+    /// The plank floor of the tavern.
+    pub boards: Texture2D,
     pub chart: Option<Chart>,
     /// Pictures of every class's three blows and four skills: a row for each class.
     icons: Texture2D,
@@ -103,6 +105,33 @@ static SURFACES: [[&[u8]; 3]; 5] = [surface!("hall"), surface!("crypt"), surface
 /// sit beside them at half size.
 pub const SHEET: Vec2 = vec2(1536.0, 1024.0);
 
+/// Puts a surface's colour, relief and glow side by side on one sheet.
+fn sheet([color, relief, glow]: [Image; 3]) -> Texture2D {
+    let (w, h, n) = (SHEET.x as usize, color.height as usize, color.width as usize);
+    let mut out = vec![0u8; w * h * 4];
+    for y in 0..h {
+        let row = &mut out[y * w * 4..(y + 1) * w * 4];
+        row[..n * 4].copy_from_slice(&color.bytes[y * n * 4..(y + 1) * n * 4]);
+        if y < relief.height as usize {
+            let m = relief.width as usize;
+            let (r, g) = (&relief.bytes[y * m * 4..(y + 1) * m * 4], &glow.bytes[y * m * 4..(y + 1) * m * 4]);
+            for (o, (r, g)) in row[n * 4..].chunks_exact_mut(4).zip(r.chunks_exact(4).zip(g.chunks_exact(4))) {
+                o.copy_from_slice(&[r[0], r[1], r[2], g[0]]);
+            }
+        }
+    }
+    Texture2D::from_rgba8(w as u16, h as u16, &out)
+}
+
+/// The tavern's planks, which give off no light of their own.
+fn boards() -> Texture2D {
+    let color = picture(include_bytes!("../assets/tiles/boards.jpg"));
+    let relief = picture(include_bytes!("../assets/tiles/boards.map.jpg"));
+    let mut glow = relief.clone();
+    glow.bytes.fill(0);
+    sheet([color, relief, glow])
+}
+
 impl Art {
     pub fn new() -> Self {
         let fx = picture(include_bytes!("../assets/fx/fx.png"));
@@ -112,7 +141,7 @@ impl Art {
         let i = picture(include_bytes!("../assets/ui/icons.png"));
         let icons = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
         icons.set_filter(FilterMode::Linear);
-        Self { cast: Cast::new(), gpu, tiles: [const { None }; 5], chart: None, icons }
+        Self { cast: Cast::new(), gpu, tiles: [const { None }; 5], boards: boards(), chart: None, icons }
     }
 
     /// The picture of one of a class's attacks: 0 to 2 for the combo, 3 to 6 for the skills.
@@ -155,21 +184,7 @@ impl Art {
         if slot.is_some() {
             return false;
         }
-        let [color, relief, glow] = SURFACES[zone as usize].map(picture);
-        let (w, h, n) = (SHEET.x as usize, color.height as usize, color.width as usize);
-        let mut out = vec![0u8; w * h * 4];
-        for y in 0..h {
-            let row = &mut out[y * w * 4..(y + 1) * w * 4];
-            row[..n * 4].copy_from_slice(&color.bytes[y * n * 4..(y + 1) * n * 4]);
-            if y < relief.height as usize {
-                let m = relief.width as usize;
-                let (r, g) = (&relief.bytes[y * m * 4..(y + 1) * m * 4], &glow.bytes[y * m * 4..(y + 1) * m * 4]);
-                for (o, (r, g)) in row[n * 4..].chunks_exact_mut(4).zip(r.chunks_exact(4).zip(g.chunks_exact(4))) {
-                    o.copy_from_slice(&[r[0], r[1], r[2], g[0]]);
-                }
-            }
-        }
-        *slot = Some(Texture2D::from_rgba8(w as u16, h as u16, &out));
+        *slot = Some(sheet(SURFACES[zone as usize].map(picture)));
         true
     }
     pub fn surface(&self, zone: Zone) -> Option<Texture2D> {

@@ -6,6 +6,8 @@
 
 use macroquad::prelude::*;
 
+use crate::story::Who as Person;
+use crate::tavern::Furnish;
 use crate::art::{picture, unit, Batch, Ink};
 use crate::gait::{Pose, Turn};
 use crate::gpu::Gpu;
@@ -484,10 +486,36 @@ pub struct Cast {
     bulk: [Vec2; 6],
     pieces: usize,
     props: Option<Furniture>,
+    /// The townsfolk and the solid furnishings, each a sheet of single pictures.
+    folk: Option<Album>,
+    things: Option<Album>,
     /// Companions: five kinds with four frames each, seen from five directions.
     pets: Option<Furniture>,
     /// Every kind of headgear, for the pictures on the character screen.
     wardrobe: Option<Furniture>,
+}
+
+/// Pictures packed into one sheet, with a line of numbers for each: left, top, width, height, and
+/// for some the place of the thing's foot within it.
+struct Album {
+    texture: Texture2D,
+    boxes: Vec<[f32; 6]>,
+}
+
+impl Album {
+    fn new(color: &[u8], cover: &[u8], index: &[u8], numbers: usize) -> Self {
+        let mut image = picture(color);
+        let mask = picture(cover);
+        for (p, m) in image.bytes.chunks_exact_mut(4).zip(mask.bytes.chunks_exact(4)) {
+            p[3] = m[0];
+        }
+        self::cover(&mut image.bytes);
+        let boxes = index
+            .chunks_exact(numbers * 2)
+            .map(|b| std::array::from_fn(|i| if i < numbers { f32::from(number(b, i)) } else { 0.0 }))
+            .collect();
+        Self { texture: upload(&image), boxes }
+    }
 }
 
 /// A sheet of single pictures in their own colours.
@@ -513,10 +541,10 @@ fn load_props() -> Furniture {
 
 impl Cast {
     /// How many pieces of work `load` is split into.
-    pub const PIECES: usize = 14;
+    pub const PIECES: usize = 16;
 
     pub fn new() -> Self {
-        Self { studio: Studio::new(), models: Default::default(), bulk: [Vec2::ONE; 6], pieces: 0, props: None, pets: None, wardrobe: None }
+        Self { studio: Studio::new(), models: Default::default(), bulk: [Vec2::ONE; 6], pieces: 0, props: None, folk: None, things: None, pets: None, wardrobe: None }
     }
 
     /// Loads one more picture, dressing each hero in the given look and form. Returns how many
@@ -527,6 +555,12 @@ impl Cast {
             n @ 7..=12 => {
                 let (look, form) = &looks[n - 7];
                 self.dress(CLASSES[n - 7], look, *form);
+            }
+            13 => {
+                self.folk.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/folk.jpg"), include_bytes!("../assets/sprites/folk.a.png"), include_bytes!("../assets/sprites/folk.idx"), 4));
+            }
+            14 => {
+                self.things.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/town.jpg"), include_bytes!("../assets/sprites/town.a.png"), include_bytes!("../assets/sprites/town.idx"), 6));
             }
             _ => {
                 self.props.get_or_insert_with(load_props);
@@ -611,6 +645,65 @@ impl Cast {
 }
 
 impl Stage<'_> {
+    /// One of the townsfolk, `high` screen pixels tall for someone of ordinary height. The
+    /// picture is cut across into bands that sway and rise with each breath.
+    #[allow(clippy::too_many_arguments)]
+    pub fn folk(&mut self, cast: &Cast, who: Person, feet: Vec2, high: f32, tint: Color, flip: bool, time: f32) {
+        // In the order of `tools/sprites/folk.py`, with where the feet are across each picture.
+        const ORDER: [(Person, f32); 8] = [
+            (Person::Maren, 0.50), (Person::Tovin, 0.52), (Person::Ysolde, 0.56), (Person::Bram, 0.54),
+            (Person::Fizz, 0.56), (Person::Silas, 0.40), (Person::Corwin, 0.50), (Person::Mort, 0.45),
+        ];
+        let (Some(album), Some(i)) = (&cast.folk, ORDER.iter().position(|o| o.0 == who)) else { return };
+        let [x, y, w, h, ..] = album.boxes[i];
+        // The painter gave the tall ones more pixels, so one scale keeps their heights apart.
+        let k = high / 400.0;
+        let side = if flip { -1.0 } else { 1.0 };
+        const BANDS: usize = 8;
+        let breath = (time * 1.9).sin();
+        let edge = |n: usize| {
+            let t = n as f32 / BANDS as f32;
+            let up = 1.0 - t;
+            let lift = -breath * 1.3 * (up * std::f32::consts::PI * 0.5).sin();
+            let sway = (time * 0.8).sin() * 1.4 * up * up;
+            let left = feet + vec2(-ORDER[i].1 * w * k * side + sway, -(h * k) * up * 0.985 + lift);
+            (left, left + vec2(w * k * side, 0.0), y + h * t)
+        };
+        let size = vec2(album.texture.width(), album.texture.height());
+        let data = vec4(feet.x, feet.y, 0.0, 4000.0);
+        let mut c = tint;
+        if !self.gpu.on() {
+            c = Color::new(c.r * self.hand.r, c.g * self.hand.g, c.b * self.hand.b, c.a);
+        }
+        self.onto(&album.texture);
+        for n in 0..BANDS {
+            let ((a, b, v0), (d, e, v1)) = (edge(n), edge(n + 1));
+            self.batch.quad([a, b, e, d], [c; 4], (x / size.x, v0 / size.y, w / size.x, (v1 - v0) / size.y), [data; 4]);
+        }
+    }
+
+    /// A solid furnishing with its foot at `feet`, `scale` times the size it was pictured at.
+    pub fn thing(&mut self, cast: &Cast, thing: Furnish, feet: Vec2, scale: f32) {
+        let Some(album) = &cast.things else { return };
+        let [x, y, w, h, ax, ay] = album.boxes[thing as usize];
+        // Stored at one and a half pixels to a unit of the world.
+        let k = scale / 1.5;
+        let at = feet - vec2(ax, ay) * k;
+        let size = vec2(album.texture.width(), album.texture.height());
+        let data = vec4(feet.x, feet.y, 0.0, 4000.0);
+        let mut c = WHITE;
+        if !self.gpu.on() {
+            c = self.hand;
+        }
+        self.onto(&album.texture);
+        self.batch.quad(
+            [at, at + vec2(w, 0.0) * k, at + vec2(w, h) * k, at + vec2(0.0, h) * k],
+            [c; 4],
+            (x / size.x, y / size.y, w / size.x, h / size.y),
+            [data; 4],
+        );
+    }
+
     /// Draws one of the six heroes with its feet at `feet`.
     #[allow(clippy::too_many_arguments)]
     pub fn hero(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, tint: Color, pose: Pose, flash: f32) {

@@ -101,25 +101,44 @@ pub enum Who {
     Maren,
     Tovin,
     Ysolde,
+    Bram,
+    Fizz,
+    Silas,
+    Corwin,
+    Mort,
     Warden,
 }
 
 impl Who {
-    /// The people of the town, in the order of their places.
-    pub const FOLK: [Who; 3] = [Who::Maren, Who::Tovin, Who::Ysolde];
-
     pub fn name(self) -> &'static str {
         match self {
             Who::Tale => "",
             Who::Maren => "Captain Maren",
             Who::Tovin => "Tovin the Smith",
             Who::Ysolde => "Sister Ysolde",
+            Who::Bram => "Bram the Innkeeper",
+            Who::Fizz => "Fizzwick the Alchemist",
+            Who::Silas => "Silas the Peddler",
+            Who::Corwin => "Elder Corwin",
+            Who::Mort => "Mort the Gravekeeper",
             Who::Warden => "The Crimson Warden",
         }
     }
 }
 
 pub type Line = (Who, &'static str);
+
+/// What the old ones tell anyone who stops to listen.
+pub const CORWIN_TALE: &[Line] = &[
+    (Who::Corwin, "Lastlight had another name once. We stopped using it the winter the lamps were all it had left."),
+    (Who::Corwin, "Four seals, four lands. Whoever built that door meant it to take the whole Reach to close it."),
+    (Who::Corwin, "Every woken waystone remembers the road home. So does your own recall, if you can stand still for it."),
+];
+pub const MORT_TALE: &[Line] = &[
+    (Who::Mort, "I bury what comes back. It is steady work."),
+    (Who::Mort, "Lift your guard just as the blow comes and you will turn it on them. Hold it too long and your arm gives."),
+    (Who::Mort, "When the ground glows under you, do not argue with it. Roll."),
+];
 
 /// The named foes that hold the seals.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

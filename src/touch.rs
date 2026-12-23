@@ -75,6 +75,14 @@ pub struct Thumbs {
     pub tap: Option<Vec2>,
 }
 
+/// One finger on the screen, in the game's own units.
+#[derive(Clone, Copy)]
+pub struct Finger {
+    pub id: u64,
+    pub at: Vec2,
+    pub phase: TouchPhase,
+}
+
 /// Follows fingers from one frame to the next.
 #[derive(Default)]
 pub struct Tracker {
@@ -92,17 +100,21 @@ const FULL: f32 = 95.0;
 impl Tracker {
     /// `aimed` says which skills are worth aiming; the others go off as soon as they are touched.
     pub fn read(&mut self, aimed: [bool; 4]) -> Thumbs {
-        let (sw, sh) = (screen_width(), screen_height());
+        // Touch positions arrive in device pixels, unlike the mouse.
         let dpi = screen_dpi_scale();
-        let touches = touches();
+        let fingers: Vec<Finger> = touches().iter().map(|t| Finger { id: t.id, at: t.position / dpi, phase: t.phase }).collect();
+        self.follow(aimed, screen_width(), screen_height(), &fingers)
+    }
+
+    /// As `read`, for these fingers on a screen of this size.
+    pub fn follow(&mut self, aimed: [bool; 4], sw: f32, sh: f32, touches: &[Finger]) -> Thumbs {
         let mut now = Thumbs::default();
         let mut still_down = Vec::with_capacity(touches.len());
         let mut stick_seen = false;
 
-        for t in &touches {
+        for t in touches {
             self.active = true;
-            // Touch positions arrive in device pixels, unlike the mouse.
-            let at = t.position / dpi;
+            let at = t.at;
             let lifted = matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled);
             // A tap can start and end inside one frame, so "new" means not seen before.
             let new = !self.known.contains(&t.id);

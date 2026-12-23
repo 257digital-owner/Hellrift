@@ -23,17 +23,24 @@
       font: bold 24px/1.5 sans-serif; text-align: center; padding: 32px; box-sizing: border-box;
       flex-direction: column; align-items: center; justify-content: center;
     }
-    #loading {
-      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-      color: #ffd36a; font: bold 22px sans-serif;
-    }
+    #loading { position: fixed; inset: 0; z-index: 1; background: #0b0503; transition: opacity .4s; }
+    /* The same painting, dimmed, fills whatever the screen's shape leaves over. */
+    #loading .wide { position: absolute; inset: 0; background: url(loading.jpg) center / cover; filter: blur(14px) brightness(.4); transform: scale(1.1); }
+    #art { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); background: url(loading.jpg) center / contain no-repeat; }
+    /* The bar sits inside the frame that is painted for it. */
+    #bar { position: absolute; left: 32.9%; width: 35%; top: 92.75%; height: 1.55%; }
+    #fill { width: 0; height: 100%; border-radius: 99px; background: linear-gradient(#ffe9a8, #ff8a1e 55%, #b83a06); box-shadow: 0 0 10px 2px rgba(255,140,30,.65); }
+    #words { position: absolute; left: 0; right: 0; top: 87.6%; text-align: center; color: #f3dfc0; font: 600 min(2.2vw, 3.9vh)/1 Georgia, serif; text-shadow: 0 2px 4px #000, 0 0 8px #000; }
     @media (orientation: portrait) and (pointer: coarse) {
       #turn { display: flex; }
     }
   </style>
 </head>
 <body>
-  <div id="loading">Loading Hellrift...</div>
+  <div id="loading">
+    <div class="wide"></div>
+    <div id="art"><div id="words">Loading...</div><div id="bar"><div id="fill"></div></div></div>
+  </div>
   <canvas id="glcanvas" tabindex="1"></canvas>
   <div id="turn">
     <div>Turn your phone sideways to play</div>
@@ -48,12 +55,7 @@
       var Real = window[name];
       if (!Real) { return; }
       window[name] = function () {
-        var c = new Real(), make = c.createBufferSource;
-        // The theme is the first thing the game plays, once everything has loaded.
-        c.createBufferSource = function () {
-          document.getElementById("loading").style.display = "none";
-          return make.call(c);
-        };
+        var c = new Real();
         hrAudio.push(c);
         return c;
       };
@@ -65,6 +67,20 @@
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) { hrAudio.forEach(function (c) { c.suspend(); }); } else { hrWake(); }
     });
+  </script>
+  <script>
+    // One bar for the whole wait: the download fills the first 70%, getting the game ready the rest.
+    var hrShown = 0;
+    function hrProgress(share, words) {
+      var screen_ = document.getElementById("loading");
+      hrShown = Math.max(hrShown, Math.min(1, share));
+      document.getElementById("fill").style.width = (hrShown * 100) + "%";
+      document.getElementById("words").textContent = words + " " + Math.floor(hrShown * 100) + "%";
+      if (hrShown >= 1) {
+        screen_.style.opacity = 0;
+        setTimeout(function () { screen_.style.display = "none"; }, 450);
+      }
+    }
   </script>
   <script src="mq_js_bundle.js"></script>
   <script>
@@ -84,6 +100,21 @@
         new Uint8Array(wasm_memory.buffer, at, len).set(saved.subarray(0, len));
       };
       // A short shake along with heavy blows, where the phone can do it.
+      imports.env.hellrift_loading = function (share) {
+        hrProgress(0.7 + 0.3 * share, "Preparing the Reach...");
+      };
+      // ?bot=1 or ?bot=all plays the game by itself; &hero=monk and &secs=60 narrow it down.
+      var ask = new URLSearchParams(location.search);
+      imports.env.hellrift_bot = function (which) {
+        if (which === 0) { return { "1": 1, "all": 2 }[ask.get("bot")] || 0; }
+        if (which === 1) {
+          return ["barbarian", "wizard", "monk", "necromancer", "demonhunter", "crusader"].indexOf((ask.get("hero") || "").toLowerCase().replace(/[^a-z]/g, ""));
+        }
+        return Math.max(0, Math.min(3600, parseInt(ask.get("secs"), 10) || 0));
+      };
+      imports.env.hellrift_log = function (at, len) {
+        console.log(new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice()));
+      };
       imports.env.hellrift_buzz = function (millis) {
         if (navigator.vibrate) { try { navigator.vibrate(millis); } catch (e) { } }
       };
@@ -136,12 +167,13 @@
     window.fetch = function (path) {
       return hrFetch.apply(window, arguments).then(function (r) {
         if (String(path).indexOf(".wasm") < 0 || !r.ok || !r.body || !window.ReadableStream) { return r; }
-        var from = r.body.getReader(), got = 0, sign = document.getElementById("loading");
+        var from = r.body.getReader(), got = 0;
         var body = new ReadableStream({ pull: function (to) {
           return from.read().then(function (part) {
-            if (part.done) { sign.textContent = "Starting Hellrift..."; to.close(); return; }
+            if (part.done) { hrProgress(0.7, "Preparing the Reach..."); to.close(); return; }
             got += part.value.length;
-            sign.textContent = "Loading Hellrift... " + (HR_BYTES ? Math.min(99, Math.floor(got / HR_BYTES * 100)) + "%" : (got / 1e6).toFixed(1) + " MB");
+            // With the size unknown the bar creeps, and never claims to have arrived.
+            hrProgress(0.7 * Math.min(0.99, HR_BYTES ? got / HR_BYTES : got / (got + 4e6)), "Downloading Hellrift...");
             to.enqueue(part.value);
           });
         } });

@@ -20,7 +20,7 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   const fit = Math.min(1, 915 / 1150, 412 / 600), sw = 915 / fit, sh = 412 / fit;
   const tap = async (x, y, ms = 1200) => { await page.touchscreen.tap(x * fit, y * fit); await page.waitForTimeout(ms); };
   const fx = sw / 2 - 480, fy = Math.max(62, sh / 2 - 262);
-  await page.goto('http://127.0.0.1:8000/'); await page.waitForTimeout(15000);
+  await page.goto('http://127.0.0.1:8000/'); await page.waitForTimeout(1200); await shot(page, 'loading'); await page.waitForTimeout(13800);
   await shot(page, 'menu');
   const card = i => tap(sw / 2 - 555 + 185 * i + 92, sh / 2, 3500);
   await card(5);                                   // the old-format Crusader, level 10
@@ -65,6 +65,21 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   await touch('touchEnd', []); await saved('end');
   // Every skill once, to see its shape.
   for (const [i, [x, y]] of [[280, 112], [257.5, 196], [196, 257.5], [112, 280]].entries()) { await page.touchscreen.tap((sw - x) * fit, (sh - y) * fit); await page.waitForTimeout(450); await shot(page, 'skill' + i); await page.waitForTimeout(1500); }
+  // Wake the Crusader inside the tavern, and have a look at the room and its keeper.
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
+    const h = s.heroes.find(h => h.class === 'Crusader');
+    h.mark = { door: null, inn: true, x: 960, y: 1000, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+    localStorage.setItem('hellrift-save', JSON.stringify(s)); });
+  await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(4000); await shot(page, 'tavern');
+  // The playtest bot, every hero in turn; it must leave the saved heroes alone.
+  let botDone = false;
+  page.on('console', m => { if (m.text().startsWith('BOT ')) { console.log('MEASURE ' + m.text()); botDone = m.text().startsWith('BOT finished'); } });
+  await page.goto('http://127.0.0.1:8000/?turned-off'); await page.waitForTimeout(12000);
+  const before = await page.evaluate(() => localStorage.getItem('hellrift-save'));
+  await page.goto('http://127.0.0.1:8000/?bot=all&secs=20'); await page.waitForTimeout(35000); await shot(page, 'bot');
+  for (let i = 0; i < 40 && !botDone; i++) await page.waitForTimeout(5000);
+  await page.waitForTimeout(3000); await shot(page, 'bot-results');
+  console.log(`MEASURE bot left the saves alone: ${before === await page.evaluate(() => localStorage.getItem('hellrift-save'))}`);
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

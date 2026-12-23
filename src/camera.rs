@@ -54,6 +54,13 @@ impl Game {
         }
         // Up the screen is foreshortened, so it takes more of the world to look as far.
         lead.y *= 1.15;
+        // Coming up to the tavern, the view rises to take in the house.
+        if let Some(door) = self.map.doorway(false).filter(|_| !self.inside) {
+            let near = (1.0 - (door.distance(p.pos) - 120.0) / 320.0).clamp(0.0, 1.0);
+            if p.pos.y > door.y - 40.0 {
+                lead.y -= 85.0 * near;
+            }
+        }
 
         let (mut close, mut guardian) = (0usize, false);
         for e in self.enemies.iter().filter(|e| e.awake) {

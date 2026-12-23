@@ -35,6 +35,7 @@ mod map;
 mod mirror;
 mod panes;
 mod phone;
+mod pilot;
 mod player;
 mod props;
 mod realm;
@@ -49,6 +50,7 @@ mod skills;
 mod sound;
 mod stones;
 mod story;
+mod tavern;
 mod touch;
 mod zones;
 
@@ -125,20 +127,41 @@ impl Backdrop {
             m.shine(&view, self.map.zone_at(m.pos), i as u32 * 7);
         }
         dungeon::atmosphere(&self.map, &view);
-        art.gpu.end(gpu::Mood { shade: zones::blend(self.map.weights(cam), |t| t.shade), hurt: 0.0, drain: 0.15, dark: 0.42, far: 0.0, glow: 1.0 });
+        art.gpu.end(gpu::Mood { shade: self.map.mood(cam, |t| t.shade), hurt: 0.0, drain: 0.15, dark: 0.42, far: 0.0, glow: 1.0 });
     }
 }
 
 /// The title over a bar, while pictures and sounds are being unpacked.
-fn draw_loading(share: f32) {
+fn draw_loading(share: f32, painting: Option<&Texture2D>) {
+    // In a browser the page holds the loading screen; this only moves its bar.
+    phone::loading(share.clamp(0.0, 1.0));
+    clear_background(Color::new(0.04, 0.02, 0.01, 1.0));
+    let Some(painting) = painting else { return };
     let (sw, sh) = (screen_width(), screen_height());
-    clear_background(Color::new(0.02, 0.012, 0.035, 1.0));
-    let w = measure_text("HELLRIFT", None, 92, 1.0).width;
-    draw_text("HELLRIFT", (sw - w) / 2.0, sh / 2.0 - 20.0, 92.0, Color::new(1.0, 0.84, 0.36, 1.0));
-    let r = Rect::new(sw / 2.0 - 210.0, sh / 2.0 + 26.0, 420.0, 12.0);
-    draw_rectangle(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, Color::new(0.42, 0.30, 0.16, 1.0));
-    draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.06, 0.04, 0.09, 1.0));
-    draw_rectangle(r.x, r.y, r.w * share.clamp(0.0, 1.0), r.h, Color::new(1.0, 0.46, 0.10, 1.0));
+    let k = (sw / painting.width()).min(sh / painting.height());
+    let (w, h) = (painting.width() * k, painting.height() * k);
+    let (x, y) = ((sw - w) / 2.0, (sh - h) / 2.0);
+    let mut picture = art::Batch::new(art::Ink::Plain, Some(painting.clone()));
+    picture.quad([vec2(x, y), vec2(x + w, y), vec2(x + w, y + h), vec2(x, y + h)], [WHITE; 4], (0.0, 0.0, 1.0, 1.0), [Vec4::ZERO; 4]);
+    picture.flush();
+    // Inside the frame painted for it.
+    let bar = Rect::new(x + w * 0.329, y + h * 0.9275, w * 0.35, h * 0.0155);
+    draw_rectangle(bar.x, bar.y, bar.w * share.clamp(0.0, 1.0), bar.h, Color::new(1.0, 0.54, 0.12, 1.0));
+    let words = format!("Loading... {:.0}%", share * 100.0);
+    let size = (h * 0.032).max(14.0);
+    let wide = measure_text(&words, None, size as u16, 1.0).width;
+    draw_text(&words, x + (w - wide) / 2.0, y + h * 0.905, size, Color::new(0.95, 0.87, 0.75, 1.0));
+}
+
+/// The loading painting. A browser shows its own copy before the game has even arrived.
+fn loading_painting() -> Option<Texture2D> {
+    #[cfg(target_arch = "wasm32")]
+    return None;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let image = art::picture(include_bytes!("../web/loading.jpg"));
+        Some(Texture2D::from_rgba8(image.width, image.height, &image.bytes))
+    }
 }
 
 /// What was chosen on the class-select screen.
@@ -264,13 +287,14 @@ async fn main() {
     }
     let mut save = Save::load();
     let looks = CLASSES.map(|c| save.hero(c).map_or((Look::default(), 0), |h| (h.look, h.perks.len())));
-    draw_loading(0.0);
+    let painting = loading_painting();
+    draw_loading(0.0, painting.as_ref());
     next_frame().await;
     let mut art = Art::new();
     let mut loading = Loading::new();
     loop {
         let done = loading.step().await;
-        draw_loading(0.05 + 0.40 * done);
+        draw_loading(0.05 + 0.40 * done, painting.as_ref());
         next_frame().await;
         if done >= 1.0 {
             break;
@@ -280,23 +304,32 @@ async fn main() {
     // One sheet a frame, so that the bar moves and the phone stays awake.
     loop {
         let done = art.cast.load(&looks);
-        draw_loading(0.45 + 0.55 * done as f32 / actors::Cast::PIECES as f32);
+        draw_loading(0.45 + 0.55 * done as f32 / actors::Cast::PIECES as f32, painting.as_ref());
         next_frame().await;
         if done == actors::Cast::PIECES {
             break;
         }
     }
+    let _ = painting;
     let mut game: Option<Game> = None;
     let mut kept = 0.0;
     let mut sure = None;
     let mut fingers = touch::Tracker::default();
+    // Only when the address asks for it; everything below that mentions it is skipped otherwise.
+    let mut pilot = pilot::Pilot::called(u64::from(rand::rand()) << 32 | u64::from(rand::rand()));
     let mut backdrop = Backdrop { map: map::Map::new(u64::from(rand::rand()), 1), ready: false };
     art.gpu.set(save.graphics);
 
     loop {
         // Read every frame, menu included, so a finger is only "new" once.
         let aimed = game.as_ref().map_or([false; 4], |g| [0, 1, 2, 3].map(|i| skills::skills(g.player.class)[i].kind.aimed()));
-        let mut thumbs = fingers.read(aimed);
+        let mut thumbs = match &mut pilot {
+            Some(p) => {
+                let playing = p.fingers(game.as_ref(), get_frame_time());
+                fingers.follow(aimed, screen_width(), screen_height(), &playing)
+            }
+            None => fingers.read(aimed),
+        };
         if is_key_pressed(KeyCode::N) {
             audio.hear = audio.hear.next();
             save.sound = audio.hear as u8;
@@ -308,6 +341,16 @@ async fn main() {
             get_frame_time().min(0.1),
         );
         match &mut game {
+            None if pilot.is_some() => {
+                let Some(p) = &mut pilot else { continue };
+                if p.finished() {
+                    backdrop.draw(&mut art, get_time() as f32);
+                    p.draw_results();
+                } else {
+                    backdrop.ready = false;
+                    game = p.begin();
+                }
+            }
             None => {
                 let time = get_time() as f32;
                 let cards: Vec<Sitting> = CLASSES.iter().enumerate().map(|(i, c)| Sitting::Hero(*c, card_pose(i, time), CARD_SIZE)).collect();
@@ -338,7 +381,8 @@ async fn main() {
             }
             Some(g) => {
                 let click = is_mouse_button_pressed(MouseButton::Left);
-                let tap = click.then(|| vec2(mouse_position().0, mouse_position().1));
+                let mouse = click.then(|| vec2(mouse_position().0, mouse_position().1));
+                let tap = if pilot.is_some() { thumbs.tap } else { mouse };
                 let idle = !g.dead && !g.paused && !g.floor_new && !g.quest.choosing() && g.quest.depart.is_none() && g.talk.is_none() && g.shop.is_none();
                 let on_chart = tap.is_some_and(|at| hud::chart_rect(screen_width()).contains(at)) && !g.bag_open;
                 if g.map_open {
@@ -469,7 +513,7 @@ async fn main() {
                     g.floor_new = false;
                 }
                 // A long gap means the player was away: hold the game until they are ready.
-                if get_frame_time() > 1.0 && !g.dead && !g.floor_new && !g.fresh && !g.bag_open {
+                if get_frame_time() > 1.0 && pilot.is_none() && !g.dead && !g.floor_new && !g.fresh && !g.bag_open {
                     g.paused = true;
                 }
                 // A checkpoint every couple of seconds.
@@ -484,11 +528,22 @@ async fn main() {
                     audio.play(s);
                     shake = shake.max(phone::weight(s));
                 }
-                if !save.still {
+                if !save.still && pilot.is_none() {
                     phone::buzz(shake);
                 }
                 art.chart(&g.map);
                 g.draw(&mut art);
+                if let Some(p) = &mut pilot {
+                    // A test hero is never saved over a real one.
+                    g.save_wanted = false;
+                    let over = p.watch(g, get_frame_time());
+                    p.draw_panel();
+                    if over {
+                        game = None;
+                        next_frame().await;
+                        continue;
+                    }
+                }
                 if std::mem::take(&mut g.save_wanted) {
                     save.put(g.to_save());
                     kept = get_time();

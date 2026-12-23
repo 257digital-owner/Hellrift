@@ -9,9 +9,8 @@ use crate::art::{EMBER, GLOW, RUNE, STAR};
 use crate::bag::{button, DIM};
 use crate::dungeon::{Lights, View};
 use crate::gait::Pose;
-use crate::game::{Game, HERO_SIZE};
+use crate::game::{Game};
 use crate::hud::panel;
-use crate::player::Class;
 use crate::story::{Door, Goal, Who};
 
 /// Three gates, told apart by the light in them.
@@ -23,14 +22,18 @@ pub fn gate_color(door: Door) -> Color {
     }
 }
 
-/// Which hero's likeness each of the townsfolk wears: never the player's own.
-pub fn folk_class(who: Who, player: Class) -> Class {
-    let choice = match who {
-        Who::Maren => [Class::Crusader, Class::DemonHunter],
-        Who::Tovin => [Class::Barbarian, Class::Monk],
-        _ => [Class::Wizard, Class::Necromancer],
-    };
-    if choice[0] == player { choice[1] } else { choice[0] }
+/// A trader's greeting and what they offer, each with the number `buy` knows it by.
+/// How tall a person of ordinary height stands on the screen.
+const FOLK_HIGH: f32 = 108.0;
+
+fn counter(who: Who) -> (&'static str, &'static [(&'static str, usize)]) {
+    match who {
+        Who::Tovin => ("Gold for steel. I don't ask where either came from.", &[("BUY AN UNMARKED PIECE", 0)]),
+        Who::Bram => ("Pull up a stool. Nobody dies in my house without a drink in them.", &[("A ROUND OF ALE: ULTIMATE READY", 0)]),
+        Who::Fizz => ("Don't touch that one. Or that one. Care for a gem, fresh distilled?", &[("DISTIL A GEM", 0)]),
+        Who::Silas => ("Half again what the salvage heap pays. For everything you carry.", &[("SELL ME YOUR WHOLE BAG", 0)]),
+        _ => ("Sit a moment. You're bleeding on my floor.", &[("REST: FULL LIFE AND POTIONS", 0), ("A BLESSING", 1)]),
+    }
 }
 
 /// Breaks a line of speech to fit a width.
@@ -73,7 +76,7 @@ impl Game {
         if shop.age < 0.5 {
             return;
         }
-        let offers = if shop.who == Who::Ysolde { 2 } else { 1 };
+        let offers = counter(shop.who).1.len();
         let keys = [KeyCode::Key1, KeyCode::Key2];
         let chosen = (0..offers).find(|&i| is_key_pressed(keys[i]) || tap.is_some_and(|at| offer_rect(i).contains(at)));
         if let Some(i) = chosen {
@@ -109,7 +112,8 @@ impl Game {
         Some(match who {
             Who::Tale => return None,
             Who::Warden => Sitting::Foe(Foe::Guardian, pose, 30.0),
-            _ => Sitting::Hero(folk_class(who, self.player.class), pose, 1.15),
+            // The townsfolk are pictures and need no posing.
+            _ => return None,
         })
     }
 
@@ -120,7 +124,7 @@ impl Game {
         match who {
             Who::Tale => {}
             Who::Warden => stage.struck(&art.cast, Foe::Guardian, feet, 30.0, WHITE, 0.0, 0.0, pose),
-            _ => stage.hero(&art.cast, folk_class(who, self.player.class), feet, 1.15, WHITE, pose, 0.0),
+            _ => stage.folk(&art.cast, who, feet, 128.0, WHITE, false, pose.time),
         }
         stage.flush();
     }
@@ -164,15 +168,12 @@ impl Game {
         panel(r.x, r.y, r.w, r.h, crate::hud::BRONZE);
         self.draw_likeness(art, shop.who, vec2(r.x + 70.0, r.y + 128.0));
         shadow_text(shop.who.name(), r.x + 140.0, r.y + 46.0, 32.0, GOLD);
-        let (hello, offers) = match shop.who {
-            Who::Tovin => ("Gold for steel. I don't ask where either came from.", vec![("BUY AN UNMARKED PIECE", 0)]),
-            _ => ("Sit a moment. You're bleeding on my floor.", vec![("REST: FULL LIFE AND POTIONS", 0), ("A BLESSING", 1)]),
-        };
+        let (hello, offers) = counter(shop.who);
         let line = if shop.said.is_empty() { hello } else { &shop.said };
         for (n, part) in wrap(line, 20, r.w - 170.0).into_iter().enumerate() {
             shadow_text(&part, r.x + 140.0, r.y + 80.0 + n as f32 * 24.0, 20.0, WHITE);
         }
-        for (i, (name, choice)) in offers.into_iter().enumerate() {
+        for (i, &(name, choice)) in offers.iter().enumerate() {
             let price = self.price(shop.who, choice);
             let text = if price == 0 { name.to_owned() } else { format!("{name}  -  {price} GOLD") };
             button(offer_rect(i), &text, self.player.gold >= price);
@@ -184,8 +185,8 @@ impl Game {
     /// Names over the people and gates of the open world.
     pub fn draw_signs(&self, view: &View, window: Rect) {
         for (i, &p) in self.map.folk.iter().enumerate().filter(|(_, p)| view.sees(**p, 200.0)) {
-            let at = view.screen(p) + vec2(0.0, 18.0 - 112.0);
-            let who = Who::FOLK[i];
+            let at = view.screen(p) + vec2(0.0, 18.0 - FOLK_HIGH * 1.08);
+            let who = self.map.who[i];
             // The top of the screen belongs to the life bar, the task and the little map.
             if crate::hud::covered(window, at) {
                 continue;
@@ -194,6 +195,13 @@ impl Game {
             if who == Who::Maren && self.story.now().goal == Goal::Speak {
                 let bob = (self.time * 4.0).sin() * 4.0;
                 centered_text("!", at.x, at.y - 20.0 + bob, 40.0, GOLD);
+            }
+        }
+        if let Some(door) = self.map.doorway(self.inside).filter(|p| view.sees(*p, 200.0)) {
+            let at = view.screen(door) + vec2(0.0, if self.inside { 22.0 } else { 40.0 });
+            if !crate::hud::covered(window, at) {
+                let name = if self.inside { "Way out" } else { crate::tavern::NAME };
+                centered_text(name, at.x, at.y, 21.0, mix(GOLD, WHITE, 0.35));
             }
         }
         for &(p, door) in self.map.portals.iter().filter(|g| view.sees(g.0, 320.0)) {
@@ -226,19 +234,15 @@ impl Game {
     }
 
     /// They turn to a hero who comes near.
-    pub fn folk_pose(&self, i: usize) -> Pose {
-        let p = self.map.folk[i];
-        let look = if p.distance(self.player.pos) < 420.0 { (self.player.pos - p).normalize_or_zero() } else { vec2(0.0, 1.0) };
-        // Side on at most: nobody turns their back on a customer.
-        Pose::still(vec2(look.x, look.y.max(-0.2)), self.time + i as f32 * 1.7)
-    }
-
-    /// One of the townsfolk, watching the hero.
+    /// One of the townsfolk, breathing, and turned towards a hero who is near.
     pub fn draw_folk(&self, stage: &mut Stage, art: &Art, view: &View, lights: &Lights, i: usize) {
-        let (p, who, pose) = (self.map.folk[i], Who::FOLK[i], self.folk_pose(i));
+        let (p, who) = (self.map.folk[i], self.map.who[i]);
         stage.hand = lights.lit(WHITE, p);
         let feet = view.screen(p) + vec2(0.0, 18.0);
-        stage.hero(&art.cast, folk_class(who, self.player.class), feet, HERO_SIZE * 0.96, WHITE, pose, 0.0);
+        // They were painted facing right of the viewer.
+        let flip = self.player.pos.x < p.x - 40.0 && self.player.pos.distance(p) < 420.0;
+        let high = FOLK_HIGH * view.depth().size(feet.y);
+        stage.folk(&art.cast, who, feet, high, WHITE, flip, self.time + i as f32 * 1.7);
     }
 
     pub fn draw_waystone(&self, stage: &mut Stage, art: &Art, view: &View, lights: &Lights, i: usize) {

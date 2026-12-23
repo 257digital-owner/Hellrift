@@ -10,7 +10,8 @@ use crate::art::noise;
 use crate::props::{Prop, PropKind};
 use crate::rng::Rng;
 use crate::scenery::Monument;
-use crate::story::Door;
+use crate::story::{Door, Who};
+use crate::tavern::Furnish;
 use crate::zones::{Zone, ZONES};
 
 /// The open world, laid out by hand-picked regions rather than a wandering path.
@@ -247,10 +248,15 @@ pub struct Map {
     pub sketch: u32,
     /// The things only the open world has; all empty on a Rift floor.
     pub open_world: bool,
+    /// A plank floor in place of the region's stone slabs.
+    pub boards: bool,
     /// Gates that lead down into Rifts.
     pub portals: Vec<(Vec2, Door)>,
-    /// Where the three people of the town stand.
+    /// Where people stand, and who each of them is.
     pub folk: Vec<Vec2>,
+    pub who: Vec<Who>,
+    /// The solid furnishings: the tavern, and what is in it.
+    pub things: Vec<(Vec2, Furnish)>,
     pub altars: Vec<Vec2>,
     /// Waystones: the town's first, then one in each land.
     pub stones: Vec<Vec2>,
@@ -353,7 +359,7 @@ impl Map {
             monuments: Vec::new(), packs: Vec::new(), start: Vec2::ZERO, gate: Vec2::ZERO, shrines: Vec::new(), vaults: Vec::new(), arches: Vec::new(),
             solid: wall.clone(), water: vec![-FAR; wall.len()], wall,
             slabs: Vec::new(), cols, nav, open: Vec::new(), links: Vec::new(), seen: vec![false; nav.0 * nav.1], sketch: 0,
-            open_world: false, portals: Vec::new(), folk: Vec::new(), altars: Vec::new(), stones: Vec::new(), thrones: Vec::new(),
+            open_world: false, boards: false, portals: Vec::new(), folk: Vec::new(), who: Vec::new(), things: Vec::new(), altars: Vec::new(), stones: Vec::new(), thrones: Vec::new(),
         };
         Some((map, loops, rows))
     }
@@ -487,6 +493,11 @@ impl Map {
         let by = |i: &usize, j: &usize| self.rooms[*i].reach(p).total_cmp(&self.rooms[*j].reach(p));
         (0..self.rooms.len()).min_by(by).unwrap_or(0)
     }
+    /// A colour of the light and air about `p`: the regions' own, mixed, or the tavern's indoors.
+    pub fn mood(&self, p: Vec2, pick: impl Fn(&crate::zones::Theme) -> [f32; 3]) -> [f32; 3] {
+        if self.boards { pick(&crate::zones::TAVERN) } else { crate::zones::blend(self.weights(p), pick) }
+    }
+
     pub fn zone_at(&self, p: Vec2) -> Zone {
         self.rooms[self.owner(p)].zone
     }
@@ -832,6 +843,11 @@ impl Map {
             && self.doors().all(|d| d.distance(p) > r + 150.0)
             // Corridors stay clear.
             && self.rooms.iter().any(|q| q.reach(p) < -24.0)
+            && self.things.iter().all(|&(at, thing)| {
+                let (mid, half) = thing.footprint();
+                let q = (p - at - mid).abs() - half;
+                q.x.max(q.y) > r + 30.0
+            })
             && p.distance(self.start) > r + 150.0
             && p.distance(self.gate) > r + 190.0
             && self.shrines.iter().chain(&self.vaults).all(|s| s.distance(p) > r + 110.0)
@@ -1146,6 +1162,16 @@ impl Map {
                 let water = self.pools.iter().map(|q| q.depth(p)).fold(-FAR, f32::max);
                 self.water[k] = water;
                 self.solid[k] = self.solid[k].min(-water - 6.0);
+            }
+        }
+        for &(at, thing) in &self.things {
+            let (mid, half) = thing.footprint();
+            for j in 0..h {
+                for i in 0..w {
+                    let k = j * w + i;
+                    let q = (vec2(i as f32, j as f32) * STEP - at - mid).abs() - half;
+                    self.solid[k] = self.solid[k].min(q.max(Vec2::ZERO).length() + q.x.max(q.y).min(0.0));
+                }
             }
         }
         let round = self.monuments.iter().filter(|m| m.radius > 0.0).map(|m| (m.pos, m.radius)).chain(self.fixtures());

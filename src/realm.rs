@@ -68,6 +68,7 @@ impl Game {
             self.story.seed = 1 + self.rng.below(u32::MAX as usize - 1) as u64;
         }
         self.place = Place::Reach;
+        self.inside = false;
         self.land = Zone::Hall;
         self.wave = self.tier(Zone::Hall);
         self.map = Map::world(self.story.seed);
@@ -94,6 +95,7 @@ impl Game {
     /// Goes down through a gate.
     pub fn enter_rift(&mut self, door: Door) {
         self.place = Place::Rift(door);
+        self.inside = false;
         self.wave = match door {
             Door::Deep => self.depth,
             Door::Furnace => self.tier(Zone::Forge),
@@ -216,8 +218,34 @@ impl Game {
         }
     }
 
+    /// Speaking with whoever the hero walks up to, once each time.
+    fn greet(&mut self) {
+        let at = self.player.pos;
+        let still = self.near_folk.filter(|&i| self.map.folk[i].distance(at) < HAIL * 1.5);
+        let near = still.or_else(|| self.map.folk.iter().position(|p| p.distance(at) < HAIL));
+        // Running past is not a greeting, unless the captain has news.
+        let news = near.is_some_and(|i| self.map.who[i] == Who::Maren) && self.story.now().goal == Goal::Speak;
+        if near.is_none() {
+            self.near_folk = None;
+        } else if near != self.near_folk && (news || self.player.vel.length() < 20.0) {
+            self.near_folk = near;
+            if let Some(i) = near {
+                self.meet(self.map.who[i]);
+            }
+        }
+    }
+
     /// The hero has walked up to one of the townsfolk.
     fn meet(&mut self, who: Who) {
+        let tale = match who {
+            Who::Corwin => Some(crate::story::CORWIN_TALE),
+            Who::Mort => Some(crate::story::MORT_TALE),
+            _ => None,
+        };
+        if let Some(lines) = tale {
+            self.open_talk(lines, false);
+            return;
+        }
         if who != Who::Maren {
             self.shop = Some(Shop { who, age: 0.0, said: String::new() });
             self.player.move_target = None;
@@ -242,6 +270,8 @@ impl Game {
         match (who, choice) {
             (Who::Tovin, 0) => 120 + 60 * w,
             (Who::Ysolde, 1) => 60 + 20 * w,
+            (Who::Bram, _) => 40 + 15 * w,
+            (Who::Fizz, _) => 250 + 120 * w,
             _ => 0,
         }
     }
@@ -265,6 +295,27 @@ impl Game {
                 let item = crate::gear::Item::roll(&mut self.rng, rarity, base);
                 self.sfx.push(if rarity == Rarity::Legendary { Sfx::Legendary } else { Sfx::Gold });
                 self.take_item(item).0
+            }
+            (Who::Bram, _) => {
+                self.player.ult = 100.0;
+                self.sfx.push(Sfx::Bless);
+                "Down in one. You feel you could tear the roof off.".to_owned()
+            }
+            (Who::Fizz, _) => {
+                let gem = crate::stones::Stone::ALL[self.rng.below(crate::stones::Stone::KINDS)];
+                self.take_stone(gem);
+                self.sfx.push(Sfx::Legendary);
+                format!("Careful, still warm. One {}.", gem.name())
+            }
+            (Who::Silas, _) => {
+                let gold: u32 = self.player.bag.drain(..).map(|i| i.gold() * 3 / 2).sum();
+                self.player.gold += gold;
+                if gold == 0 {
+                    "Your bag is empty, friend. Come back heavier.".to_owned()
+                } else {
+                    self.sfx.push(Sfx::Gold);
+                    format!("A pleasure. {gold} gold, and no questions.")
+                }
             }
             (Who::Ysolde, 0) => {
                 self.player.hp = self.player.max_hp;
@@ -320,6 +371,11 @@ impl Game {
         if self.place != Place::Reach {
             return;
         }
+        if self.inside {
+            self.greet();
+            self.doors(dt);
+            return;
+        }
         let at = self.player.pos;
         let here = self.map.zone_at(at);
         if here != self.land {
@@ -368,19 +424,8 @@ impl Game {
         self.sacs(at);
         self.gates(at, dt);
 
-        // Speaking with whoever the hero walks up to, once each time.
-        let still = self.near_folk.filter(|&i| self.map.folk[i].distance(at) < HAIL * 1.5);
-        let near = still.or_else(|| self.map.folk.iter().position(|p| p.distance(at) < HAIL));
-        // Running past is not a greeting, unless the captain has news.
-        let news = near == Some(0) && self.story.now().goal == Goal::Speak;
-        if near.is_none() {
-            self.near_folk = None;
-        } else if near != self.near_folk && (news || self.player.vel.length() < 20.0) {
-            self.near_folk = near;
-            if let Some(i) = near {
-                self.meet(Who::FOLK[i]);
-            }
-        }
+        self.greet();
+        self.doors(dt);
     }
 
     fn waystones(&mut self, at: Vec2) {
@@ -501,6 +546,9 @@ impl Game {
 
     /// Where the tale says to go next, for the arrow by the hero's feet.
     pub fn tale_goal(&self) -> Option<(Vec2, Color)> {
+        if self.inside {
+            return None;
+        }
         let at = self.player.pos;
         let amber = Color::new(1.0, 0.82, 0.30, 1.0);
         let walk = |p: Vec2| self.map.trek(&self.flow, p).unwrap_or(f32::MAX);
@@ -539,6 +587,7 @@ impl Game {
     /// The name over the screen for where the hero is.
     pub fn whereabouts(&self) -> String {
         match self.place {
+            Place::Reach if self.inside => crate::tavern::NAME.to_uppercase(),
             Place::Reach => land(self.land).to_owned(),
             Place::Rift(Door::Deep) if self.peril != Peril::Ashen => format!("RIFT {}  -  {}", self.wave, self.peril.name()),
             Place::Rift(Door::Deep) => format!("RIFT {}", self.wave),

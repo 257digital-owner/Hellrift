@@ -154,6 +154,7 @@ impl Game {
             Door::Throne => Some(Zone::Shrine),
         };
         self.floor_seed = seed;
+        self.inside = false;
         self.map = Map::floor(seed, self.wave, boss, only);
         self.clear_floor();
         self.set_down(self.map.start);

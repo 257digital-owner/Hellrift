@@ -5,7 +5,7 @@ use macroquad::prelude::{Color, Vec2, Vec4, WHITE, screen_height, screen_width, 
 use crate::art::{Depth, alpha, decal, fire, glow, hash, noise, patch, scale, stamp, unit, Art, Batch, Ink, Region, draw_line, draw_rectangle, draw_triangle, BUBBLE, EMBER, GLOW, LEAF, MIST, RUNE, SHAFT, WISP};
 use crate::gpu::{Light, LAMPS};
 use crate::map::{Edge, Map, LOW, REPEAT, SLAB, TALL};
-use crate::zones::{self, theme, Liquid, Zone};
+use crate::zones::{theme, Liquid, Zone};
 
 /// Slight vertical squash = cheap isometric feel without breaking WASD.
 pub const SQUASH: f32 = 0.82;
@@ -94,7 +94,7 @@ impl<'a> Lights<'a> {
     }
 
     pub fn ambient(&self, p: Vec2) -> [f32; 3] {
-        zones::blend(self.map.weights(p), |t| t.ambient)
+        self.map.mood(p, |t| t.ambient)
     }
 
     /// The light falling on a place, without shadows.
@@ -226,6 +226,22 @@ pub fn floor(art: &Art, map: &Map, view: &View, lights: &Lights) {
         b.quad(w.map(|p| view.screen(p)), c, uv, [data; 4]);
     };
     let cell = |v: f32| (v / SLAB).floor() as i32;
+    if map.boards {
+        // Indoors the floor is timber: one tiling picture, eight slabs on a side.
+        let mut planks = Batch::new(Ink::Ground, Some(art.boards.clone()));
+        for y in cell(view.min.y)..=cell(view.max.y) {
+            for x in cell(view.min.x)..=cell(view.max.x) {
+                if map.slab(x, y).is_none() {
+                    continue;
+                }
+                let (a, b) = (vec2(x as f32, y as f32) * SLAB, vec2(x as f32 + 1.0, y as f32 + 1.0) * SLAB);
+                let uv = (x.rem_euclid(8) as f32 / 8.0, y.rem_euclid(8) as f32 / 8.0, 0.125, 0.125);
+                put(&mut planks, [a, vec2(b.x, a.y), b, vec2(a.x, b.y)], [WHITE; 4], uv, UP);
+            }
+        }
+        planks.flush();
+        return;
+    }
     for y in cell(view.min.y)..=cell(view.max.y) {
         for x in cell(view.min.x)..=cell(view.max.x) {
             let Some(s) = map.slab(x, y) else { continue };
