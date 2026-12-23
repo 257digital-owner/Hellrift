@@ -107,6 +107,7 @@ impl Game {
             if let Some(boss) = self.enemies.iter_mut().find(|e| e.boss) {
                 boss.name = Some(Who::Warden.name());
                 boss.kind = crate::actors::Foe::Guardian;
+                boss.gait.solid = false;
                 // The end of the tale should last longer than any Guardian.
                 boss.max_hp *= 1.2;
                 boss.hp = boss.max_hp;
@@ -156,6 +157,7 @@ impl Game {
         };
         let e = &mut self.enemies[i];
         e.kind = kind;
+        e.gait.solid = kind.modelled();
         e.radius = 38.0;
         e.speed = 125.0;
         e.affixes = vec![affix];

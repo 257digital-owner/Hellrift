@@ -118,7 +118,7 @@ impl Enemy {
             return name.to_owned();
         }
         let names: Vec<&str> = self.affixes.iter().map(|a| a.name()).collect();
-        format!("{} Brute", names.join(" "))
+        format!("{} {}", names.join(" "), self.kind.rank())
     }
 }
 
@@ -159,6 +159,17 @@ fn depth(wave: u32) -> (f32, f32) {
 }
 
 impl Game {
+    /// What the next elite is: the kinds that haunt the land, with skeletons and now and then a brute,
+    /// but never the same as either of the last two.
+    fn elite_kind(&mut self, zone: Zone) -> Foe {
+        let last: Vec<Foe> = self.enemies.iter().rev().filter(|e| e.elite).take(2).map(|e| e.kind).collect();
+        let mut pool = haunts(zone).to_vec();
+        pool.extend([(Foe::Skeleton, 0.20), (if self.rng.chance(0.5) { Foe::Brute } else { Foe::RiftBrute }, 0.12)]);
+        pool.retain(|(k, _)| !last.iter().any(|l| l == k || (l.brute() && k.brute())));
+        let mut luck = self.rng.unit() * pool.iter().map(|p| p.1).sum::<f32>();
+        pool.iter().find(|p| { luck -= p.1; luck < 0.0 }).map_or(Foe::Skeleton, |p| p.0)
+    }
+
     /// Adds a monster and returns its place in the list.
     pub fn spawn_at(&mut self, pos: Vec2, boss: bool, elite: bool, pack: usize) -> usize {
         let (tough, strong) = depth(self.wave);
@@ -174,9 +185,9 @@ impl Game {
         let zone = self.map.zone_at(pos);
         let mut luck = self.rng.unit();
         let kind = if boss {
-            Foe::guard_of(self.wave)
+            Foe::guard_of(self.floor_seed)
         } else if elite {
-            Foe::Brute
+            self.elite_kind(zone)
         } else {
             haunts(zone)
                 .into_iter()
@@ -279,4 +290,52 @@ pub fn hurt_enemy(
     e.knockback += dir * knock;
     FloatText::put(texts, FloatText { pos: spot, text: format!("{}", dmg as i32), life: 0.62, color: if crit { ORANGE } else { WHITE } });
     burst(particles, e.pos, Color::new(0.8, 0.15, 0.15, 1.0), if crit { 10 } else { 4 }, 160.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Many floors at one depth: how often each kind led a pack, and how often each was the Guardian.
+    fn census(wave: u32) -> [Vec<(Foe, usize)>; 2] {
+        let mut met = [Vec::<(Foe, usize)>::new(), Vec::new()];
+        for seed in 0..120u64 {
+            let mut g = Game::new(crate::player::CLASSES[0]);
+            g.rng = crate::rng::Rng::new(seed);
+            g.wave = wave;
+            g.lay_floor(seed.wrapping_mul(0x5851_F42D_4C95_7F2D));
+            for e in g.enemies.iter().filter(|e| e.boss || e.elite) {
+                let list = &mut met[usize::from(e.boss)];
+                match list.iter_mut().find(|(k, _)| *k == e.kind) {
+                    Some((_, n)) => *n += 1,
+                    None => list.push((e.kind, 1)),
+                }
+            }
+        }
+        met
+    }
+
+    #[test]
+    fn brutes_are_rare_and_never_guard_a_rift() {
+        let [elites, guards] = census(5);
+        println!("elites {elites:?}\nguardians {guards:?}");
+        assert!(guards.iter().all(|(k, _)| !k.brute()));
+        assert_eq!(guards.len(), Foe::GUARDIANS.len(), "every Guardian should turn up");
+        let all: usize = elites.iter().map(|(_, n)| n).sum();
+        let brutes: usize = elites.iter().filter(|(k, _)| k.brute()).map(|(_, n)| n).sum();
+        assert!(brutes * 5 < all, "{brutes} of {all} elites are brutes");
+        assert!(elites.len() >= 6);
+    }
+
+    #[test]
+    fn a_floor_come_back_to_has_the_same_guardian() {
+        let mut g = Game::new(crate::player::CLASSES[0]);
+        g.wave = 5;
+        let mut meet = || {
+            g.lay_floor(77);
+            g.enemies.iter().find(|e| e.boss).map(|e| e.kind)
+        };
+        assert_eq!(meet(), meet());
+        assert!(meet().is_some());
+    }
 }

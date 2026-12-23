@@ -175,8 +175,13 @@ Imps throw fire, spiders pounce or spit poison pools, goatmen lunge with spears,
 cultists stand off and throw three green bolts, brutes slam the ground, and the
 boss takes three attacks in turn. Heavy blows are drawn on the floor in red before they land.
 
-Every fifth Rift has another Guardian: the Rift Brute, the Hag, the Maw, the Valkyrie and the old Rift Guardian
-in turn, each with its own order of attacks.
+Any monster can lead a pack as an elite, with that kind's own attacks and one or two powers: Arch Imps,
+Broodmothers, Bone Reavers, Horned Warlords and High Cultists, by the land they are in. Brutes and
+Ogres lead about one pack in nine.
+
+Every fifth Rift has a Guardian, one of eight picked by chance: the Hag, the Maw, the Valkyrie, the Rift
+Guardian, the Bone Colossus, the Brood Queen, the Horned Tyrant or the Arch Cultist, each with its own
+order of attacks. Brutes never guard a Rift. A new attempt may meet another one.
 
 ## Saving
 The pause menu saves on demand. One hero per class is also saved at each new Rift, on pickups and gear changes, and
@@ -193,7 +198,7 @@ Ember Forge (north-east), Venom Grotto (south-west) and Blood Shrine
 urns for a little gold; they do not block movement.
 
 ## Art and sound
-- The six champions and the four great Guardians are 3D models in `models/painted/`, made by
+- The six champions, the Hag, the Maw, the Valkyrie and the Ogre are 3D models in `models/painted/`, made by
   `tools/sculpt` from the project owner's sheets (front, side and back): the outlines and paint are
   the sheets' own, the depth comes from the side view, and the skin bends over joints.
   `src/glb.rs` reads them and `src/solid.rs` poses and draws them.

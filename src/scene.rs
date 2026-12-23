@@ -576,7 +576,7 @@ impl Game {
         let dazed = if e.boss && e.stagger > 0.0 { vec2((self.time * 26.0).sin() * 3.0, 0.0) } else { Vec2::ZERO };
         let feet = self.feet(view, e) + lunge + dazed - vec2(0.0, e.air * art::depth().size(view.screen(e.pos).y));
         // Big monsters flash less, or constant hits would bleach them.
-        let flash = (e.flash * 8.0).min(if e.boss || e.elite { 0.36 } else { 0.62 });
+        let flash = (e.flash * 8.0).min(if e.boss { 0.15 } else if e.elite { 0.24 } else { 0.62 });
         // A blow knocks them out of shape for a moment.
         let jolt = (e.flash / 0.11).clamp(0.0, 1.0) * if e.boss { 0.3 } else if e.elite { 0.6 } else { 1.0 };
         // Whatever stands in front of the hero thins out, so the fight stays in view.

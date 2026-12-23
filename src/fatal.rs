@@ -95,7 +95,11 @@ impl Game {
                 worth(a).total_cmp(&worth(b))
             })
             .map(|e| (e.pos, e.radius));
-        let Some((at, wide)) = mark else { return };
+        let Some((at, wide)) = mark else {
+            // It is kept, but say why nothing happens.
+            self.called = ("No foe in reach for the Fatal Blow", 1.4);
+            return;
+        };
         self.fatal.charge = 0.0;
         self.pending = None;
         let aim = (at - from).normalize_or_zero();

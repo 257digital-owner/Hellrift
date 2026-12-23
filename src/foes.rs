@@ -270,38 +270,42 @@ impl Game {
                 }
                 Mood::Wind(_) => {
                     e.mood = Mood::Chase;
+                    // What a great one throws is harder to step out of than a slam, so it bites less.
+                    let bite = if e.elite { 0.60 } else { 1.0 };
                     match kind {
-                        Foe::Imp => {
-                            self.shots.push(Shot { pos: e.pos + dir * 20.0, vel: dir * 330.0, life: 1.7, damage: e.damage * 0.8, venom: false });
+                        // Whatever kind it is, a Guardian fights as one.
+                        k if e.boss && k.attack(e.pattern) == 1 => {
+                            e.mood = Mood::Rush { left: 0.60, dir: e.aim, speed: 860.0, hit: false };
+                            self.sfx.push(Sfx::Dash);
+                        }
+                        k if e.boss && k.attack(e.pattern) == 0 => {}
+                        Foe::Imp if !e.boss => {
+                            self.shots.push(Shot { pos: e.pos + dir * 20.0, vel: dir * 330.0, life: 1.7, damage: e.damage * 0.8 * bite, venom: false });
                             self.sfx.push(Sfx::Bolt);
                         }
-                        Foe::Cultist => {
+                        Foe::Cultist if !e.boss => {
                             // A fan of three, with room to step between them.
                             for side in [-0.30, 0.0, 0.30] {
                                 let d = turned(dir, side);
-                                self.shots.push(Shot { pos: e.pos + d * 24.0, vel: d * 265.0, life: 2.0, damage: e.damage * 0.7, venom: true });
+                                self.shots.push(Shot { pos: e.pos + d * 24.0, vel: d * 265.0, life: 2.0, damage: e.damage * 0.7 * bite, venom: true });
                             }
                             self.sfx.push(Sfx::Bolt);
                         }
                         // It spits and pounces by turns; the spit is already on its way.
-                        Foe::Spider if e.pattern % 2 == 1 => e.mood = Mood::Rush { left: 0.40, dir, speed: 500.0, hit: false },
-                        Foe::Goatman => {
+                        Foe::Spider if !e.boss && e.pattern % 2 == 1 => e.mood = Mood::Rush { left: 0.40, dir, speed: 500.0, hit: false },
+                        Foe::Goatman if !e.boss => {
                             // Down the lane it marked on the floor.
                             e.mood = Mood::Rush { left: 0.32, dir: e.aim, speed: 640.0, hit: false };
                             self.sfx.push(Sfx::Dash);
                         }
-                        k if k.guards() && k.attack(e.pattern) == 1 => {
-                            e.mood = Mood::Rush { left: 0.60, dir: e.aim, speed: 860.0, hit: false };
-                            self.sfx.push(Sfx::Dash);
-                        }
-                        k if k.guards() && k.attack(e.pattern) >= 2 => {
+                        _ if e.boss => {
                             // A full ring, then two rings with the gaps swapped.
                             let rings = if kind.attack(e.pattern) == 3 { 2 } else { 1 };
                             for ring in 0..rings {
                                 for i in 0..16 {
                                     let a = TAU * (i as f32 + 0.5 * ring as f32) / 16.0 + e.pattern as f32 * 0.2;
                                     let d = vec2(a.cos(), a.sin());
-                                    self.shots.push(Shot { pos: e.pos + d * 40.0, vel: d * (260.0 - 70.0 * ring as f32), life: 2.6, damage: e.damage * 0.9, venom: kind == Foe::Hag });
+                                    self.shots.push(Shot { pos: e.pos + d * 40.0, vel: d * (260.0 - 70.0 * ring as f32), life: 2.6, damage: e.damage * 0.9, venom: matches!(kind, Foe::Hag | Foe::Spider | Foe::Cultist) });
                                 }
                             }
                             self.sfx.push(Sfx::Volley);
@@ -318,7 +322,7 @@ impl Game {
                     e.pos = at;
                     let touching = dist < e.radius + 24.0;
                     if touching && !hit && !e.boss {
-                        hurt += (e.damage * 0.9).min(worst);
+                        hurt += (e.damage * if e.elite { 0.6 } else { 0.9 }).min(worst);
                         blows += 1;
                     }
                     e.mood = if left > dt && !crash { Mood::Rush { left: left - dt, dir, speed, hit: hit || touching } } else { Mood::Chase };
@@ -350,15 +354,20 @@ impl Game {
             }
             if e.special_cd <= 0.0 && map.sight(e.pos, ppos) {
                 let ready = match kind {
+                    _ if e.boss => (dist < 520.0).then_some((0.95, if e.hp < e.max_hp * 0.4 { 2.7 } else { 3.8 })),
                     Foe::Imp => (110.0..340.0).contains(&dist).then_some((0.45, 2.8)),
                     Foe::Spider => (80.0..270.0).contains(&dist).then_some((0.45, 3.4)),
                     Foe::Goatman => (70.0..230.0).contains(&dist).then_some((0.55, 3.6)),
                     Foe::Cultist => (60.0..430.0).contains(&dist).then_some((0.70, 3.0)),
-                    Foe::Skeleton | Foe::Thief => None,
-                    Foe::Brute => (dist < 170.0).then_some((0.95, 4.2)),
-                    _ => (dist < 520.0).then_some((0.95, if e.hp < e.max_hp * 0.4 { 2.7 } else { 3.8 })),
+                    Foe::Skeleton if !e.elite => None,
+                    Foe::Thief => None,
+                    // Brutes and the great skeletons bring their weight down.
+                    Foe::Brute | Foe::RiftBrute | Foe::Skeleton => (dist < 170.0).then_some((0.95, 4.2)),
+                    _ => None,
                 };
                 if let Some((wind, rest)) = ready {
+                    // Elites of the quicker kinds take longer between attacks, about as long as a brute.
+                    let rest = if e.elite { f32::max(rest, 4.4) } else { rest };
                     // Monsters of a pack should not all act on the same beat.
                     e.special_cd = rest * (0.85 + (e.speed * 7.31).fract() * 0.4) + wind;
                     e.mood = Mood::Wind(wind);
@@ -366,16 +375,7 @@ impl Game {
                     let blow = |pos: Vec2, radius: f32, delay: f32, k: f32| Danger {
                         pos: map.throw(ppos, pos), to: None, radius, age: 0.0, delay, damage: (e.damage * k).min(worst), bolt: false, venom: false,
                     };
-                    if kind == Foe::Goatman {
-                        // Only the warning: the lunge itself does the harm.
-                        e.aim = dir;
-                        let to = map.throw(e.pos, e.pos + dir * 205.0);
-                        self.dangers.push(Danger { to: Some(to), pos: e.pos, ..blow(e.pos, 26.0, wind, 0.0) });
-                    } else if kind == Foe::Spider && e.pattern % 2 == 0 {
-                        self.dangers.push(Danger { venom: true, ..blow(ppos + pvel * 0.3, 60.0, 0.85, 0.8) });
-                    } else if kind == Foe::Brute {
-                        self.dangers.push(blow(e.pos + dir * dist.min(80.0), 105.0, wind, 1.7));
-                    } else if kind.guards() {
+                    if e.boss {
                         match kind.attack(e.pattern) {
                             0 => {
                                 for (i, delay) in [0.95, 1.30, 1.65].into_iter().enumerate() {
@@ -389,12 +389,21 @@ impl Game {
                             }
                             _ => {}
                         }
+                    } else if kind == Foe::Goatman {
+                        // Only the warning: the lunge itself does the harm.
+                        e.aim = dir;
+                        let to = map.throw(e.pos, e.pos + dir * 205.0);
+                        self.dangers.push(Danger { to: Some(to), pos: e.pos, ..blow(e.pos, 26.0, wind, 0.0) });
+                    } else if kind == Foe::Spider && e.pattern % 2 == 0 {
+                        self.dangers.push(Danger { venom: true, ..blow(ppos + pvel * 0.3, 60.0, 0.85, 0.8) });
+                    } else if kind.brute() || kind == Foe::Skeleton {
+                        self.dangers.push(blow(e.pos + dir * dist.min(80.0), 105.0, wind, 1.7));
                     }
                     continue;
                 }
             }
             // A cultist holds its ground at a distance it likes, while it can see the hero.
-            let stands_off = kind == Foe::Cultist && (150.0..300.0).contains(&dist) && map.sight(e.pos, ppos);
+            let stands_off = !e.boss && kind == Foe::Cultist && (150.0..300.0).contains(&dist) && map.sight(e.pos, ppos);
             if stands_off {
                 e.vel = Vec2::ZERO;
             } else if dist > e.radius + 22.0 {

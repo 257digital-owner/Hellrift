@@ -306,7 +306,9 @@ impl Game {
             self.feel.streak_left = 2.5;
             self.bleed(pos, knock, kind, radius);
             self.sfx.push(match kind {
-                Foe::Guardian | Foe::RiftBrute | Foe::Hag | Foe::Maw | Foe::Valkyrie => Sfx::Roar,
+                _ if boss => Sfx::Roar,
+                Foe::RiftBrute => Sfx::Brute,
+                Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie => Sfx::Roar,
                 Foe::Imp | Foe::Thief => Sfx::Imp,
                 Foe::Spider => Sfx::Bug,
                 Foe::Cultist => Sfx::Cultist,
@@ -361,8 +363,8 @@ impl Game {
             Foe::Cultist => (Color::new(0.07, 0.20, 0.07, 0.80), Color::new(0.34, 0.55, 0.20, 1.0)),
             Foe::Goatman => (Color::new(0.34, 0.03, 0.02, 0.88), Color::new(0.55, 0.20, 0.10, 1.0)),
             Foe::Skeleton => (Color::new(0.30, 0.27, 0.22, 0.55), Color::new(0.93, 0.89, 0.76, 1.0)),
-            Foe::Brute => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
-            Foe::Guardian | Foe::RiftBrute | Foe::Hag | Foe::Maw | Foe::Valkyrie => (Color::new(0.30, 0.00, 0.26, 0.90), Color::new(0.70, 0.12, 0.62, 1.0)),
+            Foe::Brute | Foe::RiftBrute => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
+            Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie => (Color::new(0.30, 0.00, 0.26, 0.90), Color::new(0.70, 0.12, 0.62, 1.0)),
         };
         self.add_decal(Decal { pos, size: radius * 0.85, color: stain, age: 0.0 });
         for n in 1..3 {
@@ -370,7 +372,7 @@ impl Game {
             let size = radius * (0.55 - 0.15 * n as f32);
             self.add_decal(Decal { pos: self.map.throw(pos, pos + far), size, color: stain, age: 0.0 });
         }
-        let count = if kind.guards() { 34 } else if kind == Foe::Brute { 16 } else { 8 };
+        let count = if radius > 40.0 { 34 } else if radius > 24.0 { 16 } else { 8 };
         let seed = self.kills.wrapping_mul(2654435761);
         Gib::spray(&mut self.gibs, pos, push, chunk, kind == Foe::Skeleton, count, seed);
         burst(&mut self.particles, pos, chunk, 20, 300.0);
