@@ -379,7 +379,7 @@ fn headgear(kind: usize) -> Vec<Frame> {
 
 impl Costume {
     fn new(class: Class, look: &Look, form: usize) -> Self {
-        if let (Some([color, alpha, index]), true) = (HERO_PAINT[class as usize], look.art == 0) {
+        if let (Some([color, alpha, index]), true) = (HERO_PAINT[class as usize], look.sculpted == 0) {
             const FINE: f32 = 2.0;
             return Self {
                 sheet: Sheet::new(upload(&painted(color, alpha)), index, 0.0),

@@ -106,9 +106,9 @@ seven shades, headgear, weapon glow, wings, aura, footsteps, companion and
 build. All of it can be changed later on the Look tab. Drag the hero to turn
 them.
 
-All six heroes are shown as paintings. The switch at the foot of
-the list, or choosing any clothing colour or headgear, changes to the sculpted
-model, which can be dressed.
+All six heroes are shown as paintings, whatever colours or headgear are chosen.
+Clothing colours and headgear show on the older sculpted model, which you get
+only by tapping the PAINTED switch at the foot of the list.
 
 ## Monsters
 Imps throw fire, spiders pounce or spit poison pools, goatmen lunge with spears,
