@@ -98,6 +98,39 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   const who = await begun;
   console.log(`MEASURE named hero: ${who}`);
   if (!who.includes('hero=Veil Assassin ')) problems.push(`hero=assassin gave: ${who}`);
+  // Every hero's loading painting, on a page whose game never arrives, so the screen stays up.
+  const look = async (context, save) => {
+    const p = await context.newPage();
+    await p.route('**/*.wasm', route => route.abort());
+    await p.goto('http://127.0.0.1:8000/');
+    if (save !== undefined) { await p.evaluate(text => localStorage.setItem('hellrift-save', text), save); await p.reload(); }
+    const found = await p.evaluate(async () => {
+      const file = (document.getElementById('art').style.backgroundImage.match(/loading[a-z_]*\.jpg/) || ['none'])[0];
+      const picture = new Image();
+      picture.src = file;
+      const drawn = await picture.decode().then(() => picture.naturalWidth, () => 0);
+      let last = null;
+      try { last = JSON.parse(localStorage.getItem('hellrift-save')).heroes.slice(-1)[0].class; } catch (e) { }
+      return { file, drawn, last };
+    });
+    await p.close();
+    return found;
+  };
+  const expect = (what, found, file) => {
+    console.log(`MEASURE painting ${what}: ${found.file} ${found.drawn}px`);
+    if (found.file !== file || !found.drawn) problems.push(`loading painting, ${what}: ${found.file} ${found.drawn}px, wanted ${file}`);
+  };
+  // First with the save the game itself has just written.
+  const own = await look(phone);
+  expect(`of the game's own save (${own.last})`, own, `loading_${String(own.last).toLowerCase()}.jpg`);
+  const fresh = await browser.newContext();
+  expect('for a newcomer', await look(fresh), 'loading.jpg');
+  expect('for a spoilt save', await look(fresh, 'not json'), 'loading.jpg');
+  for (const name of 'Barbarian Wizard Monk Necromancer DemonHunter Crusader Druid Sorceress Paladin Hexer Huntress Assassin'.split(' ')) {
+    // Another hero sits first, to show that the last one is the one that counts.
+    const save = JSON.stringify({ heroes: [{ class: name === 'Monk' ? 'Wizard' : 'Monk' }, { class: name }] });
+    expect(name, await look(fresh, save), `loading_${name.toLowerCase()}.jpg`);
+  }
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });
