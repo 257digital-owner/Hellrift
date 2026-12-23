@@ -125,6 +125,11 @@ impl Solid {
     pub fn new(bytes: &[u8], fight: Fight) -> Self {
         let glb = Glb::read(bytes).expect("a model is damaged");
         let texture = glb.painting.as_ref().map(|b| canvas(&crate::art::picture(b)));
+        Self::shaped(glb, fight, texture)
+    }
+
+    /// The same with the painting ready, or without one where there is no screen to load it for.
+    fn shaped(glb: Glb, fight: Fight, texture: Option<Texture2D>) -> Self {
         let slot: Vec<usize> = glb.joints.iter().map(|(n, _)| bone(n)).collect();
         let mut pivot = [[0.0; 3]; JOINTS];
         for (i, (_, at)) in slot.iter().zip(&glb.joints) {
@@ -593,7 +598,7 @@ mod tests {
     #[test]
     fn every_model_is_solid_from_every_side() {
         for (name, bytes, fight) in MODELS {
-            let s = Solid::new(bytes, fight);
+            let s = Solid::shaped(Glb::read(bytes).expect("a model"), fight, None);
             assert!(s.high > 0.5, "{name}");
             for a in [0.0, 45.0, 90.0, 135.0, 180.0, 270.0] {
                 assert!(wide(&s, a) > s.high * 0.24, "{name} is only {} wide at {a}", wide(&s, a) / s.high);
@@ -604,7 +609,7 @@ mod tests {
     #[test]
     fn limbs_move_in_depth() {
         for (name, bytes, fight) in MODELS {
-            let s = Solid::new(bytes, fight);
+            let s = Solid::shaped(Glb::read(bytes).expect("a model"), fight, None);
             if fight == Fight::Bite || name == "hag" {
                 continue; // no legs, or none that show
             }
