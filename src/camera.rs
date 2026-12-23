@@ -62,6 +62,15 @@ impl Game {
             }
         }
 
+        // Beside the edge of the world, the view shifts towards the room, not the dark outside it.
+        let reach = crate::mirror::tall() / self.eye.closeness();
+        let open = |way: Vec2| [0.25, 0.45, 0.65].into_iter().filter(|k| self.map.wall(p.pos + way * *k * reach) > 0.0).count() as f32 / 3.0;
+        lead.x += (open(vec2(1.0, 0.0)) - open(vec2(-1.0, 0.0))) * 0.16 * reach;
+        lead.y -= (1.0 - open(vec2(0.0, 0.8))) * 0.05 * reach;
+        // However fast they go, the hero stays well inside the picture.
+        lead.x = lead.x.clamp(-0.26 * reach, 0.26 * reach);
+        lead.y = lead.y.clamp(-0.13 * reach / SQUASH, 0.20 * reach / SQUASH);
+
         let (mut close, mut guardian) = (0usize, false);
         for e in self.enemies.iter().filter(|e| e.awake) {
             let far = e.pos.distance(p.pos);

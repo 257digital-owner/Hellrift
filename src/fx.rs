@@ -59,16 +59,35 @@ impl FloatText {
     pub fn put(texts: &mut Vec<FloatText>, mut new: FloatText) {
         let fresh = |t: &&FloatText| t.life > new.life - 0.22 && (t.pos.x - new.pos.x).abs() < 40.0 && (t.pos.y - new.pos.y).abs() < 46.0;
         let near = texts.iter().rev().take(24).filter(fresh).count();
+        // More than a few in one place become one sum.
+        if near >= 3 {
+            let same = |t: &&mut FloatText| t.color == new.color && (t.pos - new.pos).length() < 90.0 && t.text.parse::<i32>().is_ok();
+            if let (Some(t), Ok(n)) = (texts.iter_mut().rev().take(24).find(same), new.text.parse::<i32>()) {
+                t.text = (t.text.parse::<i32>().unwrap_or(0).saturating_add(n)).to_string();
+                t.life = new.life;
+                return;
+            }
+        }
         let (x, y) = [(0.0, 0.0), (34.0, -10.0), (-34.0, -10.0), (0.0, -26.0), (40.0, -34.0), (-40.0, -34.0), (0.0, -50.0)][near % 7];
         new.pos += vec2(x, y);
         texts.push(new);
     }
 
+    /// Adds what a pickup was worth to the last such word, so that they never pile up.
+    pub fn earn(texts: &mut Vec<FloatText>, pos: Vec2, word: &str, gold: u32, color: Color) {
+        let start = format!("{word}+");
+        let sum = |t: &FloatText| t.text.strip_prefix(&start)?.strip_suffix(" gold")?.parse::<u32>().ok();
+        let last = texts.iter().position(|t| sum(t).is_some());
+        let before = last.and_then(|i| sum(&texts.remove(i))).unwrap_or(0);
+        texts.push(FloatText { pos, text: format!("{start}{} gold", before + gold), life: 1.2, color });
+    }
+
     pub fn draw(&self, view: &View) {
         let s = view.screen(self.pos);
-        // Numbers jump out large and settle.
-        let pop = 1.0 + ((self.life - 0.66) * 5.0).clamp(0.0, 0.7);
-        let size = if self.color == ORANGE { 32.0 } else { 21.0 } * pop;
+        // Numbers jump out large and settle. Words keep one modest size.
+        let number = self.text.parse::<i32>().is_ok();
+        let pop = if number { 1.0 + ((self.life - 0.50) * 5.0).clamp(0.0, 0.45) } else { 1.0 };
+        let size = if !number { 19.0 } else if self.color == ORANGE { 27.0 } else { 19.0 } * pop;
         let w = measure_text(&self.text, None, size as u16, 1.0).width;
         shadow_text(&self.text, s.x - w / 2.0, s.y, size, alpha(self.color, (self.life * 2.5).min(1.0)));
     }

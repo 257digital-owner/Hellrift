@@ -262,6 +262,7 @@ impl Game {
             e.frail = 1.0 + if e.hp < e.max_hp / 3.0 { vulture / 100.0 } else { 0.0 } + if e.elite || e.boss { oath / 100.0 } else { 0.0 };
             let (struck, crit) = std::mem::take(&mut e.struck);
             crits |= crit;
+            self.fatal.landed += u32::from(struck);
             if struck && rime > 0.0 && self.rng.chance(rime / 100.0) {
                 e.slow = e.slow.max(2.0);
                 burst(&mut self.particles, e.pos, Stone::Rimeglass.color(), 8, 130.0);

@@ -65,6 +65,12 @@ pub fn title(class: Class, form: usize) -> &'static str {
         Class::Monk => ["Monk", "Dawnfist", "Halo Sage", "Avatar of the Sun"],
         Class::Necromancer => ["Necromancer", "Gravecaller", "Bone Sovereign", "Avatar of the Grave"],
         Class::DemonHunter => ["Demon Hunter", "Nightstalker", "Ravenwing", "Avatar of Dusk"],
+        Class::Druid => ["Thorn Druid", "Briarwarden", "Stagheart", "Avatar of the Wild"],
+        Class::Sorceress => ["Ember Sorceress", "Flamecaller", "Pyre Queen", "Avatar of Embers"],
+        Class::Paladin => ["Dawn Paladin", "Sunsworn", "Radiant Shield", "Avatar of Morning"],
+        Class::Hexer => ["Mire Hexer", "Bogspeaker", "Rot Prophet", "Avatar of the Mire"],
+        Class::Huntress => ["Javelin Huntress", "Hawkeye", "Spear Matron", "Avatar of the Hunt"],
+        Class::Assassin => ["Veil Assassin", "Nightblade", "Silent Hand", "Avatar of the Veil"],
         Class::Crusader => ["Crusader", "Oathkeeper", "Winged Champion", "Avatar of Dawn"],
     };
     names[form.min(3)]

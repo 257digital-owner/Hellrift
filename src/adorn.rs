@@ -100,7 +100,13 @@ impl Game {
             return;
         }
         let bob = (view.time * 2.3).sin() * 5.0;
-        let at = view.screen(self.wake.friend) - vec2(0.0, 66.0 + bob);
+        let mut at = view.screen(self.wake.friend) - vec2(0.0, 66.0 + bob);
+        // Beside the hero, never across them.
+        let hero = view.screen(self.player.seen_at());
+        let off = at.x - hero.x;
+        if (hero.y - 150.0..hero.y + 30.0).contains(&at.y) && off.abs() < 74.0 {
+            at.x = hero.x + if off < 0.0 { -74.0 } else { 74.0 };
+        }
         let mut stage = Stage::new(&art.gpu);
         stage.hand = lights.lit(WHITE, self.wake.friend);
         friend(&mut stage, &art.cast, kind, at, 1.0, self.player.color(), view.time, vec2(self.wake.drift.x, self.wake.drift.y * SQUASH) / 220.0);
@@ -269,15 +275,17 @@ pub fn wings(kind: usize, m: &Marks, own: Color, tint: Color, t: f32, front: boo
     if kind == 5 {
         // One disc, standing upright behind the shoulders.
         if (cos < 0.0) == front {
-            let mid = m.back + (behind * 0.12 + up * 0.22) * u;
+            // Seen from behind it hangs lower and lets the hero show through it.
+            let (rise, k) = if front { (-0.06, 0.34) } else { (0.22, 1.0) };
+            let mid = m.back + (behind * 0.12 + up * rise) * u;
             for (r, spin) in [(0.62, 0.5), (0.40, -0.9)] {
                 let at = |x: f32, y: f32| {
                     let (s, c) = (t * spin).sin_cos();
                     mid + (left * (x * c - y * s) + up * (x * s + y * c) * 1.1) * r * u
                 };
-                patch(RUNE, [at(-1.0, 1.0), at(1.0, 1.0), at(1.0, -1.0), at(-1.0, -1.0)], [alpha(own, 0.95); 4], 1.0, 0.5);
+                patch(RUNE, [at(-1.0, 1.0), at(1.0, 1.0), at(1.0, -1.0), at(-1.0, -1.0)], [alpha(own, 0.95 * k); 4], 1.0, 0.5 * k);
             }
-            stamp(GLOW, mid, vec2(left.x.abs() * 0.8 + 0.12, 0.72) * u, 0.0, alpha(own, 0.40), 1.0, 0.0);
+            stamp(GLOW, mid, vec2(left.x.abs() * 0.8 + 0.12, 0.72) * u, 0.0, alpha(own, 0.40 * k * k), 1.0, 0.0);
         }
         return;
     }

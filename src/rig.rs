@@ -237,8 +237,9 @@ struct Folio {
 pub type Pages = [&'static [u8]; 3];
 
 impl Folio {
-    fn new([color, cover, meshes]: Pages) -> Self {
-        let (image, mask) = (picture(color), picture(cover));
+    fn new([color, cover, meshes]: Pages, paint: impl FnOnce(&mut [u8])) -> Self {
+        let (mut image, mask) = (picture(color), picture(cover));
+        paint(&mut image.bytes);
         let (w, h) = (image.width as usize, image.height as usize);
         let mut bytes = vec![0u8; w * (h + h / 2) * 4];
         for (i, (p, m)) in image.bytes.chunks_exact(4).zip(mask.bytes.chunks_exact(4)).enumerate() {
@@ -293,8 +294,16 @@ impl Studio {
     pub fn new() -> Self {
         Self { folios: Vec::new(), target: None, shots: RefCell::default() }
     }
-    pub fn add(&mut self, pages: Pages) {
-        self.folios.push(Folio::new(pages));
+    /// Adds one more folio, letting `paint` change its colours first.
+    pub fn add(&mut self, pages: Pages, paint: impl FnOnce(&mut [u8])) {
+        self.folios.push(Folio::new(pages, paint));
+    }
+    /// Does one of them again in other colours.
+    pub fn redo(&mut self, which: usize, pages: Pages, paint: impl FnOnce(&mut [u8])) {
+        if let Some(f) = self.folios.get_mut(which) {
+            *f = Folio::new(pages, paint);
+            self.shots.borrow_mut().clear();
+        }
     }
     pub fn rig(&self, who: Who) -> &Rig {
         &self.folios[who.0].rigs[who.1]

@@ -149,6 +149,19 @@ impl Art {
         flush();
         let mut b = Batch::new(Ink::Plain, Some(self.icons.clone()));
         let (w, h) = (1.0 / 7.0, 1.0 / 6.0);
+        use crate::player::Class;
+        let (class, which) = match (class, which) {
+            (Class::Druid, 3) => (Class::Monk, 3),
+            (Class::Druid, 5) => (Class::Crusader, 3),
+            (Class::Sorceress, 3) => (Class::DemonHunter, 5),
+            (Class::Paladin, 3) => (Class::Monk, 5),
+            (Class::Hexer, 5) => (Class::Wizard, 3),
+            (Class::Hexer, 2) => (Class::Wizard, 2),
+            (Class::Assassin, n @ 0..=2) => (Class::Monk, n),
+            (Class::Assassin, 5) => (Class::Barbarian, 3),
+            (Class::Assassin, 6) => (Class::Barbarian, 6),
+            (c, n) => (c.kin(), n),
+        };
         b.quad([at + vec2(-r, -r), at + vec2(r, -r), at + vec2(r, r), at + vec2(-r, r)], [tint; 4],
             ((which as f32 + 0.005) * w, (class as u8 as f32 + 0.005) * h, w * 0.99, h * 0.99), [Vec4::ZERO; 4]);
         b.flush();
@@ -246,6 +259,10 @@ pub enum Ink {
     Paste,
     Fx,
     Figure,
+    /// Solid models, which keep out of sight what is behind them.
+    Solid,
+    /// Their shadows, which never darken a spot twice.
+    Shade,
     Ground,
     Liquid,
 }
@@ -253,6 +270,8 @@ pub enum Ink {
 /// Collects quads and draws them in as few calls as possible.
 pub struct Batch {
     mesh: Mesh,
+    /// Where the corners of a solid part have gone, kept only to use its memory again.
+    place: Vec<u16>,
     ink: Ink,
 }
 
@@ -261,9 +280,10 @@ pub type Region = (f32, f32, f32, f32);
 impl Batch {
     /// Kept under the limits set in `window_conf`.
     const MAX_INDICES: usize = 4794;
+    const MAX_CORNERS: usize = 3190;
 
     pub fn new(ink: Ink, texture: Option<Texture2D>) -> Self {
-        Self { mesh: Mesh { vertices: Vec::new(), indices: Vec::new(), texture }, ink }
+        Self { mesh: Mesh { vertices: Vec::new(), indices: Vec::new(), texture }, place: Vec::new(), ink }
     }
 
     /// Corners go clockwise. `uv` is the texture region as (left, top, width, height), and `data`
@@ -279,9 +299,54 @@ impl Batch {
         }
         let base = self.mesh.vertices.len() as u16;
         for i in 0..4 {
-            self.mesh.vertices.push(Vertex { position: vec3(p[i].x, p[i].y, 0.0), uv: uv[i], color: c[i].into(), normal: data[i] });
+            // Pictures of figures stand upright at their feet; their shadows lie under everyone.
+            let z = match self.ink {
+                Ink::Figure if data[i].z < -0.5 => crate::solid::UNDER,
+                Ink::Figure => crate::solid::nearness(data[i].y, p[i].y),
+                _ => 0.0,
+            };
+            self.mesh.vertices.push(Vertex { position: vec3(p[i].x, p[i].y, z), uv: uv[i], color: c[i].into(), normal: data[i] });
         }
         self.mesh.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+
+    /// Adds the faces of a solid part that look towards the viewer. Its corners share the `points`,
+    /// each at the place `of` says, and are only worked out by `make` when a face needs them.
+    pub fn solid(&mut self, points: &[Vec3], corners: usize, faces: &[[u16; 3]], of: impl Fn(u16) -> u16, make: impl Fn(u16, Vec3) -> Vertex) {
+        const NONE: u16 = u16::MAX;
+        let mut place = std::mem::take(&mut self.place);
+        place.clear();
+        place.resize(corners, NONE);
+        let mut rest = faces;
+        while !rest.is_empty() {
+            // As many as are sure to fit.
+            let room = (Self::MAX_CORNERS.saturating_sub(self.mesh.vertices.len()) / 3).min(Self::MAX_INDICES.saturating_sub(self.mesh.indices.len()) / 3);
+            if room == 0 {
+                self.flush();
+                place.fill(NONE);
+                continue;
+            }
+            let (now, later) = rest.split_at(room.min(rest.len()));
+            rest = later;
+            let (vertices, indices) = (&mut self.mesh.vertices, &mut self.mesh.indices);
+            for f in now {
+                let [p, q, r] = [points[of(f[0]) as usize], points[of(f[1]) as usize], points[of(f[2]) as usize]];
+                if (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x) >= 0.0 {
+                    continue;
+                }
+                let mut put = |i: u16, at: Vec3| {
+                    let to = &mut place[i as usize];
+                    if *to == NONE {
+                        *to = vertices.len() as u16;
+                        vertices.push(make(i, at));
+                    }
+                    *to
+                };
+                let face = [put(f[0], p), put(f[1], q), put(f[2], r)];
+                indices.extend_from_slice(&face);
+            }
+        }
+        self.place = place;
     }
 
     /// Switches to another texture, drawing what was collected for the last one.
@@ -289,6 +354,14 @@ impl Batch {
         if self.mesh.texture.as_ref() != Some(texture) {
             self.flush();
             self.mesh.texture = Some(texture.clone());
+        }
+    }
+
+    /// Changes shaders, drawing what was collected for the last one.
+    pub fn dip(&mut self, ink: Ink) {
+        if self.ink != ink {
+            self.flush();
+            self.ink = ink;
         }
     }
 

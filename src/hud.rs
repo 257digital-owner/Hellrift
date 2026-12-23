@@ -128,7 +128,9 @@ fn label(text: &str, p: Vec2, size: f32, color: Color) {
 /// The stick under the left thumb, or a faint ring showing where to put it.
 fn stick(thumbs: Thumbs, sh: f32) {
     let held = thumbs.origin.is_some();
-    let at = thumbs.origin.unwrap_or(vec2(140.0, sh - 130.0));
+    // Drawn whole even when the thumb comes down at the very edge; what it does is unchanged.
+    let keep = touch::STICK_REACH + 12.0;
+    let at = thumbs.origin.map_or(vec2(140.0, sh - 130.0), |o| vec2(o.x.max(keep), o.y.min(sh - keep)));
     stamp(DISC, at, vec2(1.0, 1.0) * touch::STICK_REACH * 1.12, 0.0, Color::new(0.04, 0.03, 0.08, if held { 0.42 } else { 0.28 }), 0.0, 0.0);
     draw_circle_lines(at.x, at.y, touch::STICK_REACH, 2.5, alpha(BRIGHT, if held { 0.65 } else { 0.30 }));
     for k in 0..4 {
@@ -181,6 +183,16 @@ impl Game {
         let class = self.player.class;
         let (step, swell) = self.next_blow();
         knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: true, lit: c, label: "" }, |p| art.icon(class, step, p - vec2(0.0, 5.0), r * 0.72 * swell, WHITE));
+        self.draw_charge(at, r);
+        if self.fatal.ready() {
+            let (at, r) = place(touch::FATAL);
+            let beat = 0.5 + 0.5 * (self.time * 7.0).sin();
+            glow(at, r * 2.1, r * 2.1, alpha(RED, 0.40 + 0.35 * beat));
+            knob(&Knob { at, r: r * (1.0 + 0.05 * beat), wait: 0.0, secs: 0.0, ready: true, lit: ORANGE, label: "" }, |p| {
+                art.icon(class, 2, p - vec2(0.0, 5.0), r * 0.78, WHITE);
+            });
+            label("FATAL BLOW", at + vec2(0.0, r - 4.0), 17.0, ORANGE);
+        }
         // Three pips above it show where the combo stands; the last is the finisher.
         let lit = match self.player.combo {
             _ if self.player.combo_timer <= 0.0 => 0,
@@ -206,7 +218,18 @@ impl Game {
 
         let (at, r) = place(touch::POTION);
         let cd = self.player.potion_cd;
-        knob(&Knob { at, r, wait: cd / 8.0, secs: cd, ready: cd <= 0.0 && self.player.potions > 0, lit: RED, label: "" }, flask);
+        let drink = cd <= 0.0 && self.player.potions > 0;
+        // Close to death, and there is something to be done about it.
+        let r = if drink && self.player.hp < self.player.max_hp * 0.40 {
+            let beat = 0.5 + 0.5 * (self.time * 10.0).sin();
+            glow(at, r * 2.6, r * 2.6, alpha(RED, 0.55 + 0.45 * beat));
+            arc(at, r * 1.32, r * 1.46, 0.0, std::f32::consts::TAU, alpha(WHITE, 0.45 + 0.55 * beat));
+            label("DRINK!", at - vec2(0.0, r * 1.75), 20.0, WHITE);
+            r * (1.12 + 0.08 * beat)
+        } else {
+            r
+        };
+        knob(&Knob { at, r, wait: cd / 8.0, secs: cd, ready: drink, lit: RED, label: "" }, flask);
         draw_circle(at.x + r * 0.72, at.y - r * 0.72, 12.0, Color::new(0.10, 0.38, 0.14, 1.0));
         label(&self.player.potions.to_string(), at + vec2(r * 0.72, -r * 0.72), 18.0, WHITE);
 
@@ -259,6 +282,10 @@ impl Game {
         let (sw, sh) = (screen_width(), screen_height());
         if !self.dead {
             self.draw_streak();
+            self.draw_combo();
+            if self.called.1 > 0.0 {
+                label(self.called.0, vec2(sw / 2.0, sh - if touching { 26.0 } else { 150.0 }), 24.0, alpha(mix(self.player.color(), WHITE, 0.5), (self.called.1 * 3.0).min(1.0)));
+            }
             self.draw_vitals(art);
             if !self.map_open {
                 self.draw_tracker(sw);
@@ -358,7 +385,7 @@ impl Game {
         if let Some(e) = self.enemies.iter().find(|e| e.boss && e.awake) {
             let r = Rect::new(mid - 250.0, 34.0, 500.0, 18.0);
             glow(vec2(mid, 38.0), 330.0, 44.0, Color::new(0.75, 0.10, 0.55, 0.35));
-            label(&e.name.unwrap_or("Rift Guardian").to_uppercase(), vec2(mid, 19.0), 25.0, mix(GOLD, WHITE, 0.2));
+            label(&e.name.unwrap_or(e.kind.title()).to_uppercase(), vec2(mid, 19.0), 25.0, mix(GOLD, WHITE, 0.2));
             gauge(r, e.hp / e.max_hp, self.ghost_boss, Color::new(0.80, 0.10, 0.50, 1.0));
             // It grows furious below this mark.
             draw_rectangle(r.x + r.w * 0.4 - 1.0, r.y - 2.0, 2.0, r.h + 4.0, BRIGHT);
@@ -391,7 +418,10 @@ impl Game {
         let (text, share, c) = if q.open.is_some() {
             ("Step through the gate".to_owned(), 1.0, Color::new(0.78, 0.45, 1.0, 1.0))
         } else if q.boss {
-            ("Find the Rift Guardian".to_owned(), 0.0, Color::new(0.90, 0.25, 0.35, 1.0))
+            (match self.enemies.iter().find(|e| e.boss) {
+                Some(e) => format!("Find the {}   {:.0} paces", e.name.unwrap_or(e.kind.title()), e.pos.distance(self.player.pos) / 40.0),
+                None => "Find the Rift Guardian".to_owned(),
+            }, self.enemies.iter().find(|e| e.boss).map_or(0.0, |e| 1.0 - e.pos.distance(self.player.pos) / e.pos.distance(self.map.start).max(1.0)).clamp(0.0, 1.0), Color::new(0.90, 0.25, 0.35, 1.0))
         } else {
             (format!("Clear the Rift   {:.0}%", q.share() * 100.0), q.share(), Color::new(1.0, 0.58, 0.16, 1.0))
         };
@@ -637,6 +667,10 @@ impl Game {
         let x = |i: f32| sw / 2.0 + (i - 3.5) * 82.0;
         let (step, swell) = self.next_blow();
         knob(&Knob { at: vec2(x(0.0), y), r: 34.0, wait: 0.0, secs: 0.0, ready: true, lit: c, label: "LMB" }, |p| art.icon(self.player.class, step, p, 25.0 * swell, WHITE));
+        self.draw_charge(vec2(x(0.0), y), 34.0);
+        if self.fatal.ready() {
+            label("X: FATAL BLOW", vec2(x(0.0), y - 60.0), 20.0, ORANGE);
+        }
         for (i, skill) in kit.iter().enumerate() {
             let secs = self.player.skill_cds[i];
             let at = vec2(x(i as f32 + 1.0), y);

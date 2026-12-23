@@ -64,6 +64,7 @@ impl Game {
 
     /// Sets the hero in the open world: at the gate they came out of, or in the town.
     pub fn enter_reach(&mut self, from: Option<Door>) {
+        self.pending = None;
         if self.story.seed == 0 {
             self.story.seed = 1 + self.rng.below(u32::MAX as usize - 1) as u64;
         }
@@ -105,6 +106,7 @@ impl Game {
         if door == Door::Throne {
             if let Some(boss) = self.enemies.iter_mut().find(|e| e.boss) {
                 boss.name = Some(Who::Warden.name());
+                boss.kind = crate::actors::Foe::Guardian;
                 // The end of the tale should last longer than any Guardian.
                 boss.max_hp *= 1.2;
                 boss.hp = boss.max_hp;

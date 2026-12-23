@@ -3,6 +3,7 @@
 
 use macroquad::prelude::*;
 
+use crate::blows::Blow;
 use crate::actors::{Cast, Foe, Stage};
 use crate::art::{alpha, decal, draw_ellipse, draw_line, draw_triangle, glow, hash, mix, patch, ring, scale, stamp, unit, Piece};
 use crate::art::{BEAM, CHIP, EMBER, GLOW, RUNE, SHADE, SLASH, SOLID, SPARK, STAR};
@@ -105,7 +106,49 @@ pub fn skills(class: Class) -> &'static [SkillDef; 4] {
         skill("Judging Mauls", 8.0, 1.4, Volley { shots: 7 }),
         skill("Heaven Blade", 12.0, 3.8, Slam { radius: 160.0 }),
     ];
+    static DRUID: [SkillDef; 4] = [
+        skill("Briar Ring", 6.0, 2.1, Nova { radius: 180.0, slow: 3.0 }),
+        skill("Stag Rush", 5.0, 1.8, Dash { reach: 285.0, width: 85.0 }),
+        skill("Old Grove", 11.0, 0.55, Storm { radius: 165.0, secs: 4.0, heal: 1.2 }),
+        skill("Root Quake", 12.0, 3.8, Slam { radius: 168.0 }),
+    ];
+    static SORCERESS: [SkillDef; 4] = [
+        skill("Cinder Spray", 7.0, 1.0, Fan { shots: 7, spread: 0.9 }),
+        skill("Ember Step", 4.5, 1.0, Dash { reach: 315.0, width: 60.0 }),
+        skill("Furnace Breath", 9.0, 0.65, Beam { length: 510.0, secs: 2.0 }),
+        skill("Falling Sun", 12.0, 4.0, Slam { radius: 165.0 }),
+    ];
+    static PALADIN: [SkillDef; 4] = [
+        skill("Sunlit Aegis", 14.0, 0.0, Ward { heal: 20.0, secs: 4.0 }),
+        skill("Dawn Charge", 5.5, 1.8, Dash { reach: 270.0, width: 85.0 }),
+        skill("Morning Stars", 8.0, 1.4, Volley { shots: 7 }),
+        skill("Zenith Hammer", 12.0, 3.8, Slam { radius: 160.0 }),
+    ];
+    static HEXER: [SkillDef; 4] = [
+        skill("Bog Thralls", 12.0, 0.46, Summon { count: 3, secs: 20.0 }),
+        skill("Mire Slip", 5.0, 1.4, Dash { reach: 270.0, width: 75.0 }),
+        skill("Hex Burst", 6.5, 2.0, Nova { radius: 185.0, slow: 3.0 }),
+        skill("Rot Cloud", 12.0, 0.85, Storm { radius: 155.0, secs: 3.0, heal: 0.0 }),
+    ];
+    static HUNTRESS: [SkillDef; 4] = [
+        skill("Snare Spikes", 9.0, 1.9, Trap { count: 3, radius: 115.0 }),
+        skill("Long Stride", 4.5, 1.4, Dash { reach: 300.0, width: 70.0 }),
+        skill("Hawk Volley", 7.0, 1.0, Fan { shots: 7, spread: 0.9 }),
+        skill("Javelin Rain", 12.0, 0.70, Storm { radius: 160.0, secs: 3.0, heal: 0.0 }),
+    ];
+    static ASSASSIN: [SkillDef; 4] = [
+        skill("Trap Orbs", 9.0, 1.9, Trap { count: 3, radius: 115.0 }),
+        skill("Veil Step", 3.8, 1.6, Dash { reach: 290.0, width: 78.0 }),
+        skill("Blade Gyre", 8.0, 0.62, Whirl { radius: 135.0, secs: 2.5 }),
+        skill("Shadowfall", 11.5, 3.8, Slam { radius: 158.0 }),
+    ];
     match class {
+        Class::Druid => &DRUID,
+        Class::Sorceress => &SORCERESS,
+        Class::Paladin => &PALADIN,
+        Class::Hexer => &HEXER,
+        Class::Huntress => &HUNTRESS,
+        Class::Assassin => &ASSASSIN,
         Class::Barbarian => &BARBARIAN,
         Class::Wizard => &WIZARD,
         Class::Monk => &MONK,
@@ -196,13 +239,13 @@ impl Game {
         let crit = self.player.crit();
         let ppos = self.player.pos;
         let color = self.player.color();
+        self.player.blow = Blow::Cut;
         self.player.swing_len = SWING;
         self.player.swing = SWING;
         let ahead = (target - ppos).normalize_or_zero();
         let ahead = if ahead == Vec2::ZERO { self.player.facing } else { ahead };
-        // Say what it is, over the hero's head, in place of the last one said.
-        self.texts.retain(|t| t.life < 0.0 || !skills(self.player.class).iter().any(|s| t.text.eq_ignore_ascii_case(s.name)));
-        self.texts.push(FloatText { pos: ppos + vec2(0.0, -84.0), text: def.name.to_uppercase(), life: 0.9, color: mix(color, WHITE, 0.35) });
+        // Its name goes to the foot of the screen, clear of the fight.
+        self.called = (def.name, 1.1);
         let class = self.player.class;
         let spot = self.map.throw(ppos, ppos + (target - ppos).clamp_length_max(520.0));
         match def.kind {
@@ -229,10 +272,10 @@ impl Game {
                 let end = self.map.trace(ppos, ppos + ahead * reach, 18.0);
                 self.player.pos = end;
                 self.player.move_target = None;
-                if class != Class::Wizard {
+                if class.kin() != Class::Wizard {
                     // The eye follows the hero across; only a wizard is simply there.
                     self.player.rush = (ppos, RUSH);
-                    self.player.leap(RUSH, if class == Class::DemonHunter { 58.0 } else { 18.0 });
+                    self.player.leap(RUSH, if class.kin() == Class::DemonHunter { 58.0 } else { 18.0 });
                 }
                 burst(&mut self.particles, ppos, color, 22, 200.0);
                 self.effects.push(Effect::new(Shape::Rush { to: end, class }, ppos, color));
@@ -267,10 +310,11 @@ impl Game {
                 let wait = delay(class);
                 self.sfx.push(Sfx::Heavy);
                 self.works.strikes.push(Strike { left: wait, spot, radius: radius * area, damage: hit, crit });
-                if class != Class::Wizard {
+                if class.kin() != Class::Wizard {
                     self.player.leap(wait, 76.0);
                 }
                 self.player.step = 2;
+                self.player.blow = Blow::Smash;
                 self.player.swing_len = wait + 0.16;
                 self.player.swing = wait + 0.16;
             }
@@ -281,7 +325,7 @@ impl Game {
             }
             Kind::Storm { radius, secs, heal } => {
                 let radius = radius * area;
-                self.sfx.push(match class {
+                self.sfx.push(match class.kin() {
                     Class::Crusader => Sfx::Holy,
                     Class::Necromancer => Sfx::Blood,
                     Class::Wizard => Sfx::Frost,
@@ -385,8 +429,9 @@ impl Game {
                 // The hero keeps chopping, arm after arm, for as long as the spin lasts.
                 let beat = f.left.max(0.0) * 3.5;
                 self.player.step = (beat as u32 % 3) as u8;
+                self.player.blow = Blow::Spin;
                 self.player.swing_len = SWING;
-                self.player.swing = SWING * (0.15 + 0.85 * beat.fract());
+                self.player.swing = SWING * (0.84 - 0.60 * beat.fract());
             }
             if f.tick <= 0.0 {
                 f.tick += TICK;
@@ -591,7 +636,7 @@ impl Works {
                 }
                 continue;
             }
-            if class == Class::Necromancer {
+            if class.kin() == Class::Necromancer {
                 crate::blows::ribs(view, f.pos, f.radius, fade * ((3.0 - f.left) * 6.0).clamp(0.05, 1.0), t, color);
                 continue;
             }
@@ -666,7 +711,7 @@ impl Projectile {
         let face = d.y.atan2(d.x);
         stamp(SHADE, ground + vec2(0.0, 6.0), vec2(15.0, 7.0), 0.0, alpha(WHITE, 0.45), 0.0, 0.0);
         streak(s - d * 86.0, s, 13.0, c, 0.9);
-        match class {
+        match class.kin() {
             Class::Wizard => {
                 glow(s, 44.0, 44.0, alpha(c, 0.9));
                 stamp(STAR, s, vec2(34.0, 34.0), spin * 0.3, alpha(c, 1.0), 1.0, 1.0);
@@ -702,7 +747,7 @@ impl Projectile {
                 let (a, z) = (s - q * 14.0, s + q * 12.0);
                 draw_line(a.x, a.y, z.x, z.y, 5.0, Color::new(0.45, 0.27, 0.15, 1.0));
                 let steel = Color::new(0.80, 0.84, 0.94, 1.0);
-                if class == Class::Barbarian {
+                if class.kin() == Class::Barbarian {
                     draw_triangle(z, z + m * 14.0 + q * 7.0, z + m * 12.0 - q * 9.0, steel);
                     draw_triangle(z, z - m * 6.0 + q * 3.0, z - m * 6.0 - q * 4.0, scale(steel, 0.7));
                 } else {
@@ -716,6 +761,7 @@ impl Projectile {
                 stamp(SLASH, s - d * 10.0, vec2(38.0, 26.0), face + std::f32::consts::FRAC_PI_2, alpha(c, 1.0), 1.0, 1.0);
                 stamp(SLASH, s - d * 22.0, vec2(30.0, 20.0), face + std::f32::consts::FRAC_PI_2, alpha(c, 0.6), 1.0, 0.6);
             }
+            _ => {}
         }
     }
 }

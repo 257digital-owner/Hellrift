@@ -1,5 +1,5 @@
 //! Customising a hero: colours, headgear, glowing extras and build, and recolouring the
-//! sprite sheets to match.
+//! what it means for the hero.
 
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -19,7 +19,7 @@ pub struct Look {
     pub lining: u8,
     pub leather: u8,
     pub trim: u8,
-    /// Lighter or darker, -3 to 3, for the painted parts in the order of `Part`.
+    /// Lighter or darker, -3 to 3, for the dyed parts in the order of `Part`.
     pub tone: [i8; 7],
     pub head: u8,
     pub weapon: u8,
@@ -27,10 +27,10 @@ pub struct Look {
     pub aura: u8,
     pub steps: u8,
     pub friend: u8,
-    /// 0 shows the painting of a class that has one, 1 the model that can be dressed. Only the
-    /// switch on the Look page changes it. Saves from when picking clothes also did have `art`,
-    /// which is no longer read, so those heroes are painted again.
-    pub sculpted: u8,
+    // Added with the solid heroes.
+    pub cape: u8,
+    pub shoulders: u8,
+    pub detail: u8,
 }
 
 type Swatch = (&'static str, [f32; 3]);
@@ -77,9 +77,12 @@ const MAGICS: [Swatch; 12] = [
     ("Rose", [1.0, 0.45, 0.72]), ("Sea", [0.20, 0.95, 0.80]), ("Void", [0.46, 0.26, 1.0]), ("Amber", [1.0, 0.62, 0.10]),
 ];
 const BUILDS: [&str; 5] = ["Balanced", "Lean", "Mighty", "Towering", "Stout"];
-const HEADS: [&str; 10] = [
-    "Class default", "Bare head", "Horned helm", "Winged helm", "Crown", "Skull helm", "Deep hood", "Wide hat", "Antlers", "Sun halo",
+const HEADS: [&str; 11] = [
+    "Class default", "Bare head", "Horned helm", "Winged helm", "Crown", "Skull helm", "Deep hood", "Wide hat", "Antlers", "Halo", "Circlet",
 ];
+const CAPES: [&str; 3] = ["Class default", "No cape", "Long cape"];
+const SHOULDERS: [&str; 3] = ["Class default", "Bare shoulders", "Trim plates"];
+const DETAILS: [&str; 2] = ["All details", "Plain"];
 const WEAPONS: [&str; 8] = ["Plain", "Flame", "Frost", "Storm", "Venom", "Shadow", "Radiant", "Magic color"];
 const WINGS: [&str; 8] = ["None", "Light wings", "Ember wings", "Night wings", "Frost shards", "Rune disc", "Spirit blades", "Leaf wings"];
 const AURAS: [&str; 8] = ["None", "Rune circle", "Ring of fire", "Frost mist", "Static", "Shadow", "Petals", "Sunburst"];
@@ -89,19 +92,19 @@ const FRIENDS: [&str; 8] = ["None", "Wisp", "Raven", "Skull", "Lantern", "Moth",
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part {
     Outfit, Lining, Leather, Metal, Trim, Skin, Hair,
-    Magic, Head, Weapon, Wings, Aura, Steps, Friend, Build, Name,
+    Magic, Head, Weapon, Wings, Aura, Steps, Friend, Build, Cape, Shoulders, Detail, Name,
 }
 
 impl Part {
-    /// Everything shown as a category, colours first. The name has its own place.
-    pub const ALL: [Part; 15] = [
-        Part::Outfit, Part::Lining, Part::Leather, Part::Metal, Part::Trim, Part::Skin, Part::Hair, Part::Magic,
-        Part::Head, Part::Weapon, Part::Wings, Part::Aura, Part::Steps, Part::Friend, Part::Build,
+    /// Everything shown as a category: colours and build, then what is worn, then what glows.
+    pub const ALL: [Part; 18] = [
+        Part::Outfit, Part::Lining, Part::Leather, Part::Metal, Part::Trim, Part::Skin, Part::Hair, Part::Magic, Part::Build,
+        Part::Head, Part::Shoulders, Part::Cape, Part::Detail, Part::Weapon, Part::Wings, Part::Aura, Part::Steps, Part::Friend,
     ];
     pub fn title(self) -> &'static str {
-        ["Outfit", "Lining", "Leather", "Metal", "Trim", "Skin", "Hair", "Magic", "Headgear", "Weapon", "Wings", "Aura", "Footsteps", "Companion", "Build", "Name"][self as usize]
+        ["Outfit", "Lining", "Leather", "Metal", "Trim", "Skin", "Hair", "Magic", "Headgear", "Weapon", "Wings", "Aura", "Footsteps", "Companion", "Build", "Cape", "Shoulders", "Details", "Name"][self as usize]
     }
-    /// Its number on the masks that come with the sheets, for the parts that are painted.
+    /// Its number among the dyed parts.
     pub fn mark(self) -> Option<usize> {
         Some(match self {
             Part::Outfit => 1,
@@ -114,17 +117,6 @@ impl Part {
             _ => return None,
         })
     }
-    /// Whether changing it means painting the sheet again.
-    pub fn painted(self) -> bool {
-        self.mark().is_some() || matches!(self, Part::Head | Part::Build)
-    }
-}
-
-/// How a part of the sheet changes colour.
-#[derive(Clone, Copy, PartialEq)]
-struct Dye {
-    base: Option<[f32; 3]>,
-    light: f32,
 }
 
 impl Look {
@@ -145,6 +137,9 @@ impl Look {
             Part::Steps => &mut self.steps,
             Part::Friend => &mut self.friend,
             Part::Build => &mut self.build,
+            Part::Cape => &mut self.cape,
+            Part::Shoulders => &mut self.shoulders,
+            Part::Detail => &mut self.detail,
             Part::Name => &mut self.name,
         }
     }
@@ -164,6 +159,9 @@ impl Look {
             Part::Steps => STEPS.len(),
             Part::Friend => FRIENDS.len(),
             Part::Build => BUILDS.len(),
+            Part::Cape => CAPES.len(),
+            Part::Shoulders => SHOULDERS.len(),
+            Part::Detail => DETAILS.len(),
             Part::Name => NAMES.len(),
         }
     }
@@ -202,6 +200,9 @@ impl Look {
             Part::Steps => plain(&STEPS),
             Part::Friend => plain(&FRIENDS),
             Part::Build => plain(&BUILDS),
+            Part::Cape => plain(&CAPES),
+            Part::Shoulders => plain(&SHOULDERS),
+            Part::Detail => plain(&DETAILS),
             Part::Name => plain(&NAMES),
         }
     }
@@ -212,7 +213,7 @@ impl Look {
     pub fn magic(&self) -> Option<Color> {
         Self::option(Part::Magic, self.get(Part::Magic)).1
     }
-    /// How light or dark a painted part is, -3 to 3.
+    /// How light or dark a dyed part is, -3 to 3.
     pub fn tone(&self, part: Part) -> i8 {
         self.tone.get(part as usize).copied().unwrap_or(0).clamp(-3, 3)
     }
@@ -262,52 +263,6 @@ impl Look {
         look
     }
 
-    fn dye(&self, part: Part) -> Option<Dye> {
-        let base = Self::option(part, self.get(part)).1.map(|c| [c.r, c.g, c.b]);
-        let light = f32::from(self.tone(part));
-        (base.is_some() || light != 0.0).then_some(Dye { base, light: if light > 0.0 { 1.0 + 0.17 * light } else { 1.0 + 0.20 * light } })
-    }
-
-    /// Repaints part of a sheet. `marks` holds one byte a pixel: how much of it is covered in the
-    /// low three bits, and which part of the hero it is above them. Shading is kept; only the
-    /// base colour changes.
-    pub fn paint(&self, pixels: &mut [u8], marks: &[u8]) {
-        let mut dyes = [None; 8];
-        for part in Part::ALL {
-            if let Some(i) = part.mark() {
-                dyes[i] = self.dye(part);
-            }
-        }
-        if dyes.iter().all(Option::is_none) {
-            return;
-        }
-        let bright = |p: &[u8]| f32::from(p[0]) * 0.32 + f32::from(p[1]) * 0.52 + f32::from(p[2]) * 0.16;
-        let mut total = [(0.0f64, 0u32); 8];
-        for (p, m) in pixels.chunks_exact(4).zip(marks) {
-            if m & 7 == 4 && m >> 3 != 0 {
-                let t = &mut total[(m >> 3) as usize & 7];
-                t.0 += f64::from(bright(p));
-                t.1 += 1;
-            }
-        }
-        let mean = total.map(|(sum, n)| ((sum / f64::from(n.max(1))) as f32).max(1.0));
-        for (p, m) in pixels.chunks_exact_mut(4).zip(marks) {
-            let i = (m >> 3) as usize & 7;
-            let Some(dye) = dyes[i].filter(|_| m & 7 != 0) else { continue };
-            let Some(base) = dye.base else {
-                for v in &mut p[..3] {
-                    *v = (f32::from(*v) * dye.light).min(255.0) as u8;
-                }
-                continue;
-            };
-            let k = bright(p) / mean[i];
-            // Highlights run towards white, as they do on the originals.
-            let shine = (k - 1.5).max(0.0) * 0.30;
-            for (v, base) in p.iter_mut().zip(base) {
-                *v = ((base * k * dye.light + shine).min(1.0) * 255.0) as u8;
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -334,27 +289,6 @@ mod tests {
             let names: std::collections::HashSet<_> = (0..Look::count(part)).map(|i| Look::option(part, i).0).collect();
             assert_eq!(names.len(), Look::count(part), "{part:?}");
         }
-    }
-
-    #[test]
-    fn paint_only_touches_its_own_part() {
-        let look = Look { outfit: 1, ..Default::default() };
-        let mut px = vec![100, 100, 100, 255, 100, 100, 100, 255, 0, 0, 0, 0];
-        look.paint(&mut px, &[8 + 4, 16 + 4, 0]);
-        assert!(px[0] > px[1] * 3, "the outfit should be crimson");
-        assert_eq!(px[4..], [100, 100, 100, 255, 0, 0, 0, 0]);
-    }
-
-    #[test]
-    fn tones_lighten_and_darken() {
-        let shade = |tone| {
-            let mut look = Look::default();
-            look.set_tone(Part::Metal, tone);
-            let mut px = vec![100, 100, 100, 255];
-            look.paint(&mut px, &[32 + 4]);
-            px[0]
-        };
-        assert!(shade(-3) < shade(-1) && shade(-1) < 100 && 100 < shade(2) && shade(2) < shade(3));
     }
 
     #[test]

@@ -100,6 +100,11 @@ pub struct Game {
     pub rng: Rng,
     pub props: Vec<Prop>,
     pub feel: Feel,
+    /// The blow on its way to landing.
+    pub pending: Option<crate::combat::Pending>,
+    pub fatal: crate::fatal::Fatal,
+    /// The skill just used, and the seconds its name is still shown.
+    pub called: (&'static str, f32),
     pub dangers: Vec<Danger>,
     pub blazes: Vec<Blaze>,
     /// Seconds until burning ground can hurt again.
@@ -230,6 +235,9 @@ impl Game {
             rng: Rng::new(u64::from(rand::rand())),
             props: Vec::new(),
             feel: Feel::default(),
+            pending: None,
+            fatal: Default::default(),
+            called: ("", 0.0),
             dangers: Vec::new(),
             blazes: Vec::new(),
             scorch: 0.0,
@@ -424,6 +432,12 @@ impl Game {
         self.player.tick_ult(dt);
         self.player.swing = (self.player.swing - dt).max(0.0);
         self.player.combo_timer = (self.player.combo_timer - dt).max(0.0);
+        self.follow_through(dt);
+        self.called.1 = (self.called.1 - dt).max(0.0);
+        if self.fatal.tick(dt) {
+            self.sfx.push(Sfx::Bless);
+            self.effects.push(Effect::new(Shape::Pillar, self.player.pos, ORANGE));
+        }
         let quick = if self.player.blessed(crate::boons::Blessing::Gales) { 1.4 } else { 1.0 };
         for cd in self.player.skill_cds.iter_mut() {
             *cd = (*cd - dt * quick).max(0.0);
@@ -580,6 +594,9 @@ impl Game {
                 self.queued = Some((slot, left - dt, aimed));
             }
         }
+        if is_key_pressed(KeyCode::X) || thumbs.pressed[touch::FATAL] {
+            self.fatal_blow();
+        }
         if (is_key_pressed(KeyCode::Space) || thumbs.pressed[touch::ULT]) && self.player.ult >= 100.0 {
             self.player.ult = 0.0;
             self.player.ult_timer = self.player.ult_secs();
@@ -717,7 +734,11 @@ impl Game {
                     _ => Sfx::Equip,
                 });
                 let (text, color) = self.take_item(item);
-                self.texts.push(FloatText { pos: self.player.pos + vec2(0.0, -58.0), text, life: 1.6, color });
+                let pos = self.player.pos + vec2(0.0, -58.0);
+                match text.strip_prefix("Salvaged +").and_then(|t| t.strip_suffix(" gold")).and_then(|t| t.parse().ok()) {
+                    Some(gold) => FloatText::earn(&mut self.texts, pos, "Salvaged ", gold, color),
+                    None => self.texts.push(FloatText { pos, text, life: 1.6, color }),
+                }
                 self.save_wanted = true;
             } else {
                 i += 1;

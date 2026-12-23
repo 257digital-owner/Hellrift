@@ -39,6 +39,12 @@ pub fn combo(class: Class) -> [Blow; 3] {
         Class::Wizard => [Blow::Shot, Blow::Twin, Blow::Great],
         Class::Necromancer => [Blow::Shot, Blow::Twin, Blow::Fan],
         Class::DemonHunter => [Blow::Shot, Blow::Twin, Blow::Fan],
+        Class::Druid => [Blow::Cut, Blow::BackCut, Blow::Smash],
+        Class::Sorceress => [Blow::Shot, Blow::Twin, Blow::Great],
+        Class::Paladin => [Blow::Cut, Blow::Thrust, Blow::Smash],
+        Class::Hexer => [Blow::Shot, Blow::Twin, Blow::Great],
+        Class::Huntress => [Blow::Shot, Blow::Twin, Blow::Fan],
+        Class::Assassin => [Blow::Cut, Blow::BackCut, Blow::Spin],
     }
 }
 
@@ -119,7 +125,7 @@ pub struct Strike {
 
 /// Seconds from casting a class's slam to its landing.
 pub fn delay(class: Class) -> f32 {
-    match class {
+    match class.kin() {
         Class::Wizard => 0.42,
         Class::Crusader => 0.34,
         _ => 0.30,
@@ -139,7 +145,7 @@ impl Game {
                 decal(RUNE, at, vec2(s.radius, s.radius) * (1.35 - 0.35 * q), self.time * 1.5, alpha(c, 0.25 + 0.6 * q), 1.0, 0.4);
                 continue;
             }
-            match class {
+            match class.kin() {
                 Class::Wizard => meteor(at, q, c, self.time),
                 Class::Crusader => blade(at, 460.0 * (1.0 - q * q), 1.0, c),
                 _ => {}
@@ -150,7 +156,10 @@ impl Game {
 
 /// The colour of a class's heavy blow.
 pub fn tone(class: Class, own: Color) -> Color {
-    match class {
+    if class.champion() {
+        return own;
+    }
+    match class.kin() {
         Class::Barbarian => Color::new(1.0, 0.50, 0.12, 1.0),
         Class::Wizard => Color::new(1.0, 0.46, 0.14, 1.0),
         Class::Monk => Color::new(1.0, 0.62, 0.78, 1.0),
@@ -306,12 +315,12 @@ pub fn crash_floor(view: &View, pos: Vec2, radius: f32, class: Class, t: f32, c:
     let s = view.screen(pos);
     let turn = unit(hash(pos.x as i32, pos.y as i32), 3) * TAU;
     let flat = |r: f32| vec2(r, r);
-    if class != Class::Monk {
+    if class.kin() != Class::Monk {
         decal(SCORCH, s, flat(radius * 1.05), turn, alpha(WHITE, 0.85 * k.sqrt()), 0.0, 0.0);
         decal(CRACK, s, flat(radius * (0.8 + 0.4 * out)), turn, alpha(c, k), 1.0, 1.0);
     }
     decal(RING, s, flat(radius * (0.3 + 0.95 * out) / 0.86), 0.0, alpha(c, k), 1.0, 0.8);
-    match class {
+    match class.kin() {
         Class::Monk => {
             // Two rounds of petals opening along the floor.
             for (n, r, spin) in [(8, 1.0, 0.0), (8, 0.62, 0.39)] {
@@ -344,7 +353,7 @@ pub fn crash(view: &View, pos: Vec2, radius: f32, class: Class, t: f32, c: Color
     let k = 1.0 - t;
     let s = view.screen(pos);
     let seed = hash(pos.x as i32, pos.y as i32);
-    match class {
+    match class.kin() {
         Class::Monk => {
             for i in 0..22u32 {
                 let h = hash(seed as i32, i as i32);
@@ -397,7 +406,7 @@ pub fn rush(view: &View, from: Vec2, to: Vec2, class: Class, t: f32, c: Color) {
     let way = (z - a).normalize_or_zero();
     let side = way.perp();
     let seed = hash(from.x as i32, from.y as i32);
-    match class {
+    match class.kin() {
         Class::Wizard => {
             // Gone from one place, there in another.
             for (p, r) in [(a, 1.0 + t), (z, 1.5 - 0.5 * t)] {
@@ -458,6 +467,8 @@ pub fn rush(view: &View, from: Vec2, to: Vec2, class: Class, t: f32, c: Color) {
                 stamp(smoke(i), p, vec2(34.0, 26.0) * (0.6 + 0.9 * t), i as f32, Color::new(0.56, 0.47, 0.40, 0.55 * k), 0.0, 0.0);
             }
         }
+        // `kin` gives only the six above.
+        _ => {}
     }
 }
 

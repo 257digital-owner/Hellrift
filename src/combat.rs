@@ -22,6 +22,32 @@ use crate::stones::Stone;
 /// How long after a swing the next one still counts as part of the combo.
 pub const COMBO_GRACE: f32 = 0.5;
 
+/// How far into its swing a blow lands: when the weapon gets there, not when the button is pressed.
+pub const CONTACT: f32 = 0.28;
+
+/// A blow struck but not yet landed.
+#[derive(Clone, Copy)]
+pub struct Pending {
+    wait: f32,
+    total: f32,
+    aim: Vec2,
+    blow: Blow,
+    step: u8,
+    nearest: Option<f32>,
+    dmg: f32,
+    crit: f32,
+    /// How far the hero still steps in to reach.
+    stride: f32,
+    /// Where a Fatal Blow comes down.
+    fatal: Option<Vec2>,
+}
+
+impl Pending {
+    pub fn fatal(wait: f32, aim: Vec2, at: Vec2, dmg: f32, stride: f32) -> Self {
+        Self { wait, total: wait, aim, blow: Blow::Smash, step: 2, nearest: None, dmg, crit: 1.0, stride, fatal: Some(at) }
+    }
+}
+
 /// Screen shake, hit-stop and the other things that only affect how it feels.
 /// Hit-stop is the one that touches play: it slows the whole game briefly.
 #[derive(Default)]
@@ -100,19 +126,13 @@ impl Game {
         // Never longer than the wait for the next one, so each blow is seen whole.
         self.player.swing_len = if finisher { SWING_HEAVY } else { SWING }.min(self.player.attack_cd * 0.95);
         self.player.swing = self.player.swing_len;
+        self.player.blow = blow;
         self.player.charge_ult(3.0);
         let dmg = self.player.damage();
         // The first blow after a perfect dodge always strikes true.
         let crit = if self.player.sure_crit > 0.0 { 1.0 } else { self.player.crit() };
         self.player.sure_crit = 0.0;
-        self.boon_attack(aim);
-        if let (Some(power), true) = (self.player.stone(Stone::Cinderheart), finisher) {
-            let far = nearest.unwrap_or(95.0).clamp(60.0, def.range);
-            let at = self.map.throw(self.player.pos, self.player.pos + aim * far);
-            self.blast(at, 110.0, dmg * power / 100.0, Stone::Cinderheart.color());
-        }
-
-        self.sfx.push(match (self.player.class, finisher) {
+        self.sfx.push(match (self.player.class.kin(), finisher) {
             (Class::Wizard, _) => Sfx::Orb,
             (Class::Necromancer, _) => Sfx::Soul,
             (Class::DemonHunter, true) => Sfx::Volley,
@@ -121,7 +141,48 @@ impl Game {
             (Class::Crusader, false) => Sfx::Flail,
             (Class::Barbarian, false) => Sfx::Swing,
             (_, true) => Sfx::Heavy,
+            (_, false) => Sfx::Swing,
         });
+
+        // Step into the swing to close a gap, unless the player is walking.
+        let reach = def.range * if finisher { 1.35 } else { 1.1 };
+        let stride = match nearest.filter(|&d| def.melee && !self.player.moving && d > 60.0 && d < reach + 60.0) {
+            Some(d) => (d - 60.0).min(if finisher { 36.0 } else { 20.0 }),
+            None => 0.0,
+        };
+        let wait = self.player.swing_len * CONTACT;
+        self.pending = Some(Pending { wait, total: wait, aim, blow, step, nearest, dmg, crit, stride, fatal: None });
+    }
+
+    /// Carries a blow on to where it lands: the step in first, then the hit.
+    pub fn follow_through(&mut self, dt: f32) {
+        let Some(mut p) = self.pending else { return };
+        let share = dt.min(p.wait) / p.total.max(0.001);
+        if p.stride > 0.0 {
+            self.player.pos = self.map.trace(self.player.pos, self.player.pos + p.aim * p.stride * share, 18.0);
+        }
+        p.wait -= dt;
+        self.pending = Some(p);
+        if p.wait <= 0.0 {
+            self.pending = None;
+            self.land_blow(p);
+        }
+    }
+
+    /// The moment the weapon arrives, or the shot leaves.
+    pub fn land_blow(&mut self, p: Pending) {
+        if let Some(at) = p.fatal {
+            return self.land_fatal(at, p.dmg);
+        }
+        let Pending { aim, blow, step, nearest, dmg, crit, .. } = p;
+        let def = class_def(self.player.class);
+        let finisher = step == 2;
+        self.boon_attack(aim);
+        if let (Some(power), true) = (self.player.stone(Stone::Cinderheart), finisher) {
+            let far = nearest.unwrap_or(95.0).clamp(60.0, def.range);
+            let at = self.map.throw(self.player.pos, self.player.pos + aim * far);
+            self.blast(at, 110.0, dmg * power / 100.0, Stone::Cinderheart.color());
+        }
 
         if !def.melee {
             // Two at once hurt as much as one between them, and a little more if both land.
@@ -148,13 +209,6 @@ impl Game {
         }
 
         let reach = def.range * if finisher { 1.35 } else { 1.1 };
-        // Step into the swing to close a gap, unless the player is walking.
-        if !self.player.moving {
-            if let Some(d) = nearest.filter(|&d| d > 60.0 && d < reach + 60.0) {
-                let stride = (d - 60.0).min(if finisher { 36.0 } else { 20.0 });
-                self.player.pos = self.map.trace(self.player.pos, self.player.pos + aim * stride, 18.0);
-            }
-        }
         let ppos = self.player.pos;
         let shape = match blow {
             Blow::Thrust => Shape::Thrust { dir: aim, reach },
@@ -223,6 +277,7 @@ impl Game {
             .extract_if(.., |e| e.hp <= 0.0)
             .collect();
         for e in dead {
+            self.fatal.landed += u32::from(e.struck.0);
             let (pos, elite, boss, knock, kind, radius) = (e.pos, e.elite, e.boss, e.knockback, e.kind, e.radius);
             self.pay_toll(e.worth(), boss);
             self.tale_kill(&e);
@@ -251,7 +306,7 @@ impl Game {
             self.feel.streak_left = 2.5;
             self.bleed(pos, knock, kind, radius);
             self.sfx.push(match kind {
-                Foe::Guardian => Sfx::Roar,
+                Foe::Guardian | Foe::RiftBrute | Foe::Hag | Foe::Maw | Foe::Valkyrie => Sfx::Roar,
                 Foe::Imp | Foe::Thief => Sfx::Imp,
                 Foe::Spider => Sfx::Bug,
                 Foe::Cultist => Sfx::Cultist,
@@ -307,7 +362,7 @@ impl Game {
             Foe::Goatman => (Color::new(0.34, 0.03, 0.02, 0.88), Color::new(0.55, 0.20, 0.10, 1.0)),
             Foe::Skeleton => (Color::new(0.30, 0.27, 0.22, 0.55), Color::new(0.93, 0.89, 0.76, 1.0)),
             Foe::Brute => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
-            Foe::Guardian => (Color::new(0.30, 0.00, 0.26, 0.90), Color::new(0.70, 0.12, 0.62, 1.0)),
+            Foe::Guardian | Foe::RiftBrute | Foe::Hag | Foe::Maw | Foe::Valkyrie => (Color::new(0.30, 0.00, 0.26, 0.90), Color::new(0.70, 0.12, 0.62, 1.0)),
         };
         self.add_decal(Decal { pos, size: radius * 0.85, color: stain, age: 0.0 });
         for n in 1..3 {
@@ -315,7 +370,7 @@ impl Game {
             let size = radius * (0.55 - 0.15 * n as f32);
             self.add_decal(Decal { pos: self.map.throw(pos, pos + far), size, color: stain, age: 0.0 });
         }
-        let count = if kind == Foe::Guardian { 34 } else if kind == Foe::Brute { 16 } else { 8 };
+        let count = if kind.guards() { 34 } else if kind == Foe::Brute { 16 } else { 8 };
         let seed = self.kills.wrapping_mul(2654435761);
         Gib::spray(&mut self.gibs, pos, push, chunk, kind == Foe::Skeleton, count, seed);
         burst(&mut self.particles, pos, chunk, 20, 300.0);

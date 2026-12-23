@@ -107,7 +107,8 @@ impl Game {
         let lights = self.lights(&view);
         let feet = view.screen(self.player.seen_at()) + vec2(0.0, 18.0);
         let window = self.window(feet);
-        art.cast.sit(&self.sitters(&view, screen_width() / window.w));
+        let sitters = self.sitters(&view, screen_width() / window.w, art.gpu.on());
+        art.cast.sit(&sitters);
         art.gpu.begin(&self.map, &view, &lights.list, |p| lights.ambient(p), window);
         let art = &*art;
         self.draw_world(art, &view, &lights);
@@ -242,6 +243,9 @@ impl Game {
             f.draw_air(view);
         }
         self.draw_through(art, view, lights);
+        for d in self.dangers.iter().filter(|d| view.sees(d.pos, 420.0)) {
+            d.draw_edge(view);
+        }
         dungeon::atmosphere(&self.map, view);
     }
 
@@ -345,7 +349,8 @@ impl Game {
 
     pub fn hero_pose(&self) -> Pose {
         if self.mirror_open() {
-            return self.mirror.pose(self.time);
+            let pose = self.mirror.pose(self.time);
+            return Pose { blow: crate::blows::combo(self.player.class)[pose.step as usize % 3], ..pose };
         }
         let p = &self.player;
         let roll = (p.roll / 0.10).min((crate::player::ROLL - p.roll) / 0.05);
@@ -353,6 +358,7 @@ impl Game {
         Pose {
             swing: if p.swing > 0.0 { (1.0 - p.swing / p.swing_len).max(0.01) } else { 0.0 },
             step: p.step,
+            blow: p.blow,
             fallen: if self.dead { (self.fallen / 0.6).clamp(0.01, 1.0) } else { 0.0 },
             dash: if p.roll > 0.0 { roll.clamp(0.0, 1.0) } else { rush.clamp(0.0, 1.0) * 0.8 },
             tumble: if p.roll > 0.0 { (1.0 - p.roll / crate::player::ROLL).clamp(0.001, 1.0) } else { 0.0 },
@@ -369,12 +375,15 @@ impl Game {
         let since = if e.boss { 1.8 } else { 0.85 } - e.attack_cd;
         let swing = match e.mood {
             // Weapon drawn back while winding up, then thrown forward.
-            Mood::Wind(_) => 0.15,
+            Mood::Wind(left) => 0.01 + 0.17 * crate::rig::ease(1.0 - left / 0.6),
             Mood::Rush { .. } => 0.55,
-            Mood::Chase if e.attack_cd > 0.0 && since < 0.35 => (since / 0.35).clamp(0.01, 1.0),
+            Mood::Chase if e.attack_cd > 0.0 && since < 0.35 => (0.18 + 0.82 * since / 0.35).clamp(0.18, 1.0),
             Mood::Chase => 0.0,
         };
-        Pose { swing, ..e.gait.pose(self.time + e.speed) }
+        // A Guardian's blows take turns, to match what they do.
+        use crate::blows::Blow;
+        let blow = if e.boss { [Blow::Smash, Blow::Thrust, Blow::Great, Blow::Spin][e.kind.attack(e.pattern) as usize % 4] } else { Blow::Cut };
+        Pose { swing, blow, ..e.gait.pose(self.time + e.speed) }
     }
 
     /// Where the game is, for the music.
@@ -410,7 +419,7 @@ impl Game {
 
     /// Everyone who has to be posed before this frame is drawn. It has to agree with what is
     /// drawn afterwards: whoever is missing here is not seen.
-    fn sitters(&self, view: &View, zoom: f32) -> Vec<Sitting> {
+    fn sitters(&self, view: &View, zoom: f32, solid: bool) -> Vec<Sitting> {
         let class = self.player.class;
         let deep = |p: Vec2| view.depth().size(view.screen(p).y) * zoom;
         let mut all = vec![Sitting::Hero(class, PORTRAIT, PORTRAIT_SIZE)];
@@ -420,7 +429,7 @@ impl Game {
         if self.mirror_open() {
             return all;
         }
-        all.extend(self.enemies.iter().filter(|e| view.sees(e.pos, 260.0)).map(|e| Sitting::Foe(e.kind, self.foe_pose(e), e.radius * FOE_SCALE * deep(e.pos))));
+        all.extend(self.enemies.iter().filter(|e| view.sees(e.pos, 260.0) && !(solid && e.kind.modelled())).map(|e| Sitting::Foe(e.kind, self.foe_pose(e), e.radius * FOE_SCALE * deep(e.pos))));
         all.extend(self.corpses.iter().filter_map(|c| c.sitting(view)));
         all.extend(self.works.minions.iter().map(|m| Sitting::Foe(Foe::Skeleton, m.pose(self.time), Minion::SIZE * deep(m.pos))));
         all
@@ -572,9 +581,9 @@ impl Game {
         let jolt = (e.flash / 0.11).clamp(0.0, 1.0) * if e.boss { 0.3 } else if e.elite { 0.6 } else { 1.0 };
         // Whatever stands in front of the hero thins out, so the fight stays in view.
         let gap = e.pos - self.player.pos;
-        if !e.boss && gap.y > 4.0 && gap.y < 90.0 && gap.x.abs() < 55.0 {
-            tint.a = 0.55;
-        }
+        let high = e.kind.height(e.radius * FOE_SCALE);
+        let over = ((high * 0.85 - gap.y) / 40.0).min(gap.y / 12.0).min((high * 0.32 + 34.0 - gap.x.abs()) / 24.0).clamp(0.0, 1.0);
+        tint.a = 1.0 - over * if high > 190.0 { 0.34 } else { 0.45 };
         stage.struck(&art.cast, e.kind, feet, e.radius * FOE_SCALE, tint, flash, jolt, pose);
         let middle = feet - vec2(0.0, e.kind.height(e.radius * FOE_SCALE) * 0.45);
         if e.shield.0 > 0.0 {
@@ -601,7 +610,7 @@ impl Game {
     fn draw_blow(&self, art: &Art, stand: Vec2, size: f32, pose: Pose) {
         let player = &self.player;
         let color = player.trail_color();
-        let at = |swing: f32| art.cast.marks(player.class, stand, size, &Pose { swing, ..pose }).weapon;
+        let at = |swing: f32| art.cast.marks(player.class, stand, size, &Pose { swing, ..pose }, art.gpu.on()).weapon;
         if !class_def(player.class).melee {
             let k = 1.0 - pose.swing / 0.55;
             if k > 0.0 {
@@ -665,7 +674,7 @@ impl Game {
         self.draw_aura(feet, false);
         let size = HERO_SIZE;
         let stand = feet + lean - vec2(0.0, player.lift());
-        let marks = art.cast.marks(player.class, stand, size, &pose);
+        let marks = art.cast.marks(player.class, stand, size, &pose, art.gpu.on());
         let (look, own, t) = (&player.look, player.color(), self.time);
         let (wings, charm) = (look.get(Part::Wings), look.get(Part::Weapon));
         let fists = player.class == Class::Monk;
@@ -776,10 +785,15 @@ impl Game {
                 l.draw_label(view);
             }
         }
+        let mut named: Vec<Vec2> = Vec::new();
         for e in self.enemies.iter().filter(|e| view.sees(e.pos, 200.0) && !e.boss) {
             let feet = self.feet(view, e);
             let top = feet.y - e.kind.height(e.radius * FOE_SCALE) - 10.0;
-            if e.elite && e.awake && !crate::hud::covered(window, vec2(feet.x, top - 8.0)) {
+            // A name that would lie over another is left out; the bar still shows.
+            let at = vec2(feet.x, top - 8.0);
+            let free = named.iter().all(|n| (n.x - at.x).abs() > 170.0 || (n.y - at.y).abs() > 20.0);
+            if e.elite && e.awake && free && !crate::hud::covered(window, at) {
+                named.push(at);
                 let c = mix(e.affixes.first().map_or(GOLD, |a| a.color()), WHITE, 0.25);
                 centered_text(&e.title(), feet.x, top - 8.0, 19.0, c);
             }

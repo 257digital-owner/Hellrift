@@ -19,29 +19,16 @@ GitHub Pages. In the repository, set Settings > Pages > Source to
 "GitHub Actions", then push. It works with a keyboard and mouse, or by touch
 on a phone held sideways.
 
-## Playtest bot
-Add `?bot=1` to the page's address and the game plays itself with a random hero; `?bot=all` plays
-all six in turn. Each gets two minutes: `&secs=300` changes that, and `&hero=monk` picks one hero.
-On a computer without a browser: `HELLRIFT_BOT=all cargo run --release` (also `HELLRIFT_SECS`, and
-`HELLRIFT_HERO` as 0 to 5).
-
-The bot's fingers go through the same reader as real ones (`src/touch.rs`), so it presses the
-controls a thumb would. Its heroes are new each time and are never saved. The panel and the
-browser console (lines starting `BOT`) give Rift, time, kills, deaths, damage, average FPS and the worst frame, and
-every place where the hero stayed within 24 units for 3 seconds: `blocked` (pushing and getting
-nowhere, so worth a look at the map), `pacing` (the bot dithering) or `idle`. `Code` is how long the
-game's own work takes each frame; the rest of a slow frame is the phone drawing it. Time with the page
-in the background is left out. The code is `src/pilot.rs`.
-
 ## Touch controls
 | Touch | Action |
 |---|---|
-| Tap a class card | Pick class |
+| Tap a class card | Pick class; the arrows at the sides turn to the other six |
 | Drag on the left side | Move (a small drag walks) |
 | Hold the big attack button | The three-blow combo; the button shows the blow that comes next |
 | The four round buttons around it | The Q, E, R and F skills, each with its own picture and name |
 | Blue orb | Ultimate, when full |
-| Flask | Potion |
+| FATAL BLOW, when it appears | The Fatal Blow: see below |
+| Flask | Potion. It flashes when life is low |
 | Winged boot (ROLL) | Tumble the way you are moving |
 | Shield (BLOCK) | Hold to block; press just before a hit to counterattack |
 | House | Recall to town: stand still for 2 seconds |
@@ -60,13 +47,14 @@ fallen wakes in town.
 ## Controls
 | Input | Action |
 |---|---|
-| 1-6 / click | Pick class (Barbarian, Wizard, Monk, Necromancer, Demon Hunter, Crusader) |
+| 1-6 / click | Pick class; Left and Right turn the page |
 | WASD | Move |
 | Right-click (hold) | Click-to-move |
 | Hold Left-click / J | Primary attack: 3-hit combo, the third is a finisher (auto-aims nearest enemy in range) |
 | Q, E, R, F | The class's four skills, aimed at the mouse |
 | Tab | Hero screen: gear, growth and look |
 | Space | Ultimate at 100% (6s: 2x damage, faster attacks, damage pulses). Takes about 45s of fighting to charge |
+| X | Fatal Blow, when charged |
 | H | Potion (+45% HP, limited charges, +1 per cleared Rift) |
 | Shift / C | Roll: the hero tumbles, and nothing can hit them while rolling |
 | Hold G | Block: blows do about a third; raise it just before a hit to counterattack |
@@ -85,6 +73,12 @@ fallen wakes in town.
 | Necromancer | Raise Bones (3 skeletons) | Shade Slip (dash) | Shard Ring (volley) | Rib Cage (storm) |
 | Demon Hunter | Jaw Traps (3 traps) | Shadow Hop (dash) | Bolt Fan (cone) | Night Barrage (storm) |
 | Crusader | Holy Ground (damage and healing) | Lancer Rush (dash) | Judging Mauls (volley) | Heaven Blade (slam) |
+| Thorn Druid | Briar Ring (slowing burst) | Stag Rush (dash) | Old Grove (damage and healing) | Root Quake (slam) |
+| Ember Sorceress | Cinder Spray (cone) | Ember Step (dash) | Furnace Breath (beam) | Falling Sun (slam) |
+| Dawn Paladin | Sunlit Aegis (heal, half damage) | Dawn Charge (dash) | Morning Stars (volley) | Zenith Hammer (slam) |
+| Mire Hexer | Bog Thralls (3 skeletons) | Mire Slip (dash) | Hex Burst (slowing burst) | Rot Cloud (storm) |
+| Javelin Huntress | Snare Spikes (3 traps) | Long Stride (dash) | Hawk Volley (cone) | Javelin Rain (storm) |
+| Veil Assassin | Trap Orbs (3 traps) | Veil Step (dash) | Blade Gyre (whirl) | Shadowfall (slam) |
 
 They are data in `src/skills.rs`. Slams take a moment to come down.
 
@@ -98,9 +92,26 @@ Each class has its own three-blow combo:
 | Necromancer | Shard | Twin shards | Fan of three |
 | Demon Hunter | Bolt | Twin bolts | Fan of three |
 | Crusader | Flail cut | Shield thrust | Overhead smash |
+| Thorn Druid | Staff cut | Back cut | Overhead smash |
+| Ember Sorceress | Bolt | Twin bolts | Great orb that bursts |
+| Dawn Paladin | Mace cut | Thrust | Overhead smash |
+| Mire Hexer | Shard | Twin shards | Great orb that bursts |
+| Javelin Huntress | Javelin | Twin javelins | Fan of three |
+| Veil Assassin | Cut | Back cut | Spinning strike, all round |
 
 Slams, Gale Circle, the melee finishers and the Wizard's great orb throw lesser monsters into the air, where they
 cannot act and take 20% more damage. The combos and the look of each attack are in `src/blows.rs`.
+
+A blow lands when the weapon arrives, about a tenth of a second after the press, not on the press itself.
+Each kind of blow has its own movement (the back cut answers the other way, the thrust lunges, the smash
+comes from overhead, the spin goes all round), and walking and running are separate gaits. A small push of
+the stick walks.
+
+## The combo and the Fatal Blow
+Every blow that lands lengthens the chain, and the chain fills the ring round the attack button, faster
+the longer it runs; it takes at least 22 seconds of fighting. When the ring is full the Fatal Blow is
+ready, and stays ready. It kills any lesser monster it touches, and takes 40% of an elite's life or 7% of
+a Guardian's. Three seconds without landing a blow end the chain. It is all in `src/fatal.rs`.
 
 ## The Ashen Reach
 A new game starts in Lastlight, the town in the middle of an open world of four
@@ -110,29 +121,14 @@ what to do next, and an arrow by the hero's feet points the way.
 
 - The tale has eleven chapters and an epilogue: kill, gather, cleanse altars, hunt three named
   champions, go down the Furnace Gate, and face the Crimson Warden behind the sealed gate.
-- Walk up to Captain Maren to hear it. Stop beside any of the townsfolk to deal with them (below).
+- Walk up to Captain Maren to hear it. Stop beside Tovin to buy gear, or Sister Ysolde
+  to heal and refill potions for nothing, or buy a blessing.
 - Walk up to a waystone to wake it, then tap it on the full map to travel there.
 - The Deep Gate in the town leads to the endless Rifts. Stand in a gate for a moment to enter it.
   "Return to town" in the pause menu leads back out.
 - The town is safe and heals. Monsters of the lands come back after a while.
 
 The words and chapters are in `src/story.rs`, the world's layout in `src/map_world.rs`.
-
-## Townsfolk and the tavern
-| Who | Where | What they do |
-|---|---|---|
-| Captain Maren | Town square | The tale |
-| Tovin the Smith | Town | Sells gear |
-| Sister Ysolde | Town | Heals for nothing, sells a blessing |
-| Fizzwick the Alchemist | Town | Distils a random gem, for gold |
-| Silas the Peddler | Town | Buys your whole bag at one and a half times the salvage price |
-| Elder Corwin | Town | Tells of the Reach |
-| Mort the Gravekeeper | Town | Tells of the dead |
-| Bram the Innkeeper | Inside The Last Lamp | A round of ale fills the Ultimate, for gold |
-
-The Last Lamp is the house north-east of the square. Stand at its door to go in, and at the
-doorway inside to come out. The house and its furniture are modelled and lit by
-`tools/sprites/town.py`; the townsfolk are packed by `tools/sprites/folk.py`.
 
 ## Growing
 Every level gives a point for Might, Vigor, Grace or Focus. At levels 5, 10 and
@@ -170,20 +166,17 @@ How dangerous the world is, chosen in the pause menu. It counts for monsters tha
 No single blow takes more than 18% of a hero's life in any peril. Both are in `src/stones.rs`.
 
 ## Looks
-A new hero starts at the character screen: name, colours for eight parts in
-seven shades, headgear, weapon glow, wings, aura, footsteps, companion and
-build. All of it can be changed later on the Look tab. Drag the hero to turn
-them.
-
-All six heroes are shown as paintings, whatever colours or headgear are chosen.
-They are painted from the front, the side and behind, and turn to face where
-they walk or strike. Clothing colours and headgear show on the older sculpted model, which you get
-only by tapping the PAINTED switch at the foot of the list.
+A new hero starts at the character screen: name, outfit colour in seven shades, magic colour, build, weapon
+glow, wings, aura, footsteps and companion, and trim for those who wear gold. All of it can be changed
+later on the Look tab. Drag the hero to turn them. `src/dye.rs` says which paint in each painting is cloth.
 
 ## Monsters
 Imps throw fire, spiders pounce or spit poison pools, goatmen lunge with spears,
 cultists stand off and throw three green bolts, brutes slam the ground, and the
 boss takes three attacks in turn. Heavy blows are drawn on the floor in red before they land.
+
+Every fifth Rift has another Guardian: the Rift Brute, the Hag, the Maw, the Valkyrie and the old Rift Guardian
+in turn, each with its own order of attacks.
 
 ## Saving
 The pause menu saves on demand. One hero per class is also saved at each new Rift, on pickups and gear changes, and
@@ -200,14 +193,19 @@ Ember Forge (north-east), Venom Grotto (south-west) and Blood Shrine
 urns for a little gold; they do not block movement.
 
 ## Art and sound
-- The six heroes, every monster and the boss are paintings
+- The six champions and the four great Guardians are 3D models in `models/painted/`, made by
+  `tools/sculpt` from the project owner's sheets (front, side and back): the outlines and paint are
+  the sheets' own, the depth comes from the side view, and the skin bends over joints.
+  `src/glb.rs` reads them and `src/solid.rs` poses and draws them.
+- `models/heroes`, `models/enemies` and `models/npcs` are an earlier, plainer set the game does not use.
+- The first six heroes, the monsters and the old Guardian are paintings
   supplied by the project owner. Their cut-outs are in
   `tools/sprites/painted/`. `tools/sprites/painted.py` takes each apart into layers on a mesh
   with joints, and the game bends them live on every frame: `src/gait.rs` says how they move and
   `src/rig.rs` draws them.
   Each hero has three (`monk`, `monk_side`, `monk_back`). A `.bare.png` beside one is
   the same figure without what the arm holds.
-- The dressable hero models, companions and props are modelled and rendered by code:
+- The companions and props (and older hero pictures no longer built into the game) are modelled and rendered by code:
   `tools/sprites` (`make.sh`, about 40 minutes).
 - `tools/icons/make_icons.py` paints the pictures on the attack buttons.
 - `tools/sound/make_sound.py` computes every sound; there are no samples. It needs numpy, scipy and

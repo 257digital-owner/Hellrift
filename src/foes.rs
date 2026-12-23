@@ -4,7 +4,7 @@
 use macroquad::prelude::*;
 
 use crate::actors::Foe;
-use crate::art::{GOLD, alpha, blast, decal, draw_line, fire, glow, patch, ring, stamp, unit, EMBER, GLOW, RUNE, SCORCH, SHADE, SOLID};
+use crate::art::{GOLD, alpha, blast, decal, draw_line, fire, glow, mix, patch, ring, stamp, unit, EMBER, GLOW, RUNE, SCORCH, SHADE, SOLID};
 use crate::boons::{Blessing, Boon};
 use crate::combat::turned;
 use crate::dungeon::{View, SQUASH};
@@ -15,6 +15,9 @@ use crate::sound::Sfx;
 use crate::stones::Stone;
 use crate::zones::{theme, Liquid};
 
+/// The share of its life a bloodfed monster wins back with each blow that lands. At 0.03 it outran
+/// much of what a strong hero could deal, and one elite took a minute instead of 20 to 30 seconds.
+const BLOOD: f32 = 0.012;
 /// No single blow may take more than this share of the hero's life.
 const WORST_HIT: f32 = 0.18;
 const RED_HOT: Color = Color::new(1.0, 0.22, 0.10, 1.0);
@@ -94,6 +97,29 @@ impl Danger {
                 let way = (to - self.pos).normalize_or_zero();
                 let on = (p - self.pos).dot(way).clamp(0.0, self.pos.distance(to));
                 p.distance(self.pos + way * on) < self.radius
+            }
+        }
+    }
+
+    /// Its edge once more, over every spell and flash, so that no glare can hide it.
+    pub fn draw_edge(&self, view: &View) {
+        let t = (self.age / self.delay).clamp(0.0, 1.0);
+        let c = if self.bolt { SKYBLUE } else if self.venom { LIME } else { Color::new(1.0, 0.16, 0.08, 1.0) };
+        let dark = Color::new(0.05, 0.0, 0.0, 0.75);
+        let ways: Vec<Vec2> = match self.to {
+            None => (0..=40).map(|i| {
+                let a = i as f32 / 40.0 * std::f32::consts::TAU;
+                self.pos + vec2(a.cos(), a.sin()) * self.radius
+            }).collect(),
+            Some(to) => {
+                let side = (to - self.pos).normalize_or_zero().perp() * self.radius;
+                vec![self.pos + side, to + side, to - side, self.pos - side, self.pos + side]
+            }
+        };
+        for (wide, c) in [(7.0, dark), (3.5, alpha(mix(c, WHITE, 0.25 * t), 0.75 + 0.25 * t))] {
+            for w in ways.windows(2) {
+                let (a, z) = (view.screen(w[0]), view.screen(w[1]));
+                draw_line(a.x, a.y, z.x, z.y, wide, c);
             }
         }
     }
@@ -264,18 +290,18 @@ impl Game {
                             e.mood = Mood::Rush { left: 0.32, dir: e.aim, speed: 640.0, hit: false };
                             self.sfx.push(Sfx::Dash);
                         }
-                        Foe::Guardian if e.pattern % 4 == 1 => {
+                        k if k.guards() && k.attack(e.pattern) == 1 => {
                             e.mood = Mood::Rush { left: 0.60, dir: e.aim, speed: 860.0, hit: false };
                             self.sfx.push(Sfx::Dash);
                         }
-                        Foe::Guardian if e.pattern % 4 >= 2 => {
+                        k if k.guards() && k.attack(e.pattern) >= 2 => {
                             // A full ring, then two rings with the gaps swapped.
-                            let rings = if e.pattern % 4 == 3 { 2 } else { 1 };
+                            let rings = if kind.attack(e.pattern) == 3 { 2 } else { 1 };
                             for ring in 0..rings {
                                 for i in 0..16 {
                                     let a = TAU * (i as f32 + 0.5 * ring as f32) / 16.0 + e.pattern as f32 * 0.2;
                                     let d = vec2(a.cos(), a.sin());
-                                    self.shots.push(Shot { pos: e.pos + d * 40.0, vel: d * (260.0 - 70.0 * ring as f32), life: 2.6, damage: e.damage * 0.9, venom: false });
+                                    self.shots.push(Shot { pos: e.pos + d * 40.0, vel: d * (260.0 - 70.0 * ring as f32), life: 2.6, damage: e.damage * 0.9, venom: kind == Foe::Hag });
                                 }
                             }
                             self.sfx.push(Sfx::Volley);
@@ -330,7 +356,7 @@ impl Game {
                     Foe::Cultist => (60.0..430.0).contains(&dist).then_some((0.70, 3.0)),
                     Foe::Skeleton | Foe::Thief => None,
                     Foe::Brute => (dist < 170.0).then_some((0.95, 4.2)),
-                    Foe::Guardian => (dist < 520.0).then_some((0.95, if e.hp < e.max_hp * 0.4 { 2.7 } else { 3.8 })),
+                    _ => (dist < 520.0).then_some((0.95, if e.hp < e.max_hp * 0.4 { 2.7 } else { 3.8 })),
                 };
                 if let Some((wind, rest)) = ready {
                     // Monsters of a pack should not all act on the same beat.
@@ -349,8 +375,8 @@ impl Game {
                         self.dangers.push(Danger { venom: true, ..blow(ppos + pvel * 0.3, 60.0, 0.85, 0.8) });
                     } else if kind == Foe::Brute {
                         self.dangers.push(blow(e.pos + dir * dist.min(80.0), 105.0, wind, 1.7));
-                    } else if kind == Foe::Guardian {
-                        match e.pattern % 4 {
+                    } else if kind.guards() {
+                        match kind.attack(e.pattern) {
                             0 => {
                                 for (i, delay) in [0.95, 1.30, 1.65].into_iter().enumerate() {
                                     self.dangers.push(blow(ppos + pvel * (0.35 * i as f32), 100.0, delay, 2.0));
@@ -398,7 +424,7 @@ impl Game {
                     hurt += e.damage.min(worst);
                     blows += 1;
                     if e.is(Affix::Bloodfed) && self.player.roll <= 0.0 {
-                        e.hp = (e.hp + e.max_hp * 0.03).min(e.max_hp);
+                        e.hp = (e.hp + e.max_hp * BLOOD).min(e.max_hp);
                         self.effects.push(Effect::new(Shape::Soul, e.pos, Affix::Bloodfed.color()));
                     }
                 }
@@ -554,10 +580,14 @@ impl Game {
     /// Starts a dodge: a quick roll that nothing can hit.
     pub fn dodge(&mut self, want: Vec2) {
         use crate::evolve::Perk;
-        let p = &mut self.player;
-        if p.roll > 0.0 || p.roll_cd > 0.0 {
+        if self.player.roll > 0.0 || self.player.roll_cd > 0.0 {
             return;
         }
+        // A blow already on its way lands as they go.
+        if let Some(blow) = self.pending.take() {
+            self.land_blow(blow);
+        }
+        let p = &mut self.player;
         let dir = if want == Vec2::ZERO { p.facing } else { want };
         p.roll = crate::player::ROLL;
         p.roll_dir = dir.normalize_or_zero();

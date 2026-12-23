@@ -15,7 +15,7 @@ use crate::hud::panel;
 use crate::gait::{Pose, Turn};
 use crate::look::{Look, Part};
 use crate::panes::Tab;
-use crate::player::{class_def, Class};
+use crate::player::class_def;
 use crate::sound::Sfx;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,12 +79,13 @@ fn side() -> Rect {
 }
 fn part_rect(i: usize) -> Rect {
     let s = side();
-    Rect::new(s.x + 14.0 + (i / 8) as f32 * 112.0, s.y + 62.0 + (i % 8) as f32 * 56.5, 106.0, 50.0)
+    let step = (s.h - 74.0) / 9.0;
+    Rect::new(s.x + 14.0, s.y + 62.0 + i as f32 * step, 114.0, step - 6.0)
 }
 /// Where the options of a part go.
 fn shelf() -> Rect {
     let s = side();
-    Rect::new(s.x + 248.0, s.y + 62.0, s.w - 262.0, s.h - 74.0)
+    Rect::new(s.x + 140.0, s.y + 62.0, s.w - 154.0, s.h - 74.0)
 }
 fn swatch_rect(i: usize) -> Rect {
     let s = shelf();
@@ -97,9 +98,9 @@ fn tone_rect(i: usize) -> Rect {
     let w = s.w / 7.0;
     Rect::new(s.x + i as f32 * w, s.y + s.h - 82.0, w, 50.0)
 }
-fn kind_rect(i: usize) -> Rect {
+fn kind_rect(i: usize, of: usize) -> Rect {
     let s = shelf();
-    let (w, h) = (s.w / 2.0, s.h / 5.0);
+    let (w, h) = (s.w / 2.0, s.h / of.div_ceil(2).max(5) as f32);
     Rect::new(s.x + (i % 2) as f32 * w + 3.0, s.y + (i / 2) as f32 * h + 3.0, w - 6.0, h - 6.0)
 }
 /// The buttons under the hero: previous name, next name, a random look, the class's own look,
@@ -204,19 +205,16 @@ impl Game {
     pub fn click_look(&mut self, at: Vec2) {
         let class = self.player.class;
         let mut look = self.player.look;
-        for (i, part) in Part::ALL.into_iter().enumerate() {
+        for (i, part) in crate::dye::offered(self.player.class).into_iter().enumerate() {
             if part_rect(i).contains(at) {
                 self.mirror.part = part;
                 self.sfx.push(Sfx::Click);
                 return;
             }
         }
-        if part_rect(ART).contains(at) {
-            look.sculpted = u8::from(look.sculpted == 0);
-        }
         let part = self.mirror.part;
         for i in 0..Look::count(part) {
-            let r = if is_color(part) { swatch_rect(i) } else { kind_rect(i) };
+            let r = if is_color(part) { swatch_rect(i) } else { kind_rect(i, Look::count(part)) };
             if r.contains(at) {
                 look.set(part, i);
                 // Something that is only seen on the move is shown on the move.
@@ -232,13 +230,12 @@ impl Game {
             for i in 0..7 {
                 if tone_rect(i).contains(at) {
                     look.set_tone(part, i as i8 - 3);
-                    look.sculpted = 1;
                 }
             }
         }
         match (0..5).find(|&i| under(i).contains(at)) {
             Some(i @ (0 | 1)) => look.step(Part::Name, i == 1),
-            Some(2) => look = Look { sculpted: look.sculpted, ..Look::surprise(look.name) },
+            Some(2) => look = Look::surprise(look.name),
             Some(3) => look = Look { name: look.name, ..Look::default() },
             Some(_) => {
                 self.mirror.act = match self.mirror.act {
@@ -251,11 +248,10 @@ impl Game {
             None => {}
         }
         if look != self.player.look {
-            let old = std::mem::replace(&mut self.player.look, look);
+            self.player.look = look;
             self.sfx.push(Sfx::Click);
             self.save_wanted = true;
-            self.dress_wanted |= old.sculpted != look.sculpted;
-            self.dress_wanted |= Part::ALL.into_iter().any(|p| p.painted() && (old.get(p) != look.get(p) || old.tone(p) != look.tone(p)));
+            self.dress_wanted = true;
         }
     }
 
@@ -272,30 +268,24 @@ impl Game {
         let (sh, ink) = (screen_height(), Color::new(0.02, 0.0, 0.05, 0.80 * k));
         art::patch(art::SOLID, [vec2(0.0, sh - 170.0), vec2(s.x, sh - 170.0), vec2(s.x, sh), vec2(0.0, sh)], [alpha(ink, 0.0), alpha(ink, 0.0), ink, ink], 0.0, 0.0);
         panel(s.x, s.y, s.w, s.h, EDGE);
-        for (i, part) in Part::ALL.into_iter().enumerate() {
+        for (i, part) in crate::dye::offered(self.player.class).into_iter().enumerate() {
             let r = part_rect(i);
             let on = part == self.mirror.part;
             plate(r, if on { LIT } else { alpha(EDGE, 0.55) });
             if on {
                 draw_rectangle(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0, Color::new(0.46, 0.28, 0.10, 0.55));
             }
-            let seen = art.cast.shows(p.class, part);
-            let c = if on { WHITE } else if seen { DIM } else { alpha(DIM, 0.45) };
-            centered_text(part.title(), r.x + r.w / 2.0, r.y + 31.0, 19.0, c);
+            let c = if on { WHITE } else { DIM };
+            centered_text(part.title(), r.x + r.w / 2.0, r.y + r.h / 2.0 + 6.0, 19.0, c);
             // A small sign that something other than the class's own look is chosen.
             if look.get(part) > 0 || look.tone(part) != 0 {
                 let dot = Look::option(part, look.get(part)).1.unwrap_or(LIT);
                 draw_circle(r.x + r.w - 9.0, r.y + 9.0, 4.0, dot);
             }
         }
-        let r = part_rect(ART);
-        let painting = look.sculpted == 0;
-        plate(r, GOLD);
-        centered_text(if painting { "PAINTED" } else { "SCULPTED" }, r.x + r.w / 2.0, r.y + 31.0, 19.0, WHITE);
-
         let part = self.mirror.part;
         if is_color(part) {
-            self.draw_swatches(part, art.cast.shows(p.class, part));
+            self.draw_swatches(part);
         } else {
             self.draw_kinds(art, part);
         }
@@ -319,7 +309,7 @@ impl Game {
         }
     }
 
-    fn draw_swatches(&self, part: Part, seen: bool) {
+    fn draw_swatches(&self, part: Part) {
         let look = &self.player.look;
         let s = shelf();
         for i in 0..Look::count(part) {
@@ -364,71 +354,57 @@ impl Game {
             let b = if on { 6.0 } else { 4.5 };
             draw_rectangle(r.x + b, r.y + b, r.w - 2.0 * b, r.h - 2.0 * b, Color::new(c.r, c.g, c.b, 1.0));
         }
-        let note = if seen {
-            "Darker   -   shade   -   lighter"
-        } else if look.sculpted == 0 {
-            "Shows on the sculpted hero: tap PAINTED to switch"
-        } else {
-            "Nothing this hero wears now has this colour"
-        };
-        centered_text(note, s.x + s.w / 2.0, y + 70.0, 16.0, DIM);
+        centered_text("Darker   -   shade   -   lighter", s.x + s.w / 2.0, y + 70.0, 16.0, DIM);
     }
 
     fn draw_kinds(&self, art: &Art, part: Part) {
         let p = &self.player;
         for i in 0..Look::count(part) {
-            let r = kind_rect(i);
+            let r = kind_rect(i, Look::count(part));
             let on = p.look.get(part) == i;
             plate(r, if on { LIT } else { alpha(EDGE, 0.7) });
             if on {
                 draw_rectangle(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0, Color::new(0.46, 0.28, 0.10, 0.45));
             }
             let name = Look::option(part, i).0;
-            let x = r.x + if part == Part::Build { r.w / 2.0 } else { 84.0 + (r.w - 84.0) / 2.0 };
+            let x = r.x + if plain(part) { r.w / 2.0 } else { 84.0 + (r.w - 84.0) / 2.0 };
             centered_text(name, x, r.y + r.h / 2.0 + 6.0, 19.0, if on { WHITE } else { DIM });
         }
-        if part == Part::Build {
+        if plain(part) {
             return;
         }
         // The pictures glow as the real thing does, so they need the effect ink.
         art::flat(false);
         for i in 0..Look::count(part) {
-            let r = kind_rect(i);
-            picture(art, part, i, vec2(r.x + 44.0, r.y + r.h / 2.0), p.class, p.color(), self.time);
+            let r = kind_rect(i, Look::count(part));
+            picture(art, part, i, vec2(r.x + 44.0, r.y + r.h / 2.0), p.color(), self.time);
         }
         art::flat(true);
     }
 }
-
-/// The place after the last part, where the switch between painting and model sits.
-const ART: usize = Part::ALL.len();
 
 /// Whether a part is chosen from colours.
 fn is_color(part: Part) -> bool {
     part.mark().is_some() || part == Part::Magic
 }
 
+/// Whether the options of a part are told apart by name alone: the hero beside them shows the rest.
+fn plain(part: Part) -> bool {
+    matches!(part, Part::Build | Part::Cape | Part::Shoulders | Part::Detail | Part::Head)
+}
+
 /// A small live picture of an option.
-fn picture(art: &Art, part: Part, i: usize, mid: Vec2, class: Class, c: Color, t: f32) {
+fn picture(art: &Art, part: Part, i: usize, mid: Vec2, c: Color, t: f32) {
     let none = |p: Vec2| {
         draw_circle_lines(p.x, p.y, 13.0, 2.0, alpha(DIM, 0.6));
         art::draw_line(p.x - 9.0, p.y + 9.0, p.x + 9.0, p.y - 9.0, 2.0, alpha(DIM, 0.6));
     };
-    if i == 0 && part != Part::Head {
+    if i == 0 {
         none(mid);
         return;
     }
     let marks = |a: Vec2, b: Vec2, unit: f32| Marks { weapon: (a, b), near: true, back: mid + vec2(0.0, 8.0), turn: std::f32::consts::PI, unit };
     match part {
-        Part::Head => match i {
-            0 => diamond(mid.x, mid.y, 11.0, class_def(class).color),
-            1 => none(mid),
-            _ => {
-                let mut stage = Stage::plain(&art.gpu);
-                stage.hat(&art.cast, i - 2, mid, 31.0);
-                stage.flush();
-            }
-        },
         Part::Weapon => {
             let (a, b) = (mid + vec2(-20.0, 20.0), mid + vec2(17.0, -15.0));
             let steel = Color::new(0.62, 0.64, 0.72, 1.0);
@@ -465,5 +441,5 @@ fn picture(art: &Art, part: Part, i: usize, mid: Vec2, class: Class, c: Color, t
 
 /// The hint about dressing up, shown on the gear page.
 pub fn hint(at: Vec2) {
-    shadow_text("Colors, headgear, wings and more are under LOOK", at.x, at.y, 16.0, DIM);
+    shadow_text("Colors, wings, auras and more are under LOOK", at.x, at.y, 16.0, DIM);
 }
