@@ -96,14 +96,29 @@ what to do next, and an arrow by the hero's feet points the way.
 
 - The tale has eleven chapters and an epilogue: kill, gather, cleanse altars, hunt three named
   champions, go down the Furnace Gate, and face the Crimson Warden behind the sealed gate.
-- Walk up to Captain Maren to hear it. Stop beside Tovin to buy gear, or Sister Ysolde
-  to heal and refill potions for nothing, or buy a blessing.
+- Walk up to Captain Maren to hear it. Stop beside any of the townsfolk to deal with them (below).
 - Walk up to a waystone to wake it, then tap it on the full map to travel there.
 - The Deep Gate in the town leads to the endless Rifts. Stand in a gate for a moment to enter it.
   "Return to town" in the pause menu leads back out.
 - The town is safe and heals. Monsters of the lands come back after a while.
 
 The words and chapters are in `src/story.rs`, the world's layout in `src/map_world.rs`.
+
+## Townsfolk and the tavern
+| Who | Where | What they do |
+|---|---|---|
+| Captain Maren | Town square | The tale |
+| Tovin the Smith | Town | Sells gear |
+| Sister Ysolde | Town | Heals for nothing, sells a blessing |
+| Fizzwick the Alchemist | Town | Distils a random gem, for gold |
+| Silas the Peddler | Town | Buys your whole bag at one and a half times the salvage price |
+| Elder Corwin | Town | Tells of the Reach |
+| Mort the Gravekeeper | Town | Tells of the dead |
+| Bram the Innkeeper | Inside The Last Lamp | A round of ale fills the Ultimate, for gold |
+
+The Last Lamp is the house north-east of the square. Stand at its door to go in, and at the
+doorway inside to come out. The house and its furniture are modelled and lit by
+`tools/sprites/town.py`; the townsfolk are packed by `tools/sprites/folk.py`.
 
 ## Growing
 Every level gives a point for Might, Vigor, Grace or Focus. At levels 5, 10 and

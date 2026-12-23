@@ -70,6 +70,9 @@ pub struct Game {
     /// Words waiting for a quiet moment.
     pub pending_talk: Option<(f32, &'static [Line])>,
     pub shop: Option<Shop>,
+    /// In the tavern, and how long the hero has stood in a doorway.
+    pub inside: bool,
+    pub at_door: f32,
     /// Which of the townsfolk the hero is standing by.
     pub near_folk: Option<usize>,
     /// Venom sacs lying about.
@@ -207,6 +210,8 @@ impl Game {
             talk: None,
             pending_talk: None,
             shop: None,
+            inside: false,
+            at_door: 0.0,
             near_folk: None,
             tokens: Vec::new(),
             lairs: Vec::new(),

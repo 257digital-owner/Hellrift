@@ -9,7 +9,8 @@ use super::{Form, Map, Pack, Passage, Role, Room, Runner, MARGIN, SLAB, SLOT};
 use crate::actors::Scenery;
 use crate::rng::Rng;
 use crate::scenery::Monument;
-use crate::story::Door;
+use crate::story::{Door, Who};
+use crate::tavern::Furnish;
 use crate::zones::Zone;
 
 const SIDE: i32 = 5;
@@ -82,15 +83,20 @@ impl Map {
         let (town, _) = self.slot(TOWN);
         self.start = town + vec2(0.0, 96.0);
         // The deep gate under the old Hall, and the sealed door opposite it.
-        self.gate = town + vec2(-384.0, -192.0);
+        self.gate = town + vec2(-480.0, -192.0);
         let (forge, forge_half) = self.slot(FURNACE);
         self.portals = vec![
             (self.gate, Door::Deep),
-            (town + vec2(384.0, -192.0), Door::Throne),
+            (town + vec2(500.0, -192.0), Door::Throne),
             (forge - vec2(0.0, (forge_half.y * 0.4 / 48.0).round() * 48.0), Door::Furnace),
         ];
-        // Captain, smith, healer.
-        self.folk = vec![town + vec2(-156.0, -12.0), town + vec2(-312.0, 120.0), town + vec2(312.0, 120.0)];
+        let folk = [
+            (Who::Maren, vec2(-156.0, -12.0)), (Who::Tovin, vec2(-312.0, 120.0)), (Who::Ysolde, vec2(312.0, 120.0)),
+            (Who::Fizz, vec2(-168.0, 204.0)), (Who::Silas, vec2(168.0, 204.0)),
+            (Who::Corwin, vec2(-96.0, -230.0)), (Who::Mort, vec2(-472.0, 12.0)),
+        ];
+        (self.who, self.folk) = folk.iter().map(|&(who, at)| (who, town + at)).unzip();
+        self.things = vec![(town + vec2(190.0, -195.0), Furnish::House)];
         self.stones = std::iter::once(town + vec2(-192.0, 312.0))
             // Set back from the middle, which a shrine or a chest may want.
             .chain(STONES.iter().map(|&s| self.slot(s).0 - vec2(0.0, 192.0)))
@@ -127,7 +133,7 @@ impl Map {
             // Fires in the open, so the wide places are not left in the dark.
             let half = self.rooms[i].half;
             let spots = if i == town_room {
-                vec![vec2(-168.0, -288.0), vec2(168.0, -288.0), vec2(-480.0, 120.0), vec2(480.0, 120.0), vec2(-168.0, 312.0), vec2(168.0, 312.0)]
+                vec![vec2(-168.0, -300.0), vec2(-480.0, 120.0), vec2(480.0, 120.0), vec2(-168.0, 312.0), vec2(168.0, 312.0)]
             } else {
                 [(-0.45, -0.3), (0.45, -0.3), (-0.4, 0.45), (0.4, 0.45)].map(|(x, y)| half * vec2(x, y)).to_vec()
             };
@@ -295,6 +301,55 @@ fn lay_world(rng: &mut Rng) -> (Vec<Room>, Vec<Passage>) {
     (rooms, passages)
 }
 
+impl Map {
+    /// The room of the tavern. It is the same every time.
+    pub fn tavern() -> Self {
+        let mut rng = Rng::new(0x1A57_1A3F);
+        let half = vec2(5.0, 4.0) * SLAB;
+        let mid = half + vec2(MARGIN as f32, MARGIN as f32) * SLAB;
+        let room = Room { mid, half, inner: half, form: Form::Hall, role: Role::Start, zone: Zone::Hall, salt: 3 };
+        let (mut map, loops, rows) = Self::raise(vec![room], Vec::new()).expect("one plain room");
+        map.open_world = true;
+        map.boards = true;
+        map.build_walls(&loops, &mut rng);
+        // Candlelight in the wall sconces, where the Hall outside burns violet and gold.
+        for lamp in &mut map.lamps {
+            lamp.color = Color::new(1.30, 0.80, 0.38, 1.0);
+        }
+        map.start = mid + vec2(0.0, 220.0);
+        map.things = [
+            (Furnish::Hearth, vec2(-300.0, -268.0)), (Furnish::Counter, vec2(120.0, -212.0)),
+            (Furnish::Table, vec2(-290.0, -20.0)), (Furnish::Table, vec2(-250.0, 214.0)),
+            (Furnish::Table, vec2(290.0, 10.0)), (Furnish::Table, vec2(262.0, 226.0)),
+        ]
+        .map(|(thing, at)| (mid + at, thing))
+        .to_vec();
+        (map.who, map.folk) = (vec![Who::Bram], vec![mid + vec2(70.0, -140.0)]);
+        for (kind, at) in [
+            (Scenery::Barrel, vec2(-438.0, -150.0)), (Scenery::Crate, vec2(-438.0, -96.0)), (Scenery::Barrel, vec2(436.0, -170.0)),
+            (Scenery::Candelabra, vec2(-150.0, -268.0)), (Scenery::Candelabra, vec2(360.0, -262.0)),
+            (Scenery::Candelabra, vec2(-430.0, 120.0)), (Scenery::Candelabra, vec2(430.0, 110.0)),
+            (Scenery::Bookshelf, vec2(428.0, -60.0)), (Scenery::Barrel, vec2(-436.0, 300.0)), (Scenery::Crate, vec2(436.0, 300.0)),
+        ] {
+            map.monuments.push(Monument { pos: mid + at, kind, radius: kind.girth() });
+        }
+        let lamps = [
+            (vec2(-300.0, -232.0), 60.0, Color::new(1.55, 0.78, 0.30, 1.0), 520.0),
+            (vec2(20.0, -150.0), 120.0, Color::new(1.05, 0.74, 0.40, 1.0), 460.0),
+            (vec2(-260.0, 90.0), 110.0, Color::new(0.90, 0.62, 0.34, 1.0), 440.0),
+            (vec2(280.0, 120.0), 110.0, Color::new(0.90, 0.62, 0.34, 1.0), 440.0),
+            (vec2(0.0, 270.0), 100.0, Color::new(0.60, 0.46, 0.34, 1.0), 320.0),
+        ];
+        for (at, high, color, radius) in lamps {
+            let pos = mid + at;
+            map.lamps.push(super::Lamp { pos, hook: pos, high, color, radius, flame: 0.0, salt: rng.below(1000) as u32 });
+        }
+        map.settle();
+        map.pave(rows, &mut rng);
+        map
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,7 +361,7 @@ mod tests {
             let m = Map::world(seed * 977 + 5);
             assert!(m.joined(), "world {seed} is cut apart");
             assert_eq!(m.rooms.len(), 25);
-            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (3, 3, 3, 5, 4));
+            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (3, 7, 3, 5, 4));
             assert_eq!((m.shrines.len(), m.vaults.len()), (4, 4), "world {seed}");
             // Enough prowling each land for the chapters that count kills there.
             for zone in [Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine] {

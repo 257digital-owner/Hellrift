@@ -331,14 +331,29 @@ void main() {
   if (nd.z < -0.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, a.a * tint.a); return; }
   vec3 L = light(at); vec3 D = way(at);
   float side = clamp(wp.x / abs(nd.w), -1.0, 1.0);
-  vec3 n = normalize(vec3(side * 0.9, 0.42, 0.55));
+  // The silhouette says which way the body turns: where the paint runs out to one side, the
+  // surface is falling away that way. Arms, legs and cloaks each come out round.
+  vec2 lean = vec2(0.0);
+  for (int i = 1; i <= 2; i++) {
+    float r = float(i * i) * 4.0;
+    vec2 sx = vec2(Texel.x * r, 0.0); vec2 sy = vec2(0.0, Texel.y * r);
+    lean += vec2(texture2D(Texture, uv - sx).a - texture2D(Texture, uv + sx).a,
+                 texture2D(Texture, uv - sy).a - texture2D(Texture, uv + sy).a) * 0.5;
+  }
+  vec3 n = normalize(vec3(side * 0.55 + lean.x * sign(nd.w) * 1.2, 0.42, 0.55 + lean.y * 0.75));
   vec3 c = a.rgb / max(a.a, 0.004); c = c * c * tint.rgb;
-  vec3 col = c * (L * (0.58 + 0.90 * max(dot(n, D), 0.0)) + 0.13);
+  vec3 col = c * (L * (0.42 + 1.20 * max(dot(n, D), 0.0)) + 0.13);
+  // Close to the ground less light gets in.
+  col *= mix(0.62, 1.0, smoothstep(0.0, abs(nd.w) * 0.9, -wp.y));
   col = soft(col) * 1.06;
   vec2 to = vec2(D.x * sign(nd.w), D.y * 0.55 - D.z * 0.55); float far = length(to);
   float edge = 1.0 - texture2D(Texture, uv + to / max(far, 0.01) * Texel.xy * 2.8).a;
   col += L / (1.0 + 0.4 * L) * (0.10 + 1.3 * c) * edge * min(length(D) * 1.5, 1.0) * 0.8;
-  col = mix(sqrt(col), vec3(1.0, 0.95, 0.88), clamp(nd.z, 0.0, 1.0));
+  // A steady key light from high on the left shapes the body even where the lamps are flat. It
+  // goes on after the soft shoulder above, which would otherwise press it out again.
+  float key = max(dot(n, normalize(vec3(-0.62, 0.35, 0.70))), 0.0);
+  col = sqrt(col) * (0.62 + 0.62 * key);
+  col = mix(col, vec3(1.0, 0.95, 0.88), clamp(nd.z, 0.0, 1.0));
   gl_FragColor = vec4(col * a.a, a.a) * tint.a;
 }");
 

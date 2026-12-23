@@ -49,6 +49,7 @@ mod skills;
 mod sound;
 mod stones;
 mod story;
+mod tavern;
 mod touch;
 mod zones;
 
@@ -125,20 +126,41 @@ impl Backdrop {
             m.shine(&view, self.map.zone_at(m.pos), i as u32 * 7);
         }
         dungeon::atmosphere(&self.map, &view);
-        art.gpu.end(gpu::Mood { shade: zones::blend(self.map.weights(cam), |t| t.shade), hurt: 0.0, drain: 0.15, dark: 0.42, far: 0.0, glow: 1.0 });
+        art.gpu.end(gpu::Mood { shade: self.map.mood(cam, |t| t.shade), hurt: 0.0, drain: 0.15, dark: 0.42, far: 0.0, glow: 1.0 });
     }
 }
 
 /// The title over a bar, while pictures and sounds are being unpacked.
-fn draw_loading(share: f32) {
+fn draw_loading(share: f32, painting: Option<&Texture2D>) {
+    // In a browser the page holds the loading screen; this only moves its bar.
+    phone::loading(share.clamp(0.0, 1.0));
+    clear_background(Color::new(0.04, 0.02, 0.01, 1.0));
+    let Some(painting) = painting else { return };
     let (sw, sh) = (screen_width(), screen_height());
-    clear_background(Color::new(0.02, 0.012, 0.035, 1.0));
-    let w = measure_text("HELLRIFT", None, 92, 1.0).width;
-    draw_text("HELLRIFT", (sw - w) / 2.0, sh / 2.0 - 20.0, 92.0, Color::new(1.0, 0.84, 0.36, 1.0));
-    let r = Rect::new(sw / 2.0 - 210.0, sh / 2.0 + 26.0, 420.0, 12.0);
-    draw_rectangle(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, Color::new(0.42, 0.30, 0.16, 1.0));
-    draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.06, 0.04, 0.09, 1.0));
-    draw_rectangle(r.x, r.y, r.w * share.clamp(0.0, 1.0), r.h, Color::new(1.0, 0.46, 0.10, 1.0));
+    let k = (sw / painting.width()).min(sh / painting.height());
+    let (w, h) = (painting.width() * k, painting.height() * k);
+    let (x, y) = ((sw - w) / 2.0, (sh - h) / 2.0);
+    let mut picture = art::Batch::new(art::Ink::Plain, Some(painting.clone()));
+    picture.quad([vec2(x, y), vec2(x + w, y), vec2(x + w, y + h), vec2(x, y + h)], [WHITE; 4], (0.0, 0.0, 1.0, 1.0), [Vec4::ZERO; 4]);
+    picture.flush();
+    // Inside the frame painted for it.
+    let bar = Rect::new(x + w * 0.329, y + h * 0.9275, w * 0.35, h * 0.0155);
+    draw_rectangle(bar.x, bar.y, bar.w * share.clamp(0.0, 1.0), bar.h, Color::new(1.0, 0.54, 0.12, 1.0));
+    let words = format!("Loading... {:.0}%", share * 100.0);
+    let size = (h * 0.032).max(14.0);
+    let wide = measure_text(&words, None, size as u16, 1.0).width;
+    draw_text(&words, x + (w - wide) / 2.0, y + h * 0.905, size, Color::new(0.95, 0.87, 0.75, 1.0));
+}
+
+/// The loading painting. A browser shows its own copy before the game has even arrived.
+fn loading_painting() -> Option<Texture2D> {
+    #[cfg(target_arch = "wasm32")]
+    return None;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let image = art::picture(include_bytes!("../web/loading.jpg"));
+        Some(Texture2D::from_rgba8(image.width, image.height, &image.bytes))
+    }
 }
 
 /// What was chosen on the class-select screen.
@@ -264,13 +286,14 @@ async fn main() {
     }
     let mut save = Save::load();
     let looks = CLASSES.map(|c| save.hero(c).map_or((Look::default(), 0), |h| (h.look, h.perks.len())));
-    draw_loading(0.0);
+    let painting = loading_painting();
+    draw_loading(0.0, painting.as_ref());
     next_frame().await;
     let mut art = Art::new();
     let mut loading = Loading::new();
     loop {
         let done = loading.step().await;
-        draw_loading(0.05 + 0.40 * done);
+        draw_loading(0.05 + 0.40 * done, painting.as_ref());
         next_frame().await;
         if done >= 1.0 {
             break;
@@ -280,12 +303,13 @@ async fn main() {
     // One sheet a frame, so that the bar moves and the phone stays awake.
     loop {
         let done = art.cast.load(&looks);
-        draw_loading(0.45 + 0.55 * done as f32 / actors::Cast::PIECES as f32);
+        draw_loading(0.45 + 0.55 * done as f32 / actors::Cast::PIECES as f32, painting.as_ref());
         next_frame().await;
         if done == actors::Cast::PIECES {
             break;
         }
     }
+    let _ = painting;
     let mut game: Option<Game> = None;
     let mut kept = 0.0;
     let mut sure = None;

@@ -15,6 +15,9 @@ pub const RECALL: f32 = 2.0;
 pub struct Mark {
     /// The gate gone down, or none in the open world.
     pub door: Option<Door>,
+    /// In the tavern.
+    #[serde(default)]
+    pub inn: bool,
     pub x: f32,
     pub y: f32,
     /// Share of life.
@@ -43,6 +46,7 @@ impl Game {
         let gone = |i: &usize| !self.enemies.iter().any(|e| e.pack == *i);
         Some(Mark {
             door,
+            inn: self.inside,
             x: self.player.pos.x,
             y: self.player.pos.y,
             life: self.player.hp / self.player.max_hp,
@@ -79,6 +83,9 @@ impl Game {
                 self.quest.surged = true;
                 self.enemies.retain(|e| !e.boss);
             }
+        }
+        if m.inn && m.door.is_none() {
+            self.enter_tavern();
         }
         self.set_down(vec2(m.x, m.y));
         self.near_folk = self.map.folk.iter().position(|p| p.distance(self.player.pos) < crate::realm::HAIL);

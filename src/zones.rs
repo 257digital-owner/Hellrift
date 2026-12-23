@@ -46,6 +46,20 @@ pub struct Theme {
     pub mist: Color,
 }
 
+/// Indoors at the tavern: candle and hearth light on brown shadow.
+pub static TAVERN: Theme = Theme {
+    name: "THE LAST LAMP",
+    ambient: [0.46, 0.33, 0.25],
+    shade: [0.040, 0.018, 0.006],
+    flame: rgb(1.00, 0.56, 0.18),
+    light: [1.60, 0.92, 0.38],
+    stone: rgb(0.62, 0.46, 0.30),
+    liquid: Liquid::Water,
+    pool: rgb(0.16, 0.30, 0.92),
+    mote: rgb(1.00, 0.80, 0.50),
+    mist: Color::new(1.00, 0.62, 0.30, 0.04),
+};
+
 static HALL: Theme = Theme {
     name: "THE SUMMONING HALL",
     ambient: [0.30, 0.22, 0.52],

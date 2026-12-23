@@ -18,10 +18,9 @@ use crate::loot::Rarity;
 use crate::look::Part;
 use crate::player::{class_def, Class};
 use crate::gait::Pose;
-use crate::realm_ui::{folk_class, gate_color};
+use crate::realm_ui::gate_color;
 use crate::rift::LEAVE;
 use crate::skills::{skills, Kind, Minion};
-use crate::story::Who;
 use crate::sound::Scene;
 use crate::zones::{self, Zone};
 
@@ -38,6 +37,7 @@ enum Figure {
     Shrine(usize),
     Vault(usize),
     Folk(usize),
+    Thing(usize),
     Stone(usize),
     Altar(usize),
     Portal(usize),
@@ -116,7 +116,7 @@ impl Game {
         let leaving = self.quest.depart.map_or(0.0, |left| 1.0 - left / LEAVE);
         let arriving = (1.0 - (self.quest.age / 0.6).min(1.0)) * (1.0 - self.mirror.near);
         art.gpu.end(gpu::Mood {
-            shade: zones::blend(self.map.weights(view.cam), |t| t.shade),
+            shade: self.map.mood(view.cam, |t| t.shade),
             hurt: (self.feel.hurt * 0.55).max(low * pulse * 0.85).min(1.0),
             drain: if self.dead { (self.fallen * 1.2).min(0.85) } else if self.feel.crawl > 0.0 { 0.45 } else { 0.0 },
             dark: leaving.max(arriving).clamp(0.0, 1.0),
@@ -388,7 +388,7 @@ impl Game {
         }
         // One stray imp is not a battle; a pack or a brute is.
         let danger: f32 = self.enemies.iter().filter(|e| e.awake && e.pos.distance(self.player.pos) < 620.0).map(|e| if e.elite { 1.0 } else { 0.3 }).sum();
-        if danger < 0.1 && self.map.open_world && zone == Zone::Hall {
+        if self.inside || (danger < 0.1 && self.map.open_world && zone == Zone::Hall) {
             return Scene::Town;
         }
         Scene::Wilds { zone, heat: danger.min(1.0) }
@@ -423,8 +423,6 @@ impl Game {
         all.extend(self.enemies.iter().filter(|e| view.sees(e.pos, 260.0)).map(|e| Sitting::Foe(e.kind, self.foe_pose(e), e.radius * FOE_SCALE * deep(e.pos))));
         all.extend(self.corpses.iter().filter_map(|c| c.sitting(view)));
         all.extend(self.works.minions.iter().map(|m| Sitting::Foe(Foe::Skeleton, m.pose(self.time), Minion::SIZE * deep(m.pos))));
-        let folk = self.map.folk.iter().enumerate().filter(|(_, p)| view.sees(**p, 200.0));
-        all.extend(folk.map(|(i, p)| Sitting::Hero(folk_class(Who::FOLK[i], class), self.folk_pose(i), HERO_SIZE * deep(*p))));
         all
     }
 
@@ -469,6 +467,8 @@ impl Game {
         }
         order.extend(self.map.portals.iter().enumerate().filter(|(_, p)| seen(p.0, 330.0)).map(|(i, p)| (p.0.y, Figure::Portal(i))));
         order.extend(self.map.folk.iter().enumerate().filter(|(_, p)| !alone && seen(**p, 200.0)).map(|(i, p)| (p.y, Figure::Folk(i))));
+        // A thing is as far off as its front, a little behind where it is anchored.
+        order.extend(self.map.things.iter().enumerate().filter(|(_, t)| seen(t.0, 460.0)).map(|(i, t)| (t.0.y - 30.0, Figure::Thing(i))));
         order.extend(self.map.stones.iter().enumerate().filter(|(_, p)| seen(**p, 250.0)).map(|(i, p)| (p.y, Figure::Stone(i))));
         order.extend(self.map.altars.iter().enumerate().filter(|(_, p)| seen(**p, 200.0)).map(|(i, p)| (p.y, Figure::Altar(i))));
         order.push((player.pos.y, Figure::Hero));
@@ -534,6 +534,14 @@ impl Game {
                     let c = gate_color(door);
                     self.draw_portal(feet, self.story.open(door).then_some(9.0), c);
                     stage.furniture(cast, Scenery::Gate, feet, 0.98, mix(WHITE, c, 0.22), 1.0);
+                }
+                Figure::Thing(i) => {
+                    let (at, thing) = self.map.things[i];
+                    // A house holds its own lamps, so it takes less of the night than a person does.
+                    let lit = lights.lit(WHITE, at);
+                    stage.hand = lit;
+                    let feet = view.screen(at);
+                    stage.thing(cast, thing, feet, thing.size() * view.depth().size(feet.y));
                 }
                 Figure::Folk(i) => self.draw_folk(&mut stage, art, view, lights, i),
                 Figure::Stone(i) => self.draw_waystone(&mut stage, art, view, lights, i),
