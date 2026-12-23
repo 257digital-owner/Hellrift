@@ -20,7 +20,11 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   const fit = Math.min(1, 915 / 1150, 412 / 600), sw = 915 / fit, sh = 412 / fit;
   const tap = async (x, y, ms = 1200) => { await page.touchscreen.tap(x * fit, y * fit); await page.waitForTimeout(ms); };
   const fx = sw / 2 - 480, fy = Math.max(62, sh / 2 - 262);
-  await page.goto('http://127.0.0.1:8000/'); await page.waitForTimeout(700); await shot(page, 'splash'); await page.waitForTimeout(1600); await shot(page, 'loading'); await page.waitForTimeout(12700);
+  // Holding the game back a few seconds keeps the loading screen up long enough to photograph.
+  const late = async route => { await new Promise(done => setTimeout(done, 4000)); await route.continue(); };
+  await page.route('**/*.wasm', late);
+  await page.goto('http://127.0.0.1:8000/'); await page.waitForTimeout(700); await shot(page, 'splash'); await page.waitForTimeout(1900); await shot(page, 'loading'); await page.waitForTimeout(12400);
+  await page.unroute('**/*.wasm', late);
   await shot(page, 'menu');
   const card = i => tap(sw / 2 - 555 + 185 * i + 92, sh / 2, 3500);
   await card(5);                                   // the old-format Crusader, level 10
@@ -48,7 +52,12 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   await card(0); await shot(page, 'mirror');       // brand new Barbarian
   await tap(476, 560, 3500);
   await shot(page, 'begun');
-  await page.reload(); await page.waitForTimeout(15000); await saved('reloaded'); await shot(page, 'menu-after');
+  await page.route('**/*.wasm', late);
+  await page.reload(); await page.waitForTimeout(2600); await shot(page, 'loading-hero');
+  const painting = await page.evaluate(() => [document.getElementById('art').style.backgroundImage, JSON.parse(localStorage.getItem('hellrift-save')).heroes.slice(-1)[0].class]);
+  console.log('MEASURE loading painting: ' + painting.join(' for '));
+  if (!painting[0].includes('loading_' + painting[1].toLowerCase() + '.jpg')) { problems.push('loading painting is not the last hero: ' + painting.join(' for ')); }
+  await page.waitForTimeout(12400); await saved('reloaded'); await page.unroute('**/*.wasm', late); await shot(page, 'menu-after');
   await card(0); await page.waitForTimeout(5000); await shot(page, 'resumed');
   // Walk up to the captain, hear her out, look at the map, then go west and fight.
   const cdp = await phone.newCDPSession(page);
@@ -89,6 +98,39 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   const who = await begun;
   console.log(`MEASURE named hero: ${who}`);
   if (!who.includes('hero=Veil Assassin ')) problems.push(`hero=assassin gave: ${who}`);
+  // Every hero's loading painting, on a page whose game never arrives, so the screen stays up.
+  const look = async (context, save) => {
+    const p = await context.newPage();
+    await p.route('**/*.wasm', route => route.abort());
+    await p.goto('http://127.0.0.1:8000/');
+    if (save !== undefined) { await p.evaluate(text => localStorage.setItem('hellrift-save', text), save); await p.reload(); }
+    const found = await p.evaluate(async () => {
+      const file = (document.getElementById('art').style.backgroundImage.match(/loading[a-z_]*\.jpg/) || ['none'])[0];
+      const picture = new Image();
+      picture.src = file;
+      const drawn = await picture.decode().then(() => picture.naturalWidth, () => 0);
+      let last = null;
+      try { last = JSON.parse(localStorage.getItem('hellrift-save')).heroes.slice(-1)[0].class; } catch (e) { }
+      return { file, drawn, last };
+    });
+    await p.close();
+    return found;
+  };
+  const expect = (what, found, file) => {
+    console.log(`MEASURE painting ${what}: ${found.file} ${found.drawn}px`);
+    if (found.file !== file || !found.drawn) problems.push(`loading painting, ${what}: ${found.file} ${found.drawn}px, wanted ${file}`);
+  };
+  // First with the save the game itself has just written.
+  const own = await look(phone);
+  expect(`of the game's own save (${own.last})`, own, `loading_${String(own.last).toLowerCase()}.jpg`);
+  const fresh = await browser.newContext();
+  expect('for a newcomer', await look(fresh), 'loading.jpg');
+  expect('for a spoilt save', await look(fresh, 'not json'), 'loading.jpg');
+  for (const name of 'Barbarian Wizard Monk Necromancer DemonHunter Crusader Druid Sorceress Paladin Hexer Huntress Assassin'.split(' ')) {
+    // Another hero sits first, to show that the last one is the one that counts.
+    const save = JSON.stringify({ heroes: [{ class: name === 'Monk' ? 'Wizard' : 'Monk' }, { class: name }] });
+    expect(name, await look(fresh, save), `loading_${name.toLowerCase()}.jpg`);
+  }
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });
