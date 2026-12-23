@@ -148,21 +148,20 @@ SPEC = {
             armL=((0.25, 0.35), [(0.00, 0.00), (0.20, 0.00), (0.19, 0.25), (0.15, 0.30), (0.17, 0.34), (0.24, 0.33), (0.31, 0.38), (0.27, 0.46), (0.20, 0.50), (0.22, 0.55), (0.25, 0.70), (0.30, 0.85), (0.33, 0.97), (0.25, 0.98), (0.22, 0.85), (0.16, 0.66), (0.12, 0.52), (0.11, 0.45), (0.13, 0.40), (0.09, 0.38), (0.05, 0.38), (0.00, 0.25)]),
             armR=((0.71, 0.34), [(0.68, 0.31), (0.77, 0.31), (0.72, 0.26), (0.75, 0.11), (1.00, 0.11), (1.00, 0.34), (0.94, 0.40), (0.84, 0.42), (0.79, 0.44), (0.72, 0.41), (0.68, 0.37)]))),
     "monk": dict(
-        height=265, anchor=(0.45, 0.955), bob=0.028, hero=True, moves=("right", "left", "both"), hem=0.60,
-        wield="armR", head=(0.50, 0.09), weapon=((0.72, 0.53), (0.97, 0.72)), back=(0.45, 0.28),
-        swap=dict(left=("armL", (0.28, 0.54), (0.04, 0.74))),
-        flames=[[(0.62, 0.22), (0.84, 0.22), (0.84, 0.62), (0.62, 0.62)]],
+        height=265, anchor=(0.52, 0.965), bob=0.028, hero=True, moves=("right", "left", "both"), hem=0.62, gather=True,
+        wield="armR", head=(0.54, 0.08), weapon=((0.84, 0.55), (0.92, 0.66)), back=(0.55, 0.26),
+        swap=dict(left=("armL", (0.15, 0.50), (0.07, 0.62))),
         chop=CHOP,
         parts=dict(
-            armL=((0.39, 0.28), [(0.33, 0.26), (0.43, 0.26), (0.40, 0.36), (0.34, 0.40), (0.30, 0.36)]),
-            armR=((0.58, 0.26), [(0.55, 0.22), (0.62, 0.23), (0.66, 0.32), (0.66, 0.36), (0.60, 0.36), (0.56, 0.28)]),
-            head=((0.49, 0.20), [(0.19, 0.00), (0.58, 0.00), (0.57, 0.19), (0.42, 0.20), (0.34, 0.30), (0.20, 0.30)]),
-            legL=((0.42, 0.58), [(0.28, 0.72), (0.40, 0.72), (0.33, 1.00), (0.24, 1.00)]),
-            legR=((0.57, 0.58), [(0.52, 0.72), (0.64, 0.72), (0.70, 0.95), (0.55, 0.95)]),
+            armL=((0.35, 0.21), [(0.31, 0.17), (0.38, 0.19), (0.38, 0.29), (0.34, 0.37), (0.24, 0.34), (0.27, 0.25)]),
+            armR=((0.76, 0.22), [(0.70, 0.19), (0.84, 0.18), (0.90, 0.27), (0.94, 0.35), (0.82, 0.39), (0.76, 0.33), (0.71, 0.27)]),
+            head=((0.54, 0.15), [(0.43, 0.00), (0.66, 0.00), (0.66, 0.10), (0.58, 0.15), (0.49, 0.13), (0.44, 0.08)]),
+            legL=((0.42, 0.62), [(0.29, 0.80), (0.40, 0.81), (0.41, 0.93), (0.32, 0.98), (0.15, 0.98), (0.16, 0.93), (0.27, 0.89)]),
+            legR=((0.68, 0.64), [(0.69, 0.82), (0.83, 0.82), (0.86, 1.00), (0.69, 1.00)]),
         ),
         fore=dict(
-            armL=((0.33, 0.37), [(0.29, 0.36), (0.38, 0.37), (0.34, 0.45), (0.30, 0.52), (0.30, 0.56), (0.24, 0.63), (0.15, 0.73), (0.02, 0.76), (0.00, 0.73), (0.10, 0.68), (0.17, 0.58), (0.23, 0.53), (0.24, 0.46), (0.27, 0.40)]),
-            armR=((0.63, 0.34), [(0.60, 0.33), (0.66, 0.32), (0.69, 0.39), (0.72, 0.46), (0.74, 0.51), (0.81, 0.56), (0.90, 0.64), (1.00, 0.70), (1.00, 0.73), (0.88, 0.71), (0.78, 0.64), (0.72, 0.62), (0.66, 0.58), (0.67, 0.50), (0.64, 0.45), (0.61, 0.38)]))),
+            armL=((0.28, 0.34), [(0.18, 0.29), (0.26, 0.33), (0.34, 0.37), (0.31, 0.43), (0.26, 0.46), (0.27, 0.55), (0.20, 0.55), (0.12, 0.56), (0.11, 0.65), (0.00, 0.65), (0.00, 0.52), (0.05, 0.46), (0.10, 0.41), (0.14, 0.33)]),
+            armR=((0.87, 0.36), [(0.80, 0.37), (0.92, 0.33), (1.00, 0.34), (0.99, 0.50), (1.00, 0.53), (1.00, 0.64), (0.92, 0.68), (0.79, 0.67), (0.85, 0.60), (0.84, 0.57), (0.77, 0.57), (0.76, 0.50), (0.83, 0.47), (0.82, 0.41)]))),
     "warden": dict(
         height=330, anchor=(0.46, 0.965), bob=0.018, moves=("left",), turned=True, hem=0.62,
         chop=dict(left=dict(armL=((-48, -18), (52, 36)))),
@@ -210,6 +209,142 @@ SPEC = {
         )),
 }
 # How far from its joint a limb takes to move freely, as a fraction of the height.
+# The heroes seen from the side and from behind. From the side they were painted facing left, so
+# they are turned round; there is one arm to swing, the near one. `facing` is how far they are
+# turned from the viewer, in eighths of a half turn.
+OVER = ((150, 42), (308, 365))
+UNDER = ((48, 14), (-78, -14))
+HEAVE = ((172, 48), (318, 366))
+SWING = dict(right=dict(armR=OVER), left=dict(armR=UNDER), both=dict(armR=HEAVE))
+SIDE = dict(height=265, hero=True, moves=("right", "left", "both"), turned=True, facing=4, wield="armR", stride=1.7)
+BACK = dict(height=265, hero=True, moves=("right", "left", "both"), facing=8, lean=0.45)
+SPEC.update({
+    "barbarian_side": dict(
+        SIDE, anchor=(0.60, 0.975), bob=0.026, chop=SWING, solid=[(0.50, 0.25), (0.80, 0.24), (0.86, 0.60), (0.80, 0.68), (0.46, 0.70), (0.42, 0.55)], patch=(0.05, 0.14), cuff=0.720, knee=0.80, head=(0.55, 0.10), weapon=((0.64, 0.58), (0.38, 0.78)), back=(0.82, 0.26),
+        parts=dict(
+            armR=((0.69, 0.25), [(0.58, 0.22), (0.78, 0.23), (0.84, 0.30), (0.83, 0.38), (0.62, 0.38), (0.57, 0.30)]),
+            head=((0.60, 0.17), [(0.38, 0.00), (0.76, 0.00), (0.74, 0.08), (0.58, 0.14), (0.52, 0.18), (0.42, 0.18)]),
+            legL=((0.55, 0.60), [(0.42, 0.70), (0.55, 0.72), (0.56, 0.94), (0.40, 0.96), (0.32, 0.96), (0.32, 0.89), (0.44, 0.88)]),
+            legR=((0.62, 0.60), [(0.50, 0.68), (0.72, 0.67), (0.74, 0.72), (0.86, 0.78), (0.84, 1.00), (0.36, 1.00), (0.39, 0.94), (0.52, 0.92), (0.54, 0.80), (0.46, 0.74)]),
+        ),
+        fore=dict(armR=((0.70, 0.36), [(0.61, 0.35), (0.84, 0.35), (0.82, 0.46), (0.92, 0.42), (1.00, 0.46), (0.93, 0.50), (0.76, 0.58), (0.70, 0.62), (0.58, 0.62), (0.44, 0.70), (0.50, 0.73), (0.62, 0.74), (0.50, 0.84), (0.22, 0.89), (0.27, 0.83), (0.23, 0.77), (0.12, 0.80), (0.14, 0.68), (0.13, 0.64), (0.28, 0.67), (0.52, 0.59), (0.57, 0.53), (0.58, 0.42)]))),
+    "barbarian_back": dict(
+        BACK, anchor=(0.54, 0.975), bob=0.026, wield="armR", chop=CHOP, head=(0.55, 0.06), weapon=((0.90, 0.58), (0.92, 0.80)), back=(0.52, 0.22),
+        swap=dict(left=("armL", (0.19, 0.58), (0.10, 0.76))),
+        parts=dict(
+            armL=((0.30, 0.27), [(0.25, 0.26), (0.37, 0.28), (0.36, 0.38), (0.32, 0.43), (0.19, 0.42), (0.22, 0.32)]),
+            armR=((0.79, 0.28), [(0.75, 0.29), (0.86, 0.28), (0.93, 0.35), (0.92, 0.42), (0.80, 0.43), (0.74, 0.35)]),
+            head=((0.55, 0.12), [(0.46, 0.00), (0.62, 0.00), (0.63, 0.10), (0.46, 0.11)]),
+            legL=((0.38, 0.66), [(0.29, 0.72), (0.46, 0.72), (0.48, 0.80), (0.42, 0.92), (0.41, 1.00), (0.18, 1.00), (0.20, 0.93), (0.24, 0.76)]),
+            legR=((0.70, 0.66), [(0.62, 0.72), (0.78, 0.72), (0.85, 0.80), (0.82, 0.92), (0.88, 1.00), (0.66, 1.00), (0.66, 0.88), (0.60, 0.80)]),
+        ),
+        fore=dict(
+            armL=((0.26, 0.38), [(0.12, 0.33), (0.33, 0.40), (0.32, 0.44), (0.37, 0.46), (0.34, 0.51), (0.27, 0.58), (0.25, 0.62), (0.24, 0.69), (0.19, 0.67), (0.18, 0.62), (0.12, 0.69), (0.21, 0.70), (0.17, 0.80), (0.10, 0.85), (0.04, 0.83), (0.00, 0.72), (0.00, 0.61), (0.09, 0.64), (0.15, 0.58), (0.12, 0.50)]),
+            armR=((0.86, 0.38), [(0.78, 0.41), (0.90, 0.35), (1.00, 0.35), (1.00, 0.56), (0.95, 0.62), (0.91, 0.68), (0.92, 0.72), (0.93, 0.66), (0.99, 0.66), (0.99, 0.80), (0.90, 0.91), (0.86, 0.84), (0.80, 0.76), (0.82, 0.69), (0.84, 0.60), (0.83, 0.50)]))),
+    "wizard_side": dict(
+        SIDE, anchor=(0.44, 0.970), bob=0.018, hem=0.55, lean=0.5, stride=1.2, head=(0.45, 0.08), solid=[(0.42, 0.26), (0.62, 0.26), (0.62, 0.62), (0.36, 0.62), (0.37, 0.40)], cuff=0.905, knee=0.80, weapon=((0.14, 0.38), (0.17, 0.28)), back=(0.66, 0.26),
+        flames=[[(0.00, 0.12), (0.34, 0.12), (0.34, 0.34), (0.00, 0.34)]],
+        chop=dict(right=dict(armR=((38, 0), (-20, 0))), left=dict(armR=((-46, 0), (10, 0))), both=dict(armR=((52, 0), (-34, 0)))),
+        parts=dict(
+            armR=((0.57, 0.27), [(0.50, 0.25), (0.64, 0.25), (0.64, 0.36), (0.57, 0.42), (0.52, 0.49), (0.46, 0.58), (0.42, 0.56), (0.39, 0.42), (0.28, 0.42), (0.10, 0.40), (0.06, 0.36), (0.00, 0.34), (0.00, 0.20), (0.12, 0.12), (0.24, 0.12), (0.34, 0.25), (0.33, 0.34), (0.42, 0.33), (0.47, 0.31)]),
+            head=((0.52, 0.17), [(0.32, 0.00), (0.66, 0.00), (0.66, 0.06), (0.56, 0.13), (0.46, 0.19), (0.38, 0.17), (0.32, 0.09)]),
+            legL=((0.42, 0.55), [(0.38, 0.80), (0.46, 0.80), (0.46, 0.93), (0.40, 0.965), (0.24, 0.965), (0.25, 0.92), (0.38, 0.89)]),
+            legR=((0.46, 0.55), [(0.42, 0.88), (0.50, 0.88), (0.49, 0.96), (0.53, 0.97), (0.55, 0.90), (0.59, 0.90), (0.60, 1.00), (0.27, 1.00), (0.29, 0.955), (0.42, 0.935)]),
+        )),
+    "wizard_back": dict(
+        BACK, anchor=(0.48, 0.970), bob=0.018, hem=0.55, wield="armL", head=(0.49, 0.07), weapon=((0.14, 0.38), (0.08, 0.10)), back=(0.50, 0.24),
+        swap=dict(right=("armR", (0.88, 0.38), (0.88, 0.28))),
+        flames=[[(0.74, 0.14), (1.00, 0.14), (1.00, 0.36), (0.74, 0.36)]],
+        chop=dict(right=dict(armR=((-34, 0), (12, 0)), armL=((6, 0), (-4, 0))),
+                  left=dict(armL=((20, 0), (-12, 0)), armR=((8, 0), (-2, 0))),
+                  both=dict(armL=((24, 0), (-12, 0)), armR=((-42, 0), (8, 0)))),
+        parts=dict(
+            armL=((0.33, 0.25), [(0.00, 0.00), (0.14, 0.00), (0.20, 0.18), (0.16, 0.24), (0.17, 0.34), (0.27, 0.25), (0.37, 0.26), (0.36, 0.34), (0.30, 0.42), (0.24, 0.54), (0.23, 0.64), (0.20, 0.62), (0.17, 0.48), (0.12, 0.42), (0.12, 0.34), (0.06, 0.37), (0.05, 0.24), (0.00, 0.22)]),
+            armR=((0.71, 0.26), [(0.67, 0.25), (0.74, 0.27), (0.77, 0.33), (0.74, 0.30), (0.76, 0.14), (1.00, 0.14), (1.00, 0.34), (0.92, 0.41), (0.85, 0.43), (0.83, 0.52), (0.79, 0.48), (0.72, 0.40)]),
+            head=((0.50, 0.15), [(0.39, 0.00), (0.60, 0.00), (0.61, 0.13), (0.40, 0.13)]),
+            legL=((0.36, 0.66), [(0.27, 0.86), (0.38, 0.84), (0.38, 1.00), (0.22, 1.00), (0.23, 0.95)]),
+            legR=((0.64, 0.66), [(0.60, 0.84), (0.72, 0.86), (0.75, 0.95), (0.74, 1.00), (0.60, 1.00)]),
+        )),
+    "monk_side": dict(
+        SIDE, anchor=(0.54, 0.975), bob=0.028, hem=0.62, chop=SWING, solid=[(0.44, 0.18), (0.90, 0.20), (0.92, 0.72), (0.30, 0.72), (0.34, 0.45)], patch=(0.0, 0.19), cuff=0.850, cloth_from=0.555, knee=0.84, head=(0.50, 0.08), weapon=((0.58, 0.53), (0.42, 0.65)), back=(0.86, 0.24),
+        parts=dict(
+            armR=((0.74, 0.22), [(0.58, 0.18), (0.84, 0.18), (0.91, 0.26), (0.92, 0.37), (0.62, 0.37), (0.58, 0.27)]),
+            head=((0.56, 0.13), [(0.32, 0.00), (0.68, 0.00), (0.68, 0.09), (0.58, 0.13), (0.50, 0.15), (0.34, 0.15)]),
+            legL=((0.52, 0.60), [(0.40, 0.88), (0.52, 0.86), (0.53, 0.93), (0.40, 0.965), (0.20, 0.965), (0.20, 0.92)]),
+            legR=((0.60, 0.60), [(0.50, 0.835), (0.75, 0.80), (0.76, 1.00), (0.26, 1.00), (0.28, 0.95), (0.50, 0.93)]),
+        ),
+        fore=dict(armR=((0.76, 0.36), [(0.62, 0.33), (0.94, 0.33), (0.93, 0.40), (0.82, 0.48), (0.80, 0.58), (0.72, 0.64), (0.58, 0.69), (0.42, 0.69), (0.30, 0.67), (0.40, 0.57), (0.43, 0.50), (0.56, 0.47), (0.60, 0.40)]))),
+    "monk_back": dict(
+        BACK, anchor=(0.50, 0.975), bob=0.028, hem=0.62, wield="armR", chop=CHOP, head=(0.51, 0.06), weapon=((0.88, 0.53), (0.95, 0.65)), back=(0.52, 0.24),
+        swap=dict(left=("armL", (0.13, 0.53), (0.07, 0.65))),
+        parts=dict(
+            armL=((0.26, 0.22), [(0.21, 0.20), (0.30, 0.22), (0.31, 0.28), (0.26, 0.37), (0.21, 0.41), (0.12, 0.38), (0.17, 0.26)]),
+            armR=((0.74, 0.22), [(0.69, 0.18), (0.78, 0.19), (0.83, 0.28), (0.89, 0.36), (0.79, 0.41), (0.74, 0.34), (0.69, 0.26)]),
+            head=((0.51, 0.11), [(0.41, 0.00), (0.61, 0.00), (0.60, 0.095), (0.42, 0.095)]),
+            legL=((0.36, 0.64), [(0.20, 0.84), (0.31, 0.84), (0.32, 0.93), (0.31, 1.00), (0.13, 1.00), (0.14, 0.95), (0.22, 0.91)]),
+            legR=((0.64, 0.64), [(0.66, 0.84), (0.78, 0.84), (0.76, 0.90), (0.84, 0.95), (0.84, 1.00), (0.66, 1.00), (0.66, 0.92)]),
+        ),
+        fore=dict(
+            armL=((0.17, 0.36), [(0.05, 0.32), (0.13, 0.35), (0.24, 0.39), (0.21, 0.46), (0.21, 0.56), (0.14, 0.58), (0.14, 0.65), (0.09, 0.67), (0.00, 0.60), (0.00, 0.50), (0.05, 0.44)]),
+            armR=((0.83, 0.36), [(0.76, 0.40), (0.87, 0.35), (0.90, 0.31), (0.96, 0.40), (0.97, 0.50), (1.00, 0.56), (1.00, 0.68), (0.90, 0.68), (0.85, 0.59), (0.79, 0.57), (0.80, 0.48)]))),
+    "necromancer_side": dict(
+        SIDE, anchor=(0.52, 0.965), bob=0.018, hem=0.62, stride=1.1, lean=0.7, chop=SWING, solid=[(0.44, 0.24), (0.72, 0.24), (0.74, 0.90), (0.36, 0.90), (0.36, 0.55)], patch=(-0.06, 0.24), head=(0.50, 0.10), weapon=((0.52, 0.55), (0.08, 0.80)), back=(0.72, 0.24),
+        flames=[[(0.50, 0.26), (0.72, 0.26), (0.72, 0.50), (0.50, 0.50)], [(0.04, 0.46), (0.22, 0.46), (0.22, 0.74), (0.04, 0.74)], [(0.24, 0.80), (0.35, 0.80), (0.35, 0.94), (0.24, 0.94)]],
+        parts=dict(
+            armR=((0.62, 0.25), [(0.52, 0.24), (0.70, 0.25), (0.72, 0.42), (0.56, 0.42), (0.52, 0.34)]),
+            head=((0.52, 0.17), [(0.32, 0.00), (0.70, 0.00), (0.68, 0.05), (0.58, 0.07), (0.50, 0.14), (0.44, 0.20), (0.37, 0.20), (0.32, 0.09)]),
+        ),
+        fore=dict(armR=((0.63, 0.39), [(0.55, 0.36), (0.71, 0.36), (0.68, 0.48), (0.58, 0.55), (0.50, 0.60), (0.36, 0.68), (0.27, 0.745), (0.22, 0.79), (0.25, 0.80), (0.37, 0.81), (0.36, 0.95), (0.46, 0.98), (0.44, 0.995), (0.28, 0.985), (0.12, 0.98), (0.05, 0.93), (0.00, 0.88), (0.00, 0.72), (0.05, 0.60), (0.12, 0.47), (0.22, 0.47), (0.22, 0.68), (0.30, 0.64), (0.44, 0.57), (0.52, 0.50)]))),
+    "necromancer_back": dict(
+        BACK, anchor=(0.52, 0.955), bob=0.018, hem=0.60, wield="armL", head=(0.55, 0.08), weapon=((0.25, 0.54), (0.06, 0.82)), back=(0.58, 0.24),
+        flames=[[(0.10, 0.20), (0.24, 0.20), (0.22, 0.60), (0.10, 0.60)], [(0.00, 0.64), (0.09, 0.64), (0.07, 0.77), (0.00, 0.77)]],
+        chop=dict(right=dict(armL=((60, 20), (-18, -6))), left=dict(armL=((-14, 0), (64, 14))), both=dict(armL=((84, 30), (-24, -8)))),
+        parts=dict(
+            armL=((0.32, 0.29), [(0.28, 0.28), (0.36, 0.30), (0.36, 0.40), (0.30, 0.44), (0.22, 0.42), (0.25, 0.33)]),
+            head=((0.55, 0.12), [(0.44, 0.00), (0.66, 0.00), (0.64, 0.09), (0.46, 0.10)]),
+        ),
+        fore=dict(armL=((0.30, 0.39), [(0.10, 0.18), (0.22, 0.20), (0.24, 0.36), (0.37, 0.40), (0.34, 0.48), (0.30, 0.55), (0.26, 0.60), (0.17, 0.72), (0.12, 0.78), (0.11, 0.86), (0.20, 0.92), (0.14, 0.94), (0.06, 0.91), (0.00, 0.85), (0.00, 0.62), (0.10, 0.66), (0.20, 0.57), (0.10, 0.58)]))),
+    "hunter_side": dict(
+        SIDE, anchor=(0.50, 0.970), bob=0.026, hem=0.62, lean=0.35, stride=1.6, head=(0.42, 0.09), solid=[(0.40, 0.30), (0.62, 0.30), (0.72, 0.60), (0.66, 0.70), (0.42, 0.72), (0.34, 0.60)], patch=(-0.02, -0.16), cuff=0.755, knee=0.80, weapon=((0.52, 0.55), (0.32, 0.72)), back=(0.66, 0.26),
+        chop=dict(right=dict(armR=((-46, 0), (-58, 0))), left=dict(armR=((-34, 0), (-50, 0))), both=dict(armR=((-52, 0), (-70, 0)))),
+        parts=dict(
+            armR=((0.55, 0.31), [(0.49, 0.31), (0.57, 0.31), (0.60, 0.42), (0.61, 0.49), (0.62, 0.52), (0.58, 0.56), (0.70, 0.565), (0.73, 0.57), (0.73, 0.59), (0.66, 0.60), (0.62, 0.66), (0.50, 0.70), (0.42, 0.69), (0.35, 0.74), (0.27, 0.75), (0.30, 0.68), (0.20, 0.67), (0.08, 0.655), (0.08, 0.615), (0.30, 0.61), (0.42, 0.53), (0.47, 0.52), (0.49, 0.44), (0.48, 0.38)]),
+            head=((0.48, 0.17), [(0.24, 0.00), (0.60, 0.00), (0.63, 0.14), (0.40, 0.19), (0.32, 0.17), (0.24, 0.10)]),
+            legL=((0.45, 0.60), [(0.38, 0.72), (0.48, 0.76), (0.47, 0.91), (0.38, 0.955), (0.22, 0.965), (0.22, 0.92), (0.38, 0.88)]),
+            legR=((0.51, 0.58), [(0.38, 0.70), (0.59, 0.70), (0.61, 0.92), (0.61, 1.00), (0.26, 1.00), (0.28, 0.955), (0.43, 0.92), (0.42, 0.78)]),
+        )),
+    "hunter_back": dict(
+        BACK, anchor=(0.48, 0.970), bob=0.026, hem=0.60, wield="armR", head=(0.49, 0.08), weapon=((0.78, 0.55), (0.93, 0.70)), back=(0.50, 0.26),
+        chop=dict(right=dict(armR=((-52, 0), (-68, 0))), left=dict(armR=((-38, 0), (-56, 0))), both=dict(armR=((-60, 0), (-82, 0)))),
+        parts=dict(
+            armR=((0.68, 0.27), [(0.65, 0.26), (0.70, 0.27), (0.74, 0.33), (0.80, 0.42), (0.82, 0.52), (0.79, 0.55), (0.88, 0.64), (0.95, 0.60), (0.96, 0.55), (1.00, 0.55), (0.98, 0.64), (0.94, 0.67), (0.96, 0.73), (0.88, 0.69), (0.78, 0.67), (0.77, 0.655), (0.84, 0.66), (0.78, 0.60), (0.72, 0.56), (0.71, 0.50), (0.74, 0.49), (0.69, 0.40), (0.65, 0.34)]),
+            head=((0.49, 0.15), [(0.39, 0.00), (0.59, 0.00), (0.60, 0.13), (0.38, 0.14)]),
+            legL=((0.33, 0.66), [(0.24, 0.76), (0.37, 0.76), (0.32, 0.92), (0.32, 1.00), (0.20, 1.00), (0.21, 0.95), (0.24, 0.90)]),
+            legR=((0.64, 0.66), [(0.58, 0.76), (0.71, 0.76), (0.70, 0.90), (0.75, 0.97), (0.74, 1.00), (0.62, 1.00), (0.61, 0.90)]),
+        )),
+    "crusader_side": dict(
+        SIDE, anchor=(0.42, 0.970), bob=0.022, hem=0.62, stride=1.5, chop=SWING, solid=[(0.42, 0.20), (0.72, 0.20), (0.72, 0.60), (0.40, 0.62)], patch=(-0.03, 0.14), cuff=0.700, knee=0.76, head=(0.44, 0.08), weapon=((0.51, 0.56), (0.38, 0.85)), back=(0.74, 0.24),
+        parts=dict(
+            armR=((0.60, 0.25), [(0.50, 0.22), (0.70, 0.21), (0.74, 0.28), (0.73, 0.38), (0.51, 0.38), (0.49, 0.28)]),
+            head=((0.46, 0.15), [(0.28, 0.00), (0.60, 0.00), (0.60, 0.08), (0.46, 0.12), (0.40, 0.18), (0.30, 0.18)]),
+            legL=((0.40, 0.56), [(0.30, 0.68), (0.42, 0.72), (0.43, 0.90), (0.36, 0.98), (0.16, 0.985), (0.17, 0.93), (0.32, 0.89)]),
+            legR=((0.44, 0.54), [(0.31, 0.60), (0.44, 0.60), (0.50, 0.72), (0.52, 0.80), (0.60, 0.88), (0.62, 1.00), (0.23, 1.00), (0.25, 0.965), (0.41, 0.92), (0.40, 0.80), (0.34, 0.74)]),
+        ),
+        fore=dict(armR=((0.62, 0.36), [(0.50, 0.33), (0.75, 0.33), (0.71, 0.45), (0.64, 0.53), (0.60, 0.585), (0.52, 0.60), (0.48, 0.64), (0.45, 0.755), (0.44, 0.78), (0.52, 0.79), (0.48, 0.84), (0.55, 0.86), (0.48, 0.88), (0.49, 0.92), (0.40, 0.90), (0.36, 0.945), (0.33, 0.90), (0.24, 0.92), (0.27, 0.87), (0.19, 0.835), (0.27, 0.81), (0.25, 0.77), (0.35, 0.79), (0.38, 0.75), (0.41, 0.66), (0.44, 0.60), (0.45, 0.50), (0.51, 0.42)]))),
+    "crusader_back": dict(
+        BACK, anchor=(0.42, 0.970), bob=0.022, hem=0.60, wield="armR", head=(0.41, 0.07), weapon=((0.76, 0.56), (0.87, 0.86)), back=(0.42, 0.22),
+        chop=dict(right=dict(armR=((-140, -40), (-62, 6)), armL=((-4, 0), (8, 0))), left=dict(armR=((-30, -10), (-104, -20)), armL=((-4, 0), (8, 0))),
+                  both=dict(armR=((-165, -35), (-52, 4)), armL=((14, 0), (-4, 0)))),
+        parts=dict(
+            armL=((0.18, 0.26), [(0.13, 0.27), (0.26, 0.27), (0.25, 0.36), (0.19, 0.48), (0.17, 0.57), (0.14, 0.66), (0.10, 0.90), (0.07, 0.90), (0.00, 0.60), (0.00, 0.32), (0.05, 0.27), (0.11, 0.30)]),
+            armR=((0.65, 0.26), [(0.60, 0.27), (0.70, 0.26), (0.76, 0.35), (0.75, 0.40), (0.66, 0.41), (0.62, 0.34)]),
+            head=((0.41, 0.12), [(0.32, 0.00), (0.50, 0.00), (0.50, 0.11), (0.33, 0.12)]),
+            legL=((0.26, 0.64), [(0.18, 0.82), (0.30, 0.82), (0.29, 1.00), (0.10, 1.00), (0.12, 0.95), (0.18, 0.90)]),
+            legR=((0.57, 0.64), [(0.52, 0.82), (0.65, 0.82), (0.65, 0.92), (0.70, 0.97), (0.68, 1.00), (0.54, 1.00), (0.53, 0.92)]),
+        ),
+        fore=dict(armR=((0.69, 0.37), [(0.64, 0.38), (0.76, 0.34), (0.78, 0.45), (0.80, 0.53), (0.84, 0.59), (0.86, 0.66), (0.86, 0.74), (0.88, 0.78), (0.95, 0.785), (0.95, 0.83), (1.00, 0.855), (0.95, 0.88), (0.94, 0.92), (0.87, 0.95), (0.80, 0.91), (0.74, 0.86), (0.79, 0.83), (0.78, 0.80), (0.84, 0.79), (0.84, 0.75), (0.83, 0.64), (0.80, 0.61), (0.72, 0.56), (0.68, 0.51), (0.72, 0.51), (0.66, 0.44)]))),
+})
+
 EASE = dict(armL=0.12, armR=0.12, legL=0.10, legR=0.10, head=0.04, sack=0.10, leg1=0.08, leg2=0.08, leg3=0.08, leg4=0.08, leg5=0.08, leg6=0.08, fang1=0.05, fang2=0.05)
 
 
@@ -310,10 +445,18 @@ def move(spec, anim, t, step):
         s, c, bob = np.sin(a), np.cos(a), spec["bob"]
         g.update(angle=2.0 + 2.4 * s, dx=0.008 * s, dy=-abs(s) * bob, sy=1.0 + 0.012 * abs(s), sx=1.0 - 0.006 * abs(s))
         lift = 0.055
-        limb("legL", -10.0 * c, 0.032 * c, -max(0.0, s) * lift)
-        limb("legR", 10.0 * c, -0.032 * c, -max(0.0, -s) * lift)
+        wide = spec.get("stride", 1.0)
+        if wide == 1.0:
+            limb("legL", -10.0 * c, 0.032 * c, -max(0.0, -s) * lift)
+            limb("legR", 10.0 * c, -0.032 * c, -max(0.0, s) * lift)
+        else:  # from the side: whole legs from the hip, with a knee
+            limb("legL", -11.0 * c * wide, dy=-max(0.0, -s) * 0.02)
+            limb("legR", 11.0 * c * wide, dy=-max(0.0, s) * 0.02)
+            for name, up in (("legL", -s), ("legR", s)):
+                if name in p:
+                    p[name]["knee"] = (4.0 + 26.0 * max(0.0, up)) * wide
         limb("armL", 7.0 * s)
-        limb("armR", -7.0 * s)
+        limb("armR", -7.0 * s if wide == 1.0 else -11.0 * c)
         limb("head", dy=-0.006 * abs(np.sin(a - 0.5)))
         limb("sack", 5.0 * np.sin(a - 0.9), dy=-0.022 * abs(np.sin(a - 0.7)))
     elif anim == "attack" and "chop" in spec:
@@ -328,8 +471,13 @@ def move(spec, anim, t, step):
             a, e = chop(spec, name, kind, t)
             limb(name, a)
             p[name]["elbow"] = e
-        limb("legR", -9.0 * h, dx=0.045 * h)
-        limb("legL", 9.0 * h, dx=-0.040 * h)
+        brace = 1.0 if spec.get("facing", 0) < 8 else 0.4
+        if "stride" in spec:
+            limb("legR", -17.0 * h + 5.0 * w)
+            limb("legL", 17.0 * h - 6.0 * w)
+        else:
+            limb("legR", -9.0 * h * brace, dx=0.045 * h * brace)
+            limb("legL", 9.0 * h * brace, dx=-0.040 * h * brace)
         limb("head", dy=0.012 * h)
     elif anim == "attack":
         k = curve(t)
@@ -382,6 +530,13 @@ class Figure:
         flip = spec.get("turned", False)
         if flip:
             self.pm = np.ascontiguousarray(self.pm[:, ::-1])
+        # What is behind the arm, where that is known rather than painted in.
+        self.bare = None
+        if os.path.exists(f"{folder}/{name}.bare.png"):
+            im = cv2.imread(f"{folder}/{name}.bare.png", cv2.IMREAD_UNCHANGED).astype(np.float32) / 255.0
+            im[..., :3] *= im[..., 3:]
+            im = cv2.resize(im, (wide, high), interpolation=cv2.INTER_AREA)
+            self.bare = im[:, ::-1] if flip else im
         self.at = lambda u, v: np.array([(1.0 - u if flip else u) * wide, v * high], np.float32)
         yy, xx = np.mgrid[0:high, 0:wide].astype(np.float32)
         self.pivot, self.weight, cut = {}, {}, {}
@@ -407,6 +562,17 @@ class Figure:
                     self.weight[limb] = far
             else:
                 self.weight[limb] = cv2.GaussianBlur(fill, (0, 0), high * 0.014) * far
+        if "cloth_from" in spec:
+            # Bright cloth seen between the claws stays behind when they lift.
+            bright = cv2.GaussianBlur(((self.pm[..., 2] - self.pm[..., 0] > 0.20) & (yy > spec["cloth_from"] * high)).astype(np.float32), (0, 0), 1.2)
+            for limb in cut:
+                cut[limb] = cut[limb] * (1.0 - np.clip(bright * 1.6, 0.0, 1.0))
+        if spec.get("facing") or spec.get("gather"):
+            self.gather(cut)
+        self.legs = "stride" in spec and "legR" in spec["parts"]
+        if self.legs:
+            for limb in ("legL", "legR"):
+                self.weight[limb] = np.zeros((high, wide), np.float32)
         # The head comes first where outlines overlap, then legs and the rest.
         left = np.ones((high, wide), np.float32)
         for group in (("head",), ("legL", "legR", "sack")):
@@ -416,7 +582,10 @@ class Figure:
                 if n in self.weight:
                     self.weight[n] = self.weight[n] * share
             left = left * (1.0 - np.minimum(total, 1.0))
-        self.layers = [(None, self.lift_off(cut))]
+        body = self.lift_off(cut)
+        self.layers = [(None, body)]
+        if self.legs:
+            self.layers = self.part_legs(body, spec) + self.layers
         for limb, mask in cut.items():
             self.layers.append((limb, np.ascontiguousarray(self.pm * mask[..., None])))
         self.flame = None
@@ -439,6 +608,42 @@ class Figure:
             level[self.sample(self.weight["head"], self.grid) > 0.35] = 1
         self.level = np.ascontiguousarray(level[self.tris].max(1))
 
+    def gather(self, cut):
+        """Pieces cut off from the body, like the tip of a blade, go with the nearest arm."""
+        every = np.max(list(cut.values()), 0)
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(((self.pm[..., 3] > 0.25) & (every < 0.5)).astype(np.uint8), 8)
+        legs = np.zeros((self.h, self.w), np.uint8)
+        for limb in ("legL", "legR"):
+            if limb in self.spec["parts"]:
+                cv2.fillPoly(legs, [np.array([self.at(u, v) for u, v in self.spec["parts"][limb][1]], np.int32)], 1)
+        body = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        reach = {limb: cv2.distanceTransform((mask < 0.5).astype(np.uint8), cv2.DIST_L2, 5) for limb, mask in cut.items()}
+        for i in range(1, n):
+            piece = labels == i
+            if i != body and legs[piece].mean() < 0.5:
+                limb = min(reach, key=lambda k: reach[k][piece].min())
+                cut[limb] = np.maximum(cut[limb], cv2.dilate(piece.astype(np.float32), np.ones((5, 5), np.uint8)))
+
+    def part_legs(self, body, spec):
+        """Seen from the side the legs pass each other, so each is a picture of its own under the
+        body. The far one is hidden for the most part; it is the near one again, in shade."""
+        fill = lambda outline: cv2.fillPoly(np.zeros((self.h, self.w), np.float32), [np.array([self.at(u, v) for u, v in outline], np.int32)], 1.0)
+        near = body * cv2.GaussianBlur(fill(spec["parts"]["legR"][1]), (0, 0), 1.0)[..., None]
+        body *= 1.0 - cv2.GaussianBlur(np.maximum(fill(spec["parts"]["legR"][1]), fill(spec["parts"]["legL"][1])), (0, 0), 1.0)[..., None]
+        # Carried on up under the clothes, so that no gap shows at the hem.
+        top, strip = int(spec["cuff"] * self.h), int(0.035 * self.h)
+        for y in range(top - int(0.17 * self.h), top):
+            k = (top - y) % (2 * strip)
+            near[y] = near[top + min(k, 2 * strip - k)]
+        dx, dy = spec.get("far", (-0.05, -0.030))
+        shift = np.float32([[1, 0, (-dx if spec.get("turned") else dx) * self.h], [0, 1, dy * self.h]])
+        far = cv2.warpAffine(near, shift, (self.w, self.h))
+        far[..., :3] *= 0.58
+        self.hip = self.at(*spec["parts"]["legR"][0])
+        self.pivot["legL"] = self.hip + shift[:, 2]
+        self.knee = self.at(0.0, spec.get("knee", 0.80))[1]
+        return [("legL", np.ascontiguousarray(far)), ("legR", np.ascontiguousarray(near))]
+
     def lift_off(self, cut):
         """The painting without its arms. Near each shoulder it keeps them, so that no gap opens,
         and where an arm lay across the body the body is painted in behind it."""
@@ -455,14 +660,26 @@ class Figure:
         there = ((a * (1.0 - every)) > 0.5).astype(np.uint8)
         k = int(self.h * 0.13) | 1
         closed = cv2.morphologyEx(there, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+        if "solid" in self.spec:
+            cv2.fillPoly(closed, [np.array([self.at(u, v) for u, v in self.spec["solid"]], np.int32)], 1)
         hole = ((gone > 0.3) & (closed > 0) & (a > 0.5)).astype(np.uint8)
         if hole.any():
             flat = (np.clip(body[..., :3] / np.maximum(body[..., 3:], 1e-3), 0, 1) * 255).astype(np.uint8)
             unknown = ((body[..., 3] < 0.5) | (hole > 0)).astype(np.uint8)
             fill = cv2.inpaint(flat, unknown, 4, cv2.INPAINT_TELEA).astype(np.float32) / 255.0
+            if "patch" in self.spec:
+                # Cloth from a little way off, where there is some, looks better than a smear.
+                du, dv = self.spec["patch"]
+                move_by = np.float32([[1, 0, (du if self.spec.get("turned") else -du) * self.w], [0, 1, -dv * self.h]])
+                near, sure = (cv2.warpAffine(m, move_by, (self.w, self.h)) for m in (flat, 255 - unknown * 255))
+                sure = cv2.GaussianBlur(cv2.erode(sure, np.ones((5, 5), np.uint8)), (0, 0), 3).astype(np.float32)[..., None] / 255.0
+                fill = fill * (1.0 - sure) + near.astype(np.float32) / 255.0 * sure
             # A little darker, being in the arm's shade.
             body[hole > 0, :3] = fill[hole > 0] * 0.75
             body[hole > 0, 3] = 1.0
+        if self.bare is not None:
+            differs = np.abs(self.bare - self.pm).max(2) > 0.02
+            body = np.where((differs & (gone > 0.3))[..., None], self.bare, body)
         return np.ascontiguousarray(body.astype(np.float32))
 
     def sample(self, field, points):
@@ -480,6 +697,12 @@ class Figure:
             if (limb.startswith("arm") or layer) and limb != layer:
                 continue
             w = self.sample(self.weight[limb], points)[..., None]
+            if limb.startswith("leg") and layer:
+                shin = smooth((points[..., 1:] - self.knee) / (0.05 * high) + 0.5)
+                hinge = np.array([self.pivot[limb][0], self.knee], np.float32)
+                bent = points + shin * (turn_about(points, hinge, m.get("knee", 0.0)) - points)
+                out = turn_about(bent, self.pivot[limb], m["angle"]) + np.array([m["dx"], m["dy"]], np.float32) * high
+                continue
             to = turn_about(points, self.pivot[limb], m["angle"]) + np.array([m["dx"], m["dy"]], np.float32) * high
             out += w * (to - points)
         if layer and layer.startswith("fore"):
@@ -540,7 +763,7 @@ def finish(pm):
     a = np.where(a < 0.03, 0.0, np.clip(a, 0, 1))
     # Crumbs left behind by a moved limb.
     n, labels, stats, _ = cv2.connectedComponentsWithStats((a > 0.1).astype(np.uint8), 8)
-    small = np.flatnonzero(stats[:, cv2.CC_STAT_AREA] < 24)
+    small = np.flatnonzero(stats[:, cv2.CC_STAT_AREA] < 40)
     a = np.where(np.isin(labels, small[small > 0]), 0.0, a)
     return (np.dstack([rgb, a]) * 255 + 0.5).astype(np.uint8)
 
@@ -600,7 +823,7 @@ def build(name, spec, folder, out, raster, preview):
                 ends = np.array([fig.at(*a), fig.at(*b)])
             w0, w1 = fig.bend(ends, anim, t, step, clock, ("fore" if held in spec.get("fore", {}) else "") + held) / 2.0
             q = lambda v: int(round(float(v) * 8))
-            joints.append(struct.pack("<14h", q(head[0]), q(head[1]), 0, 0, 0, 0, q(w0[0]), q(w0[1]), q(w1[0]), q(w1[1]), 1, q(back[0]), q(back[1]), 0))
+            joints.append(struct.pack("<14h", q(head[0]), q(head[1]), 0, 0, 0, 0, q(w0[0]), q(w0[1]), q(w1[0]), q(w1[1]), 1, q(back[0]), q(back[1]), spec.get("facing", 0)))
     place, height = shelves([(f.shape[1], f.shape[0]) for f in frames], 2048)
     rgb, alpha = np.zeros((height, 2048, 3), np.uint8), np.zeros((height, 2048), np.uint8)
     records = []
@@ -612,7 +835,7 @@ def build(name, spec, folder, out, raster, preview):
     # Sixteen steps of alpha keep the edges soft and the file small.
     alpha = ((alpha.astype(np.uint16) + 8) // 17 * 17).astype(np.uint8)
     head = struct.pack("<8H", 1, IDLE, WALK, attack, steps, DEATH, 160 if not spec.get("hero") else 200, len(frames))
-    cv2.imwrite(f"{out}/p_{name}.jpg", bleed(rgb, alpha), [cv2.IMWRITE_JPEG_QUALITY, 84])
+    cv2.imwrite(f"{out}/p_{name}.jpg", bleed(rgb, alpha), [cv2.IMWRITE_JPEG_QUALITY, 77 if spec.get("facing") else 84])
     cv2.imwrite(f"{out}/p_{name}.a.png", alpha, [cv2.IMWRITE_PNG_COMPRESSION, 9])
     open(f"{out}/p_{name}.idx", "wb").write(head + b"".join(records) + b"".join(joints))
     kb = sum(os.path.getsize(f"{out}/p_{name}{e}") for e in (".jpg", ".a.png", ".idx")) // 1024

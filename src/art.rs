@@ -19,6 +19,8 @@ pub struct Art {
     /// Painted surfaces of each region, loaded when a floor first needs them.
     tiles: [Option<Texture2D>; 5],
     pub chart: Option<Chart>,
+    /// Pictures of every class's three blows and four skills: a row for each class.
+    icons: Texture2D,
 }
 
 /// The floor's map as a picture, filled in as the hero explores.
@@ -107,7 +109,20 @@ impl Art {
         let atlas = Texture2D::from_rgba8(fx.width, fx.height, &fx.bytes);
         EASEL.with(|e| *e.borrow_mut() = Some(Easel { atlas: atlas.clone(), stamps: Batch::new(Ink::Fx, Some(atlas)), flat: false, words: Vec::new(), inks: None }));
         let gpu = Gpu::new();
-        Self { cast: Cast::new(), gpu, tiles: [const { None }; 5], chart: None }
+        let i = picture(include_bytes!("../assets/ui/icons.png"));
+        let icons = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
+        icons.set_filter(FilterMode::Linear);
+        Self { cast: Cast::new(), gpu, tiles: [const { None }; 5], chart: None, icons }
+    }
+
+    /// The picture of one of a class's attacks: 0 to 2 for the combo, 3 to 6 for the skills.
+    pub fn icon(&self, class: crate::player::Class, which: usize, at: Vec2, r: f32, tint: Color) {
+        flush();
+        let mut b = Batch::new(Ink::Plain, Some(self.icons.clone()));
+        let (w, h) = (1.0 / 7.0, 1.0 / 6.0);
+        b.quad([at + vec2(-r, -r), at + vec2(r, -r), at + vec2(r, r), at + vec2(-r, r)], [tint; 4],
+            ((which as f32 + 0.005) * w, (class as u8 as f32 + 0.005) * h, w * 0.99, h * 0.99), [Vec4::ZERO; 4]);
+        b.flush();
     }
 
     /// Gets ready to draw a new floor, one piece of work at a time so the screen never freezes
@@ -431,6 +446,44 @@ impl Piece {
     }
 }
 
+/// How the camera looks along the floor: things grow smaller up the screen, and whatever stands
+/// up leans away from the middle, as it does seen from above.
+#[derive(Clone, Copy)]
+pub struct Depth {
+    pub mid: Vec2,
+    pub tilt: f32,
+}
+
+/// How far a wall leans for each unit of its height, a unit away from the middle, next to the tilt.
+const LEAN: f32 = 0.55;
+
+impl Depth {
+    pub const NONE: Depth = Depth { mid: Vec2::ZERO, tilt: 0.0 };
+    /// How large things at this height of the screen are drawn.
+    pub fn size(&self, y: f32) -> f32 {
+        (1.0 + (y - self.mid.y) * self.tilt).clamp(0.55, 1.6)
+    }
+    /// Sideways lean of whatever stands at `x`, for each pixel it is tall.
+    pub fn lean(&self, x: f32) -> f32 {
+        (x - self.mid.x) * self.tilt * LEAN
+    }
+    /// The place `h` above a point of the floor, both on the screen.
+    pub fn raise(&self, foot: Vec2, h: f32) -> Vec2 {
+        let h = h * self.size(foot.y);
+        foot + vec2(self.lean(foot.x) * h, -h)
+    }
+}
+
+thread_local!(static DEPTH: std::cell::Cell<Depth> = const { std::cell::Cell::new(Depth::NONE) });
+
+/// Sets the depth that stamps and figures are drawn with; `Depth::NONE` for menus.
+pub fn look(depth: Depth) {
+    DEPTH.with(|d| d.set(depth));
+}
+pub fn depth() -> Depth {
+    DEPTH.with(|d| d.get())
+}
+
 /// Lays a piece over four corners. `add` is how much it glows instead of covering (0 to 1) and
 /// `heat` how far its brightest parts go to white.
 pub fn patch(piece: Piece, p: [Vec2; 4], c: [Color; 4], add: f32, heat: f32) {
@@ -450,6 +503,7 @@ pub fn patch(piece: Piece, p: [Vec2; 4], c: [Color; 4], add: f32, heat: f32) {
 /// Lays a piece centred on a point, turned by `angle`, with the given half width and height.
 pub fn stamp(piece: Piece, at: Vec2, half: Vec2, angle: f32, c: Color, add: f32, heat: f32) {
     let (s, k) = angle.sin_cos();
+    let half = half * depth().size(at.y);
     let turn = |x: f32, y: f32| at + vec2(x * k - y * s, x * s + y * k);
     patch(piece, [turn(-half.x, -half.y), turn(half.x, -half.y), turn(half.x, half.y), turn(-half.x, half.y)], [c; 4], add, heat);
 }
@@ -457,7 +511,14 @@ pub fn stamp(piece: Piece, at: Vec2, half: Vec2, angle: f32, c: Color, add: f32,
 /// A stamp lying on the floor: turned in the world, then squashed as the camera sees it.
 pub fn decal(piece: Piece, at: Vec2, half: Vec2, angle: f32, c: Color, add: f32, heat: f32) {
     let (s, k) = angle.sin_cos();
-    let turn = |x: f32, y: f32| at + vec2(x * k - y * s, (x * s + y * k) * 0.82);
+    let depth = depth();
+    let turn = |x: f32, y: f32| {
+        // Laid out on the floor, so the far side is smaller than the near one.
+        let r = vec2(x * k - y * s, (x * s + y * k) * 0.82) * depth.size(at.y);
+        let far = 1.0 / (1.0 - r.y * depth.tilt).max(0.4);
+        let slide = vec2((at.x - depth.mid.x) * (far - 1.0), 0.0);
+        at + slide + r * far
+    };
     patch(piece, [turn(-half.x, -half.y), turn(half.x, -half.y), turn(half.x, half.y), turn(-half.x, half.y)], [c; 4], add, heat);
 }
 

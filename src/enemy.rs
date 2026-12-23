@@ -89,6 +89,9 @@ pub struct Enemy {
     pub pattern: u32,
     /// The way a charge is aimed.
     pub aim: Vec2,
+    /// How far off the floor it has been thrown, and how fast it is rising.
+    pub air: f32,
+    pub rise: f32,
     /// Set for those the tale knows by name.
     pub name: Option<&'static str>,
 }
@@ -195,7 +198,7 @@ impl Game {
             pos: self.map.slide(pos, radius * 0.7), hp, max_hp: hp, speed, damage: dmg, radius, kind,
             elite, boss, affixes, shield: (ward, ward), thief: None, awake: true, pack, rest: vec2(a.cos(), a.sin()), tint,
             attack_cd: 0.0, knockback: Vec2::ZERO, slow: 0.0, flash: 0.0, stagger: 0.0,
-            vel: Vec2::ZERO, step: pos, think: 0.0, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, affix_cd: 2.0, pattern: 0, aim: Vec2::ZERO, name: None,
+            vel: Vec2::ZERO, step: pos, think: 0.0, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, affix_cd: 2.0, pattern: 0, aim: Vec2::ZERO, air: 0.0, rise: 0.0, name: None,
         });
         self.enemies.len() - 1
     }
@@ -244,6 +247,8 @@ pub fn hurt_enemy(
     e: &mut Enemy, base: f32, crit: f32, from: Vec2, knock: f32,
     texts: &mut Vec<FloatText>, particles: &mut Vec<Particle>,
 ) {
+    // Nothing can brace itself in mid-air.
+    let base = if e.air > 4.0 { base * 1.2 } else { base };
     let (dmg, crit) = roll_damage(base, crit);
     e.awake = true;
     e.flash = 0.11;
@@ -258,6 +263,6 @@ pub fn hurt_enemy(
     }
     e.hp -= dmg;
     e.knockback += dir * knock;
-    FloatText::put(texts, FloatText { pos: spot, text: format!("{}", dmg as i32), life: 0.8, color: if crit { ORANGE } else { WHITE } });
+    FloatText::put(texts, FloatText { pos: spot, text: format!("{}", dmg as i32), life: 0.62, color: if crit { ORANGE } else { WHITE } });
     burst(particles, e.pos, Color::new(0.8, 0.15, 0.15, 1.0), if crit { 10 } else { 4 }, 160.0);
 }

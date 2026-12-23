@@ -98,9 +98,11 @@ impl Game {
             self.draw_threshold();
             return;
         }
-        let view = View::new(self.cam + self.feel.offset(), self.time);
+        // Close to the mirror the camera comes down to look at the hero squarely.
+        let view = View::tilted(self.cam + self.feel.offset(), self.time, 1.0 - self.mirror.near);
+        art::look(view.depth());
         let lights = self.lights(&view);
-        let feet = view.screen(self.player.pos) + vec2(0.0, 18.0);
+        let feet = view.screen(self.player.seen_at()) + vec2(0.0, 18.0);
         let window = self.window(feet);
         art.gpu.begin(&self.map, &view, &lights.list, |p| lights.ambient(p), window);
         let art = &*art;
@@ -114,6 +116,7 @@ impl Game {
             hurt: (self.feel.hurt * 0.55).max(low * pulse * 0.85).min(1.0),
             drain: if self.dead { (self.fallen * 1.2).min(0.85) } else if self.feel.crawl > 0.0 { 0.45 } else { 0.0 },
             dark: leaving.max(arriving).clamp(0.0, 1.0),
+            far: 1.0 - self.mirror.near,
             // Seen close up, everything that glows is larger, so it needs less help.
             glow: 1.0 - 0.62 * self.mirror.near,
         });
@@ -124,6 +127,7 @@ impl Game {
             self.draw_nameplates(&view, window);
             set_default_camera();
         }
+        art::look(art::Depth::NONE);
         art::flat(true);
         if !mirror {
             self.draw_hud(art);
@@ -162,7 +166,8 @@ impl Game {
         }
         let color = self.player.color();
         self.works.draw_floor(view, color);
-        self.draw_adorn_floor(view, view.screen(self.player.pos) + vec2(0.0, 18.0));
+        self.draw_adorn_floor(view, view.screen(self.player.seen_at()) + vec2(0.0, 18.0));
+        self.draw_strikes(view, true);
         for d in &self.dangers {
             d.draw(view);
         }
@@ -203,7 +208,7 @@ impl Game {
             }
         }
         for l in self.map.lamps.iter().filter(|l| l.flame > 0.0 && l.hook == l.pos && view.sees(l.pos, 200.0)) {
-            dungeon::flame(view, view.screen(l.pos) + vec2(0.0, 12.0 - l.high), self.map.zone_at(l.pos), l.salt, l.flame);
+            dungeon::flame(view, view.above(l.pos, l.high - 12.0), self.map.zone_at(l.pos), l.salt, l.flame);
         }
         for b in &self.blazes {
             if view.sees(b.pos, 90.0) {
@@ -224,7 +229,8 @@ impl Game {
         for p in &self.particles {
             p.draw(view);
         }
-        self.works.draw_air(view, color, self.player.pos);
+        self.draw_strikes(view, false);
+        self.works.draw_air(view, color, self.player.pos, self.player.class);
         for f in &self.effects {
             f.draw_air(view);
         }
@@ -243,7 +249,7 @@ impl Game {
         let pose = self.hero_pose();
         let heave = if player.step == 2 { 13.0 } else { 7.0 };
         let lean = vec2(player.facing.x, player.facing.y * SQUASH) * ((pose.swing * PI).sin() * heave);
-        let feet = view.screen(player.pos) + vec2(0.0, 18.0) + lean;
+        let feet = view.screen(player.seen_at()) + vec2(0.0, 18.0 - player.lift()) + lean;
         let mut stage = Stage::new(&art.gpu);
         stage.hand = lights.lit(WHITE, player.pos);
         let fade = (0.38 + 0.12 * near as f32).min(0.68);
@@ -378,7 +384,7 @@ impl Game {
     fn draw_figures(&self, art: &Art, view: &View, lights: &Lights) {
         let cast = &art.cast;
         let player = &self.player;
-        let hero_feet = view.screen(player.pos) + vec2(0.0, 18.0);
+        let hero_feet = view.screen(player.seen_at()) + vec2(0.0, 18.0);
         let mut stage = Stage::new(&art.gpu);
 
         let seen = |p: Vec2, pad: f32| view.sees(p, pad);
@@ -454,7 +460,7 @@ impl Game {
                     stage.furniture(cast, Scenery::Shrine, feet, 1.15, if s.used.is_some() { scale(c, 0.45) } else { c }, 1.0);
                     if s.used.is_none() {
                         stage.flush();
-                        let orb = feet - vec2(0.0, 77.0);
+                        let orb = art::depth().raise(feet, 77.0);
                         let beat = 1.0 + 0.10 * (self.time * 3.0).sin();
                         glow(orb, 80.0 * beat, 80.0 * beat, alpha(s.blessing.color(), 0.75));
                         stamp(STAR, orb, vec2(58.0, 58.0) * beat, self.time * 0.6, alpha(s.blessing.color(), 0.9), 1.0, 1.0);
@@ -503,9 +509,9 @@ impl Game {
         }
         let lunge = pose.look * (pose.swing * PI).sin() * 9.0;
         let dazed = if e.boss && e.stagger > 0.0 { vec2((self.time * 26.0).sin() * 3.0, 0.0) } else { Vec2::ZERO };
-        let feet = self.feet(view, e) + lunge + dazed;
+        let feet = self.feet(view, e) + lunge + dazed - vec2(0.0, e.air * art::depth().size(view.screen(e.pos).y));
         // Big monsters flash less, or constant hits would bleach them.
-        let flash = (e.flash * 8.0).min(if e.boss || e.elite { 0.40 } else { 0.85 });
+        let flash = (e.flash * 8.0).min(if e.boss || e.elite { 0.36 } else { 0.62 });
         // A blow knocks them out of shape for a moment.
         let jolt = (e.flash / 0.11).clamp(0.0, 1.0) * if e.boss { 0.3 } else if e.elite { 0.6 } else { 1.0 };
         // Whatever stands in front of the hero thins out, so the fight stays in view.
@@ -603,7 +609,7 @@ impl Game {
         // Low and stretched while rolling.
         let tuck = if player.roll > 0.0 { vec2(0.0, 6.0) } else { Vec2::ZERO };
         let size = if player.roll > 0.0 { HERO_SIZE * 0.86 } else { HERO_SIZE };
-        let stand = feet + lean + tuck;
+        let stand = feet + lean + tuck - vec2(0.0, player.lift());
         let marks = art.cast.marks(player.class, stand, size, &pose);
         let (look, own, t) = (&player.look, player.color(), self.time);
         let (wings, charm) = (look.get(Part::Wings), look.get(Part::Weapon));
@@ -639,7 +645,7 @@ impl Game {
 
     /// Light swirling inside the gate.
     fn draw_portal(&self, feet: Vec2, open: Option<f32>, hue: Color) {
-        let mid = feet - vec2(0.0, 96.0);
+        let mid = art::depth().raise(feet, 96.0);
         let t = self.time;
         let (c, k) = match open {
             Some(age) => (hue, (age * 1.6).min(1.0)),

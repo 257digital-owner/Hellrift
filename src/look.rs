@@ -27,8 +27,10 @@ pub struct Look {
     pub aura: u8,
     pub steps: u8,
     pub friend: u8,
-    /// 0 shows the painting of a class that has one, 1 the model that can be dressed.
-    pub art: u8,
+    /// 0 shows the painting of a class that has one, 1 the model that can be dressed. Only the
+    /// switch on the Look page changes it. Saves from when picking clothes also did have `art`,
+    /// which is no longer read, so those heroes are painted again.
+    pub sculpted: u8,
 }
 
 type Swatch = (&'static str, [f32; 3]);

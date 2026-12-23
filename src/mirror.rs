@@ -116,7 +116,7 @@ fn under(i: usize) -> Rect {
 /// How much closer than one pixel to a step the fight is watched. A phone's screen is small, so it
 /// needs more, or nobody could see an arm move.
 pub fn closeness() -> f32 {
-    if screen_height() < 700.0 { 1.35 } else { 1.15 }
+    if screen_height() < 700.0 { 1.35 } else { 1.25 }
 }
 
 impl Game {
@@ -200,17 +200,13 @@ impl Game {
             }
         }
         if has_painting(class) && part_rect(ART).contains(at) {
-            look.art = u8::from(look.art == 0);
+            look.sculpted = u8::from(look.sculpted == 0);
         }
         let part = self.mirror.part;
         for i in 0..Look::count(part) {
             let r = if is_color(part) { swatch_rect(i) } else { kind_rect(i) };
             if r.contains(at) {
                 look.set(part, i);
-                // Clothes can only be changed on the model, so choosing some goes to it.
-                if needs_model(part) {
-                    look.art = 1;
-                }
                 // Something that is only seen on the move is shown on the move.
                 if part == Part::Steps && i > 0 {
                     self.mirror.act = Act::Walk;
@@ -224,13 +220,13 @@ impl Game {
             for i in 0..7 {
                 if tone_rect(i).contains(at) {
                     look.set_tone(part, i as i8 - 3);
-                    look.art = 1;
+                    look.sculpted = 1;
                 }
             }
         }
         match (0..5).find(|&i| under(i).contains(at)) {
             Some(i @ (0 | 1)) => look.step(Part::Name, i == 1),
-            Some(2) => look = Look { art: 1, ..Look::surprise(look.name) },
+            Some(2) => look = Look { sculpted: look.sculpted, ..Look::surprise(look.name) },
             Some(3) => look = Look { name: look.name, ..Look::default() },
             Some(_) => {
                 self.mirror.act = match self.mirror.act {
@@ -246,7 +242,7 @@ impl Game {
             let old = std::mem::replace(&mut self.player.look, look);
             self.sfx.push(Sfx::Click);
             self.save_wanted = true;
-            self.dress_wanted |= old.art != look.art;
+            self.dress_wanted |= old.sculpted != look.sculpted;
             self.dress_wanted |= Part::ALL.into_iter().any(|p| p.painted() && (old.get(p) != look.get(p) || old.tone(p) != look.tone(p)));
         }
     }
@@ -282,7 +278,7 @@ impl Game {
         }
         if has_painting(p.class) {
             let r = part_rect(ART);
-            let painting = look.art == 0;
+            let painting = look.sculpted == 0;
             plate(r, GOLD);
             centered_text(if painting { "PAINTED" } else { "SCULPTED" }, r.x + r.w / 2.0, r.y + 31.0, 19.0, WHITE);
         }
@@ -360,8 +356,8 @@ impl Game {
         }
         let note = if seen {
             "Darker   -   shade   -   lighter"
-        } else if has_painting(self.player.class) && look.art == 0 {
-            "Choosing one changes to the sculpted hero"
+        } else if has_painting(self.player.class) && look.sculpted == 0 {
+            "Shows on the sculpted hero: tap PAINTED to switch"
         } else {
             "Nothing this hero wears now has this colour"
         };
@@ -396,11 +392,6 @@ impl Game {
 
 /// The place after the last part, where the switch between painting and model sits.
 const ART: usize = Part::ALL.len();
-
-/// Whether seeing a change of this part takes the model rather than the painting.
-fn needs_model(part: Part) -> bool {
-    part.mark().is_some() || part == Part::Head
-}
 
 /// Whether a part is chosen from colours.
 fn is_color(part: Part) -> bool {

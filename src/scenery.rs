@@ -110,7 +110,8 @@ impl Monument {
         let feet = view.screen(self.pos) + vec2(0.0, 12.0);
         let t = view.time;
         let beat = 0.5 + 0.5 * (t * 1.6 + salt as f32).sin();
-        let at = |x: f32, y: f32| feet + vec2(x, -y);
+        let depth = view.depth();
+        let at = |x: f32, y: f32| depth.raise(feet, y) + vec2(x * depth.size(feet.y), 0.0);
         let warm = Color::new(1.0, 0.66, 0.26, 0.55);
         match self.kind {
             Scenery::Candelabra => {

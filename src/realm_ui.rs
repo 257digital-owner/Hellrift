@@ -226,7 +226,7 @@ impl Game {
         stage.flush();
         if woken {
             let beat = 0.85 + 0.15 * (self.time * 2.4).sin();
-            let orb = feet - vec2(0.0, 96.0);
+            let orb = view.depth().raise(feet, 116.0);
             glow(orb, 62.0 * beat, 62.0 * beat, alpha(SKYBLUE, 0.70));
             stamp(STAR, orb, vec2(36.0, 36.0) * beat, self.time * 0.8, alpha(SKYBLUE, 0.95), 1.0, 1.0);
         }
@@ -241,7 +241,7 @@ impl Game {
         stage.furniture(&art.cast, Scenery::Font, feet, 1.5, c, 1.0);
         stage.flush();
         let c = if done { GOLD } else { Color::new(1.0, 0.15, 0.20, 1.0) };
-        glow(feet - vec2(0.0, 56.0), 70.0, 52.0, alpha(c, 0.50 + 0.15 * (self.time * 3.0).sin()));
+        glow(view.depth().raise(feet, 56.0), 70.0, 52.0, alpha(c, 0.50 + 0.15 * (self.time * 3.0).sin()));
     }
 
     /// Rings on the ground under the waystones, altars and fallen sacs.

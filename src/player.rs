@@ -37,6 +37,11 @@ pub enum Class {
     Crusader,
 }
 
+#[cfg(test)]
+impl Class {
+    pub const ALL: [Class; 6] = [Class::Barbarian, Class::Wizard, Class::Monk, Class::Necromancer, Class::DemonHunter, Class::Crusader];
+}
+
 pub struct ClassDef {
     pub name: &'static str,
     pub hp: f32,
@@ -134,6 +139,10 @@ pub struct Player {
     pub swing: f32,
     /// How long the blow now showing lasts from start to finish.
     pub swing_len: f32,
+    /// A jump, only for show: seconds left, how long it takes, and how high it goes.
+    pub leap: (f32, f32, f32),
+    /// Where a dash began, and the seconds until the eye has caught up with it.
+    pub rush: (Vec2, f32),
     // Combo: which hit comes next, which is animating, and how long it holds.
     pub combo: u8,
     pub step: u8,
@@ -150,6 +159,8 @@ impl Player {
             roll: 0.0,
             roll_dir: vec2(1.0, 0.0),
             roll_cd: 0.0,
+            leap: (0.0, 1.0, 0.0),
+            rush: (Vec2::ZERO, 0.0),
             look: Look::default(),
             attrs: [0; 4],
             perks: Vec::new(),

@@ -2,7 +2,7 @@
 
 use macroquad::prelude::{Color, Vec2, Vec4, WHITE, screen_height, screen_width, vec2, vec4};
 
-use crate::art::{alpha, decal, fire, glow, hash, noise, patch, scale, stamp, unit, Art, Batch, Ink, Region, draw_line, draw_rectangle, draw_triangle, BUBBLE, EMBER, GLOW, LEAF, MIST, RUNE, SHAFT, WISP};
+use crate::art::{Depth, alpha, decal, fire, glow, hash, noise, patch, scale, stamp, unit, Art, Batch, Ink, Region, draw_line, draw_rectangle, draw_triangle, BUBBLE, EMBER, GLOW, LEAF, MIST, RUNE, SHAFT, WISP};
 use crate::gpu::{Light, LAMPS};
 use crate::map::{Edge, Map, LOW, REPEAT, SLAB, TALL};
 use crate::zones::{self, theme, Liquid, Zone};
@@ -16,23 +16,48 @@ pub struct View {
     pub min: Vec2,
     pub max: Vec2,
     pub time: f32,
+    /// How quickly things grow smaller with distance up the screen, for each pixel.
+    pub tilt: f32,
 }
+
+/// How much smaller the floor is at the top edge of the shown picture than in its middle.
+const DEPTH: f32 = 0.22;
 
 impl View {
     pub fn new(cam: Vec2, time: f32) -> Self {
-        let half = vec2(screen_width() / 2.0, screen_height() / 2.0 / SQUASH);
-        Self { cam, min: cam - half, max: cam + half, time }
+        Self::tilted(cam, time, 1.0)
+    }
+    /// A view leaning back by a share of the usual, 0 to 1.
+    pub fn tilted(cam: Vec2, time: f32, share: f32) -> Self {
+        let tilt = DEPTH * share * 2.0 * crate::mirror::closeness() / screen_height();
+        let mut v = Self { cam, min: cam, max: cam, time, tilt };
+        let (sw, sh) = (screen_width(), screen_height());
+        let (far, near) = (v.world(vec2(sw, 0.0)), v.world(vec2(sw, sh)));
+        let half = far.x.max(near.x) - cam.x;
+        v.min = vec2(cam.x - half, far.y);
+        v.max = vec2(cam.x + half, near.y);
+        v
     }
     pub fn sees(&self, p: Vec2, pad: f32) -> bool {
         p.x > self.min.x - pad && p.x < self.max.x + pad && p.y > self.min.y - pad && p.y < self.max.y + pad
     }
     pub fn screen(&self, p: Vec2) -> Vec2 {
         let d = p - self.cam;
-        vec2(screen_width() / 2.0 + d.x, screen_height() / 2.0 + d.y * SQUASH)
+        let y = d.y * SQUASH;
+        vec2(screen_width() / 2.0, screen_height() / 2.0) + vec2(d.x, y) / (1.0 - y * self.tilt).max(0.3)
     }
     pub fn world(&self, s: Vec2) -> Vec2 {
         let d = s - vec2(screen_width() / 2.0, screen_height() / 2.0);
-        self.cam + vec2(d.x, d.y / SQUASH)
+        let y = d.y / (1.0 + d.y * self.tilt).max(0.3);
+        self.cam + vec2(d.x * (1.0 - y * self.tilt), y / SQUASH)
+    }
+    /// The eye, as the brushes and shaders need it.
+    pub fn depth(&self) -> Depth {
+        Depth { mid: vec2(screen_width() / 2.0, screen_height() / 2.0), tilt: self.tilt }
+    }
+    /// The place on the screen `h` above a point of the floor.
+    pub fn above(&self, p: Vec2, h: f32) -> Vec2 {
+        self.depth().raise(self.screen(p), h)
     }
 }
 
@@ -226,7 +251,14 @@ pub fn floor(art: &Art, map: &Map, view: &View, lights: &Lights) {
     for &(p, zone) in &map.medals {
         if view.sees(p, 160.0) {
             let h = SLAB * 1.5;
-            put(layers.on(zone), [p + vec2(-h, -h), p + vec2(h, -h), p + vec2(h, h), p + vec2(-h, h)], [WHITE; 4], cutout(0.0, 640.0, 384.0, 384.0), UP);
+            let all = cutout(0.0, 640.0, 384.0, 384.0);
+            const N: usize = 4;
+            for k in 0..N * N {
+                let (u, v, n) = ((k % N) as f32, (k / N) as f32, N as f32);
+                let at = |x: f32, y: f32| p + (vec2(x, y) / n * 2.0 - vec2(1.0, 1.0)) * h;
+                put(layers.on(zone), [at(u, v), at(u + 1.0, v), at(u + 1.0, v + 1.0), at(u, v + 1.0)], [WHITE; 4],
+                    (all.0 + all.2 * u / n, all.1 + all.3 * v / n, all.2 / n, all.3 / n), UP);
+            }
         }
     }
     const LONG: f32 = REPEAT * 1.125;
@@ -239,10 +271,13 @@ pub fn floor(art: &Art, map: &Map, view: &View, lights: &Lights) {
         let side = way.perp() * 54.0;
         let mut t = 0.0;
         while t < long {
-            let end = (t + LONG).min(long);
+            // Short lengths, so that the pattern keeps straight as it runs into the distance.
+            let from = t % LONG;
+            let end = (t + LONG / 9.0).min(long);
             let (a, b) = (r.a + way * t, r.a + way * end);
-            let uv = cutout(0.0, 288.0, (end - t) / LONG * 1024.0, 96.0);
-            put(layers.on(r.zone), [a - side, b - side, b + side, a + side], [WHITE; 4], uv, vec4(way.x, way.y, 0.0, 0.0));
+            let whole = cutout(0.0, 288.0, 1024.0, 96.0);
+            let uv = (whole.0 + whole.2 * (from / LONG).min(0.999), whole.1, whole.2 * (end - t) / LONG, whole.3);
+            put(layers.on(r.zone), [a - side, b - side, b + side, a + side], [Color::new(0.72, 0.72, 0.72, 1.0); 4], uv, vec4(way.x, way.y, 0.0, 0.0));
             t = end;
         }
     }
@@ -280,7 +315,7 @@ fn spans(e: &Edge) -> impl Iterator<Item = (f32, f32, f32, f32)> {
             return None;
         }
         let at = (u0 + t).rem_euclid(REPEAT);
-        let step = (REPEAT - at).min(long - t).max(0.5);
+        let step = (REPEAT - at).min(long - t).clamp(0.5, 128.0);
         let out = (t / long, (t + step) / long, inside(at), inside(at + step));
         t += step;
         Some(out)
@@ -360,14 +395,14 @@ pub fn pools(art: &Art, map: &Map, view: &View, lights: &Lights) {
 pub fn walls(art: &Art, map: &Map, view: &View, lights: &Lights) {
     let mut layers = Layers::new(art);
     for e in map.edges.iter().filter(|e| view.sees((e.a + e.b) * 0.5, 700.0) && !in_front(e)) {
-        if e.faces() {
+        if e.faces() || aside(view, e) {
             face(art, &mut layers, view, lights, e);
         }
         coping(art, &mut layers, view, lights, e);
     }
     layers.flush();
     for l in map.lamps.iter().filter(|l| l.flame > 0.0 && l.hook != l.pos && view.sees(l.pos, 260.0)) {
-        torch(view, view.screen(l.hook) - vec2(0.0, l.high), map.zone_at(l.pos), l.salt, l.flame);
+        torch(view, view.above(l.hook, l.high), map.zone_at(l.pos), l.salt, l.flame);
     }
 }
 
@@ -375,7 +410,7 @@ pub fn walls(art: &Art, map: &Map, view: &View, lights: &Lights) {
 pub fn front_walls(art: &Art, map: &Map, view: &View, lights: &Lights) {
     let mut layers = Layers::new(art);
     for e in map.edges.iter().filter(|e| view.sees((e.a + e.b) * 0.5, 700.0) && in_front(e)) {
-        let (sa, sb) = (view.screen(e.out.0) - vec2(0.0, e.high.0), view.screen(e.out.1) - vec2(0.0, e.high.1));
+        let (sa, sb) = (view.above(e.out.0, e.high.0), view.above(e.out.1, e.high.1));
         let way = (e.b - e.a).normalize_or_zero();
         // The outside of the wall, sinking into the dark.
         let (top, end) = (Color::new(0.62, 0.62, 0.62, 1.0), Color::new(0.0, 0.0, 0.0, 1.0));
@@ -394,6 +429,14 @@ pub fn front_walls(art: &Art, map: &Map, view: &View, lights: &Lights) {
     layers.flush();
 }
 
+/// Walls to the left and right lean away from the middle of the picture, which shows their insides.
+fn aside(view: &View, e: &Edge) -> bool {
+    let (a, b) = (view.screen(e.a), view.screen(e.b));
+    let side = |p: Vec2, q: Vec2| p.x * q.y - p.y * q.x;
+    let (ta, tb) = (view.above(e.a, e.high.0), view.above(e.b, e.high.1));
+    e.normal.y > -0.2 && side(b - a, ta - a) < 0.0 && side(b - a, tb - b) < 0.0 && e.high.0.max(e.high.1) > LOW
+}
+
 fn in_front(e: &Edge) -> bool {
     e.normal.y < -0.02 && e.high.0 <= LOW && e.high.1 <= LOW
 }
@@ -410,7 +453,8 @@ fn face(art: &Art, layers: &mut Layers, view: &View, lights: &Lights, e: &Edge) 
         let (p, q, hp, hq) = (sa.lerp(sb, t0), sa.lerp(sb, t1), high(t0), high(t1));
         let v = |h: f32| (1.0 - h / TALL) * 0.25 + 0.001;
         let uv = [vec2(u0, v(hp)), vec2(u1, v(hq)), vec2(u1, 0.249), vec2(u0, 0.249)];
-        let at = [p - vec2(0.0, hp), q - vec2(0.0, hq), q, p];
+        let depth = view.depth();
+        let at = [depth.raise(p, hp), depth.raise(q, hq), q, p];
         let base = [e.a, e.b, e.b, e.a];
         match by_hand(art, lights, base, [WHITE; 4], (0.0, 0.0, 1.0, 1.0)) {
             Some((c, _)) => b.shape(at, c, uv.map(|u| vec2(u.x * 2.0 / 3.0, u.y)), [UP; 4]),
@@ -420,7 +464,7 @@ fn face(art: &Art, layers: &mut Layers, view: &View, lights: &Lights, e: &Edge) 
 }
 
 fn coping(art: &Art, layers: &mut Layers, view: &View, lights: &Lights, e: &Edge) {
-    let lift = |p: Vec2, h: f32| view.screen(p) - vec2(0.0, h);
+    let lift = |p: Vec2, h: f32| view.above(p, h);
     let (ia, ib) = (lift(e.a, e.high.0), lift(e.b, e.high.1));
     let (oa, ob) = (lift(e.out.0, e.high.0), lift(e.out.1, e.high.1));
     let way = (e.b - e.a).normalize_or_zero();

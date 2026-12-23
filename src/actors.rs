@@ -3,7 +3,10 @@
 //! The sheets are rendered from original 3D models by `tools/sprites`. Each one
 //! holds five facings, from towards the camera round to away from it; the other
 //! three are mirror images. The sheets named `p_` are different: they are made from
-//! supplied paintings by `tools/sprites/painted.py` and hold one facing each.
+//! supplied paintings by `tools/sprites/painted.py` and hold one facing each. The heroes
+//! have three such sheets: from the front, the side and behind.
+
+use std::cell::Cell;
 
 use macroquad::prelude::*;
 
@@ -317,6 +320,20 @@ struct Costume {
     parts: u8,
     /// Sheet pixels for each pixel of a rendered sheet: 1, or more for a painting.
     fine: f32,
+    /// A painting seen from the side and from behind, for the hero being played.
+    round: Option<[Sheet; 2]>,
+    /// The view shown last: 0 the front, 1 the side, 2 the back.
+    view: Cell<u8>,
+}
+
+/// Which view of a painting fits the way a hero faces. It holds on a little to the one shown
+/// last, so that walking along the line between two does not flicker.
+fn view_for(look: Vec2, last: u8) -> u8 {
+    const HOLD: f32 = 6.0;
+    let turn = look.x.abs().atan2(look.y).to_degrees();
+    let side = if last == 0 { 60.0 + HOLD } else { 60.0 - HOLD };
+    let back = if last == 2 { 122.0 - HOLD } else { 122.0 + HOLD };
+    u8::from(turn > side) + u8::from(turn > back)
 }
 
 /// The files of one sheet: colours, cover with parts, and index.
@@ -352,6 +369,16 @@ static HERO_PAINT: [Option<Files>; 6] = [
     Some(files!("p_crusader")),
 ];
 
+/// The same heroes painted from the side and from behind.
+static HERO_ROUND: [[Files; 2]; 6] = [
+    [files!("p_barbarian_side"), files!("p_barbarian_back")],
+    [files!("p_wizard_side"), files!("p_wizard_back")],
+    [files!("p_monk_side"), files!("p_monk_back")],
+    [files!("p_necromancer_side"), files!("p_necromancer_back")],
+    [files!("p_hunter_side"), files!("p_hunter_back")],
+    [files!("p_crusader_side"), files!("p_crusader_back")],
+];
+
 /// Whether this class can be shown as a painting.
 pub fn has_painting(class: Class) -> bool {
     HERO_PAINT[class as usize].is_some()
@@ -379,7 +406,7 @@ fn headgear(kind: usize) -> Vec<Frame> {
 
 impl Costume {
     fn new(class: Class, look: &Look, form: usize) -> Self {
-        if let (Some([color, alpha, index]), true) = (HERO_PAINT[class as usize], look.art == 0) {
+        if let (Some([color, alpha, index]), true) = (HERO_PAINT[class as usize], look.sculpted == 0) {
             const FINE: f32 = 2.0;
             return Self {
                 sheet: Sheet::new(upload(&painted(color, alpha)), index, 0.0),
@@ -388,6 +415,8 @@ impl Costume {
                 head: 1.0,
                 parts: 0,
                 fine: FINE,
+                round: None,
+                view: Cell::new(0),
             };
         }
         let (files, bare) = &HERO_ART[class as usize][usize::from(form >= 2)];
@@ -440,13 +469,26 @@ impl Costume {
             head: [1.0, 0.95, 0.98, 0.94, 0.94, 0.97][class as usize],
             parts,
             fine: 1.0,
+            round: None,
+            view: Cell::new(0),
         }
+    }
+
+    /// The sheet to draw from, the frame in it, and whether that is mirrored.
+    fn pick(&self, pose: &Pose) -> (&Sheet, usize, bool) {
+        let Some([side, back]) = &self.round else {
+            let (i, flip) = self.sheet.pick(pose);
+            return (&self.sheet, i, flip);
+        };
+        self.view.set(view_for(pose.look, self.view.get()));
+        let sheet = [&self.sheet, side, back][self.view.get() as usize];
+        let (i, flip) = sheet.pick(pose);
+        (sheet, i, if self.view.get() == 1 { pose.look.x < 0.0 } else { flip })
     }
 
     /// Draws the hero, then the headgear on top.
     fn draw(&self, stage: &mut Stage, feet: Vec2, s: f32, tint: Color, pose: &Pose, flash: f32) {
-        let sheet = &self.sheet;
-        let (i, flip) = sheet.pick(pose);
+        let (sheet, i, flip) = self.pick(pose);
         let p = Paint { feet, size: self.bulk * (s * HERO_SCALE), flip, tint, flash };
         put(stage, &sheet.texture, sheet.size, &sheet.frames[i], &p);
         let (Some(j), false) = (sheet.joints.get(i), self.gear.is_empty()) else { return };
@@ -463,11 +505,11 @@ impl Costume {
     }
 
     fn marks(&self, feet: Vec2, s: f32, pose: &Pose) -> Marks {
-        let (i, flip) = self.sheet.pick(pose);
+        let (sheet, i, flip) = self.pick(pose);
         let size = self.bulk * (s * HERO_SCALE);
         let side = if flip { -1.0 } else { 1.0 };
         let at = |p: Vec2| feet + vec2(p.x * side, p.y) * size;
-        let j = &self.sheet.joints[i];
+        let j = &sheet.joints[i];
         Marks {
             weapon: (at(j.weapon.0), at(j.weapon.1)), near: j.near, back: at(j.back), turn: j.turn * side, unit: 92.0 * self.fine * size.y,
         }
@@ -577,6 +619,19 @@ impl Cast {
         self.heroes[class as usize] = Costume::new(class, look, form);
     }
 
+    /// Makes sure the hero being played can be seen from every side, if painted. The other
+    /// heroes only ever face the viewer, and keeping theirs would take a phone's memory.
+    pub fn turn_out(&mut self, class: Class) {
+        for (i, hero) in self.heroes.iter_mut().enumerate() {
+            if i != class as usize {
+                hero.round = None;
+                hero.view.set(0);
+            } else if hero.fine > 1.0 && hero.round.is_none() {
+                hero.round = Some(HERO_ROUND[i].map(|[color, alpha, index]| Sheet::new(upload(&painted(color, alpha)), index, 0.0)));
+            }
+        }
+    }
+
     /// Whether a part of the look can be seen on this hero as they are dressed now.
     pub fn shows(&self, class: Class, part: Part) -> bool {
         let hero = &self.heroes[class as usize];
@@ -589,7 +644,7 @@ impl Cast {
 
     /// Where the hero's head, weapon and back are.
     pub fn marks(&self, class: Class, feet: Vec2, s: f32, pose: &Pose) -> Marks {
-        self.heroes[class as usize].marks(feet, s, pose)
+        self.heroes[class as usize].marks(feet, s * crate::art::depth().size(feet.y), pose)
     }
 
     /// How many frames this hero's blow is drawn in.
@@ -612,14 +667,15 @@ impl Stage<'_> {
     /// Draws one of the six heroes with its feet at `feet`.
     #[allow(clippy::too_many_arguments)]
     pub fn hero(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, tint: Color, pose: Pose, flash: f32) {
-        cast.heroes[class as usize].draw(self, feet, s, tint, &pose, flash);
+        cast.heroes[class as usize].draw(self, feet, s * crate::art::depth().size(feet.y), tint, &pose, flash);
     }
 
     #[allow(clippy::too_many_arguments)]
     pub fn hero_shadow(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, pose: Pose, (lean, dark): (Vec2, f32)) {
-        let Costume { sheet, bulk, .. } = &cast.heroes[class as usize];
-        let (i, flip) = sheet.pick(&pose);
-        let p = Paint { feet, size: *bulk * (s * HERO_SCALE), flip, tint: Color::new(0.0, 0.0, 0.0, dark), flash: 0.0 };
+        let hero = &cast.heroes[class as usize];
+        let (sheet, i, flip) = hero.pick(&pose);
+        let s = s * crate::art::depth().size(feet.y);
+        let p = Paint { feet, size: hero.bulk * (s * HERO_SCALE), flip, tint: Color::new(0.0, 0.0, 0.0, dark), flash: 0.0 };
         lay(self, &sheet.texture, sheet.size, &sheet.frames[i], &p, lean * (1.0 - pose.fallen.min(1.0) * 0.75));
     }
 
@@ -634,7 +690,7 @@ impl Stage<'_> {
     pub fn struck(&mut self, cast: &Cast, kind: Foe, feet: Vec2, radius: f32, tint: Color, flash: f32, jolt: f32, pose: Pose) {
         let sheet = &cast.foes[kind as usize];
         let (i, flip) = sheet.pick(&pose);
-        let k = kind.scale(radius);
+        let k = kind.scale(radius) * crate::art::depth().size(feet.y);
         let size = vec2(k * (1.0 + 0.16 * jolt), k * (1.0 - 0.13 * jolt));
         put(self, &sheet.texture, sheet.size, &sheet.frames[i], &Paint { feet, size, flip, tint, flash });
     }
@@ -643,7 +699,7 @@ impl Stage<'_> {
     pub fn monster_shadow(&mut self, cast: &Cast, kind: Foe, feet: Vec2, radius: f32, pose: Pose, (lean, dark): (Vec2, f32), fade: f32) {
         let sheet = &cast.foes[kind as usize];
         let (i, flip) = sheet.pick(&pose);
-        let k = kind.scale(radius);
+        let k = kind.scale(radius) * crate::art::depth().size(feet.y);
         let p = Paint { feet, size: vec2(k, k), flip, tint: Color::new(0.0, 0.0, 0.0, dark * fade), flash: 0.0 };
         lay(self, &sheet.texture, sheet.size, &sheet.frames[i], &p, lean * (1.0 - pose.fallen.min(1.0) * 0.75));
     }
@@ -695,6 +751,7 @@ impl Stage<'_> {
     pub fn pet(&mut self, cast: &Cast, kind: usize, at: Vec2, look: Vec2, s: f32, tint: Color, beat: f32) {
         let Some(f) = &cast.pets else { return };
         let dir = ((look.x.abs().atan2(look.y) / std::f32::consts::PI * 4.0).round() as usize).min(4);
+        let s = s * crate::art::depth().size(at.y);
         let frame = &f.frames[dir * 20 + kind * 4 + (beat.rem_euclid(1.0) * 4.0) as usize % 4];
         put(self, &f.texture, f.size, frame, &Paint { feet: at, size: vec2(s, s), flip: look.x < -0.01, tint, flash: 0.0 });
     }
@@ -703,11 +760,22 @@ impl Stage<'_> {
         let (f, frame) = cast.scenery(kind);
         // Colours are stored multiplied by cover, so fading scales the whole pixel.
         let tint = Color::new(tint.r, tint.g, tint.b, fade);
-        put(self, &f.texture, f.size, frame, &Paint { feet, size: vec2(s, s), flip: false, tint, flash: 0.0 });
+        let depth = crate::art::depth();
+        let s = s * depth.size(feet.y);
+        // Tall things lean away from the middle, like the walls do.
+        let lean = depth.lean(feet.x);
+        let corner = |x: f32, y: f32| {
+            let q = vec2(frame.left + x, frame.top + y) * s;
+            feet + vec2(q.x - q.y.min(0.0) * lean, q.y)
+        };
+        let half = (frame.w * 0.5 * s).max(1.0);
+        let p = Paint { feet, size: vec2(s, s), flip: false, tint, flash: 0.0 };
+        place(self, &f.texture, f.size, frame, &p, half, [corner(0.0, 0.0), corner(frame.w, 0.0), corner(frame.w, frame.h), corner(0.0, frame.h)]);
     }
 
     pub fn furniture_shadow(&mut self, cast: &Cast, kind: Scenery, feet: Vec2, s: f32, (lean, dark): (Vec2, f32)) {
         let (f, frame) = cast.scenery(kind);
+        let s = s * crate::art::depth().size(feet.y);
         let p = Paint { feet, size: vec2(s, s), flip: false, tint: Color::new(0.0, 0.0, 0.0, dark), flash: 0.0 };
         lay(self, &f.texture, f.size, frame, &p, lean);
     }
@@ -801,4 +869,41 @@ pub fn vary(seed: f32) -> Color {
     let h = seed.to_bits();
     let k = |n: u32| 0.80 + 0.20 * unit(h, n);
     Color::new(k(1), k(2), k(3), 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_painted_hero_turns_with_the_way_they_face() {
+        assert_eq!(view_for(vec2(0.0, 1.0), 0), 0);
+        assert_eq!(view_for(vec2(0.7, 0.7), 0), 0);
+        assert_eq!(view_for(vec2(1.0, 0.0), 0), 1);
+        assert_eq!(view_for(vec2(-1.0, 0.0), 2), 1);
+        assert_eq!(view_for(vec2(-0.7, -0.7), 1), 2);
+        assert_eq!(view_for(vec2(0.0, -1.0), 0), 2);
+    }
+
+    #[test]
+    fn a_wobble_does_not_turn_the_hero_back_and_forth() {
+        for degrees in 0..180 {
+            let at = |d: f32| vec2(d.to_radians().sin(), d.to_radians().cos());
+            for last in 0..3 {
+                let (low, high) = (at(degrees as f32 - 4.0), at(degrees as f32 + 4.0));
+                let settled = view_for(high, view_for(low, last));
+                assert_eq!(view_for(low, settled), settled);
+            }
+        }
+    }
+
+    #[test]
+    fn every_view_moves_in_step_with_the_front() {
+        for (front, round) in HERO_PAINT.iter().zip(&HERO_ROUND) {
+            let shape = |f: &Files| (0..8).map(|i| number(f[2], i)).collect::<Vec<_>>();
+            for view in round {
+                assert_eq!(shape(front.as_ref().expect("every hero is painted")), shape(view));
+            }
+        }
+    }
 }
