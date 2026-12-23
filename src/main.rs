@@ -34,8 +34,10 @@ mod loot;
 mod map;
 mod mirror;
 mod panes;
+mod glb;
 mod phone;
 mod pilot;
+mod solid;
 mod player;
 mod props;
 mod realm;
@@ -222,7 +224,7 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, time: f32) -> Opt
         let pose = card_pose(i, time);
         let look = save.hero(*class).map(|h| h.look).unwrap_or_default();
         let own = look.magic().unwrap_or(d.color);
-        let marks = art.cast.marks(*class, stand, CARD_SIZE, &pose);
+        let marks = art.cast.marks(*class, stand, CARD_SIZE, &pose, false);
         let (wings, aura) = (look.get(Part::Wings), look.get(Part::Aura));
         // Glowing extras need the effect ink, so the layer is broken only for heroes who wear any.
         let adorned = wings + aura + look.get(Part::Weapon) > 0;

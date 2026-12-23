@@ -124,7 +124,7 @@ impl Game {
         match who {
             Who::Tale => {}
             Who::Warden => stage.struck(&art.cast, Foe::Guardian, feet, 30.0, WHITE, 0.0, 0.0, pose),
-            _ => stage.folk(&art.cast, who, feet, 128.0, WHITE, false, pose.time),
+            _ => stage.folk(&art.cast, who, feet, 128.0, WHITE, 0.0, pose.time),
         }
         stage.flush();
     }
@@ -239,10 +239,13 @@ impl Game {
         let (p, who) = (self.map.folk[i], self.map.who[i]);
         stage.hand = lights.lit(WHITE, p);
         let feet = view.screen(p) + vec2(0.0, 18.0);
-        // They were painted facing right of the viewer.
-        let flip = self.player.pos.x < p.x - 40.0 && self.player.pos.distance(p) < 420.0;
+        // Towards the square, or towards a hero who comes near.
+        let (gap, idle) = (self.player.pos - p, 0.35 * (i as f32 * 2.4).sin());
+        let near = ((420.0 - gap.length()) / 140.0).clamp(0.0, 1.0);
+        let off = (crate::gait::heading(gap) - idle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        let yaw = idle + off * near;
         let high = FOLK_HIGH * view.depth().size(feet.y);
-        stage.folk(&art.cast, who, feet, high, WHITE, flip, self.time + i as f32 * 1.7);
+        stage.folk(&art.cast, who, feet, high, WHITE, yaw, self.time + i as f32 * 1.7);
     }
 
     pub fn draw_waystone(&self, stage: &mut Stage, art: &Art, view: &View, lights: &Lights, i: usize) {

@@ -107,7 +107,8 @@ impl Game {
         let lights = self.lights(&view);
         let feet = view.screen(self.player.seen_at()) + vec2(0.0, 18.0);
         let window = self.window(feet);
-        art.cast.sit(&self.sitters(&view, screen_width() / window.w));
+        let sitters = self.sitters(&view, screen_width() / window.w, art.gpu.on());
+        art.cast.sit(&sitters);
         art.gpu.begin(&self.map, &view, &lights.list, |p| lights.ambient(p), window);
         let art = &*art;
         self.draw_world(art, &view, &lights);
@@ -410,10 +411,15 @@ impl Game {
 
     /// Everyone who has to be posed before this frame is drawn. It has to agree with what is
     /// drawn afterwards: whoever is missing here is not seen.
-    fn sitters(&self, view: &View, zoom: f32) -> Vec<Sitting> {
+    fn sitters(&self, view: &View, zoom: f32, solid: bool) -> Vec<Sitting> {
         let class = self.player.class;
         let deep = |p: Vec2| view.depth().size(view.screen(p).y) * zoom;
         let mut all = vec![Sitting::Hero(class, PORTRAIT, PORTRAIT_SIZE)];
+        // In the world everyone is solid, and only the pictures in the panels are painted.
+        if solid {
+            all.extend(self.likeness());
+            return all;
+        }
         all.push(Sitting::Hero(class, self.hero_pose(), HERO_SIZE * deep(self.player.pos)));
         all.extend(self.trail.iter().map(|(at, pose, _)| Sitting::Hero(class, *pose, HERO_SIZE * deep(*at))));
         all.extend(self.likeness());
@@ -572,9 +578,9 @@ impl Game {
         let jolt = (e.flash / 0.11).clamp(0.0, 1.0) * if e.boss { 0.3 } else if e.elite { 0.6 } else { 1.0 };
         // Whatever stands in front of the hero thins out, so the fight stays in view.
         let gap = e.pos - self.player.pos;
-        if !e.boss && gap.y > 4.0 && gap.y < 90.0 && gap.x.abs() < 55.0 {
-            tint.a = 0.55;
-        }
+        let high = e.kind.height(e.radius * FOE_SCALE);
+        let over = ((high * 0.85 - gap.y) / 40.0).min(gap.y / 12.0).min((high * 0.32 + 34.0 - gap.x.abs()) / 24.0).clamp(0.0, 1.0);
+        tint.a = 1.0 - over * if high > 190.0 { 0.55 } else { 0.45 };
         stage.struck(&art.cast, e.kind, feet, e.radius * FOE_SCALE, tint, flash, jolt, pose);
         let middle = feet - vec2(0.0, e.kind.height(e.radius * FOE_SCALE) * 0.45);
         if e.shield.0 > 0.0 {
@@ -601,7 +607,7 @@ impl Game {
     fn draw_blow(&self, art: &Art, stand: Vec2, size: f32, pose: Pose) {
         let player = &self.player;
         let color = player.trail_color();
-        let at = |swing: f32| art.cast.marks(player.class, stand, size, &Pose { swing, ..pose }).weapon;
+        let at = |swing: f32| art.cast.marks(player.class, stand, size, &Pose { swing, ..pose }, art.gpu.on()).weapon;
         if !class_def(player.class).melee {
             let k = 1.0 - pose.swing / 0.55;
             if k > 0.0 {
@@ -665,7 +671,7 @@ impl Game {
         self.draw_aura(feet, false);
         let size = HERO_SIZE;
         let stand = feet + lean - vec2(0.0, player.lift());
-        let marks = art.cast.marks(player.class, stand, size, &pose);
+        let marks = art.cast.marks(player.class, stand, size, &pose, art.gpu.on());
         let (look, own, t) = (&player.look, player.color(), self.time);
         let (wings, charm) = (look.get(Part::Wings), look.get(Part::Weapon));
         let fists = player.class == Class::Monk;

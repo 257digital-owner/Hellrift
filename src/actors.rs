@@ -14,11 +14,13 @@ use crate::gpu::Gpu;
 use crate::look::{Look, Part};
 use crate::player::{Class, CLASSES};
 use crate::rig::{Studio, Who};
+use crate::solid::{Fight, Showing, Solid};
 
 /// Collects figures for one layer and keeps the figure shader told about the sheet in use.
 pub struct Stage<'a> {
     gpu: &'a Gpu,
     batch: Batch,
+    solid: Option<Batch>,
     sheet: Option<Texture2D>,
     /// Without shaders, everything is tinted by this instead of being lit.
     pub hand: Color,
@@ -28,15 +30,19 @@ pub struct Stage<'a> {
 
 impl<'a> Stage<'a> {
     pub fn new(gpu: &'a Gpu) -> Self {
-        Self { gpu, batch: Batch::new(Ink::Figure, None), sheet: None, hand: WHITE, flat: false }
+        Self { gpu, batch: Batch::new(Ink::Figure, None), solid: gpu.on().then(|| Batch::new(Ink::Solid, None)), sheet: None, hand: WHITE, flat: false }
     }
     /// For menus: figures in their own colours, whatever the light.
     pub fn plain(gpu: &'a Gpu) -> Self {
-        Self { batch: Batch::new(Ink::Plain, None), flat: true, ..Self::new(gpu) }
+        Self { batch: Batch::new(Ink::Plain, None), solid: None, flat: true, ..Self::new(gpu) }
     }
     fn onto(&mut self, texture: &Texture2D) {
+        // Pictures and solid figures keep their order.
+        if let Some(b) = &mut self.solid {
+            b.flush();
+        }
         if self.sheet.as_ref() != Some(texture) {
-            self.flush();
+            self.batch.flush();
             if !self.flat {
                 self.gpu.sheet(texture);
             }
@@ -46,6 +52,21 @@ impl<'a> Stage<'a> {
     }
     pub fn flush(&mut self) {
         self.batch.flush();
+        if let Some(b) = &mut self.solid {
+            b.flush();
+        }
+    }
+    /// Whether figures are solid here. Menus show them as paintings, and so does a browser without
+    /// shaders.
+    pub fn solid(&self) -> bool {
+        self.solid.is_some()
+    }
+    /// The batch for solid figures, once whatever comes before them is drawn.
+    fn carve(&mut self, ink: Ink) -> Option<&mut Batch> {
+        self.batch.flush();
+        let b = self.solid.as_mut()?;
+        b.dip(ink);
+        Some(b)
     }
 }
 
@@ -467,7 +488,7 @@ pub enum Sitting {
 
 /// The pose for the small portrait beside the life bar, and the size to sit for it at.
 pub const PORTRAIT: Pose = Pose {
-    look: vec2(0.0, 1.0), turn: Turn { view: 0, left: false, age: 9.0 },
+    look: vec2(0.0, 1.0), turn: Turn { view: 0, left: false, age: 9.0 }, yaw: 0.0,
     walk: 0.0, run: 0.0, swing: 0.0, step: 0, time: 0.0, fallen: 0.0, dash: 0.0, reel: 0.0, tumble: 0.0,
 };
 pub const PORTRAIT_SIZE: f32 = 1.55;
@@ -477,9 +498,44 @@ fn hero(class: Class, pose: &Pose) -> Who {
     (class as usize, pose.turn.view as usize)
 }
 
+/// The solid models: heroes in the order of their classes, monsters in the order of their kinds, then
+/// the townsfolk.
+pub static MODELS: [(&str, &[u8], Fight); 22] = [
+    ("barbarian", include_bytes!("../models/heroes/barbarian.glb"), Fight::Strike),
+    ("wizard", include_bytes!("../models/heroes/wizard.glb"), Fight::Cast),
+    ("monk", include_bytes!("../models/heroes/monk.glb"), Fight::Strike),
+    ("necromancer", include_bytes!("../models/heroes/necromancer.glb"), Fight::Cast),
+    ("hunter", include_bytes!("../models/heroes/hunter.glb"), Fight::Shoot),
+    ("crusader", include_bytes!("../models/heroes/crusader.glb"), Fight::Strike),
+    ("imp", include_bytes!("../models/enemies/imp.glb"), Fight::Strike),
+    ("spider", include_bytes!("../models/enemies/spider.glb"), Fight::Bite),
+    ("skeleton", include_bytes!("../models/enemies/skeleton.glb"), Fight::Strike),
+    ("brute", include_bytes!("../models/enemies/brute.glb"), Fight::Strike),
+    ("thief", include_bytes!("../models/enemies/thief.glb"), Fight::Strike),
+    ("goatman", include_bytes!("../models/enemies/goatman.glb"), Fight::Strike),
+    ("cultist", include_bytes!("../models/enemies/cultist.glb"), Fight::Cast),
+    ("guardian", include_bytes!("../models/enemies/guardian.glb"), Fight::Strike),
+    ("maren", include_bytes!("../models/npcs/maren.glb"), Fight::Strike),
+    ("tovin", include_bytes!("../models/npcs/tovin.glb"), Fight::Strike),
+    ("ysolde", include_bytes!("../models/npcs/ysolde.glb"), Fight::Cast),
+    ("bram", include_bytes!("../models/npcs/bram.glb"), Fight::Strike),
+    ("fizz", include_bytes!("../models/npcs/fizz.glb"), Fight::Cast),
+    ("silas", include_bytes!("../models/npcs/silas.glb"), Fight::Strike),
+    ("corwin", include_bytes!("../models/npcs/corwin.glb"), Fight::Cast),
+    ("mort", include_bytes!("../models/npcs/mort.glb"), Fight::Strike),
+];
+/// Where the monsters and the townsfolk begin.
+const MONSTERS: usize = 6;
+const TOWNSFOLK: usize = 14;
+/// The height of a hero on the screen at their own size, in the same terms as `HERO_SCALE`.
+const HERO_HIGH: f32 = 142.0;
+
 /// Every picture of a figure or a thing. They are loaded one at a time by `load`.
 pub struct Cast {
     studio: Studio,
+    /// Everyone as they walk about in the world.
+    solids: Vec<Solid>,
+    looks: [Look; 6],
     /// Models of the heroes whose player has chosen to see one.
     models: [Option<Costume>; 6],
     /// How large each hero is drawn, from their build and form.
@@ -541,10 +597,10 @@ fn load_props() -> Furniture {
 
 impl Cast {
     /// How many pieces of work `load` is split into.
-    pub const PIECES: usize = 16;
+    pub const PIECES: usize = 18;
 
     pub fn new() -> Self {
-        Self { studio: Studio::new(), models: Default::default(), bulk: [Vec2::ONE; 6], pieces: 0, props: None, folk: None, things: None, pets: None, wardrobe: None }
+        Self { studio: Studio::new(), solids: Vec::new(), looks: [Look::default(); 6], models: Default::default(), bulk: [Vec2::ONE; 6], pieces: 0, props: None, folk: None, things: None, pets: None, wardrobe: None }
     }
 
     /// Loads one more picture, dressing each hero in the given look and form. Returns how many
@@ -562,6 +618,11 @@ impl Cast {
             14 => {
                 self.things.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/town.jpg"), include_bytes!("../assets/sprites/town.a.png"), include_bytes!("../assets/sprites/town.idx"), 6));
             }
+            15 | 16 => {
+                let half = MODELS.len() / 2;
+                let part = if self.solids.is_empty() { &MODELS[..half] } else { &MODELS[half..] };
+                self.solids.extend(part.iter().map(|(_, bytes, fight)| Solid::new(bytes, *fight)));
+            }
             _ => {
                 self.props.get_or_insert_with(load_props);
                 self.pets.get_or_insert_with(|| load_small(files!("companions"), 100));
@@ -574,6 +635,7 @@ impl Cast {
     /// Repaints a hero after a change of looks or form.
     pub fn dress(&mut self, class: Class, look: &Look, form: usize) {
         let i = class as usize;
+        self.looks[i] = *look;
         self.bulk[i] = look.bulk() * (1.0 + 0.045 * form as f32);
         self.models[i] = (look.sculpted > 0).then(|| Costume::new(class, look, form));
     }
@@ -600,6 +662,11 @@ impl Cast {
         self.studio.sit(&list);
     }
 
+    /// The size of a solid hero, in screen pixels to their whole height.
+    fn solid_size(&self, class: Class, feet: Vec2, s: f32) -> Vec2 {
+        self.hero_size(class, feet, s) * HERO_HIGH
+    }
+
     /// The picture of a posed figure, if it sat for one this frame.
     fn shot(&self, who: Who, pose: &Pose) -> Option<(&Texture2D, Frame)> {
         let shot = self.studio.shot(who, pose)?;
@@ -614,6 +681,9 @@ impl Cast {
 
     /// Whether a part of the look can be seen on this hero as they are dressed now.
     pub fn shows(&self, class: Class, part: Part) -> bool {
+        if self.solids.get(class as usize).is_some_and(|m| m.wears(part)) {
+            return true;
+        }
         match &self.models[class as usize] {
             Some(model) => part.mark().is_none_or(|m| model.parts & (1 << m) != 0),
             // A painting changes neither its clothes nor its hat.
@@ -622,7 +692,12 @@ impl Cast {
     }
 
     /// Where the hero's head, weapon and back are.
-    pub fn marks(&self, class: Class, feet: Vec2, s: f32, pose: &Pose) -> Marks {
+    pub fn marks(&self, class: Class, feet: Vec2, s: f32, pose: &Pose, solid: bool) -> Marks {
+        if let (true, Some(m)) = (solid, self.solids.get(class as usize)) {
+            let size = self.solid_size(class, feet, s);
+            let (back, weapon, near) = m.marks(pose, feet, size);
+            return Marks { weapon, near, back, turn: pose.yaw, unit: size.y / 1.8 };
+        }
         let size = self.hero_size(class, feet, s);
         if let Some(model) = &self.models[class as usize] {
             return model.marks(feet, size, pose);
@@ -648,13 +723,22 @@ impl Stage<'_> {
     /// One of the townsfolk, `high` screen pixels tall for someone of ordinary height. The
     /// picture is cut across into bands that sway and rise with each breath.
     #[allow(clippy::too_many_arguments)]
-    pub fn folk(&mut self, cast: &Cast, who: Person, feet: Vec2, high: f32, tint: Color, flip: bool, time: f32) {
-        // In the order of `tools/sprites/folk.py`, with where the feet are across each picture.
+    pub fn folk(&mut self, cast: &Cast, who: Person, feet: Vec2, high: f32, tint: Color, yaw: f32, time: f32) {
+        let flip = yaw < 0.0;
+        // In the order of the models and of `tools/sprites/folk.py`, with where the feet are across each picture.
         const ORDER: [(Person, f32); 8] = [
             (Person::Maren, 0.50), (Person::Tovin, 0.52), (Person::Ysolde, 0.56), (Person::Bram, 0.54),
             (Person::Fizz, 0.56), (Person::Silas, 0.40), (Person::Corwin, 0.50), (Person::Mort, 0.45),
         ];
-        let (Some(album), Some(i)) = (&cast.folk, ORDER.iter().position(|o| o.0 == who)) else { return };
+        let Some(i) = ORDER.iter().position(|o| o.0 == who) else { return };
+        if let Some(m) = cast.solids.get(TOWNSFOLK + i).filter(|_| self.solid()) {
+            let pose = Pose { yaw, ..Pose::still(vec2(yaw.sin(), yaw.cos()), time) };
+            if let Some(b) = self.carve(Ink::Solid) {
+                m.draw(b, &pose, &Showing { feet, size: vec2(high, high), tint, flash: 0.0, look: None, behind: 0.0 });
+            }
+            return;
+        }
+        let Some(album) = &cast.folk else { return };
         let [x, y, w, h, ..] = album.boxes[i];
         // The painter gave the tall ones more pixels, so one scale keeps their heights apart.
         let k = high / 400.0;
@@ -707,6 +791,13 @@ impl Stage<'_> {
     /// Draws one of the six heroes with its feet at `feet`.
     #[allow(clippy::too_many_arguments)]
     pub fn hero(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, tint: Color, pose: Pose, flash: f32) {
+        if let Some(m) = cast.solids.get(class as usize).filter(|_| self.solid()) {
+            let show = Showing { feet, size: cast.solid_size(class, feet, s), tint, flash, look: Some(&cast.looks[class as usize]), behind: 0.0 };
+            if let Some(b) = self.carve(Ink::Solid) {
+                m.draw(b, &pose, &show);
+            }
+            return;
+        }
         let p = Paint { feet, size: cast.hero_size(class, feet, s), flip: pose.turn.left, tint, flash };
         match &cast.models[class as usize] {
             Some(model) => model.draw(self, &p, &pose),
@@ -724,6 +815,12 @@ impl Stage<'_> {
 
     #[allow(clippy::too_many_arguments)]
     pub fn hero_shadow(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, pose: Pose, (lean, dark): (Vec2, f32)) {
+        if let Some(m) = cast.solids.get(class as usize).filter(|_| self.solid()) {
+            if let Some(b) = self.carve(Ink::Shade) {
+                m.shade(b, &pose, feet, cast.solid_size(class, feet, s), lean, dark);
+            }
+            return;
+        }
         let p = Paint { feet, size: cast.hero_size(class, feet, s), flip: pose.turn.left, tint: Color::new(0.0, 0.0, 0.0, dark), flash: 0.0 };
         let lean = lean * (1.0 - pose.fallen.min(1.0) * 0.75);
         match &cast.models[class as usize] {
@@ -747,15 +844,32 @@ impl Stage<'_> {
     /// The same, squashed by a blow that has just landed: `jolt` runs from 1 down to 0.
     #[allow(clippy::too_many_arguments)]
     pub fn struck(&mut self, cast: &Cast, kind: Foe, feet: Vec2, radius: f32, tint: Color, flash: f32, jolt: f32, pose: Pose) {
+        let bent = vec2(1.0 + 0.16 * jolt, 1.0 - 0.13 * jolt);
+        if let Some(m) = cast.solids.get(MONSTERS + kind as usize).filter(|_| self.solid()) {
+            let high = kind.height(radius) * crate::art::depth().size(feet.y);
+            // Someone seen through stands back, so as not to hide what is around them.
+            let behind = (1.0 - tint.a) * high * 2.2;
+            if let Some(b) = self.carve(Ink::Solid) {
+                m.draw(b, &pose, &Showing { feet, size: bent * high, tint, flash, look: None, behind });
+            }
+            return;
+        }
         let who = (FOES, kind as usize);
         let Some((texture, f)) = cast.shot(who, &pose) else { return };
         let k = kind.height(radius) / cast.studio.rig(who).units * crate::art::depth().size(feet.y);
-        let size = vec2(k * (1.0 + 0.16 * jolt), k * (1.0 - 0.13 * jolt));
+        let size = bent * k;
         put(self, texture, crate::rig::STUDIO, &f, &Paint { feet, size, flip: pose.turn.left, tint, flash });
     }
 
     #[allow(clippy::too_many_arguments)]
     pub fn monster_shadow(&mut self, cast: &Cast, kind: Foe, feet: Vec2, radius: f32, pose: Pose, (lean, dark): (Vec2, f32), fade: f32) {
+        if let Some(m) = cast.solids.get(MONSTERS + kind as usize).filter(|_| self.solid()) {
+            let high = kind.height(radius) * crate::art::depth().size(feet.y);
+            if let Some(b) = self.carve(Ink::Shade) {
+                m.shade(b, &pose, feet, vec2(high, high), lean, dark * fade);
+            }
+            return;
+        }
         let who = (FOES, kind as usize);
         let Some((texture, f)) = cast.shot(who, &pose) else { return };
         let k = kind.height(radius) / cast.studio.rig(who).units * crate::art::depth().size(feet.y);

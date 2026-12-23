@@ -54,11 +54,18 @@ impl Turn {
     }
 }
 
+/// A direction on the floor as an angle: 0 towards the viewer, growing to the right.
+pub fn heading(look: Vec2) -> f32 {
+    look.x.atan2(look.y)
+}
+
 /// Keeps a moving figure's legs in step with the ground it covers.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Gait {
     pub look: Vec2,
     pub turn: Turn,
+    /// Where the body has turned to so far, in radians: 0 towards the viewer, a quarter turn to the right.
+    pub yaw: f32,
     pub walk: f32,
     pub run: f32,
     pub reel: f32,
@@ -66,7 +73,7 @@ pub struct Gait {
 
 impl Gait {
     pub fn new(look: Vec2, walk: f32) -> Self {
-        Self { look, turn: Turn::toward(look), walk, ..Default::default() }
+        Self { look, turn: Turn::toward(look), yaw: heading(look), walk, ..Default::default() }
     }
     /// `vel` is how fast it is really going and `full` how fast it can; `tall` is its height in
     /// the same units. Returns whether a foot has just come down.
@@ -75,6 +82,9 @@ impl Gait {
             self.look = look.normalize();
         }
         self.turn.follow(self.look, dt, round);
+        // The short way round, quickly but not at once.
+        let off = (heading(self.look) - self.yaw + PI).rem_euclid(TAU) - PI;
+        self.yaw = (self.yaw + off * (1.0 - (-dt * 16.0).exp())).rem_euclid(TAU);
         self.reel = (self.reel - dt * 4.5).max(0.0);
         let pace = vel.length();
         let goal = if pace > 14.0 { (pace / (full * 0.92).max(1.0)).clamp(0.12, 1.0) } else { 0.0 };
@@ -93,7 +103,7 @@ impl Gait {
         (self.walk / PI).floor() != was
     }
     pub fn pose(&self, time: f32) -> Pose {
-        Pose { look: self.look, turn: self.turn, walk: self.walk, run: self.run, swing: 0.0, step: 0, time, fallen: 0.0, dash: 0.0, reel: self.reel, tumble: 0.0 }
+        Pose { look: self.look, turn: self.turn, yaw: self.yaw, walk: self.walk, run: self.run, swing: 0.0, step: 0, time, fallen: 0.0, dash: 0.0, reel: self.reel, tumble: 0.0 }
     }
 }
 
@@ -103,6 +113,8 @@ pub struct Pose {
     /// Direction faced, in world units.
     pub look: Vec2,
     pub turn: Turn,
+    /// The same direction as an angle, for solid figures.
+    pub yaw: f32,
     /// Walk-cycle angle.
     pub walk: f32,
     /// From 0, standing, to 1, at full speed.
@@ -125,7 +137,7 @@ pub struct Pose {
 
 impl Pose {
     pub fn still(look: Vec2, time: f32) -> Self {
-        Self { look, turn: Turn::toward(look), walk: 0.0, run: 0.0, swing: 0.0, step: 0, time, fallen: 0.0, dash: 0.0, reel: 0.0, tumble: 0.0 }
+        Self { look, turn: Turn::toward(look), yaw: heading(look), walk: 0.0, run: 0.0, swing: 0.0, step: 0, time, fallen: 0.0, dash: 0.0, reel: 0.0, tumble: 0.0 }
     }
     /// Two poses with the same key look the same.
     pub fn key(&self) -> [u32; 11] {

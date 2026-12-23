@@ -291,7 +291,7 @@ impl Game {
         let r = part_rect(ART);
         let painting = look.sculpted == 0;
         plate(r, GOLD);
-        centered_text(if painting { "PAINTED" } else { "SCULPTED" }, r.x + r.w / 2.0, r.y + 31.0, 19.0, WHITE);
+        centered_text(if painting { "Face: painted" } else { "Face: carved" }, r.x + r.w / 2.0, r.y + 31.0, 19.0, WHITE);
 
         let part = self.mirror.part;
         if is_color(part) {
@@ -367,7 +367,7 @@ impl Game {
         let note = if seen {
             "Darker   -   shade   -   lighter"
         } else if look.sculpted == 0 {
-            "Shows on the sculpted hero: tap PAINTED to switch"
+            "Shows on the carved face: tap Face to switch"
         } else {
             "Nothing this hero wears now has this colour"
         };

@@ -9,7 +9,7 @@
 //!
 //! If a phone refuses the shaders, everything still draws with macroquad's plain ink.
 
-use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation};
+use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Comparison, Equation};
 use macroquad::prelude::*;
 
 use crate::art::{self, Batch, Ink};
@@ -35,6 +35,8 @@ pub struct Inks {
     paste: Material,
     fx: Material,
     figure: Material,
+    solid: Material,
+    shade: Material,
     ground: Material,
     liquid: Material,
 }
@@ -46,6 +48,8 @@ impl Inks {
             Ink::Paste => Some(&self.paste),
             Ink::Fx => Some(&self.fx),
             Ink::Figure => Some(&self.figure),
+            Ink::Solid => Some(&self.solid),
+            Ink::Shade => Some(&self.shade),
             Ink::Ground => Some(&self.ground),
             Ink::Liquid => Some(&self.liquid),
         }
@@ -59,6 +63,7 @@ struct Passes {
     up: Material,
     finish: Material,
     figure: Material,
+    solid: Material,
     ground: Material,
     liquid: Material,
 }
@@ -342,6 +347,8 @@ vec4 sharp(vec2 t) {
 void main() {
   // nd: the feet on the screen, the flash of a blow (or -1 for a shadow), and half the width (negative when mirrored).
   vec4 a = Texel.z > 0.0 ? sharp(uv) : texture2D(Texture, uv);
+  // What is not there must not hide what is behind it.
+  if (a.a * tint.a < 0.03) discard;
   if (nd.z < -0.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, a.a * tint.a); return; }
   vec3 L = light(at); vec3 D = way(at);
   float side = clamp(wp.x / abs(nd.w), -1.0, 1.0);
@@ -375,6 +382,53 @@ void main() {
   col = mix(col, vec3(1.0, 0.95, 0.88), clamp(nd.z, 0.0, 1.0));
   gl_FragColor = vec4(col * a.a, a.a) * tint.a;
 }");
+
+const SOLID_V: &str = "#version 100
+attribute vec3 position; attribute vec2 texcoord; attribute vec4 color0; attribute vec4 normal;
+uniform mat4 Model; uniform mat4 Projection; uniform highp vec4 Screen;
+varying highp vec2 uv; varying highp vec4 tint; varying highp vec4 nd; varying highp vec2 at; varying highp vec2 wp;
+void main() {
+  gl_Position = Projection * Model * vec4(position, 1.0); uv = texcoord; tint = color0 / 255.0; nd = normal;
+  at = normal.zw * Screen.zw; wp = position.xy - normal.zw;
+}";
+
+const SOLID: &str = lit!("
+varying vec2 wp;
+void main() {
+  // nd: which way the surface faces on the screen, and the feet. uv: a place on the painting, or 2 and more
+  // for a plain colour with its glow and how metallic it is. Tens in uv.y are the flash of a blow.
+  float flash = floor((uv.y + 0.02) / 10.0); vec2 t = vec2(uv.x, uv.y - flash * 10.0);
+  float plain = step(1.5, uv.x); float glow = plain * (uv.x - 2.0); float metal = plain * t.y;
+  vec3 c = tint.rgb;
+  // Paintings already hold some shade of their own.
+  if (plain < 0.5) c = min(c * texture2D(Texture, t).rgb * 1.18, 1.0);
+  c *= c;
+  // From the screen's directions to the floor's: across, towards the viewer, and up.
+  vec3 v = vec3(nd.x, nd.y, sqrt(max(1.0 - dot(nd.xy, nd.xy), 0.0)));
+  vec3 n = normalize(vec3(v.x, v.z * 0.8253 - v.y * 0.5646, v.y * 0.8253 + v.z * 0.5646));
+  vec3 L = light(at); vec3 D = way(at);
+  float face = max(dot(n, D), 0.0);
+  vec3 eye = vec3(0.0, 0.8253, 0.5646);
+  float shine = pow(max(dot(n, normalize(D + eye)), 0.0), mix(10.0, 28.0, metal));
+  vec3 col = c * (L * (0.38 + 1.05 * face) + 0.15);
+  col += L * mix(vec3(0.05), c * 2.6 + 0.10, metal) * shine;
+  // Light caught along the edges.
+  float rim = pow(1.0 - v.z, 3.0);
+  col += L / (1.0 + 0.4 * L) * (0.06 + 0.9 * c) * rim * max(dot(n, D) + 0.35, 0.0);
+  // Close to the ground less gets in.
+  col *= mix(0.60, 1.0, smoothstep(0.0, 46.0, -wp.y));
+  col = sqrt(soft(col) * 1.06);
+  float key = max(dot(n, normalize(vec3(-0.62, 0.35, 0.70))), 0.0);
+  col *= 0.60 + 0.64 * key;
+  col = mix(min(col, vec3(0.94)), sqrt(c) * 1.02 + 0.05, glow);
+  col = mix(col, vec3(1.0, 0.95, 0.88), min(flash * 0.1, 1.0));
+  gl_FragColor = vec4(col, 1.0) * tint.a;
+}");
+
+const SHADED: &str = "#version 100
+precision lowp float;
+varying vec4 tint;
+void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, tint.a); }";
 
 const LIGHT: &str = "#version 100
 precision highp float;
@@ -460,10 +514,15 @@ void main() {
 const WHOLE: art::Region = (0.0, 0.0, 1.0, 1.0);
 
 fn build(vertex: &str, fragment: &str, blend: Option<BlendState>, uniforms: &[(&str, UniformType, usize)], textures: &[&str]) -> Result<Material, macroquad::Error> {
+    build_deep(vertex, fragment, blend, Comparison::Always, uniforms, textures)
+}
+
+/// The same, for what may hide or be hidden: it is drawn only where the test holds.
+fn build_deep(vertex: &str, fragment: &str, blend: Option<BlendState>, depth_test: Comparison, uniforms: &[(&str, UniformType, usize)], textures: &[&str]) -> Result<Material, macroquad::Error> {
     load_material(
         ShaderSource::Glsl { vertex, fragment },
         MaterialParams {
-            pipeline_params: PipelineParams { color_blend: blend, ..Default::default() },
+            pipeline_params: PipelineParams { color_blend: blend, depth_test, depth_write: depth_test != Comparison::Always, ..Default::default() },
             uniforms: uniforms.iter().map(|&(name, kind, n)| if n > 1 { UniformDesc::new(name, kind).array(n) } else { UniformDesc::new(name, kind) }).collect(),
             textures: textures.iter().map(|t| (*t).to_owned()).collect(),
         },
@@ -478,7 +537,9 @@ fn compile() -> Result<(Inks, Passes), macroquad::Error> {
     let maps = &["Light", "Grid", "Noise"];
     let fx = build(BASE, FX, over, &[], &[])?;
     let paste = build(BASE, PASTE, over, &[], &[])?;
-    let figure = build(FIGURE_V, FIGURE, over, &[("Screen", Float4, 1), ("Texel", Float4, 1), ("Fine", Float1, 1)], &["Light"])?;
+    let figure = build_deep(FIGURE_V, FIGURE, over, Comparison::LessOrEqual, &[("Screen", Float4, 1), ("Texel", Float4, 1), ("Fine", Float1, 1)], &["Light"])?;
+    let solid = build_deep(SOLID_V, SOLID, over, Comparison::LessOrEqual, &[("Screen", Float4, 1)], &["Light"])?;
+    let shade = build_deep(BASE, SHADED, over, Comparison::Less, &[], &[])?;
     let ground = build(WORLD, GROUND, over, world, &["Light", "Grid"])?;
     let liquid = build(WORLD, LIQUID, over, world, maps)?;
     let light = build(BASE, LIGHT, None, &[("Field", Float4, 1), ("Count", Float1, 1), ("Place", Float4, LAMPS), ("Glow", Float4, LAMPS)], &[])?;
@@ -486,8 +547,8 @@ fn compile() -> Result<(Inks, Passes), macroquad::Error> {
     let down = build(BASE, SPREAD, None, &[], &[])?;
     let up = build(BASE, SPREAD, add, &[], &[])?;
     let finish = build(BASE, FINISH, None, &[("Tone", Float4, 1), ("Extra", Float4, 1)], &["Bloom"])?;
-    let passes = Passes { light, bright, down, up, finish, figure: figure.clone(), ground: ground.clone(), liquid: liquid.clone() };
-    Ok((Inks { paste, fx, figure, ground, liquid }, passes))
+    let passes = Passes { light, bright, down, up, finish, figure: figure.clone(), solid: solid.clone(), ground: ground.clone(), liquid: liquid.clone() };
+    Ok((Inks { paste, fx, figure, solid, shade, ground, liquid }, passes))
 }
 
 /// What this phone settled on the last time, so that it does not have to stutter to find out again.
@@ -612,7 +673,7 @@ impl Gpu {
         }
         let small = |n: u32| render_target((size.0 / n).max(2), (size.1 / n).max(2));
         let light = render_target((screen_width() / coarse).ceil().max(2.0) as u32, (screen_height() / coarse).ceil().max(2.0) as u32 * 2);
-        self.targets = Some(Targets { size, light, scene: render_target(size.0, size.1), glow: [small(4), small(8), small(16), small(32)] });
+        self.targets = Some(Targets { size, light, scene: render_target_ex(size.0, size.1, RenderTargetParams { depth: true, ..Default::default() }), glow: [small(4), small(8), small(16), small(32)] });
     }
 
     /// Works out the light, then points all further drawing at the scene. `window` is the part of
@@ -686,7 +747,7 @@ impl Gpu {
         b.draw_now();
 
         let screen = vec4(w, h, 1.0 / w, 1.0 / h);
-        for m in [&p.ground, &p.figure, &p.liquid] {
+        for m in [&p.ground, &p.figure, &p.solid, &p.liquid] {
             m.set_texture("Light", t.light.texture.clone());
             m.set_uniform("Screen", screen);
         }
