@@ -18,9 +18,13 @@ if (cd "$tools" && npm init -y >/dev/null && npm install --no-audit --no-fund --
     mv "$tools/small.wasm" "$out/hellrift3d_bg.wasm"
   fi
 fi
-for who in paladin druid sorceress; do
+for who in paladin druid sorceress hag hexer riftbrute valkyrie; do
   python3 tools/feet.py "../models/painted/$who.glb" "$out/assets/models/painted/$who.glb"
 done
+# It hangs in the air and has no feet to give it.
+cp ../models/painted/maw.glb "$out/assets/models/painted/"
+mkdir -p "$out/sound"
+for what in $(sed -n 's/^ *var SOUNDS = "\(.*\)".*/\1/p' web/index.html); do cp "../assets/sound/$what.ogg" "$out/sound/"; done
 cp web/index.html "$out/"
 sed -i "s/var BYTES = 0/var BYTES = $(stat -c %s "$out/hellrift3d_bg.wasm")/" "$out/index.html"
 gzip -9 -k -c "$out/hellrift3d_bg.wasm" | wc -c | sed 's/^/MEASURE 3d wasm gzipped bytes: /'

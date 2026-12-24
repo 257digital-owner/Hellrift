@@ -5,7 +5,9 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::{prelude::*, world_serialization::WorldInstanceReady};
 
+use crate::battle::{Battle, Mood, Phase, ROLL};
 use crate::camera::{Cameras, heading, short};
+use crate::moves::{Act, posture};
 use crate::pad::Pad;
 use crate::picture;
 use crate::step::{Foot, Stride, bend};
@@ -14,19 +16,22 @@ use crate::town::Town;
 /// The joints a figure may have, by the names in its file.
 const JOINTS: [&str; BONES] = [
     "body", "chest", "head", "arm_l", "arm_r", "forearm_l", "forearm_r", "held_l", "held_r", "leg_l", "leg_r", "shin_l", "shin_r", "cape", "foot_l", "foot_r",
+    "limb0", "limb1", "limb2", "limb3", "limb4", "limb5", "limb6",
 ];
-const BODY: usize = 0;
-const CHEST: usize = 1;
-const HEAD: usize = 2;
-const ARM: [usize; 2] = [3, 4];
-const FORE: [usize; 2] = [5, 6];
-const HELD: [usize; 2] = [7, 8];
-const LEG: [usize; 2] = [9, 10];
-const SHIN: [usize; 2] = [11, 12];
-const CAPE: usize = 13;
+pub const BODY: usize = 0;
+pub const CHEST: usize = 1;
+pub const HEAD: usize = 2;
+pub const ARM: [usize; 2] = [3, 4];
+pub const FORE: [usize; 2] = [5, 6];
+pub const HELD: [usize; 2] = [7, 8];
+pub const LEG: [usize; 2] = [9, 10];
+pub const SHIN: [usize; 2] = [11, 12];
+pub const CAPE: usize = 13;
 /// Cut from the shins by `tools/feet.py`, as the 2D game does for itself.
 const FOOT: [usize; 2] = [14, 15];
-const BONES: usize = 16;
+/// The arms of something that hangs in the air instead of walking.
+pub const LIMB: usize = 16;
+pub const BONES: usize = 23;
 
 /// How high the ankle is, and how far the toes and the heel are from it, in heights of the figure.
 const ANKLE: f32 = 0.050;
@@ -35,8 +40,8 @@ const HEEL: f32 = 0.022;
 
 /// How tall a figure is, and how fast the Paladin runs: 214 of the 2D game's steps a second,
 /// where a hero stands 102 high.
-const TALL: f32 = 1.9;
-const SPEED: f32 = 214.0 / 102.0 * TALL;
+pub const TALL: f32 = 1.9;
+pub const SPEED: f32 = 214.0 / 102.0 * TALL;
 /// How wide a berth he needs.
 pub const BODY_WIDE: f32 = 0.42;
 
@@ -51,11 +56,16 @@ pub struct Figure {
     bank: f32,
     /// Sets the idle ones breathing out of step.
     salt: f32,
+    /// How large it stands beside a hero.
+    pub size: f32,
+    /// Whether it strikes with either hand.
+    pub twin: bool,
+    pub act: Act,
 }
 
 impl Figure {
     pub fn new(at: Vec3, yaw: f32, salt: f32) -> Self {
-        Self { at, yaw, salt, ..default() }
+        Self { at, yaw, salt, size: 1.0, ..default() }
     }
 }
 
@@ -72,6 +82,13 @@ pub struct Player {
 pub struct Rig {
     joints: [Option<Entity>; BONES],
     hang: [Vec3; BONES],
+}
+
+impl Rig {
+    /// Whether it hangs in the air, having no legs.
+    fn floats(&self) -> bool {
+        self.joints[LEG[0]].is_none()
+    }
 }
 
 /// Finds the joints of a figure that has just appeared.
@@ -100,9 +117,10 @@ pub fn string_up(
             if m.emissive == LinearRgba::BLACK {
                 m.emissive = LinearRgba::rgb(0.34, 0.33, 0.38);
                 m.emissive_texture = m.base_color_texture.clone();
-            }
-            if let Some(painting) = &m.base_color_texture {
-                paintings.push(painting.id());
+                // Only the first time: everyone of a kind wears the same paint.
+                if let Some(painting) = &m.base_color_texture {
+                    paintings.push(painting.id());
+                }
             }
         }
     }
@@ -115,61 +133,92 @@ pub fn string_up(
 }
 
 /// Moves the player over the ground.
-pub fn walk(pad: Res<Pad>, time: Res<Time>, cameras: Res<Cameras>, town: Res<Town>, mut player: Single<&mut Player>) {
-    let dt = time.delta_secs().min(0.05);
-    let p = &mut **player;
-    let want = cameras.basis.way(pad.stick) * SPEED;
-    // Quick to start, quicker to stop.
-    let grip = if want == Vec3::ZERO { 18.0 } else { 13.0 };
-    p.going += (want - p.going) * (dt * grip).min(1.0);
-    let was = vec2(p.at.x, p.at.z);
-    let at = town.ground.slide(was, was + vec2(p.going.x, p.going.z) * dt, BODY_WIDE);
-    p.at = vec3(at.x, 0.0, at.y);
-    if want != Vec3::ZERO {
-        let off = short(want.x.atan2(want.z) - p.yaw);
-        p.yaw = short(p.yaw + off * (1.0 - (-dt * 12.0).exp()));
+pub fn walk(pad: Res<Pad>, time: Res<Time>, cameras: Res<Cameras>, town: Res<Town>, mut battle: ResMut<Battle>, mut player: Single<&mut Player>) {
+    let want = pad.way.unwrap_or_else(|| {
+        let way = cameras.basis.way(pad.stick);
+        vec2(way.x, way.z)
+    });
+    battle.walk(&mut player, want, &town.ground, time.delta_secs().min(0.05));
+}
+
+/// Puts every figure of the fight where it is, and keeps its legs in step with the ground it covers.
+pub fn stride(time: Res<Time>, battle: Res<Battle>, player: Single<&Player>, mut figures: Query<(&mut Figure, Option<&Foemark>, Has<Played>)>) {
+    let dt = time.delta_secs().clamp(0.0001, 0.05);
+    for (mut f, foe, played) in &mut figures {
+        if played {
+            f.go(player.at, player.yaw, SPEED, dt);
+            let lost = battle.phase == Phase::Lost;
+            f.act = Act {
+                swing: battle.swing, blow: battle.blow(), reel: battle.reel * 0.8,
+                fallen: if lost { (battle.ended / 0.75).min(1.0) } else { 0.0 },
+                tumble: if battle.roll > 0.0 { 1.0 - battle.roll / ROLL } else { 0.0 },
+                under: 0.0,
+            };
+        } else if let Some(foe) = foe.and_then(|m| battle.foes.iter().find(|f| f.id == m.0)) {
+            f.go(vec3(foe.at.x, 0.0, foe.at.y), foe.yaw, 3.6, dt);
+            let mut act = Act { reel: foe.reel, blow: foe.blow, ..default() };
+            match foe.mood {
+                Mood::Rising(t) => act.under = (1.0 - t.min(1.0)).powi(2) * TALL * f.size * 1.05,
+                Mood::Striking(t, _) => act.swing = t.max(0.001),
+                Mood::Charging(..) => act.swing = 0.42,
+                Mood::Fallen(t) => (act.fallen, act.under) = ((t / 0.55).min(1.0), (t - 1.5).max(0.0) * 0.7 * f.size),
+                Mood::Hunting => {}
+            }
+            f.act = act;
+        }
     }
 }
 
-/// Puts the played figure where the player is, and keeps its legs in step with the ground it covers.
-pub fn stride(time: Res<Time>, player: Single<&Player>, mut figure: Single<&mut Figure, With<Played>>) {
-    let dt = time.delta_secs().clamp(0.0001, 0.05);
-    let (f, p) = (&mut **figure, &**player);
-    let gone = p.at - f.at;
-    f.at = p.at;
-    let off = short(p.yaw - f.yaw);
-    f.yaw = p.yaw;
-    let lean = (off / dt * 0.06 * f.run).clamp(-0.6, 0.6);
-    f.bank += (lean - f.bank) * (1.0 - (-dt * 9.0).exp());
-    let pace = gone.length() / dt;
-    let goal = if pace > 0.25 { (pace / (TALL * 1.70)).clamp(0.12, 1.0) } else { 0.0 };
-    f.surge += ((goal - f.run).clamp(-1.0, 1.0) - f.surge) * (1.0 - (-dt * 10.0).exp());
-    f.run += (goal - f.run) * (1.0 - (-dt * if goal > f.run { 15.0 } else { 11.0 }).exp());
-    if f.run < 0.004 {
-        // The next step begins with the feet together.
-        (f.run, f.walk) = (0.0, (f.walk / PI).round() * PI);
-        return;
+/// Which foe of the fight a figure is.
+#[derive(Component)]
+pub struct Foemark(pub u32);
+
+impl Figure {
+    fn go(&mut self, at: Vec3, yaw: f32, top: f32, dt: f32) {
+        let f = self;
+        let tall = TALL * f.size;
+        let gone = at - f.at;
+        f.at = at;
+        let off = short(yaw - f.yaw);
+        f.yaw = yaw;
+        let lean = (off / dt * 0.06 * f.run).clamp(-0.6, 0.6);
+        f.bank += (lean - f.bank) * (1.0 - (-dt * 9.0).exp());
+        let pace = gone.length() / dt;
+        let goal = if pace > 0.25 { (pace / (tall * 1.70)).clamp(0.12, 1.0) } else { 0.0 };
+        f.surge += ((goal - f.run).clamp(-1.0, 1.0) - f.surge) * (1.0 - (-dt * 10.0).exp());
+        f.run += (goal - f.run) * (1.0 - (-dt * if goal > f.run { 15.0 } else { 11.0 }).exp());
+        if f.run < 0.004 {
+            // The next step begins with the feet together.
+            (f.run, f.walk) = (0.0, (f.walk / PI).round() * PI);
+            return;
+        }
+        let way = if gone.dot(heading(yaw)) < -0.25 * gone.length() { -1.0 } else { 1.0 };
+        f.walk += way * pace.max(top * 0.12) * dt / (tall * Stride::new(f.run).long);
     }
-    let way = if gone.dot(heading(p.yaw)) < -0.25 * gone.length() { -1.0 } else { 1.0 };
-    f.walk += way * pace.max(SPEED * 0.12) * dt / (TALL * Stride::new(f.run).long);
 }
 
 #[derive(Component)]
 pub struct Played;
 
 /// What a figure is doing: how far every joint has turned about its x, y and z axes, the whole
-/// figure, where its feet are to be, and how far its hips are below their place.
+/// figure, and where its feet are to be.
 struct Pose {
     turn: [Vec3; BONES],
     root: Vec3,
     feet: [Foot; 2],
-    sink: f32,
+    /// How far the whole figure is lifted and carried forward, how far each leg is let off standing,
+    /// and the height it turns over about.
+    shift: Vec3,
+    loose: [f32; 2],
+    about: f32,
 }
 
-fn pose(f: &Figure, time: f32) -> Pose {
+fn pose(f: &Figure, time: f32, floats: bool) -> Pose {
     let mut turn = [Vec3::ZERO; BONES];
-    let (run, t, w) = (f.run, time + f.salt, f.walk);
-    let rest = 1.0 - run;
+    // The fallen neither breathe nor walk.
+    let awake = 1.0 - crate::camera::ease(f.act.fallen * 3.0);
+    let (run, t, w) = (f.run * awake, time + f.salt, f.walk);
+    let rest = (1.0 - run) * awake;
 
     // Breathing, and weight shifting from foot to foot over feet that stay put.
     turn[CHEST].x += 0.022 * rest * (t * 1.9).sin();
@@ -212,12 +261,35 @@ fn pose(f: &Figure, time: f32) -> Pose {
     // Cloth is late for everything: it flies back in a start, swings on after a stop and out in a turn.
     turn[CAPE].x += 0.05 + 0.27 * run + 0.05 * (t * 2.3).sin() + 0.07 * run * (w * 2.0 - 0.9).sin() + 0.32 * f.surge;
     turn[CAPE].z += 0.03 * (t * 1.7).sin() + 0.05 * run * (w - 0.7).sin() + 0.35 * f.bank;
+    let extra = posture(&f.act, run, f.twin);
+    for (to, by) in turn.iter_mut().zip(&extra.turn) {
+        *to += *by;
+    }
+    for (to, by) in feet.iter_mut().zip(&extra.feet) {
+        *to = Foot { ahead: to.ahead + by.ahead, up: to.up + by.up, roll: to.roll + by.roll };
+    }
     // Held things stay upright while the arm that carries them only sways.
-    for s in 0..2 {
-        turn[HELD[s]].x -= (turn[ARM[s]].x + turn[FORE[s]].x) * 0.85;
+    if f.act.swing <= 0.0 {
+        for s in 0..2 {
+            turn[HELD[s]].x -= (turn[ARM[s]].x + turn[FORE[s]].x) * 0.85;
+        }
+    }
+    let mut lift = extra.lift;
+    if floats {
+        // It hangs in the air: arms curling, shards circling it.
+        for i in 0..6 {
+            let a = t * 1.5 + i as f32 * 1.35;
+            turn[LIMB + i] += vec3(0.20 * (a * 0.8).cos() + 0.45 * run, 0.0, 0.17 * a.sin()) * awake;
+        }
+        turn[LIMB + 6].y = (t * 0.45).rem_euclid(TAU);
+        turn[BODY].x += (0.05 * (t * 1.1).sin() + 0.14 * run) * awake;
+        lift += (0.26 + 0.05 * (t * 1.7).sin()) * awake;
+    } else {
+        lift -= (sink + extra.sink) * TALL * awake;
     }
     // Into a start, back against a stop, and banking round a turn.
-    Pose { turn, root: vec3(0.22 * f.surge, 0.0, -0.30 * f.bank), feet, sink }
+    let root = vec3(0.22 * f.surge, 0.0, -0.30 * f.bank) * awake + extra.root;
+    Pose { turn, root, feet, shift: vec3(0.0, lift, extra.drive * TALL * awake), loose: extra.loose, about: extra.about }
 }
 
 fn turned(v: Vec3) -> Quat {
@@ -225,13 +297,13 @@ fn turned(v: Vec3) -> Quat {
 }
 
 /// Bends the legs so that the feet are where they should be, whatever the body above does. The
-/// figure stands at `lift`; everything is measured in it before it is turned to where it faces.
-fn plant(hang: &[Vec3; BONES], pose: &mut Pose, lift: f32) {
+/// figure stands off by `pose.shift`; everything is measured in it before it is turned to where it faces.
+fn plant(hang: &[Vec3; BONES], pose: &mut Pose) {
     let whole = turned(pose.root);
     let body = whole * turned(pose.turn[BODY]);
-    let hips = Vec3::Y * lift + whole * hang[BODY];
+    let hips = pose.shift + whole * hang[BODY];
     for s in 0..2 {
-        let foot = pose.feet[s];
+        let (foot, firm) = (pose.feet[s], 1.0 - pose.loose[s].clamp(0.0, 1.0));
         let (st, ct) = foot.roll.sin_cos();
         let high = ANKLE * TALL;
         // Tipped onto the toes or the heel, the foot turns about whichever is on the floor.
@@ -244,35 +316,39 @@ fn plant(hang: &[Vec3; BONES], pose: &mut Pose, lift: f32) {
         let (t, b) = bend(upper.y.hypot(upper.z), lower.length(), v.z, (-v.y).max(0.05).hypot(v.x));
         // The figure as it stands is not quite straight in the knee.
         let (thigh, shin) = (upper.z.atan2(-upper.y) - t, -b);
-        pose.turn[LEG[s]] += vec3(thigh, 0.0, v.x.atan2((-v.y).max(0.05)) - upper.x.atan2(knee.y - upper.y - high));
-        pose.turn[SHIN[s]].x += shin - thigh;
-        pose.turn[FOOT[s]].x += foot.roll - pose.root.x - pose.turn[BODY].x - shin;
+        pose.turn[LEG[s]] += vec3(thigh, 0.0, v.x.atan2((-v.y).max(0.05)) - upper.x.atan2(knee.y - upper.y - high)) * firm;
+        pose.turn[SHIN[s]].x += (shin - thigh) * firm;
+        pose.turn[FOOT[s]].x += (foot.roll - pose.root.x - pose.turn[BODY].x - shin) * firm;
     }
 }
 
-/// Where the sole under an ankle is, for a figure turned this way and standing at `lift`.
+/// Where the sole under an ankle is, for a figure turned this way.
 #[cfg(test)]
-fn sole(hang: &[Vec3; BONES], pose: &Pose, lift: f32, s: usize) -> Vec3 {
+fn sole(hang: &[Vec3; BONES], pose: &Pose, s: usize) -> Vec3 {
     let turn = &pose.turn;
     let knee = hang[BODY] + hang[LEG[s]] + hang[SHIN[s]];
     let foot = vec3(0.0, ANKLE * TALL - knee.y, 0.0) + turned(turn[FOOT[s]]) * vec3(0.0, -ANKLE * TALL, 0.0);
     let leg = hang[LEG[s]] + turned(turn[LEG[s]]) * (hang[SHIN[s]] + turned(turn[SHIN[s]]) * foot);
-    Vec3::Y * lift + turned(pose.root) * (hang[BODY] + turned(turn[BODY]) * leg)
+    pose.shift + turned(pose.root) * (hang[BODY] + turned(turn[BODY]) * leg)
 }
 
 /// Turns every joint of every figure to how it stands right now.
 pub fn animate(time: Res<Time>, mut figures: Query<(&Figure, &Rig, &mut Transform)>, mut joints: Query<&mut Transform, Without<Figure>>) {
     for (f, rig, mut place) in &mut figures {
-        let mut pose = pose(f, time.elapsed_secs());
-        let lift = -pose.sink * TALL;
-        plant(&rig.hang, &mut pose, lift);
+        let mut pose = pose(f, time.elapsed_secs(), rig.floats());
+        if !rig.floats() {
+            plant(&rig.hang, &mut pose);
+        }
         for (joint, turn) in rig.joints.iter().zip(&pose.turn) {
             if let Some(mut j) = joint.and_then(|e| joints.get_mut(e).ok()) {
                 j.rotation = turned(*turn);
             }
         }
-        place.translation = f.at + Vec3::Y * lift;
-        place.rotation = Quat::from_rotation_y(f.yaw) * turned(pose.root);
+        let (face, root) = (Quat::from_rotation_y(f.yaw), turned(pose.root));
+        let about = Vec3::Y * pose.about;
+        place.translation = f.at + face * (pose.shift + about - root * about) * f.size - Vec3::Y * f.act.under;
+        place.rotation = face * root;
+        place.scale = Vec3::splat(f.size);
     }
 }
 
@@ -290,11 +366,10 @@ mod tests {
 
     #[test]
     fn someone_standing_has_both_feet_on_the_floor() {
-        let mut p = pose(&Figure::default(), 1.0);
-        let lift = -p.sink * TALL;
-        plant(&hang(), &mut p, lift);
+        let mut p = pose(&Figure::new(Vec3::ZERO, 0.0, 0.0), 1.0, false);
+        plant(&hang(), &mut p);
         for s in 0..2 {
-            let at = sole(&hang(), &p, lift, s);
+            let at = sole(&hang(), &p, s);
             assert!(at.y.abs() < 0.012 && at.z.abs() < 0.07, "{at:?}");
         }
     }
@@ -306,13 +381,27 @@ mod tests {
             // The left foot, from just after it is flat until just before the heel comes up.
             let at = |since: f32| {
                 let walk = (since + 0.25) * TAU;
-                let mut p = pose(&Figure { run, walk, ..default() }, 0.0);
-                let lift = -p.sink * TALL;
-                plant(&hang(), &mut p, lift);
-                sole(&hang(), &p, lift, 0) + Vec3::Z * walk * stride.long * TALL
+                let mut p = pose(&Figure { run, walk, size: 1.0, ..default() }, 0.0, false);
+                plant(&hang(), &mut p);
+                sole(&hang(), &p, 0) + Vec3::Z * walk * stride.long * TALL
             };
             let (a, b) = (at(stride.down * 0.22), at(stride.down * 0.54));
             assert!(a.y.abs() < 0.015 && b.y.abs() < 0.015 && (a.z - b.z).abs() < 0.03, "{run}: {a:?} {b:?}");
+        }
+    }
+    #[test]
+    fn feet_stay_on_the_floor_through_every_blow() {
+        use crate::moves::Blow;
+        for blow in [Blow::Cut, Blow::BackCut, Blow::Thrust, Blow::Smash, Blow::Cast] {
+            for i in 1..50 {
+                let act = Act { swing: i as f32 / 50.0, blow, ..default() };
+                let mut p = pose(&Figure { act, size: 1.0, ..default() }, 0.0, false);
+                plant(&hang(), &mut p);
+                for s in 0..2 {
+                    let at = sole(&hang(), &p, s);
+                    assert!(at.y > -0.09 && at.y < 0.35 && at.is_finite(), "{blow:?} {i}: {at:?}");
+                }
+            }
         }
     }
 }

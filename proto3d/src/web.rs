@@ -24,6 +24,15 @@ mod page {
         /// One frame's numbers, for the test.
         #[wasm_bindgen(js_name = hr3dTrace)]
         pub fn trace(line: &str);
+        /// Plays a sound by the name of its file.
+        #[wasm_bindgen(js_name = hr3dSound)]
+        pub fn sound(name: &str, loud: f32);
+        /// Changes the music.
+        #[wasm_bindgen(js_name = hr3dMusic)]
+        pub fn music(name: &str);
+        /// The wave the game is to play by itself from, for a test; 0 if somebody is playing.
+        #[wasm_bindgen(js_name = hr3dPilot)]
+        pub fn pilot() -> u32;
     }
 }
 
@@ -43,6 +52,11 @@ mod page {
         false
     }
     pub fn trace(_: &str) {}
+    pub fn sound(_: &str, _: f32) {}
+    pub fn music(_: &str) {}
+    pub fn pilot() -> u32 {
+        0
+    }
 }
 
 pub use page::*;

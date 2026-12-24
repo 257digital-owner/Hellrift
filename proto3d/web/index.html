@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Hellrift 3D prototype</title>
+  <title>Hellrift 3D</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <link rel="icon" href="../icon.png">
   <style>
@@ -38,7 +38,7 @@
     var took = 0, size = 0;
     function note() {
       var c = document.getElementById("game");
-      document.getElementById("note").textContent = took ? "Loaded in " + took.toFixed(1) + " s, " + (size / 1048576).toFixed(1) + " MB   picture " + Math.round(innerWidth * sharp) + " x " + Math.round(innerHeight * sharp) : "";
+      document.getElementById("note").textContent = took && ask.has("watch") ? "Loaded in " + took.toFixed(1) + " s, " + (size / 1048576).toFixed(1) + " MB   picture " + Math.round(innerWidth * sharp) + " x " + Math.round(innerHeight * sharp) : "";
     }
     addEventListener("resize", fit);
     fit();
@@ -100,6 +100,46 @@
       gone = [];
       return out.join(";");
     }
+    // Sound: read once the first finger or key comes down, as browsers want it.
+    var SOUNDS = "battle bless bolt1 bolt2 bolt3 boss brute1 bug1 claw1 claw2 claw3 crunch1 crunch2 crunch3 crunch4 cult1 cult2 dash1 dash2 dash3 fallen gate heavy1 heavy2 heavy3 hit1 hit2 hit3 hit4 hit5 holy1 hurt1 hurt2 hurt3 level orb1 orb2 orb3 potion roar1 roar2 slam1 slam2 slam3 soul1 swing1 swing2 swing3 town ultimate", TAKES = { hit: 5, crunch: 4, swing: 3, slam: 3, hurt: 3, claw: 3, orb: 3, bolt: 3, heavy: 3, dash: 3 };
+    var air = null, heard = {}, tune = null, wanted = "town", quiet = ask.has("film") || ask.has("watch");
+    function open() {
+      if (quiet || air) { if (air && air.state === "suspended") { air.resume(); } return; }
+      var Air = window.AudioContext || window.webkitAudioContext;
+      if (!Air) { return; }
+      air = new Air();
+      SOUNDS.split(" ").forEach(function (n) {
+        fetch("sound/" + n + ".ogg").then(function (r) { return r.arrayBuffer(); }).then(function (b) { return air.decodeAudioData(b); })
+          .then(function (b) { heard[n] = b; if (n === wanted) { hr3dMusic(wanted); } }).catch(function () { });
+      });
+    }
+    ["pointerup", "touchend", "keydown"].forEach(function (e) { addEventListener(e, open, true); });
+    document.addEventListener("visibilitychange", function () { if (air) { document.hidden ? air.suspend() : air.resume(); } });
+    var last = {};
+    function hr3dSound(name, loud) {
+      if (!air || air.state !== "running") { return; }
+      // Not the same take each time, and never the same sound twice in an instant.
+      var root = name.replace(/\d+$/, ""), n = TAKES[root];
+      if (n) { name = root + (1 + Math.floor(Math.random() * n)); }
+      if (!heard[name] || air.currentTime - (last[root] || -1) < 0.06) { return; }
+      last[root] = air.currentTime;
+      var from = air.createBufferSource(), gain = air.createGain();
+      from.buffer = heard[name]; from.playbackRate.value = 0.94 + Math.random() * 0.12; gain.gain.value = loud * 0.8;
+      from.connect(gain).connect(air.destination); from.start();
+    }
+    function hr3dMusic(name) {
+      wanted = name;
+      if (!air || !heard[name]) { return; }
+      var now = air.currentTime;
+      if (tune) { if (tune.name === name) { return; } tune.gain.gain.linearRampToValueAtTime(0, now + 1.2); tune.from.stop(now + 1.3); }
+      var from = air.createBufferSource(), gain = air.createGain();
+      from.buffer = heard[name]; from.loop = true;
+      gain.gain.setValueAtTime(0, now); gain.gain.linearRampToValueAtTime(0.34, now + 1.5);
+      from.connect(gain).connect(air.destination); from.start();
+      tune = { name: name, from: from, gain: gain };
+    }
+    // A test can have the game play by itself, from any wave.
+    function hr3dPilot() { return parseInt(ask.get("play"), 10) || 0; }
     // A test filming the game moves its clock on one picture at a time.
     var owed = 0;
     function hr3dFilmed() { return ask.has("film"); }

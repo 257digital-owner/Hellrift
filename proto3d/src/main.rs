@@ -1,11 +1,15 @@
-//! Hellrift in 3D: a prototype. One town square, one walking Paladin and two cameras, to find
-//! out how the real thing would feel and run on a phone before any more of it is built.
+//! Hellrift in 3D: one complete level. The square of Lastlight, a Paladin, five waves out of the Rift
+//! and its Warden, seen through either of two cameras.
 
+mod battle;
 mod camera;
 mod ground;
 mod hero;
+mod hud;
+mod moves;
 mod pad;
 mod picture;
+mod show;
 mod step;
 mod town;
 mod web;
@@ -26,7 +30,7 @@ use hero::{Figure, Player, Rig};
 
 fn main() {
     let window = Window {
-        title: "Hellrift 3D prototype".into(),
+        title: "Hellrift 3D".into(),
         canvas: Some("#game".into()),
         fit_canvas_to_parent: true,
         // The page may count the picture as very small and show it larger.
@@ -47,12 +51,18 @@ fn main() {
         .init_resource::<Cameras>()
         .init_resource::<town::Town>()
         .init_resource::<pad::Pad>()
+        .init_resource::<battle::Battle>()
+        .init_resource::<hud::News>()
         .add_observer(hero::string_up)
         .add_systems(First, film.before(TimeSystems))
-        .add_systems(Startup, (town::build, pad::lay_out, open_eye))
+        .add_systems(Startup, (show::prepare, (town::build, show::dress, hud::lay_out, pad::lay_out, open_eye)).chain())
         .add_systems(
             Update,
-            (pad::read, camera::toggle, camera::basis, hero::walk, hero::stride, camera::drive, hero::animate, town::liven, pad::show, report).chain(),
+            (
+                (pad::read, camera::toggle, camera::basis, show::fight, hero::walk, show::cast, hero::stride, camera::drive).chain(),
+                (hero::animate, town::liven, show::fill, show::cues, show::motes, show::shades, pad::show, hud::show, hud::float, report).chain(),
+            )
+                .chain(),
         )
         .run();
 }
@@ -71,7 +81,7 @@ fn open_eye(mut commands: Commands) {
         Projection::from(PerspectiveProjection { near: 0.08, far: 200.0, ..default() }),
         Tonemapping::AcesFitted,
         Msaa::Sample4,
-        DistanceFog { color: Color::srgb(0.075, 0.030, 0.115), falloff: FogFalloff::ExponentialSquared { density: 0.026 }, ..default() },
+        DistanceFog { color: Color::srgb(0.075, 0.030, 0.115), falloff: FogFalloff::ExponentialSquared { density: 0.022 }, ..default() },
     ));
 }
 
@@ -83,6 +93,7 @@ fn report(
     cameras: Res<Cameras>,
     town: Res<town::Town>,
     pad: Res<pad::Pad>,
+    battle: Res<battle::Battle>,
     time: Res<Time>,
     store: Res<DiagnosticsStore>,
     mut frames: Local<u32>,
@@ -109,10 +120,10 @@ fn report(
     let off = vec2(to.x.atan2(-to.z), to.y.atan2(-to.z)) * 57.29578;
     let way = cameras.basis.way(Vec2::Y);
     web::trace(&format!(
-        "{{\"t\":{:.4},\"fixed\":{},\"mix\":{:.4},\"eye\":[{:.3},{:.3},{:.3}],\"yaw\":{:.4},\"tip\":{:.4},\"fov\":{:.3},\"at\":[{:.3},{:.3}],\"face\":{:.4},\"zone\":{zone},\"clear\":{:.3},\"off\":[{:.1},{:.1}],\"way\":{:.4},\"stick\":[{:.2},{:.2}],\"fps\":{:.1}}}",
+        "{{\"t\":{:.4},\"fixed\":{},\"mix\":{:.4},\"eye\":[{:.3},{:.3},{:.3}],\"yaw\":{:.4},\"tip\":{:.4},\"fov\":{:.3},\"at\":[{:.3},{:.3}],\"face\":{:.4},\"zone\":{zone},\"clear\":{:.3},\"off\":[{:.1},{:.1}],\"way\":{:.4},\"stick\":[{:.2},{:.2}],\"fps\":{:.1},{}}}",
         time.elapsed_secs(), cameras.mode == CameraMode::FixedCinematic, cameras.mix, s.eye.x, s.eye.y, s.eye.z,
         ahead.x.atan2(ahead.z), ahead.y.asin(), s.fov.to_degrees(), p.x, p.z, player.yaw,
-        town.ground.gap(vec2(s.eye.x, s.eye.z), s.eye.y - 0.1, ground::THIN), off.x, off.y, way.x.atan2(way.z), pad.stick.x, pad.stick.y, pad::rate(&store),
+        town.ground.gap(vec2(s.eye.x, s.eye.z), s.eye.y - 0.1, ground::THIN), off.x, off.y, way.x.atan2(way.z), pad.stick.x, pad.stick.y, pad::rate(&store), show::tally(&battle),
     ));
     debug_assert!((heading(player.yaw).length() - 1.0).abs() < 1e-3);
 }

@@ -8,6 +8,7 @@ use bevy::{
     ui::UiScale,
 };
 
+use crate::battle::{Battle, Phase};
 use crate::camera::{CameraMode, Cameras};
 
 const HIGH: f32 = 412.0;
@@ -16,7 +17,12 @@ const REACH: f32 = 52.0;
 const REST: Vec2 = vec2(104.0, HIGH - 100.0);
 /// The camera button: from the right edge, and from the top.
 const BUTTON: Vec2 = vec2(62.0, 56.0);
-const BUTTON_SIZE: f32 = 64.0;
+const BUTTON_SIZE: f32 = 58.0;
+/// The fighting buttons: from the right edge, from the bottom, and how wide.
+pub const STRIKE: Vec3 = vec3(80.0, 82.0, 98.0);
+pub const ROLL: Vec3 = vec3(182.0, 50.0, 64.0);
+pub const DAWN: Vec3 = vec3(164.0, 134.0, 64.0);
+pub const DRINK: Vec3 = vec3(82.0, 178.0, 56.0);
 
 #[derive(Resource, Default)]
 pub struct Pad {
@@ -26,11 +32,21 @@ pub struct Pad {
     pub look: Vec2,
     /// The camera is to change over.
     pub toggled: bool,
+    /// The strike button is held, and has just been pressed.
+    pub strike: bool,
+    pub struck_now: bool,
+    pub roll: bool,
+    pub dawn: bool,
+    pub drink: bool,
+    /// Which way to go over the ground, when it is not the stick that says so.
+    pub way: Option<Vec2>,
+    /// The finger on the strike button.
+    hand: Option<u64>,
     /// The stick thumb: which finger, and where it came down.
     thumb: Option<(u64, Vec2)>,
     /// The look finger, and where it was last frame.
     eye: Option<(u64, Vec2)>,
-    touched: bool,
+    pub touched: bool,
 }
 
 #[derive(Component)]
@@ -41,6 +57,11 @@ pub struct Knob;
 pub struct ModeName;
 #[derive(Component)]
 pub struct Rate;
+
+/// Whether a place on a screen this wide is on one of the round buttons.
+fn on(button: Vec3, p: Vec2, wide: f32) -> bool {
+    p.distance(vec2(wide - button.x, HIGH - button.y)) < button.z * 0.5 + 6.0
+}
 
 pub fn read(
     touches: Res<Touches>,
@@ -61,20 +82,42 @@ pub fn read(
 
     pad.toggled = keys.just_pressed(KeyCode::KeyV);
     pad.look = Vec2::ZERO;
+    pad.way = None;
+    pad.struck_now = keys.just_pressed(KeyCode::KeyJ);
+    pad.roll = keys.just_pressed(KeyCode::ShiftLeft) || keys.just_pressed(KeyCode::Space);
+    pad.dawn = keys.just_pressed(KeyCode::KeyF);
+    pad.drink = keys.just_pressed(KeyCode::KeyQ);
     let down = fingers(&touches, k);
     let still = |id: u64| down.iter().any(|f| f.id == id);
     for f in down.iter().filter(|f| f.new) {
         pad.touched |= !f.mouse;
         if on_button(f.at) {
             pad.toggled = true;
+        } else if on(ROLL, f.at, wide) {
+            pad.roll = true;
+        } else if on(DAWN, f.at, wide) {
+            pad.dawn = true;
+        } else if on(DRINK, f.at, wide) {
+            pad.drink = true;
         } else if f.at.x < wide * 0.45 {
             if pad.thumb.is_none_or(|(id, _)| !still(id) || id == f.id) {
                 pad.thumb = Some((f.id, f.at));
             }
-        } else if pad.eye.is_none_or(|(id, _)| !still(id) || id == f.id) {
-            pad.eye = Some((f.id, f.at));
+        } else {
+            // The thumb that strikes can slide to look round as well.
+            if on(STRIKE, f.at, wide) {
+                pad.struck_now = true;
+                pad.hand = Some(f.id);
+            }
+            if pad.eye.is_none_or(|(id, _)| !still(id) || id == f.id) {
+                pad.eye = Some((f.id, f.at));
+            }
         }
     }
+    if pad.hand.is_some_and(|id| !still(id)) {
+        pad.hand = None;
+    }
+    pad.strike = pad.hand.is_some() || keys.pressed(KeyCode::KeyJ);
     let at = |id: u64| down.iter().find(|f| f.id == id).map(|f| f.at);
     pad.stick = Vec2::ZERO;
     if let Some((id, from)) = pad.thumb {
@@ -158,7 +201,28 @@ fn from_page(line: &str) -> Option<Finger> {
 pub fn lay_out(mut commands: Commands) {
     let gold = Color::srgb(0.95, 0.76, 0.36);
     let night = Color::srgba(0.06, 0.03, 0.12, 0.55);
-    let round = |d: f32| Node {
+    commands.spawn((Rim, round(REACH * 2.0 + 8.0), BorderColor::all(gold.with_alpha(0.55)), BackgroundColor(night.with_alpha(0.30))));
+    commands.spawn((Knob, round(46.0), BorderColor::all(gold.with_alpha(0.8)), BackgroundColor(night)));
+    let button = Node { right: px(BUTTON.x - BUTTON_SIZE / 2.0), top: px(BUTTON.y - BUTTON_SIZE / 2.0), flex_direction: FlexDirection::Column, ..round(BUTTON_SIZE) };
+    commands.spawn((
+        button,
+        BorderColor::all(gold),
+        BackgroundColor(night),
+        children![(Text::new("VIEW"), words(13.0), TextColor(gold)), (ModeName, Text::new("CLOSE"), words(12.0), TextColor(Color::WHITE))],
+    ));
+    commands.spawn((
+        Rate,
+        Text::new(""),
+        words(12.0),
+        TextColor(Color::srgba(1.0, 1.0, 1.0, 0.75)),
+        TextShadow::default(),
+        Node { position_type: PositionType::Absolute, left: px(16), top: px(54), ..default() },
+    ));
+}
+
+/// A round thing on the screen, this wide.
+pub fn round(d: f32) -> Node {
+    Node {
         position_type: PositionType::Absolute,
         width: px(d),
         height: px(d),
@@ -167,30 +231,17 @@ pub fn lay_out(mut commands: Commands) {
         align_items: AlignItems::Center,
         justify_content: JustifyContent::Center,
         ..default()
-    };
-    let words = |size: f32| TextFont { font_size: FontSize::Px(size), ..default() };
-    commands.spawn((Rim, round(REACH * 2.0 + 8.0), BorderColor::all(gold.with_alpha(0.55)), BackgroundColor(night.with_alpha(0.30))));
-    commands.spawn((Knob, round(46.0), BorderColor::all(gold.with_alpha(0.8)), BackgroundColor(night)));
-    let button = Node { right: px(BUTTON.x - BUTTON_SIZE / 2.0), top: px(BUTTON.y - BUTTON_SIZE / 2.0), flex_direction: FlexDirection::Column, ..round(BUTTON_SIZE) };
-    commands.spawn((
-        button,
-        BorderColor::all(gold),
-        BackgroundColor(night),
-        children![(Text::new("CAM"), words(15.0), TextColor(gold)), (ModeName, Text::new("CLOSE"), words(12.0), TextColor(Color::WHITE))],
-    ));
-    commands.spawn((
-        Rate,
-        Text::new(""),
-        words(12.0),
-        TextColor(Color::srgba(1.0, 1.0, 1.0, 0.75)),
-        TextShadow::default(),
-        Node { position_type: PositionType::Absolute, left: px(14), top: px(10), ..default() },
-    ));
+    }
+}
+
+pub fn words(size: f32) -> TextFont {
+    TextFont { font_size: FontSize::Px(size), ..default() }
 }
 
 pub fn show(
     pad: Res<Pad>,
     cameras: Res<Cameras>,
+    battle: Res<Battle>,
     store: Res<DiagnosticsStore>,
     time: Res<Time>,
     mut next: Local<f32>,
@@ -209,7 +260,7 @@ pub fn show(
     }
     let name = match cameras.mode {
         CameraMode::OverShoulder => "CLOSE",
-        CameraMode::FixedCinematic => "FIXED",
+        CameraMode::FixedCinematic => "WIDE",
     };
     for mut t in &mut names {
         if t.0 != name {
@@ -219,11 +270,15 @@ pub fn show(
     // Four times a second, or nobody could read it.
     if time.elapsed_secs() > *next {
         *next = time.elapsed_secs() + 0.25;
-        let fps = rate(&store);
-        let how = if pad.touched { "left thumb: walk   right thumb: look round" } else { "WASD: walk   hold mouse: look round   V: camera" };
+        // A filmed game runs to the camera's clock, so its frame rate would mean nothing.
+        let mut line = if crate::web::filmed() { String::new() } else { format!("{:.0} fps", rate(&store)) };
+        if battle.phase == Phase::Calm {
+            line += if pad.touched { "\nLeft thumb walks, right thumb looks round" } else { "\nWASD walk   J strike   Space roll   F Dawn   Q drink   V view   hold mouse: look" };
+        }
         for mut t in &mut rates {
-            // A filmed game runs to the camera's clock, so its frame rate would mean nothing.
-            t.0 = if crate::web::filmed() { format!("Hellrift 3D prototype\n{how}") } else { format!("Hellrift 3D prototype   {fps:.0} fps\n{how}") };
+            if t.0 != line {
+                t.0.clone_from(&line);
+            }
         }
     }
 }
