@@ -127,6 +127,8 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   // From the last of them, the pause menu leads out to the 3D look at it.
   await tap(sw / 2 - 435 + 140, sh / 2 + 40, 6000); // level 60 brings a choice of power first
   await tap(sw - 240, 36); await shot(page, 'pause-level');
+  // The 3D pages are built and tested by another workflow; here an empty one stands in for them.
+  await page.route('**/3d/**', r => r.fulfill({ contentType: 'text/html', body: '<title>3D</title>' }));
   // Not `tap`, which waits for the game to draw again: this one leaves the game.
   await page.touchscreen.tap(sw / 2 * fit, (sh / 2 + 169) * fit);
   await page.waitForURL(/3d\/\?gate=6/, { timeout: 20000 }).catch(() => {});
