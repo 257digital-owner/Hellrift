@@ -6,6 +6,7 @@ use bevy::prelude::*;
 
 use crate::camera::{heading, short};
 use crate::ground::Ground;
+use crate::town::Town;
 use crate::hero::{BODY_WIDE, Player, SPEED};
 use crate::moves::Blow;
 
@@ -55,7 +56,7 @@ impl Kind {
             Kind::Hexer => n("hexer", 1.0, 75.0, 2.5, 0.40, 8.5, 9.0, 1.5, 1.9),
             Kind::Brute => n("riftbrute", 1.32, 460.0, 2.2, 0.62, 2.4, 16.0, 3.0, 1.5),
             Kind::Maw => n("maw", 0.95, 240.0, 3.0, 0.60, 1.9, 11.0, 2.0, 1.3),
-            Kind::Warden => n("valkyrie", 1.5, 3300.0, 3.0, 0.70, 2.7, 15.0, 2.2, 1.0),
+            Kind::Warden => n("valkyrie", 1.5, 4200.0, 3.0, 0.70, 2.7, 15.0, 2.2, 1.0),
         }
     }
 }
@@ -103,6 +104,9 @@ pub struct Foe {
     rest: f32,
     turn: usize,
     called: bool,
+    /// Where it is going, and how long before it thinks again.
+    step: Vec2,
+    think: f32,
 }
 
 impl Foe {
@@ -301,7 +305,7 @@ impl Battle {
         let great = kind == Kind::Warden;
         self.foes.push(Foe {
             id: self.ids, kind, at, yaw: yaw_to(-at), life: n.life * k, most: n.life * k, mood: Mood::Rising(0.0), blow: Blow::Cut, reel: 0.0,
-            harm: (n.harm * (1.0 + 0.15 * self.depth as f32)).min(LIFE * WORST), push: Vec2::ZERO, rest: 0.4, turn: 0, called: false,
+            harm: (n.harm * (1.0 + 0.15 * self.depth as f32)).min(LIFE * WORST), push: Vec2::ZERO, rest: 0.4, turn: 0, called: false, step: at, think: 0.0,
         });
         self.cues.push(Cue::Rise { at, great });
         self.sound(if great { "roar2" } else { "soul1" }, 0.7);
@@ -554,7 +558,8 @@ impl Battle {
     }
 
     /// Everybody else, and everything in the air.
-    pub fn run(&mut self, hero: Vec2, ground: &Ground, dt: f32) {
+    pub fn run(&mut self, hero: Vec2, town: &Town, dt: f32) {
+        let ground = &town.ground;
         self.hold -= dt;
         let dt = if self.hold > 0.0 { dt * 0.15 } else { dt };
         if self.fighting() {
@@ -602,11 +607,15 @@ impl Battle {
                     } else if f.kind == Kind::Hexer && far < 4.0 {
                         -dir
                     } else if far > if f.kind == Kind::Hexer { 7.0 } else { reach * 0.8 } {
-                        // Round the house rather than into it.
-                        let clear = ground.reach(vec3(f.at.x, 0.8, f.at.y), vec3(hero.x, 0.8, hero.y), 0.3) >= 1.0;
-                        if clear { dir } else { (vec2(1.5, -0.5) - f.at).normalize_or_zero() }
+                        // Round the house rather than into it, thought over a few times a second.
+                        f.think -= dt;
+                        if f.think <= 0.0 || f.step.distance(f.at) < 0.2 {
+                            f.think = 0.25;
+                            f.step = town.paths.next(ground, f.at, hero, f.body());
+                        }
+                        if f.step.distance(hero) < 0.6 { dir } else { (f.step - f.at).normalize_or_zero() }
                     } else if f.kind == Kind::Hexer {
-                        dir.perp() * if f.id % 2 == 0 { 0.45 } else { -0.45 }
+                        dir.perp() * if f.id.is_multiple_of(2) { 0.45 } else { -0.45 }
                     } else {
                         Vec2::ZERO
                     };
@@ -654,10 +663,10 @@ impl Battle {
         // Those called while the others moved.
         foes.append(&mut self.foes);
         self.foes = foes;
-        if self.wave == WAVES && self.phase == Phase::Fight && self.next <= 0.0 && self.warden().is_some() {
-            if let Some(kind) = self.to_come.pop() {
-                self.call(kind, DOORS[if self.to_come.is_empty() { 3 } else { 4 }]);
-            }
+        if self.wave == WAVES && self.phase == Phase::Fight && self.next <= 0.0 && self.warden().is_some()
+            && let Some(kind) = self.to_come.pop()
+        {
+            self.call(kind, DOORS[if self.to_come.is_empty() { 3 } else { 4 }]);
         }
 
         let mut hurt = 0.0f32;
@@ -757,7 +766,7 @@ impl Battle {
     }
 
     /// Plays by itself: for the tests, and for the page when it is asked to.
-    pub fn pilot(&self, p: &Player) -> Orders {
+    pub fn pilot(&self, p: &Player, town: &Town) -> Orders {
         let here = vec2(p.at.x, p.at.z);
         let mut o = Orders { drink: self.life < 42.0, ..default() };
         o.struck_now = matches!(self.phase, Phase::Calm | Phase::Lost);
@@ -766,7 +775,7 @@ impl Battle {
         let to = f.at - here;
         let near = to.length() < f.body() + 1.9;
         if !near {
-            o.way = to.normalize_or_zero();
+            o.way = (town.paths.next(&town.ground, here, f.at, BODY_WIDE) - here).normalize_or_zero();
         }
         o.strike = near;
         o.dawn = self.dawn >= 1.0 && to.length() < 4.5;
@@ -783,21 +792,21 @@ impl Battle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::town::Town;
 
     /// Plays a whole fight at sixty frames a second. Gives how it ended, its length, and the Warden's.
-    fn play(seed: u64, orders: impl Fn(&Battle, &Player, u32) -> Orders) -> (Phase, f32, f32, f32) {
-        let ground = Town::default().ground;
+    fn play(seed: u64, orders: impl Fn(&Battle, &Player, &Town, u32) -> Orders) -> (Phase, f32, f32, f32) {
+        let town = Town::default();
+        let ground = &town.ground;
         let mut b = Battle::seeded(seed);
         let mut p = Player { at: vec3(0.0, 0.0, 3.4), yaw: std::f32::consts::PI, going: Vec3::ZERO };
         let (dt, mut warden, mut worst) = (1.0 / 60.0, 0.0, 0.0f32);
         for n in 0..60 * 60 * 12 {
             let before = b.life;
-            let o = orders(&b, &p, n);
+            let o = orders(&b, &p, &town, n);
             b.act(&o, &mut p, dt);
-            b.walk(&mut p, o.way, &ground, dt);
+            b.walk(&mut p, o.way, ground, dt);
             let here = vec2(p.at.x, p.at.z);
-            b.run(here, &ground, dt);
+            b.run(here, &town, dt);
             worst = worst.max(before - b.life);
             assert!(ground.clear(here, 0.3) > BODY_WIDE - 0.06, "the hero is in a wall at {here}");
             for f in &b.foes {
@@ -816,9 +825,10 @@ mod tests {
     fn a_careful_hero_wins_and_the_warden_takes_about_a_minute() {
         let (mut won, mut long, mut time) = (0, 0.0, 0.0);
         for seed in 1..=20 {
-            let (end, clock, warden, worst) = play(seed, |b, p, _| b.pilot(p));
+            let (end, clock, warden, worst) = play(seed, |b, p, town, _| b.pilot(p, town));
             println!("seed {seed}: {end:?} after {clock:.0} s, warden {warden:.0} s, worst blow {worst:.1}");
             assert!(worst <= LIFE * WORST + 0.01);
+            assert!(end != Phase::Fight, "seed {seed}: it never ended");
             if end == Phase::Won {
                 (won, long, time) = (won + 1, long + warden, time + clock);
             }
@@ -831,18 +841,18 @@ mod tests {
 
     #[test]
     fn someone_who_only_stands_there_falls() {
-        let (end, ..) = play(3, |_, _, n| Orders { struck_now: n == 0, ..default() });
+        let (end, ..) = play(3, |_, _, _, n| Orders { struck_now: n == 0, ..default() });
         assert_eq!(end, Phase::Lost);
     }
 
     #[test]
     fn nothing_begins_until_it_is_asked_for_and_a_fall_can_be_undone() {
-        let ground = Town::default().ground;
+        let town = Town::default();
         let mut b = Battle::default();
         let mut p = Player { at: vec3(0.0, 0.0, 3.4), yaw: 0.0, going: Vec3::ZERO };
         for _ in 0..600 {
             b.act(&Orders::default(), &mut p, 0.016);
-            b.run(vec2(0.0, 3.4), &ground, 0.016);
+            b.run(vec2(0.0, 3.4), &town, 0.016);
         }
         assert!(b.phase == Phase::Calm && b.foes.is_empty());
         b.begin(3);

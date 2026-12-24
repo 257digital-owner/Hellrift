@@ -10,7 +10,7 @@ use bevy::{
 };
 
 use crate::camera::FixedCameraZone;
-use crate::ground::{Ground, Solid};
+use crate::ground::{Ground, Paths, Solid};
 use crate::hero::{Figure, Played, Player};
 use crate::picture;
 use crate::show::{Glows, Hue, Piece};
@@ -33,6 +33,7 @@ const CRATES: [(Vec2, f32, f32); 3] = [(vec2(8.55, -4.2), 0.36, 0.3), (vec2(8.35
 #[derive(Resource)]
 pub struct Town {
     pub ground: Ground,
+    pub paths: Paths,
 }
 
 /// A light that flickers.
@@ -72,7 +73,9 @@ impl Default for Town {
         solids.extend(CRATES.map(|(at, r, _)| Solid::Round { at, radius: r * 1.2, high: r * 2.0 }));
         solids.extend(BARRELS.map(|at| Solid::Round { at, radius: 0.36, high: 0.9 }));
         solids.extend(STANDING.map(|(_, at, _)| Solid::Round { at, radius: 0.45, high: 1.9 }));
-        Self { ground: Ground { ring: outline(), solids } }
+        let ground = Ground { ring: outline(), solids };
+        let paths = Paths::new(&ground, 0.62);
+        Self { ground, paths }
     }
 }
 
@@ -305,7 +308,12 @@ pub fn build(
     // The great circle in the middle and a carpet along each road.
     let r = 2.67;
     let mut s = Shape::default();
-    s.quad([vec3(-r, 0.01, -r), vec3(-r, 0.01, r), vec3(r, 0.01, r), vec3(r, 0.01, -r)], [Vec2::ZERO, Vec2::Y, Vec2::ONE, Vec2::X]);
+    // Round, so that nothing of the picture's corners lies on the floor.
+    for k in 0..32 {
+        let on = |k: usize| Vec2::from_angle(-(k as f32) * std::f32::consts::TAU / 64.0) * 0.985;
+        let corners = [Vec2::ZERO, on(k * 2), on(k * 2 + 1), on(k * 2 + 2)];
+        s.quad(corners.map(|p| vec3(p.x * r, 0.01, p.y * r)), corners.map(|p| (p + Vec2::ONE) / 2.0));
+    }
     let m = materials.add(StandardMaterial {
         base_color_texture: Some(circle), emissive: LinearRgba::rgb(2.2, 2.2, 2.2), emissive_texture: Some(circle_glow.clone()), perceptual_roughness: 0.6, ..default()
     });

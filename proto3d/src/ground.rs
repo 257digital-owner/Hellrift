@@ -17,6 +17,59 @@ pub struct Ground {
     pub solids: Vec<Solid>,
 }
 
+/// Places from which one can see round things, and how far each is from those it sees.
+pub struct Paths {
+    spots: Vec<Vec2>,
+    links: Vec<Vec<(usize, f32)>>,
+}
+
+impl Paths {
+    pub fn new(ground: &Ground, body: f32) -> Self {
+        let mut spots = vec![Vec2::ZERO];
+        for s in &ground.solids {
+            let (at, out) = match s {
+                Solid::Round { at, radius, .. } => (*at, Vec2::splat(radius + body + 0.12)),
+                Solid::Block { at, half, .. } => (*at, *half + Vec2::splat(body + 0.12)),
+            };
+            for k in [vec2(1.0, 1.0), vec2(-1.0, 1.0), vec2(1.0, -1.0), vec2(-1.0, -1.0)] {
+                let p = at + out * k;
+                if ground.clear(p, 0.3) > body {
+                    spots.push(p);
+                }
+            }
+        }
+        let links = spots
+            .iter()
+            .map(|&a| spots.iter().enumerate().filter(|&(_, &b)| a != b && ground.walkable(a, b, body)).map(|(i, &b)| (i, a.distance(b))).collect())
+            .collect();
+        Self { spots, links }
+    }
+
+    /// Where to go next to get from one place to another.
+    pub fn next(&self, ground: &Ground, from: Vec2, to: Vec2, body: f32) -> Vec2 {
+        if ground.walkable(from, to, body) {
+            return to;
+        }
+        // How far each spot is from the goal, found by going round until nothing gets any shorter.
+        let mut far: Vec<f32> = self.spots.iter().map(|&s| if ground.walkable(s, to, body) { s.distance(to) } else { f32::MAX }).collect();
+        for _ in 0..self.spots.len() {
+            let mut shorter = false;
+            for i in 0..far.len() {
+                let best = self.links[i].iter().map(|&(j, d)| far[j] + d).fold(far[i], f32::min);
+                shorter |= best < far[i];
+                far[i] = best;
+            }
+            if !shorter {
+                break;
+            }
+        }
+        (0..far.len())
+            .filter(|&i| far[i] < f32::MAX && self.spots[i].distance(from) > 0.15 && ground.walkable(from, self.spots[i], body))
+            .min_by(|&a, &b| (far[a] + self.spots[a].distance(from)).total_cmp(&(far[b] + self.spots[b].distance(from))))
+            .map_or(to, |i| self.spots[i])
+    }
+}
+
 impl Ground {
     /// How far a point is from the nearest wall or solid thing as tall as `high`. Negative inside one.
     pub fn clear(&self, p: Vec2, high: f32) -> f32 {
@@ -47,6 +100,22 @@ impl Ground {
             });
         }
         gap
+    }
+
+    /// Whether a body this wide can go straight from one place to another. The first pace is let off,
+    /// so that somebody pressed against a wall can leave it.
+    pub fn walkable(&self, a: Vec2, b: Vec2, body: f32) -> bool {
+        let long = a.distance(b);
+        let way = (b - a).normalize_or_zero();
+        let mut t = 0.25;
+        while t < long {
+            let gap = self.clear(a + way * t, 0.3) - body + 0.05;
+            if gap < 0.0 {
+                return false;
+            }
+            t += gap.max(0.12);
+        }
+        true
     }
 
     /// The nearest place to `p` where a body this wide fits, or `was` if there is none close by.
@@ -85,5 +154,29 @@ impl Ground {
             gone += gap.max(0.03);
         }
         1.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::math::vec2;
+
+    /// From everywhere in the town to everywhere else, by the steps the paths give.
+    #[test]
+    fn everybody_finds_their_way_round_the_house_and_the_gates() {
+        let town = crate::town::Town::default();
+        let g = &town.ground;
+        let places = [vec2(10.0, -1.0), vec2(5.9, -7.4), vec2(0.0, -12.0), vec2(-10.5, 0.0), vec2(8.6, 6.0), vec2(-9.2, -5.6), vec2(0.0, 12.0), vec2(4.5, -2.6)];
+        for from in places.map(|p| g.slide(p, p, 0.62)) {
+            for to in places.map(|p| g.slide(p, p, 0.62)) {
+                let (mut at, mut n) = (from, 0);
+                while at.distance(to) > 0.9 {
+                    let next = town.paths.next(g, at, to, 0.62);
+                    at = g.slide(at, at + (next - at).normalize_or_zero() * 0.05, 0.62);
+                    n += 1;
+                    assert!(n < 1200, "from {from} to {to}: lost at {at}, heading for {next}");
+                }
+            }
+        }
     }
 }

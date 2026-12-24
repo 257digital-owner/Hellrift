@@ -130,7 +130,7 @@ fn spike() -> Mesh {
     let edge = 636.0 / 1024.0;
     for side in [Vec3::X, Vec3::Y] {
         for k in [-1.0, 1.0] {
-            let wide = side * 0.16 * k;
+            let wide = side * 0.27 * k;
             let (tail, waist, tip) = (Vec3::NEG_Z * 0.5, Vec3::Z * 0.12, Vec3::Z * 0.6);
             s.quad([tail, waist, waist + wide, tail], [vec2(u0, v), vec2(u1, v), vec2(u1, edge), vec2(u0, edge)]);
             s.quad([waist, tip, tip, waist + wide], [vec2(u0, v), vec2(u1, v), vec2(u1, edge), vec2(u0, edge)]);
@@ -264,7 +264,7 @@ pub fn cues(
                 match step {
                     0 => {
                         for (hue, k) in [(Hue::Gold, 1.0), (Hue::White, 0.93)] {
-                            put(glows.slash.clone(), up(at, 1.05), Mote { age: -0.06, lies: Some(face * Quat::from_rotation_z(0.85)), sweeps: 1.9, ..mote(hue, 0.30, (0.88 * k, 1.05 * k)) });
+                            put(glows.slash.clone(), up(at, 1.05), Mote { age: -0.06, lies: Some(face * Quat::from_rotation_z(-0.80)), sweeps: 1.9, ..mote(hue, 0.30, (0.88 * k, 1.05 * k)) });
                         }
                     }
                     1 => {
@@ -489,7 +489,7 @@ pub fn fight(
         if battle.phase == Phase::Calm {
             battle.wave = from as usize;
         }
-        let o = battle.pilot(&player);
+        let o = battle.pilot(&player, &town);
         pad.way = Some(o.way);
         o
     } else {
@@ -498,7 +498,7 @@ pub fn fight(
     };
     battle.act(&orders, &mut player, dt);
     let here = vec2(player.at.x, player.at.z);
-    battle.run(here, &town.ground, dt);
+    battle.run(here, &town, dt);
     let music = match battle.phase {
         Phase::Calm | Phase::Won | Phase::Lost => "town",
         _ if battle.wave == crate::battle::WAVES => "boss",
