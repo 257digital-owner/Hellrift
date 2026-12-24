@@ -399,6 +399,13 @@ mod tests {
         (shown, p.going, p.yaw)
     }
 
+    fn tell(app: &mut App) -> String {
+        let mut players = app.world_mut().query::<&Player>();
+        let at = players.single(app.world()).unwrap().at;
+        let c = app.world().resource::<Cameras>();
+        format!("player {at}, camera {}, mode {:?} mix {} arm {} zone {:?} from {:?} shift {}", c.shown.eye, c.mode, c.mix, c.arm, c.zone, c.last, c.shift)
+    }
+
     #[test]
     fn changing_over_is_smooth_takes_three_quarters_of_a_second_and_never_turns_the_player_round() {
         for held in [Vec2::ZERO, Vec2::Y, Vec2::X, vec2(-0.7, -0.7)] {
@@ -419,7 +426,7 @@ mod tests {
                     // The two may stand twenty metres apart, so it is quick in the middle, but it gets
                     // there and stops there gently.
                     let went = now.eye.distance(last.eye);
-                    assert!(went < 1.0 && (went - pace).abs() < 0.3, "jumped {went} after {pace} at {frames}, {held}");
+                    assert!(went < 1.0 && (went - pace).abs() < 0.3, "jumped {went} after {pace} at {frames}, {held}: {}", tell(&mut app));
                     pace = went;
                     assert!(now.turn.angle_between(last.turn) < 0.16, "spun {} at {frames}, {held}", now.turn.angle_between(last.turn));
                     assert!((now.fov - last.fov).abs() < 0.01);
