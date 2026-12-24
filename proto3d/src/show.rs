@@ -230,7 +230,15 @@ pub fn prepare(
         shapes,
         light,
         shade,
-        figures: Kind::ALL.map(|k| files.load(GltfAssetLabel::Scene(0).from_asset(format!("models/hd/{}.glb", k.nature().model)))).to_vec(),
+        figures: Kind::ALL.map(|k| {
+            // A level's Guardian wears its own shape.
+            let model = match crate::gate::current() {
+                Some(level) if k == Kind::Warden => level.model,
+                _ => k.nature().model,
+            };
+            files.load(GltfAssetLabel::Scene(0).from_asset(format!("models/hd/{model}.glb")))
+        })
+        .to_vec(),
     });
 }
 
@@ -242,6 +250,7 @@ pub fn gather(
     camera: Single<&Transform, With<Camera3d>>,
     looks: Query<(&Look, &Transform)>,
     figures: Query<&Figure>,
+    player: Single<&Player>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let t = time.elapsed_secs();
@@ -259,6 +268,26 @@ pub fn gather(
         let place = Transform::from_xyz(shot.at.x, 1.15 + 0.06 * (t * 11.0).sin(), shot.at.y).with_rotation(camera.rotation * Quat::from_rotation_z(t * 5.0)).with_scale(Vec3::splat(1.15));
         s.put(piece(Piece::Glow), &place, color(Hue::Green, 1.0));
         s.put(piece(Piece::Star), &place.with_scale(Vec3::splat(0.6)), color(Hue::White, 0.8));
+    }
+    // The stars on their way, the Aegis round the hero, and the shield held up.
+    for bolt in &battle.arts.bolts {
+        let place = Transform::from_xyz(bolt.at.x, 1.1, bolt.at.y).with_rotation(camera.rotation * Quat::from_rotation_z(t * 9.0)).with_scale(Vec3::splat(0.95));
+        s.put(piece(Piece::Glow), &place, color(Hue::Gold, 1.0));
+        s.put(piece(Piece::Star), &place.with_scale(Vec3::splat(0.7)), color(Hue::White, 0.9));
+    }
+    {
+        let at = vec2(player.at.x, player.at.z);
+        if battle.arts.ward > 0.0 || battle.arts.ult_left > 0.0 {
+            let power = if battle.arts.ult_left > 0.0 { 1.0 } else { 0.7 };
+            let place = Transform::from_xyz(at.x, 0.05, at.y).with_rotation(FLAT * Quat::from_rotation_z(-t * 2.0)).with_scale(Vec3::splat(2.3));
+            s.put(piece(Piece::Rune), &place, color(Hue::Gold, power));
+        }
+        if battle.arts.guard {
+            let ahead = crate::camera::heading(player.yaw);
+            let place = Transform::from_xyz(at.x + ahead.x * 0.6, 1.05, at.y + ahead.z * 0.6).with_rotation(Quat::from_rotation_y(player.yaw)).with_scale(Vec3::splat(1.6));
+            s.put(piece(Piece::Ring), &place, color(Hue::White, 0.8));
+            s.put(piece(Piece::Glow), &place, color(Hue::Gold, 0.45));
+        }
     }
     for (look, place) in &looks {
         s.put(&glows.shapes[look.shape], place, color(look.hue, look.power));
@@ -409,6 +438,20 @@ pub fn cues(
                     put(Piece::Smoke as usize, up(at, 0.2), Mote { going: vec3(luck() - 0.5, 0.3, luck() - 0.5) * 1.6, drag: 2.0, ..mote(Hue::Dust, 0.6, (0.4, 1.1)) });
                 }
             }
+            Cue::Ward { at } => {
+                put(Piece::Rune as usize, up(at, 0.05), Mote { lies: Some(FLAT), spin: 1.5, ..mote(Hue::Gold, 0.9, (1.4, 3.2)) });
+                for k in 0..4 {
+                    let turn = Quat::from_rotation_y(k as f32 * PI / 4.0);
+                    put(Piece::Glow as usize, up(at, 1.4), Mote { lies: Some(turn), ..mote(Hue::Gold, 0.6, (0.9, 2.8)) });
+                }
+            }
+            Cue::Stars { at } => put(Piece::Ring as usize, up(at, 1.1), Mote { lies: Some(FLAT), ..mote(Hue::Gold, 0.35, (0.8, 3.4)) }),
+            Cue::Pulse { at } => put(Piece::Ring as usize, up(at, 0.08), Mote { lies: Some(FLAT), ..mote(Hue::Gold, 0.4, (1.0, 5.6)) }),
+            Cue::Counter { at } => {
+                put(Piece::Ring as usize, up(at, 0.1), Mote { lies: Some(FLAT), ..mote(Hue::White, 0.5, (1.0, 6.4)) });
+                put(Piece::Blast as usize, up(at, 1.2), mote(Hue::White, 0.25, (1.0, 2.6)));
+            }
+            Cue::Named(words) => news.call(words),
             Cue::Say(words, secs) => news.say(words, secs),
             Cue::Sound(name, loud) => crate::web::sound(name, loud),
         }
@@ -488,7 +531,7 @@ pub fn fight(
         o
     } else {
         let way = cameras.basis.way(pad.stick);
-        crate::battle::Orders { way: vec2(way.x, way.z), strike: pad.strike, struck_now: pad.struck_now, roll: pad.roll, dawn: pad.dawn, drink: pad.drink }
+        crate::battle::Orders { way: vec2(way.x, way.z), strike: pad.strike, struck_now: pad.struck_now, roll: pad.roll, ult: pad.ult, skill: pad.skill, fatal: pad.fatal, block: pad.block, drink: pad.drink }
     };
     battle.act(&orders, &mut player, dt);
     let here = vec2(player.at.x, player.at.z);
@@ -507,6 +550,7 @@ pub fn fight(
 /// How the player is doing, for a test.
 pub fn tally(battle: &Battle) -> String {
     let up = battle.foes.iter().filter(|f| f.up()).count();
-    format!("\"phase\":\"{:?}\",\"wave\":{},\"life\":{:.2},\"foes\":{up},\"kills\":{},\"warden\":{:.3}", battle.phase, battle.wave, battle.life / LIFE, battle.kills, battle.warden().map_or(-1.0, |w| w.life / w.most))
+    let used = battle.arts.used;
+    format!("\"used\":{used},\"phase\":\"{:?}\",\"wave\":{},\"life\":{:.2},\"foes\":{up},\"kills\":{},\"warden\":{:.3}", battle.phase, battle.wave, battle.life / LIFE, battle.kills, battle.warden().map_or(-1.0, |w| w.life / w.most))
 }
 

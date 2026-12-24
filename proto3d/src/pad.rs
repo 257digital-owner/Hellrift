@@ -20,9 +20,13 @@ const BUTTON: Vec2 = vec2(62.0, 56.0);
 const BUTTON_SIZE: f32 = 58.0;
 /// The fighting buttons: from the right edge, from the bottom, and how wide.
 pub const STRIKE: Vec3 = vec3(80.0, 82.0, 98.0);
-pub const ROLL: Vec3 = vec3(182.0, 50.0, 64.0);
-pub const DAWN: Vec3 = vec3(164.0, 134.0, 64.0);
-pub const DRINK: Vec3 = vec3(82.0, 178.0, 56.0);
+pub const ROLL: Vec3 = vec3(250.0, 40.0, 54.0);
+pub const BLOCK: Vec3 = vec3(244.0, 106.0, 54.0);
+pub const ULT: Vec3 = vec3(232.0, 176.0, 58.0);
+pub const DRINK: Vec3 = vec3(48.0, 248.0, 50.0);
+pub const FATAL: Vec3 = vec3(320.0, 44.0, 60.0);
+/// The four skills, in an arc round the strike button.
+pub const SKILL: [Vec3; 4] = [vec3(182.0, 44.0, 58.0), vec3(170.0, 112.0, 58.0), vec3(118.0, 166.0, 58.0), vec3(48.0, 180.0, 58.0)];
 
 #[derive(Resource, Default)]
 pub struct Pad {
@@ -36,8 +40,14 @@ pub struct Pad {
     pub strike: bool,
     pub struck_now: bool,
     pub roll: bool,
-    pub dawn: bool,
+    pub ult: bool,
+    pub skill: Option<usize>,
+    pub fatal: bool,
+    /// The block is being held.
+    pub block: bool,
     pub drink: bool,
+    /// The finger on the block button.
+    shield: Option<u64>,
     /// Which way to go over the ground, when it is not the stick that says so.
     pub way: Option<Vec2>,
     /// The finger on the strike button.
@@ -84,9 +94,12 @@ pub fn read(
     pad.look = Vec2::ZERO;
     pad.way = None;
     pad.struck_now = keys.just_pressed(KeyCode::KeyJ);
-    pad.roll = keys.just_pressed(KeyCode::ShiftLeft) || keys.just_pressed(KeyCode::Space);
-    pad.dawn = keys.just_pressed(KeyCode::KeyF);
-    pad.drink = keys.just_pressed(KeyCode::KeyQ);
+    // The same keys as the 2D game.
+    pad.roll = keys.just_pressed(KeyCode::ShiftLeft) || keys.just_pressed(KeyCode::KeyC);
+    pad.ult = keys.just_pressed(KeyCode::Space);
+    pad.drink = keys.just_pressed(KeyCode::KeyH);
+    pad.fatal = keys.just_pressed(KeyCode::KeyX);
+    pad.skill = [KeyCode::KeyQ, KeyCode::KeyE, KeyCode::KeyR, KeyCode::KeyF].iter().position(|&k| keys.just_pressed(k));
     let down = fingers(&touches, k);
     let still = |id: u64| down.iter().any(|f| f.id == id);
     for f in down.iter().filter(|f| f.new) {
@@ -95,8 +108,14 @@ pub fn read(
             pad.toggled = true;
         } else if on(ROLL, f.at, wide) {
             pad.roll = true;
-        } else if on(DAWN, f.at, wide) {
-            pad.dawn = true;
+        } else if on(ULT, f.at, wide) {
+            pad.ult = true;
+        } else if on(FATAL, f.at, wide) {
+            pad.fatal = true;
+        } else if on(BLOCK, f.at, wide) {
+            pad.shield = Some(f.id);
+        } else if let Some(i) = SKILL.iter().position(|&b| on(b, f.at, wide)) {
+            pad.skill = Some(i);
         } else if on(DRINK, f.at, wide) {
             pad.drink = true;
         } else if f.at.x < wide * 0.45 {
@@ -118,6 +137,10 @@ pub fn read(
         pad.hand = None;
     }
     pad.strike = pad.hand.is_some() || keys.pressed(KeyCode::KeyJ);
+    if pad.shield.is_some_and(|id| !still(id)) {
+        pad.shield = None;
+    }
+    pad.block = pad.shield.is_some() || keys.pressed(KeyCode::KeyG);
     let at = |id: u64| down.iter().find(|f| f.id == id).map(|f| f.at);
     pad.stick = Vec2::ZERO;
     if let Some((id, from)) = pad.thumb {
@@ -282,7 +305,7 @@ pub fn show(
         // A filmed game runs to the camera's clock, so its frame rate would mean nothing.
         let mut line = if crate::web::filmed() { String::new() } else { format!("{:.0} fps  {}", rate(&store), crate::web::cost()) };
         if battle.phase == Phase::Calm {
-            line += if pad.touched { "\nLeft thumb walks, right thumb looks round" } else { "\nWASD walk   J strike   Space roll   F Dawn   Q drink   V view   hold mouse: look" };
+            line += if pad.touched { "\nLeft thumb walks, right thumb looks round" } else { "\nWASD walk   J strike   Q E R F skills   Space ultimate   X fatal   G block   C roll   H potion" };
         }
         for mut t in &mut rates {
             if t.0 != line {

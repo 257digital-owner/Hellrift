@@ -100,6 +100,13 @@ async function shot(page, name) {
     await fight.touchscreen.tap(915 - 80, 412 - 82); await fight.waitForTimeout(9000);
     let s = await now(); say('after tapping the mace', s);
     check('tapping the mace opens the Rift', s.phase === 'Fight' && s.wave === 1 && s.foes > 0); await shot(fight, '3d-wave1');
+    // The four skills, by their buttons: from the right edge and from the bottom.
+    for (const [i, [x, y]] of [[182, 44], [170, 112], [118, 166], [48, 180]].entries()) {
+      await fight.touchscreen.tap(915 - x, 412 - y); await fight.waitForTimeout(1200); await shot(fight, '3d-skill' + (i + 1));
+      await fight.waitForTimeout(1500);
+    }
+    s = await now(); say('after the four skills', s);
+    check('the four skill buttons cast', s.used >= 4);
     for (const w of [1, 5]) {
       await fight.goto('http://127.0.0.1:8000/3d/?watch=1&sharp=0.6&play=' + w);
       await fight.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 });
@@ -108,6 +115,18 @@ async function shot(page, name) {
     }
   } catch (e) { problems.push('the fight: ' + e.message.slice(0, 200)); }
   await fight.close();
+  // The Painted Gate's levels: each one's floor from the start, and two of their Guardians.
+  const gate = await phone.newPage(); hear(gate);
+  try {
+    for (const [n, play] of [[1, 0], [2, 5], [3, 0], [4, 0], [5, 5], [6, 5]]) {
+      await gate.goto(`http://127.0.0.1:8000/3d/?watch=1&sharp=0.6&gate=${n}` + (play ? `&play=${play}` : ''));
+      await gate.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 });
+      await gate.waitForTimeout(play ? 20000 : 5000); await shot(gate, '3d-gate' + n);
+      const s = await gate.evaluate(() => JSON.parse(hrTrace[hrTrace.length - 1]));
+      check(`level ${n} opens in 3D`, play ? s.phase !== 'Calm' : s.phase === 'Calm');
+    }
+  } catch (e) { problems.push('a level in 3D: ' + e.message.slice(0, 200)); }
+  await gate.close();
   // Two photographs as sharp as a phone shows them.
   const fine = await phone.newPage(); hear(fine);
   await fine.goto('http://127.0.0.1:8000/3d/?watch=1&sharp=1.5');

@@ -4,6 +4,9 @@
 
 use bevy::prelude::*;
 
+mod arts;
+pub use arts::{Arts, LAPSE, SKILLS};
+
 use crate::camera::{heading, short};
 use crate::ground::Ground;
 use crate::town::Town;
@@ -56,7 +59,7 @@ impl Kind {
             Kind::Hexer => n("hexer", 1.0, 75.0, 2.5, 0.40, 8.5, 9.0, 1.5, 1.9),
             Kind::Brute => n("riftbrute", 1.32, 460.0, 2.2, 0.62, 2.4, 16.0, 3.0, 1.5),
             Kind::Maw => n("maw", 0.95, 240.0, 3.0, 0.60, 1.9, 11.0, 2.0, 1.3),
-            Kind::Warden => n("valkyrie", 1.5, 4200.0, 3.0, 0.70, 2.7, 15.0, 2.2, 1.0),
+            Kind::Warden => n("valkyrie", 1.5, 6800.0, 3.0, 0.70, 2.7, 15.0, 2.2, 1.0),
         }
     }
 }
@@ -166,6 +169,13 @@ pub enum Cue {
     Rise { at: Vec2, great: bool },
     Fall { at: Vec2, kind: Kind },
     Roll { at: Vec2 },
+    Ward { at: Vec2 },
+    Stars { at: Vec2 },
+    /// One beat of the Ultimate.
+    Pulse { at: Vec2 },
+    Counter { at: Vec2 },
+    /// The name of what the hero has just done, in small words.
+    Named(&'static str),
     Say(String, f32),
     Sound(&'static str, f32),
 }
@@ -177,7 +187,12 @@ pub struct Orders {
     pub strike: bool,
     pub struck_now: bool,
     pub roll: bool,
-    pub dawn: bool,
+    pub ult: bool,
+    /// Which of the four skills.
+    pub skill: Option<usize>,
+    pub fatal: bool,
+    /// Held for as long as the block is wanted.
+    pub block: bool,
     pub drink: bool,
 }
 
@@ -193,8 +208,13 @@ pub struct Battle {
     pub cues: Vec<Cue>,
     pub life: f32,
     pub drinks: u32,
-    /// The Dawn, 0 to 1.
-    pub dawn: f32,
+    pub arts: Arts,
+    /// The movement the hero is making, how long it takes, and whether it is one of the combo.
+    form: Blow,
+    form_secs: f32,
+    combo: bool,
+    /// Where the hero was last seen.
+    pub hero: Vec2,
     /// How far through a blow the hero is, and which of the three it is.
     pub swing: f32,
     pub step: usize,
@@ -222,7 +242,7 @@ impl Default for Battle {
     fn default() -> Self {
         Self {
             phase: Phase::Calm, wave: 0, depth: 0, foes: Vec::new(), shots: Vec::new(), marks: Vec::new(), cues: Vec::new(),
-            life: LIFE, drinks: 3, dawn: 0.0, swing: 0.0, step: 0, landed: false, since: 9.0, roll: 0.0, roll_rest: 0.0,
+            life: LIFE, drinks: 3, arts: Arts::fresh(0.0), form: Blow::Cut, form_secs: 0.5, combo: true, hero: Vec2::ZERO, swing: 0.0, step: 0, landed: false, since: 9.0, roll: 0.0, roll_rest: 0.0,
             roll_way: Vec2::Y, reel: 0.0, ended: 0.0, quake: 0.0, hold: 0.0, clock: 0.0, kills: 0, to_come: Vec::new(), next: 0.0, ids: 0,
             seed: 0x5EED_1234_ABCD_0001,
         }
@@ -265,7 +285,7 @@ impl Battle {
 
     /// The blow the hero is in the middle of.
     pub fn blow(&self) -> Blow {
-        COMBO[self.step].0
+        self.form
     }
 
     pub fn warden(&self) -> Option<&Foe> {
@@ -284,7 +304,8 @@ impl Battle {
         self.foes.clear();
         self.shots.clear();
         self.marks.clear();
-        (self.life, self.drinks, self.ended, self.dawn) = (LIFE, 3, 0.0, self.dawn.max(0.3));
+        (self.life, self.drinks, self.ended) = (LIFE, 3, 0.0);
+        self.arts = Arts::fresh(self.arts.ult.max(30.0));
         (self.swing, self.roll, self.reel) = (0.0, 0.0, 0.0);
         if from <= 1 {
             (self.clock, self.kills) = (0.0, 0);
@@ -298,7 +319,7 @@ impl Battle {
         self.to_come = wave(n).0.iter().rev().copied().collect();
         self.next = 0.8;
         if n == WAVES {
-            self.say("THE RIFT WARDEN COMES", 3.0);
+            self.say(format!("{} COMES", crate::gate::current().map_or("THE RIFT WARDEN", |g| g.guardian)), 3.0);
             self.sound("roar1", 0.9);
         } else {
             self.say(format!("WAVE {n} OF {WAVES}"), 2.2);
@@ -347,12 +368,14 @@ impl Battle {
                     if self.wave >= WAVES {
                         self.phase = Phase::Won;
                         let secs = self.clock as u32;
-                        self.say(format!("LASTLIGHT STANDS    {}:{:02}", secs / 60, secs % 60), 9.0);
+                        let done = crate::gate::current().map_or_else(|| "LASTLIGHT STANDS".to_owned(), |g| format!("{} FALLS", g.guardian));
+                        self.say(format!("{done}    {}:{:02}", secs / 60, secs % 60), 9.0);
                         self.sound("bless", 0.9);
                     } else {
                         self.phase = Phase::Rest(3.5);
                         self.drinks = (self.drinks + 1).min(5);
-                        self.say(TOLD[(self.wave - 1).min(TOLD.len() - 1)], 3.4);
+                        let told = if crate::gate::current().is_some() { "THE RIFT DRAWS BREATH" } else { TOLD[(self.wave - 1).min(TOLD.len() - 1)] };
+                        self.say(told, 3.4);
                         self.sound("level", 0.7);
                     }
                 }
@@ -366,7 +389,18 @@ impl Battle {
         if self.roll > 0.0 || !self.fighting() || self.life <= 0.0 {
             return;
         }
-        let amount = amount.min(LIFE * WORST);
+        let mut amount = amount.min(LIFE * WORST);
+        if self.arts.guard {
+            if self.arts.parry() {
+                return;
+            }
+            amount *= arts::THROUGH;
+            self.quake = self.quake.max(0.2);
+            self.sound("slam1", 0.4);
+        }
+        if self.arts.ward > 0.0 {
+            amount *= 0.5;
+        }
         self.life -= amount;
         self.reel = 1.0;
         self.quake = self.quake.max(0.6);
@@ -383,7 +417,12 @@ impl Battle {
 
     fn strike(&mut self, i: usize, amount: f32, from: Vec2, shove: f32) {
         let great = self.luck() < 0.18;
-        let amount = amount * if great { 1.8 } else { 1.0 } * (0.92 + 0.16 * self.luck());
+        let boost = if self.arts.ult_left > 0.0 { 2.0 } else { 1.0 };
+        let amount = amount * boost * if great { 1.8 } else { 1.0 } * (0.92 + 0.16 * self.luck());
+        self.hurt(i, amount, from, shove, great);
+    }
+
+    fn hurt(&mut self, i: usize, amount: f32, from: Vec2, shove: f32, great: bool) {
         let f = &mut self.foes[i];
         let n = f.kind.nature();
         let heavy = matches!(f.kind, Kind::Brute | Kind::Warden);
@@ -400,11 +439,12 @@ impl Battle {
             f.mood = Mood::Fallen(0.0);
         }
         self.cues.push(Cue::Hit { at, high: 1.25 * n.size, amount, great });
-        self.dawn = (self.dawn + 0.028).min(1.0);
+        self.arts.landed += 1;
         self.quake = self.quake.max(if great { 0.35 } else { 0.18 });
         self.hold = self.hold.max(if great || dead { 0.06 } else { 0.03 });
         if dead {
             self.kills += 1;
+            self.arts.gain(if heavy { 10.0 } else { 1.0 });
             self.cues.push(Cue::Fall { at, kind });
             self.sound(match kind { Kind::Hag => "cult2", Kind::Hexer => "cult1", Kind::Maw => "bug1", Kind::Brute => "brute1", Kind::Warden => "roar1" }, 0.8);
             if kind == Kind::Warden {
@@ -452,32 +492,23 @@ impl Battle {
             self.sound("dash1", 0.6);
         }
         self.roll = (self.roll - dt).max(0.0);
-        if orders.drink && self.drinks > 0 && self.life < LIFE {
+        self.hero = here;
+        if orders.drink && self.drinks > 0 && self.life < LIFE && self.arts.potion <= 0.0 {
             self.drinks -= 1;
+            self.arts.potion = arts::POTION;
             let amount = (LIFE - self.life).min(45.0);
             self.life += amount;
             self.cues.push(Cue::Healed { amount });
             self.sound("potion", 0.8);
         }
-        if orders.dawn && self.dawn >= 1.0 && self.roll <= 0.0 {
-            // The Dawn: light bursts from the hero and throws everything back.
-            self.dawn = 0.0;
-            self.quake = 1.0;
-            self.cues.push(Cue::Dawn { at: here });
-            self.sound("holy1", 0.9);
-            self.sound("ultimate", 0.7);
-            for i in 0..self.foes.len() {
-                if self.foes[i].up() && self.foes[i].at.distance(here) < 5.5 {
-                    self.strike(i, 130.0, here, 9.0);
-                }
-            }
-            self.shots.clear();
-        }
+        self.arts_act(orders, p, dt);
         // The next blow begins as the last one ends, if it is still being asked for.
-        if (orders.strike || orders.struck_now) && self.swing <= 0.0 && self.roll <= 0.0 {
+        if (orders.strike || orders.struck_now) && self.swing <= 0.0 && self.roll <= 0.0 && !self.arts.guard {
             self.step = if self.since < 0.55 { (self.step + 1) % 3 } else { 0 };
             self.swing = 0.001;
             self.landed = false;
+            (self.form, self.form_secs, self.combo) = (COMBO[self.step].0, COMBO[self.step].1, true);
+            self.arts.gain(3.0);
             // Towards whoever is nearest, if anyone is near enough to be meant.
             if let Some(f) = self.nearest(here, 4.2) {
                 p.yaw = yaw_to(self.foes[f].at - here);
@@ -488,8 +519,8 @@ impl Battle {
             self.sound(["swing1", "swing2", "heavy1"][self.step], 0.6);
         }
         if self.swing > 0.0 {
-            let (blow, secs, harm, reach, narrow) = COMBO[self.step];
-            self.swing += dt / secs;
+            let (blow, _, harm, reach, narrow) = COMBO[self.step];
+            self.swing += dt / self.form_secs;
             if self.swing >= LANDS && !self.landed {
                 self.landed = true;
                 let ahead = way(p.yaw);
@@ -525,6 +556,8 @@ impl Battle {
         let mut want = want * SPEED;
         if self.phase == Phase::Lost {
             want = Vec2::ZERO;
+        } else if self.arts.guard {
+            want *= 0.45;
         } else if self.swing > 0.0 {
             want *= if self.swing < 0.55 { 0.22 } else { 0.55 };
         }
@@ -551,8 +584,13 @@ impl Battle {
                 }
             }
         }
-        let at = ground.slide(was, to, BODY_WIDE);
-        p.at = vec3(at.x, 0.0, at.y);
+        if self.arts.rush.is_some() {
+            // The rush is all the moving there is.
+            self.rush(p, ground, BODY_WIDE, dt);
+        } else {
+            let at = ground.slide(was, to, BODY_WIDE);
+            p.at = vec3(at.x, 0.0, at.y);
+        }
         if want != Vec2::ZERO && self.swing <= 0.0 && self.roll <= 0.0 {
             let off = short(yaw_to(want) - p.yaw);
             p.yaw = short(p.yaw + off * (1.0 - (-dt * 12.0).exp()));
@@ -714,6 +752,9 @@ impl Battle {
         if hurt > 0.0 {
             self.wound(hurt);
         }
+        if std::mem::take(&mut self.arts.countered) && self.fighting() {
+            self.counter(hero);
+        }
     }
 
     /// Begins whatever a foe does next, and marks the floor if it is heavy.
@@ -791,7 +832,11 @@ impl Battle {
             o.way = (town.paths.next(&town.ground, here, f.at, BODY_WIDE) - here).normalize_or_zero();
         }
         o.strike = near;
-        o.dawn = self.dawn >= 1.0 && to.length() < 4.5;
+        let around = self.foes.iter().filter(|f| f.up() && f.at.distance(here) < 4.0).count();
+        o.ult = self.arts.ult >= 100.0 && to.length() < 4.5;
+        o.fatal = self.arts.charge >= 100.0 && to.length() < 5.0;
+        let want = [self.life < 70.0, to.length() > 2.5 && to.length() < 5.5, around >= 2 || to.length() < 2.0, to.length() < 3.5];
+        o.skill = (0..4).find(|&i| want[i] && self.arts.cools[i] <= 0.0);
         let danger = self.marks.iter().find(|m| m.at.distance(here) < m.radius + 0.3 && m.delay - m.age < 0.32).map(|m| m.at)
             .or_else(|| self.shots.iter().find(|s| s.at.distance(here) < 1.5 && (here - s.at).dot(s.going) > 0.0).map(|s| s.at + s.going.perp()));
         if let Some(from) = danger {
@@ -881,17 +926,94 @@ mod tests {
     }
 
     #[test]
-    fn a_roll_goes_through_blows_and_the_dawn_throws_everyone_back() {
+    fn a_roll_goes_through_blows() {
         let mut b = Battle::default();
         let mut p = Player { at: Vec3::ZERO, yaw: 0.0, going: Vec3::ZERO };
         b.begin(1);
         b.act(&Orders { roll: true, ..default() }, &mut p, 0.016);
         b.wound(10.0);
         assert_eq!(b.life, LIFE);
-        b.roll = 0.0;
-        b.call(Kind::Brute, vec2(0.0, 2.0));
-        b.dawn = 1.0;
-        b.act(&Orders { dawn: true, ..default() }, &mut p, 0.016);
-        assert!(b.foes[0].life < b.foes[0].most && b.foes[0].push.y > 0.5 && b.dawn < 0.1);
+    }
+
+    /// A hero at the middle of the floor with a brute in front, already up.
+    fn face_a(kind: Kind, far: f32) -> (Battle, Player, Town) {
+        let mut b = Battle::default();
+        let p = Player { at: Vec3::ZERO, yaw: 0.0, going: Vec3::ZERO };
+        b.begin(1);
+        b.to_come.clear();
+        b.call(kind, vec2(0.0, far));
+        b.foes[0].mood = Mood::Hunting;
+        (b, p, Town::default())
+    }
+
+    fn pass(b: &mut Battle, p: &mut Player, town: &Town, o: Orders, secs: f32) {
+        for n in 0..(secs * 60.0) as u32 {
+            let o = if n == 0 { o } else { Orders { block: o.block, ..default() } };
+            b.act(&o, p, 1.0 / 60.0);
+            b.walk(p, o.way, &town.ground, 1.0 / 60.0);
+            // `run` is what counts down the stillness after a heavy blow.
+            b.hold -= 1.0 / 60.0;
+        }
+    }
+
+    #[test]
+    fn each_skill_does_its_work_and_then_has_to_wait() {
+        let (mut b, mut p, town) = face_a(Kind::Brute, 4.0);
+        b.life = 50.0;
+        pass(&mut b, &mut p, &town, Orders { skill: Some(0), ..default() }, 0.1);
+        b.wound(10.0);
+        assert!((b.life - 65.0).abs() < 0.01, "a heal of 20 and then half of 10: {}", b.life);
+        let full = b.foes[0].life;
+        pass(&mut b, &mut p, &town, Orders { skill: Some(1), ..default() }, 0.5);
+        assert!(b.foes[0].life < full && p.at.z > 3.0, "the charge: {} at {}", b.foes[0].life, p.at.z);
+        for i in [2, 3] {
+            let before = b.foes[0].life;
+            pass(&mut b, &mut p, &town, Orders { skill: Some(i), ..default() }, 1.0);
+            assert!(b.foes[0].life < before, "skill {i} missed");
+        }
+        assert!(b.arts.cools.iter().all(|&c| c > 0.0));
+        let before = b.foes[0].life;
+        pass(&mut b, &mut p, &town, Orders { skill: Some(3), ..default() }, 1.0);
+        assert_eq!(b.foes[0].life, before);
+    }
+
+    #[test]
+    fn the_ultimate_strikes_of_its_own_accord_for_six_seconds() {
+        let (mut b, mut p, town) = face_a(Kind::Brute, 2.0);
+        b.arts.ult = 100.0;
+        let before = b.foes[0].life;
+        pass(&mut b, &mut p, &town, Orders { ult: true, ..default() }, 2.0);
+        assert!(b.foes[0].life < before - 100.0 && b.arts.ult < 1.0 && b.arts.ult_left > 3.5);
+        pass(&mut b, &mut p, &town, Orders::default(), 5.0);
+        assert_eq!(b.arts.ult_left, 0.0);
+    }
+
+    #[test]
+    fn a_full_charge_kills_the_lesser_and_wounds_the_guardian() {
+        for (kind, dies, share) in [(Kind::Hag, true, 1.0), (Kind::Warden, false, 0.07)] {
+            let (mut b, mut p, town) = face_a(kind, 5.0);
+            b.arts.charge = 100.0;
+            let before = b.foes[0].life;
+            pass(&mut b, &mut p, &town, Orders { fatal: true, ..default() }, 0.6);
+            let lost = before - b.foes.first().map_or(0.0, |f| f.life.max(0.0));
+            assert!(b.foes.first().is_none_or(|f| !f.up()) == dies && lost >= before * share - 0.1, "{kind:?} lost {lost} of {before}");
+            assert!(b.arts.charge < 1.0 && p.at.z > 2.0, "{kind:?}: charge {} at {}", b.arts.charge, p.at.z);
+        }
+    }
+
+    #[test]
+    fn a_block_softens_a_blow_and_a_timely_one_turns_it_back() {
+        let (mut b, mut p, town) = face_a(Kind::Hag, 2.0);
+        let held = Orders { block: true, ..default() };
+        pass(&mut b, &mut p, &town, held, 0.1);
+        let before = b.foes[0].life;
+        b.wound(10.0);
+        b.run(Vec2::ZERO, &town, 0.0);
+        assert!(b.life == LIFE && b.foes[0].life < before, "not turned back");
+        b.wound(10.0);
+        assert!((b.life - (LIFE - 3.5)).abs() < 0.01, "{}", b.life);
+        // It cannot be held for ever.
+        pass(&mut b, &mut p, &town, held, 3.2);
+        assert!(!b.arts.guard);
     }
 }
