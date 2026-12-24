@@ -5,12 +5,15 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::{asset::RenderAssetUsages, camera::visibility::NoFrustumCulling, mesh::{Indices, PrimitiveTopology}, prelude::*};
 
-use crate::battle::{Battle, Cue, Kind, LIFE, Phase};
+use crate::battle::{Battle, Cue, Kind, Phase};
 use crate::hero::{Figure, Foemark, Player, TALL};
+pub use crate::heroes::Hue;
+use crate::moves::Blow;
 use crate::painted::{self, Lights, Painted};
 use crate::pad::Pad;
 use crate::picture;
-use crate::town::{Shape, Town};
+use crate::shape::Shape;
+use crate::town::Town;
 
 /// A picture on the sheet of effects: left, top, width and height, of 1024.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -37,34 +40,6 @@ impl Piece {
             Piece::Rays => [256.0, 512.0, 128.0, 128.0],
             Piece::Rune => [512.0, 640.0, 256.0, 256.0],
             Piece::Blast => [512.0, 0.0, 128.0, 128.0],
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Hue {
-    Fire,
-    Gold,
-    Green,
-    Violet,
-    Red,
-    White,
-    Dust,
-    /// The soft glow round a fire.
-    Ember,
-}
-
-impl Hue {
-    fn light(self) -> Vec3 {
-        match self {
-            Hue::Fire => vec3(3.0, 0.85, 0.12),
-            Hue::Gold => vec3(2.6, 1.65, 0.45),
-            Hue::Green => vec3(0.35, 2.4, 0.30),
-            Hue::Violet => vec3(1.5, 0.45, 2.8),
-            Hue::Red => vec3(2.8, 0.16, 0.12),
-            Hue::White => vec3(2.2, 2.2, 2.6),
-            Hue::Dust => vec3(0.16, 0.13, 0.15),
-            Hue::Ember => vec3(0.80, 0.17, 0.02),
         }
     }
 }
@@ -105,10 +80,11 @@ pub struct Glows {
     light: Handle<Mesh>,
     shade: Handle<Mesh>,
     figures: Vec<Handle<WorldAsset>>,
+    thrall: Option<Handle<WorldAsset>>,
 }
 
 /// The most pieces that are drawn at once.
-const PIECES: usize = 420;
+const PIECES: usize = 620;
 const SHADES: usize = 24;
 
 /// A mesh of so many loose pieces, all of them nowhere yet.
@@ -230,15 +206,10 @@ pub fn prepare(
         shapes,
         light,
         shade,
-        figures: Kind::ALL.map(|k| {
-            // A level's Guardian wears its own shape.
-            let model = match crate::gate::current() {
-                Some(level) if k == Kind::Warden => level.model,
-                _ => k.nature().model,
-            };
-            files.load(GltfAssetLabel::Scene(0).from_asset(format!("models/hd/{model}.glb")))
-        })
-        .to_vec(),
+        figures: Kind::ALL.map(|k| files.load(GltfAssetLabel::Scene(0).from_asset(format!("models/hd/{}.glb", crate::gate::model(k))))).to_vec(),
+        // Only those who raise the dead need them.
+        thrall: crate::heroes::HEROES[crate::heroes::chosen().who].skills.iter().any(|s| matches!(s.3, crate::heroes::Kind::Summon { .. }))
+            .then(|| files.load(GltfAssetLabel::Scene(0).from_asset("models/hd/skeleton.glb"))),
     });
 }
 
@@ -256,6 +227,7 @@ pub fn gather(
     let t = time.elapsed_secs();
     let mut s = Sheaf::new(PIECES);
     let color = |hue: Hue, k: f32| (hue.light() * k).extend(1.0);
+    let own = battle.who.hue;
     let piece = |p: Piece| &glows.shapes[p as usize][..];
     for m in &battle.marks {
         // The floor that is about to be struck.
@@ -271,22 +243,86 @@ pub fn gather(
     }
     // The stars on their way, the Aegis round the hero, and the shield held up.
     for bolt in &battle.arts.bolts {
-        let place = Transform::from_xyz(bolt.at.x, 1.1, bolt.at.y).with_rotation(camera.rotation * Quat::from_rotation_z(t * 9.0)).with_scale(Vec3::splat(0.95));
-        s.put(piece(Piece::Glow), &place, color(Hue::Gold, 1.0));
-        s.put(piece(Piece::Star), &place.with_scale(Vec3::splat(0.7)), color(Hue::White, 0.9));
+        let place = Transform::from_xyz(bolt.at.x, 1.1, bolt.at.y).with_rotation(camera.rotation * Quat::from_rotation_z(t * 9.0)).with_scale(Vec3::splat(0.85 * bolt.big));
+        s.put(piece(Piece::Glow), &place, color(own, 1.0));
+        s.put(piece(Piece::Star), &place.with_scale(Vec3::splat(0.62 * bolt.big)), color(Hue::White, 0.9));
+        // A tail behind it.
+        let back = bolt.going.normalize_or_zero();
+        for k in 1..4 {
+            let at = bolt.at - back * 0.26 * k as f32 * bolt.big;
+            let tail = Transform::from_xyz(at.x, 1.1, at.y).with_rotation(camera.rotation).with_scale(Vec3::splat((0.62 - 0.14 * k as f32) * bolt.big));
+            s.put(piece(Piece::Glow), &tail, color(own, 0.7 - 0.17 * k as f32));
+        }
+    }
+    for f in &battle.arts.fields {
+        let fade = (f.left * 3.0).min(1.0) * if f.follows { 0.6 } else { 1.0 };
+        let flat = Transform::from_xyz(f.at.x, 0.05, f.at.y).with_rotation(FLAT * Quat::from_rotation_z(t * 0.9)).with_scale(Vec3::splat(f.radius * 2.1));
+        s.put(piece(Piece::Rune), &flat, color(own, 0.9 * fade));
+        s.put(piece(Piece::Ring), &flat, color(Hue::White, 0.35 * fade));
+        s.put(piece(Piece::Glow), &flat, color(own, 0.35 * fade));
+        if f.follows {
+            // Two blades of light going round, one after the other.
+            for (k, hue) in [own, own, Hue::White].into_iter().enumerate() {
+                let turn = Quat::from_rotation_y(t * -15.0 + k as f32 * PI) * Quat::from_rotation_z(0.10);
+                let place = Transform::from_xyz(f.at.x, 1.05, f.at.y).with_rotation(turn).with_scale(Vec3::splat(if k == 2 { 0.96 } else { 1.05 }));
+                s.put(&glows.shapes[SLASH], &place, color(hue, 0.9 * fade));
+            }
+            continue;
+        }
+        // Something keeps coming down inside it, each in a place of its own.
+        for k in 0..9 {
+            let run = t * 1.7 + k as f32 * 0.37;
+            let (beat, on) = (run.floor() + k as f32 * 17.0, run.fract());
+            let (a, r) = (beat * 2.4, (beat * 0.618).fract().sqrt() * f.radius * 0.9);
+            let at = f.at + Vec2::from_angle(a) * r;
+            let high = 4.5 * (1.0 - on * 1.35);
+            if high > 0.0 {
+                let place = Transform::from_xyz(at.x, high + 0.3, at.y).with_rotation(camera.rotation);
+                s.put(piece(Piece::Star), &place.with_scale(Vec3::splat(0.75)), color(own, fade));
+                s.put(piece(Piece::Glow), &Transform { translation: place.translation + Vec3::Y * 0.4, ..place }.with_scale(vec3(0.35, 1.3, 1.0)), color(own, 0.6 * fade));
+            } else {
+                let k = -high / 1.6;
+                let flat = Transform::from_xyz(at.x, 0.06, at.y).with_rotation(FLAT).with_scale(Vec3::splat(0.4 + 1.2 * k));
+                s.put(piece(Piece::Ring), &flat, color(own, (1.0 - k) * fade));
+            }
+        }
+    }
+    for t2 in &battle.arts.snares {
+        let set = 1.0 - t2.arming / 0.35;
+        let flat = Transform::from_xyz(t2.at.x, 0.04, t2.at.y).with_rotation(FLAT * Quat::from_rotation_z(t * 0.8)).with_scale(Vec3::splat(1.1 + 0.5 * set));
+        s.put(piece(Piece::Rune), &flat, color(own, 0.85 * set));
+        let core = Transform::from_xyz(t2.at.x, 0.30 + 0.05 * (t * 4.0).sin(), t2.at.y).with_rotation(camera.rotation).with_scale(Vec3::splat(0.55));
+        s.put(piece(Piece::Glow), &core, color(own, 0.9 * set));
+        s.put(piece(Piece::Star), &core.with_scale(Vec3::splat(0.35)), color(Hue::White, 0.8 * set));
+    }
+    for m in &battle.arts.thralls {
+        let flat = Transform::from_xyz(m.at.x, 0.04, m.at.y).with_rotation(FLAT * Quat::from_rotation_z(t)).with_scale(Vec3::splat(1.5));
+        s.put(piece(Piece::Rune), &flat, color(own, 0.7 * m.left.min(1.0)));
+    }
+    if let Some(ray) = &battle.arts.ray {
+        let d = crate::camera::heading(ray.yaw);
+        let from = player.at + Vec3::Y * 1.2 + d * 0.7;
+        let fade = (ray.left * 5.0).min(1.0);
+        for k in 0..18 {
+            let far = (k as f32 + (t * 6.0).fract()) / 18.0 * ray.long;
+            let wide = 0.62 + 0.16 * (t * 31.0 + k as f32 * 1.9).sin();
+            let place = Transform::from_translation(from + d * far).with_rotation(camera.rotation).with_scale(Vec3::splat(wide));
+            s.put(piece(Piece::Glow), &place.with_scale(Vec3::splat(wide * 1.7)), color(own, 0.8 * fade));
+            s.put(piece(Piece::Star), &place.with_rotation(camera.rotation * Quat::from_rotation_z(t * 7.0 + k as f32)), color(Hue::White, 0.7 * fade));
+        }
     }
     {
         let at = vec2(player.at.x, player.at.z);
         if battle.arts.ward > 0.0 || battle.arts.ult_left > 0.0 {
             let power = if battle.arts.ult_left > 0.0 { 1.0 } else { 0.7 };
             let place = Transform::from_xyz(at.x, 0.05, at.y).with_rotation(FLAT * Quat::from_rotation_z(-t * 2.0)).with_scale(Vec3::splat(2.3));
-            s.put(piece(Piece::Rune), &place, color(Hue::Gold, power));
+            s.put(piece(Piece::Rune), &place, color(own, power));
         }
         if battle.arts.guard {
             let ahead = crate::camera::heading(player.yaw);
             let place = Transform::from_xyz(at.x + ahead.x * 0.6, 1.05, at.y + ahead.z * 0.6).with_rotation(Quat::from_rotation_y(player.yaw)).with_scale(Vec3::splat(1.6));
             s.put(piece(Piece::Ring), &place, color(Hue::White, 0.8));
-            s.put(piece(Piece::Glow), &place, color(Hue::Gold, 0.45));
+            s.put(piece(Piece::Glow), &place, color(own, 0.45));
         }
     }
     for (look, place) in &looks {
@@ -348,24 +384,32 @@ pub fn cues(
         commands.spawn((Look { shape, hue: m.hue, power: 1.0 }, place, m));
     };
     let up = |v: Vec2, high: f32| vec3(v.x, high, v.y);
+    let own = battle.who.hue;
     for cue in std::mem::take(&mut battle.cues) {
         match cue {
-            Cue::Swing { at, yaw, step } => {
+            Cue::Swing { at, yaw, blow } => {
                 let face = Quat::from_rotation_y(yaw);
                 // Tilted as the arm goes: down across, straight on, or over the top.
-                match step {
-                    0 => {
-                        for (hue, k) in [(Hue::Gold, 1.0), (Hue::White, 0.93)] {
-                            put(SLASH, up(at, 1.05), Mote { age: -0.06, lies: Some(face * Quat::from_rotation_z(-0.80)), sweeps: 1.9, ..mote(hue, 0.30, (0.88 * k, 1.05 * k)) });
+                match blow {
+                    Blow::Cut | Blow::BackCut => {
+                        // The way back is tilted the other way and goes round the other way.
+                        let side = if blow == Blow::Cut { 1.0 } else { -1.0 };
+                        for (hue, k) in [(own, 1.0), (Hue::White, 0.93)] {
+                            put(SLASH, up(at, 1.05), Mote { age: -0.06, lies: Some(face * Quat::from_rotation_z(-0.80 * side)), sweeps: 1.9 * side, ..mote(hue, 0.30, (0.88 * k, 1.05 * k)) });
                         }
                     }
-                    1 => {
-                        for (hue, k) in [(Hue::Gold, 1.5), (Hue::White, 0.8)] {
+                    Blow::Spin => {
+                        for (hue, k, turn) in [(own, 1.0, 0.0), (own, 1.0, PI), (Hue::White, 0.92, 0.0)] {
+                            put(SLASH, up(at, 1.05), Mote { age: -0.08, lies: Some(face * Quat::from_rotation_y(turn) * Quat::from_rotation_z(-0.10)), sweeps: 6.0, ..mote(hue, 0.42, (0.92 * k, 1.12 * k)) });
+                        }
+                    }
+                    Blow::Thrust => {
+                        for (hue, k) in [(own, 1.5), (Hue::White, 0.8)] {
                             put(LANCE, up(at, 1.2) + face * vec3(0.0, 0.0, 1.2), Mote { age: -0.08, lies: Some(face), going: face * Vec3::Z * 5.0, ..mote(hue, 0.26, (1.7 * k, 2.4 * k)) });
                         }
                     }
                     _ => {
-                        for (hue, k) in [(Hue::Gold, 1.0), (Hue::White, 0.92)] {
+                        for (hue, k) in [(own, 1.0), (Hue::White, 0.92)] {
                             put(SLASH, up(at, 0.95), Mote { age: -0.09, lies: Some(face * Quat::from_rotation_z(FRAC_PI_2 + 0.12)), sweeps: -2.2, ..mote(hue, 0.36, (0.95 * k, 1.1 * k)) });
                         }
                     }
@@ -445,8 +489,26 @@ pub fn cues(
                     put(Piece::Glow as usize, up(at, 1.4), Mote { lies: Some(turn), ..mote(Hue::Gold, 0.6, (0.9, 2.8)) });
                 }
             }
-            Cue::Stars { at } => put(Piece::Ring as usize, up(at, 1.1), Mote { lies: Some(FLAT), ..mote(Hue::Gold, 0.35, (0.8, 3.4)) }),
-            Cue::Pulse { at } => put(Piece::Ring as usize, up(at, 0.08), Mote { lies: Some(FLAT), ..mote(Hue::Gold, 0.4, (1.0, 5.6)) }),
+            Cue::Stars { at } => put(Piece::Ring as usize, up(at, 1.1), Mote { lies: Some(FLAT), ..mote(own, 0.35, (0.8, 3.4)) }),
+            Cue::Muzzle { at } => put(Piece::Star as usize, up(at, 1.2), Mote { spin: 5.0, ..mote(own, 0.20, (1.0, 0.2)) }),
+            Cue::Burst { at, radius } => {
+                put(Piece::Ring as usize, up(at, 0.08), Mote { lies: Some(FLAT), ..mote(own, 0.50, (radius * 0.5, radius * 2.2)) });
+                put(Piece::Rune as usize, up(at, 0.05), Mote { lies: Some(FLAT), spin: 1.4, ..mote(own, 0.70, (radius * 1.2, radius * 2.0)) });
+                put(Piece::Blast as usize, up(at, 0.9), mote(own, 0.28, (radius * 0.5, radius * 1.3)));
+                for _ in 0..(radius * 5.0) as usize + 4 {
+                    let a = luck() * TAU;
+                    let d = vec3(a.cos(), 0.0, a.sin());
+                    put(Piece::Star as usize, up(at, 0.4) + d * radius * 0.4, Mote { going: d * radius * (1.0 + 1.2 * luck()) + Vec3::Y * (0.8 + 2.4 * luck()), drag: 1.6, fall: 3.0, ..mote(own, 0.45 + 0.3 * luck(), (0.42, 0.04)) });
+                }
+            }
+            Cue::Falling { at } => {
+                // It comes down out of the sky, as long as the blow takes to land.
+                for (piece, hue, size) in [(Piece::Glow, own, 2.6), (Piece::Star, Hue::White, 1.6)] {
+                    put(piece as usize, up(at, 7.4), Mote { going: Vec3::Y * -29.0, spin: 3.0, ..mote(hue, 0.24, (size, size * 0.8)) });
+                }
+                put(Piece::Rune as usize, up(at, 0.05), Mote { lies: Some(FLAT), spin: 2.0, ..mote(own, 0.40, (3.4, 4.6)) });
+            }
+            Cue::Pulse { at } => put(Piece::Ring as usize, up(at, 0.08), Mote { lies: Some(FLAT), ..mote(own, 0.4, (1.0, 5.6)) }),
             Cue::Counter { at } => {
                 put(Piece::Ring as usize, up(at, 0.1), Mote { lies: Some(FLAT), ..mote(Hue::White, 0.5, (1.0, 6.4)) });
                 put(Piece::Blast as usize, up(at, 1.2), mote(Hue::White, 0.25, (1.0, 2.6)));
@@ -496,8 +558,15 @@ pub fn motes(
 /// Gives every foe a figure, and takes away those that are gone.
 pub fn cast(mut commands: Commands, glows: Res<Glows>, battle: Res<Battle>, figures: Query<(Entity, &Foemark)>) {
     for (e, mark) in &figures {
-        if !battle.foes.iter().any(|f| f.id == mark.0) {
+        if !battle.foes.iter().any(|f| f.id == mark.0) && !battle.arts.thralls.iter().any(|t| t.id == mark.0) {
             commands.entity(e).despawn();
+        }
+    }
+    for t in battle.arts.thralls.iter().filter(|t| !figures.iter().any(|m| m.1.0 == t.id)) {
+        if let Some(model) = &glows.thrall {
+            let mut figure = Figure::new(vec3(t.at.x, 0.0, t.at.y), t.yaw, t.id as f32 * 1.7);
+            figure.size = 0.88;
+            commands.spawn((WorldAssetRoot(model.clone()), figure, Foemark(t.id), Transform::from_xyz(t.at.x, -4.0, t.at.y)));
         }
     }
     for f in battle.foes.iter().filter(|f| !figures.iter().any(|m| m.1.0 == f.id)) {
@@ -519,6 +588,7 @@ pub fn fight(
     mut player: Single<&mut Player>,
     mut pilot: Local<Option<u32>>,
     mut playing: Local<&'static str>,
+    mut told: Local<(u32, bool)>,
 ) {
     let dt = time.delta_secs().min(0.05);
     let from = *pilot.get_or_insert_with(crate::web::pilot);
@@ -536,6 +606,12 @@ pub fn fight(
     battle.act(&orders, &mut player, dt);
     let here = vec2(player.at.x, player.at.z);
     battle.run(here, &town, dt);
+    // The other game pays for what is done here: it is told each time somebody falls.
+    let done = (battle.kills, battle.phase == Phase::Won);
+    if *told != done {
+        *told = done;
+        crate::web::done(done.0, done.1);
+    }
     let music = match battle.phase {
         Phase::Calm | Phase::Won | Phase::Lost => "town",
         _ if battle.wave == crate::battle::WAVES => "boss",
@@ -551,6 +627,6 @@ pub fn fight(
 pub fn tally(battle: &Battle) -> String {
     let up = battle.foes.iter().filter(|f| f.up()).count();
     let used = battle.arts.used;
-    format!("\"used\":{used},\"phase\":\"{:?}\",\"wave\":{},\"life\":{:.2},\"foes\":{up},\"kills\":{},\"warden\":{:.3}", battle.phase, battle.wave, battle.life / LIFE, battle.kills, battle.warden().map_or(-1.0, |w| w.life / w.most))
+    format!("\"used\":{used},\"phase\":\"{:?}\",\"wave\":{},\"life\":{:.2},\"foes\":{up},\"kills\":{},\"warden\":{:.3}", battle.phase, battle.wave, battle.life / battle.most, battle.kills, battle.warden().map_or(-1.0, |w| w.life / w.most))
 }
 

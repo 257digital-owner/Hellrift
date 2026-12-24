@@ -290,6 +290,11 @@ impl Game {
         if *left <= 0.0 {
             self.quest.depart = None;
             if let Some(door) = self.diving.take() {
+                if let (Door::Map(site), true) = (door, self.in_3d) {
+                    // That is another page: whoever runs the game takes them there.
+                    self.over_to = Some(site);
+                    return true;
+                }
                 self.enter_rift(door);
                 return true;
             }

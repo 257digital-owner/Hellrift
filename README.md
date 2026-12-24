@@ -18,6 +18,18 @@ Requires Rust stable (`rustup update stable`). Dependencies: macroquad with
 its audio feature, and serde + serde_json for saving. On Linux that needs ALSA's headers (`libasound2-dev`).
 Works on Windows/macOS/Linux; macroquad also targets WASM/Android/iOS.
 
+## The Painted Gate in 3D
+In a browser the Painted Gate opens on `3d/`, a page of its own made from `proto3d/` (Rust and Bevy).
+Its six levels are islands built after the paintings of them, and all twelve heroes fight there with
+their own combo, skills, Ultimate, Fatal Blow and block. The 2D game hands over who is coming and how
+strong they are, and pays them for what they did when they come back (`src/spoils.rs`). "Play this level
+in 2D instead" keeps the gate in 2D until the pause menu's "Play this level in 3D" is chosen. The Windows
+program has no 3D and plays every level from above.
+
+- `proto3d/src/place.rs` lays the levels out; `tools/maps3d` makes their surfaces, floors and statues.
+- `proto3d/src/heroes.rs` has the heroes, with the numbers of `src/player.rs` and `src/skills.rs`.
+- `proto3d/models/hd` has the figures, made by `tools/sculpt/hd.py` from the owner's sheets.
+
 ## On Windows, and from a Godot game
 Download: https://257digital-owner.github.io/Hellrift/download/
 

@@ -134,14 +134,7 @@ impl Game {
     /// A painted place's Guardian has fallen. The first time, a second gem is left behind.
     pub fn warden_fell(&mut self, pos: Vec2) {
         let Some(site) = self.map.site else { return };
-        // The gate in town now leads to the next level, or after the last to the first again.
-        self.painted = site.next().map_or(0, Site::level);
-        if self.sites_won.len() < Site::ALL.len() {
-            self.sites_won.resize(Site::ALL.len(), 0);
-        }
-        let won = &mut self.sites_won[site.level()];
-        *won += 1;
-        if *won == 1 {
+        if self.site_won(site) {
             self.drop_stone(pos + vec2(46.0, 0.0));
         }
     }

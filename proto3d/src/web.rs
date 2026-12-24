@@ -42,6 +42,16 @@ mod page {
         /// The Painted Gate level the address asks for; 0 for the town.
         #[wasm_bindgen(js_name = hr3dGate)]
         pub fn gate() -> u32;
+        /// Who has come from the 2D game: `class might vigour`, or nothing.
+        #[wasm_bindgen(js_name = hr3dHero)]
+        pub fn hero() -> String;
+        /// What has been done here, for the 2D game to pay for: so many fallen, and whether the
+        /// Guardian is among them.
+        #[wasm_bindgen(js_name = hr3dDone)]
+        pub fn done(kills: u32, won: bool);
+        /// On to the next level, or back to the 2D game after the last.
+        #[wasm_bindgen(js_name = hr3dNext)]
+        pub fn next();
     }
 }
 
@@ -75,6 +85,11 @@ mod page {
     pub fn gate() -> u32 {
         0
     }
+    pub fn hero() -> String {
+        String::new()
+    }
+    pub fn done(_: u32, _: bool) {}
+    pub fn next() {}
 }
 
 pub use page::*;

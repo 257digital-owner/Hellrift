@@ -22,6 +22,7 @@ use crate::props::Prop;
 use crate::realm::{Shop, Talk};
 use crate::rift::Quest;
 use crate::rng::Rng;
+use crate::sites::Site;
 use crate::save::Hero;
 use crate::skills::{skills, Kind, Projectile, Works};
 use crate::sound::Sfx;
@@ -102,6 +103,9 @@ pub struct Game {
     pub altar_fight: Option<usize>,
     /// The gate being stepped through.
     pub diving: Option<Door>,
+    /// The painted levels are played in 3D, and the one the hero is off to.
+    pub in_3d: bool,
+    pub over_to: Option<Site>,
     /// Standing in a gate that will not open.
     pub at_gate: f32,
     pub kills: u32,
@@ -257,6 +261,8 @@ impl Game {
             lairs: Vec::new(),
             altar_fight: None,
             diving: None,
+            in_3d: false,
+            over_to: None,
             at_gate: 0.0,
             kills: 0,
             time: 0.0,

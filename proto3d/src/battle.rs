@@ -5,12 +5,13 @@
 use bevy::prelude::*;
 
 mod arts;
-pub use arts::{Arts, LAPSE, SKILLS};
+pub use arts::{Arts, LAPSE};
 
 use crate::camera::{heading, short};
 use crate::ground::Ground;
 use crate::town::Town;
 use crate::hero::{BODY_WIDE, Player, SPEED};
+use crate::heroes::{Hero, HEROES, Kind as Does};
 use crate::moves::Blow;
 
 pub const LIFE: f32 = 100.0;
@@ -59,7 +60,7 @@ impl Kind {
             Kind::Hexer => n("hexer", 1.0, 75.0, 2.5, 0.40, 8.5, 9.0, 1.5, 1.9),
             Kind::Brute => n("riftbrute", 1.32, 460.0, 2.2, 0.62, 2.4, 16.0, 3.0, 1.5),
             Kind::Maw => n("maw", 0.95, 240.0, 3.0, 0.60, 1.9, 11.0, 2.0, 1.3),
-            Kind::Warden => n("valkyrie", 1.5, 6800.0, 3.0, 0.70, 2.7, 15.0, 2.2, 1.0),
+            Kind::Warden => n("valkyrie", 1.5, 8000.0, 3.0, 0.70, 2.7, 15.0, 2.2, 1.0),
         }
     }
 }
@@ -85,7 +86,6 @@ fn wave(n: usize) -> (&'static [Kind], usize) {
 }
 
 /// Where the Rift lets them through: before both gates, and at the mouth of each road.
-const DOORS: [Vec2; 6] = [vec2(-6.4, -3.6), vec2(6.9, 4.0), vec2(0.0, -7.4), vec2(-10.4, 0.0), vec2(10.4, 0.6), vec2(0.0, 7.4)];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mood {
@@ -115,6 +115,8 @@ pub struct Foe {
     rest: f32,
     turn: usize,
     called: bool,
+    /// Seconds for which it goes slowly.
+    pub slow: f32,
     /// Where it is going, and how long before it thinks again.
     step: Vec2,
     think: f32,
@@ -159,7 +161,9 @@ pub enum Phase {
 
 /// Something that happened, for the eye and the ear.
 pub enum Cue {
-    Swing { at: Vec2, yaw: f32, step: usize },
+    Swing { at: Vec2, yaw: f32, blow: Blow },
+    /// A shot leaves the hero's hands.
+    Muzzle { at: Vec2 },
     Hit { at: Vec2, high: f32, amount: f32, great: bool },
     Hurt { amount: f32 },
     Healed { amount: f32 },
@@ -171,6 +175,10 @@ pub enum Cue {
     Roll { at: Vec2 },
     Ward { at: Vec2 },
     Stars { at: Vec2 },
+    /// A ring of the hero's own light, this far across.
+    Burst { at: Vec2, radius: f32 },
+    /// Something great is on its way down.
+    Falling { at: Vec2 },
     /// One beat of the Ultimate.
     Pulse { at: Vec2 },
     Counter { at: Vec2 },
@@ -206,6 +214,10 @@ pub struct Battle {
     pub shots: Vec<Shot>,
     pub marks: Vec<Mark>,
     pub cues: Vec<Cue>,
+    /// Who is fighting, how much their gear adds, and how much life they have at most.
+    pub who: &'static Hero,
+    pub might: f32,
+    pub most: f32,
     pub life: f32,
     pub drinks: u32,
     pub arts: Arts,
@@ -213,8 +225,6 @@ pub struct Battle {
     form: Blow,
     form_secs: f32,
     combo: bool,
-    /// Where the hero was last seen.
-    pub hero: Vec2,
     /// How far through a blow the hero is, and which of the three it is.
     pub swing: f32,
     pub step: usize,
@@ -233,6 +243,8 @@ pub struct Battle {
     pub clock: f32,
     pub kills: u32,
     to_come: Vec<Kind>,
+    /// Where the Rift lets them in.
+    doors: [Vec2; 6],
     next: f32,
     ids: u32,
     seed: u64,
@@ -240,10 +252,18 @@ pub struct Battle {
 
 impl Default for Battle {
     fn default() -> Self {
+        Self::of(crate::heroes::chosen())
+    }
+}
+
+impl Battle {
+    pub fn of(c: crate::heroes::Chosen) -> Self {
+        let who = &HEROES[c.who];
+        let most = LIFE * who.vigour() * c.vigour;
         Self {
-            phase: Phase::Calm, wave: 0, depth: 0, foes: Vec::new(), shots: Vec::new(), marks: Vec::new(), cues: Vec::new(),
-            life: LIFE, drinks: 3, arts: Arts::fresh(0.0), form: Blow::Cut, form_secs: 0.5, combo: true, hero: Vec2::ZERO, swing: 0.0, step: 0, landed: false, since: 9.0, roll: 0.0, roll_rest: 0.0,
-            roll_way: Vec2::Y, reel: 0.0, ended: 0.0, quake: 0.0, hold: 0.0, clock: 0.0, kills: 0, to_come: Vec::new(), next: 0.0, ids: 0,
+            who, might: c.might, most, phase: Phase::Calm, wave: 0, depth: 0, foes: Vec::new(), shots: Vec::new(), marks: Vec::new(), cues: Vec::new(),
+            life: most, drinks: 3, arts: Arts::fresh(0.0), form: Blow::Cut, form_secs: 0.5, combo: true, swing: 0.0, step: 0, landed: false, since: 9.0, roll: 0.0, roll_rest: 0.0,
+            roll_way: Vec2::Y, reel: 0.0, ended: 0.0, quake: 0.0, hold: 0.0, clock: 0.0, kills: 0, to_come: Vec::new(), doors: crate::town::DOORS, next: 0.0, ids: 0,
             seed: 0x5EED_1234_ABCD_0001,
         }
     }
@@ -254,16 +274,13 @@ fn way(yaw: f32) -> Vec2 {
     vec2(h.x, h.z)
 }
 
+fn at_now(p: &Player) -> Vec2 {
+    vec2(p.at.x, p.at.z)
+}
+
 fn yaw_to(v: Vec2) -> f32 {
     v.x.atan2(v.y)
 }
-
-/// Seconds each blow of the combo takes, what it does, how far it reaches and how wide.
-const COMBO: [(Blow, f32, f32, f32, f32); 3] = [
-    (Blow::Cut, 0.50, 26.0, 2.5, 0.10),
-    (Blow::Thrust, 0.50, 28.0, 2.9, 0.45),
-    (Blow::Smash, 0.70, 50.0, 2.7, 0.0),
-];
 
 impl Battle {
     /// The same fight with other luck.
@@ -304,7 +321,7 @@ impl Battle {
         self.foes.clear();
         self.shots.clear();
         self.marks.clear();
-        (self.life, self.drinks, self.ended) = (LIFE, 3, 0.0);
+        (self.life, self.drinks, self.ended) = (self.most, 3, 0.0);
         self.arts = Arts::fresh(self.arts.ult.max(30.0));
         (self.swing, self.roll, self.reel) = (0.0, 0.0, 0.0);
         if from <= 1 {
@@ -329,12 +346,14 @@ impl Battle {
 
     pub fn call(&mut self, kind: Kind, at: Vec2) {
         let n = kind.nature();
-        let k = 1.0 + 0.40 * self.depth as f32;
+        // Each painted level is a little harder than the last.
+        let level = crate::gate::level().unwrap_or(0) as f32;
+        let k = 1.0 + 0.40 * self.depth as f32 + 0.04 * level;
         self.ids += 1;
         let great = kind == Kind::Warden;
         self.foes.push(Foe {
             id: self.ids, kind, at, yaw: yaw_to(-at), life: n.life * k, most: n.life * k, mood: Mood::Rising(0.0), blow: Blow::Cut, reel: 0.0,
-            harm: (n.harm * (1.0 + 0.15 * self.depth as f32)).min(LIFE * WORST), push: Vec2::ZERO, rest: 0.4, turn: 0, called: false, step: at, think: 0.0,
+            harm: (n.harm * (1.0 + 0.15 * self.depth as f32)).min(LIFE * WORST), push: Vec2::ZERO, rest: 0.4, turn: 0, called: false, slow: 0.0, step: at, think: 0.0,
         });
         self.cues.push(Cue::Rise { at, great });
         self.sound(if great { "roar2" } else { "soul1" }, 0.7);
@@ -344,7 +363,7 @@ impl Battle {
     fn herald(&mut self, dt: f32, hero: Vec2) {
         match self.phase {
             Phase::Rest(left) => {
-                self.life = (self.life + 5.0 * dt).min(LIFE);
+                self.life = (self.life + 0.05 * self.most * dt).min(self.most);
                 self.phase = Phase::Rest(left - dt);
                 if left <= dt {
                     self.open(self.wave + 1);
@@ -356,10 +375,10 @@ impl Battle {
                 if self.next <= 0.0 && up < wave(self.wave).1 && !self.to_come.is_empty() {
                     let kind = self.to_come.pop().unwrap_or(Kind::Hag);
                     // Not on top of the hero, nor all through one door.
-                    let k = (self.luck() * DOORS.len() as f32) as usize;
+                    let k = (self.luck() * self.doors.len() as f32) as usize;
                     let free = |b: &Self, d: Vec2| d.distance(hero) > 4.5 && b.foes.iter().all(|f| f.at.distance(d) > 1.5);
-                    let door = (0..DOORS.len()).map(|i| DOORS[(k + i) % DOORS.len()]).find(|d| free(self, *d)).unwrap_or(DOORS[k % DOORS.len()]);
-                    let door = if kind == Kind::Warden { DOORS[if hero.x < 0.0 { 1 } else { 0 }] } else { door };
+                    let door = (0..self.doors.len()).map(|i| self.doors[(k + i) % self.doors.len()]).find(|d| free(self, *d)).unwrap_or(self.doors[k % self.doors.len()]);
+                    let door = if kind == Kind::Warden { self.doors[if hero.x < 0.0 { 1 } else { 0 }] } else { door };
                     self.call(kind, door);
                     self.next = 1.3;
                 } else if up == 0 && self.to_come.is_empty() {
@@ -389,7 +408,7 @@ impl Battle {
         if self.roll > 0.0 || !self.fighting() || self.life <= 0.0 {
             return;
         }
-        let mut amount = amount.min(LIFE * WORST);
+        let mut amount = amount.min(self.most * WORST);
         if self.arts.guard {
             if self.arts.parry() {
                 return;
@@ -418,7 +437,7 @@ impl Battle {
     fn strike(&mut self, i: usize, amount: f32, from: Vec2, shove: f32) {
         let great = self.luck() < 0.18;
         let boost = if self.arts.ult_left > 0.0 { 2.0 } else { 1.0 };
-        let amount = amount * boost * if great { 1.8 } else { 1.0 } * (0.92 + 0.16 * self.luck());
+        let amount = amount * self.might * boost * if great { 1.8 } else { 1.0 } * (0.92 + 0.16 * self.luck());
         self.hurt(i, amount, from, shove, great);
     }
 
@@ -468,6 +487,8 @@ impl Battle {
         if orders.struck_now {
             match self.phase {
                 Phase::Calm => self.begin(self.wave.max(1)),
+                // In a painted level the way on is the next level, and the page knows the way.
+                Phase::Won if self.ended > 1.6 && crate::gate::level().is_some() => crate::web::next(),
                 Phase::Won if self.ended > 1.6 => {
                     self.depth += 1;
                     self.begin(1);
@@ -492,11 +513,10 @@ impl Battle {
             self.sound("dash1", 0.6);
         }
         self.roll = (self.roll - dt).max(0.0);
-        self.hero = here;
-        if orders.drink && self.drinks > 0 && self.life < LIFE && self.arts.potion <= 0.0 {
+        if orders.drink && self.drinks > 0 && self.life < self.most && self.arts.potion <= 0.0 {
             self.drinks -= 1;
             self.arts.potion = arts::POTION;
-            let amount = (LIFE - self.life).min(45.0);
+            let amount = (self.most - self.life).min(self.most * 0.45);
             self.life += amount;
             self.cues.push(Cue::Healed { amount });
             self.sound("potion", 0.8);
@@ -507,28 +527,40 @@ impl Battle {
             self.step = if self.since < 0.55 { (self.step + 1) % 3 } else { 0 };
             self.swing = 0.001;
             self.landed = false;
-            (self.form, self.form_secs, self.combo) = (COMBO[self.step].0, COMBO[self.step].1, true);
+            let now = self.who.swing(self.step);
+            // In the Ultimate the blows come faster.
+            (self.form, self.form_secs, self.combo) = (now.pose, now.secs / if self.arts.ult_left > 0.0 { 1.4 } else { 1.0 }, true);
             self.arts.gain(3.0);
             // Towards whoever is nearest, if anyone is near enough to be meant.
-            if let Some(f) = self.nearest(here, 4.2) {
+            let far = if self.who.melee { 4.2 } else { self.who.range() };
+            if let Some(f) = self.nearest(here, far) {
                 p.yaw = yaw_to(self.foes[f].at - here);
             } else if orders.way != Vec2::ZERO {
                 p.yaw = yaw_to(orders.way);
             }
-            self.cues.push(Cue::Swing { at: here, yaw: p.yaw, step: self.step });
-            self.sound(["swing1", "swing2", "heavy1"][self.step], 0.6);
+            if self.who.melee {
+                self.cues.push(Cue::Swing { at: here, yaw: p.yaw, blow: self.form });
+                self.sound(["swing1", "swing2", "heavy1"][self.step], 0.6);
+            }
         }
         if self.swing > 0.0 {
-            let (blow, _, harm, reach, narrow) = COMBO[self.step];
             self.swing += dt / self.form_secs;
             if self.swing >= LANDS && !self.landed {
                 self.landed = true;
                 let ahead = way(p.yaw);
+                let crate::heroes::Swing { pose: blow, harm, reach, narrow, shots, big, .. } = self.who.swing(self.step);
+                for &a in shots {
+                    self.shoot(here, Vec2::from_angle(a).rotate(ahead) * if big > 1.5 { 11.0 } else { 12.6 }, self.who.range() / 12.6 + 0.15, harm, big, false);
+                }
+                if !shots.is_empty() {
+                    self.cues.push(Cue::Muzzle { at: here + ahead * 0.6 });
+                    self.sound(if self.step == 2 { "orb2" } else { "orb1" }, 0.5);
+                }
                 let hit: Vec<usize> = (0..self.foes.len())
                     .filter(|&i| {
                         let f = &self.foes[i];
                         let to = f.at - here;
-                        f.up() && !matches!(f.mood, Mood::Rising(t) if t < 0.4)
+                        shots.is_empty() && f.up() && !matches!(f.mood, Mood::Rising(t) if t < 0.4)
                             && (to.length() < f.body() + 0.7 || to.length() < reach + f.body() && to.normalize_or_zero().dot(ahead) > narrow)
                     })
                     .collect();
@@ -538,7 +570,7 @@ impl Battle {
                 if !hit.is_empty() {
                     self.sound(if blow == Blow::Smash { "crunch1" } else { "hit1" }, 0.75);
                 }
-                if blow == Blow::Smash {
+                if blow == Blow::Smash && shots.is_empty() {
                     let at = here + ahead * 1.6;
                     self.cues.push(Cue::Slam { at, radius: 1.3 });
                     self.sound("slam1", 0.55);
@@ -553,11 +585,16 @@ impl Battle {
     /// Moves the hero over the ground, however they are getting along.
     pub fn walk(&mut self, p: &mut Player, want: Vec2, ground: &Ground, dt: f32) {
         let dt = if self.hold > 0.0 { dt * 0.15 } else { dt };
-        let mut want = want * SPEED;
+        let mut want = want * SPEED * self.who.pace();
         if self.phase == Phase::Lost {
             want = Vec2::ZERO;
         } else if self.arts.guard {
             want *= 0.45;
+        } else if self.arts.fields.iter().any(|f| f.follows) {
+            // The whirl goes where the hero goes.
+            want *= 0.85;
+        } else if self.arts.ray.is_some() {
+            want *= 0.35;
         } else if self.swing > 0.0 {
             want *= if self.swing < 0.55 { 0.22 } else { 0.55 };
         }
@@ -570,7 +607,7 @@ impl Battle {
         }
         let was = vec2(p.at.x, p.at.z);
         let mut to = was + vec2(p.going.x, p.going.z) * dt;
-        if self.swing > 0.05 && self.swing < 0.34 {
+        if self.who.melee && self.combo && self.swing > 0.05 && self.swing < 0.34 {
             // The step into a blow, which stops short of whoever it is meant for.
             let far = self.nearest(was, 4.2).map_or(0.0, |f| self.foes[f].at.distance(was) - self.foes[f].body() - 1.1);
             to += way(p.yaw) * far.clamp(0.0, 1.0) * dt * 5.0;
@@ -591,7 +628,11 @@ impl Battle {
             let at = ground.slide(was, to, BODY_WIDE);
             p.at = vec3(at.x, 0.0, at.y);
         }
-        if want != Vec2::ZERO && self.swing <= 0.0 && self.roll <= 0.0 {
+        if self.arts.ray.is_some() && let Some(f) = self.nearest(at_now(p), 10.0) {
+            // The ray swings round after whoever is nearest.
+            let off = short(yaw_to(self.foes[f].at - at_now(p)) - p.yaw);
+            p.yaw = short(p.yaw + off * (1.0 - (-dt * 7.0).exp()));
+        } else if want != Vec2::ZERO && self.swing <= 0.0 && self.roll <= 0.0 {
             let off = short(yaw_to(want) - p.yaw);
             p.yaw = short(p.yaw + off * (1.0 - (-dt * 12.0).exp()));
         }
@@ -606,6 +647,7 @@ impl Battle {
     /// Everybody else, and everything in the air.
     pub fn run(&mut self, hero: Vec2, town: &Town, dt: f32) {
         let ground = &town.ground;
+        self.doors = town.doors;
         self.hold -= dt;
         let dt = if self.hold > 0.0 { dt * 0.15 } else { dt };
         if self.fighting() {
@@ -628,6 +670,7 @@ impl Battle {
             let n = f.kind.nature();
             f.reel = (f.reel - dt * 4.0).max(0.0);
             f.rest = (f.rest - dt).max(0.0);
+            f.slow = (f.slow - dt).max(0.0);
             let was = f.at;
             f.at = ground.slide(was, was + f.push * dt, f.body());
             f.push *= (1.0 - dt * 7.0).max(0.0);
@@ -665,7 +708,7 @@ impl Battle {
                     } else {
                         Vec2::ZERO
                     };
-                    let step = go * n.speed * (1.0 - 0.7 * f.reel) + apart * 5.0;
+                    let step = go * n.speed * (1.0 - 0.7 * f.reel) * if f.slow > 0.0 { 0.5 } else { 1.0 } + apart * 5.0;
                     f.at = ground.slide(f.at, f.at + step * dt, f.body());
                     // Nor do they walk into the hero.
                     let (off, least) = (f.at - hero, f.body() + BODY_WIDE + 0.1);
@@ -717,8 +760,10 @@ impl Battle {
         if self.wave == WAVES && self.phase == Phase::Fight && self.next <= 0.0 && self.warden().is_some()
             && let Some(kind) = self.to_come.pop()
         {
-            self.call(kind, DOORS[if self.to_come.is_empty() { 3 } else { 4 }]);
+            self.call(kind, self.doors[if self.to_come.is_empty() { 3 } else { 4 }]);
         }
+
+        self.thralls(hero, town, dt);
 
         let mut hurt = 0.0f32;
         self.shots.retain_mut(|s| {
@@ -822,21 +867,34 @@ impl Battle {
     /// Plays by itself: for the tests, and for the page when it is asked to.
     pub fn pilot(&self, p: &Player, town: &Town) -> Orders {
         let here = vec2(p.at.x, p.at.z);
-        let mut o = Orders { drink: self.life < 42.0, ..default() };
+        let mut o = Orders { drink: self.life < self.most * 0.42, ..default() };
         o.struck_now = matches!(self.phase, Phase::Calm | Phase::Lost);
         let Some(i) = self.nearest(here, 99.0) else { return o };
         let f = &self.foes[i];
         let to = f.at - here;
-        let near = to.length() < f.body() + 1.9;
+        let far = to.length();
+        let near = far < f.body() + if self.who.melee { 1.9 } else { 6.0 };
         if !near {
             o.way = (town.paths.next(&town.ground, here, f.at, BODY_WIDE) - here).normalize_or_zero();
+        } else if !self.who.melee && far < 3.2 {
+            // Whoever shoots gives ground, and goes round when there is no more of it.
+            let (back, round) = (-to.normalize_or(Vec2::Y), to.perp().normalize_or(Vec2::X));
+            o.way = if town.ground.clear(here + back * 1.4, 0.3) > 0.8 { back } else { (back * 0.3 + round).normalize() };
         }
         o.strike = near;
-        let around = self.foes.iter().filter(|f| f.up() && f.at.distance(here) < 4.0).count();
-        o.ult = self.arts.ult >= 100.0 && to.length() < 4.5;
-        o.fatal = self.arts.charge >= 100.0 && to.length() < 5.0;
-        let want = [self.life < 70.0, to.length() > 2.5 && to.length() < 5.5, around >= 2 || to.length() < 2.0, to.length() < 3.5];
-        o.skill = (0..4).find(|&i| want[i] && self.arts.cools[i] <= 0.0);
+        o.ult = self.arts.ult >= 100.0 && far < 4.5;
+        o.fatal = self.arts.charge >= 100.0 && far < 5.0;
+        o.skill = (0..4).find(|&i| {
+            let ripe = match self.who.skills[i].3 {
+                Does::Ward { .. } => self.life < self.most * 0.7,
+                Does::Dash { .. } => if self.who.melee { far > 2.5 && far < 5.5 } else { far < 2.4 },
+                Does::Nova { radius, .. } | Does::Whirl { radius, .. } => far < radius / crate::heroes::STEPS * 0.8,
+                Does::Volley { .. } | Does::Trap { .. } => far < 3.2,
+                Does::Storm { heal, .. } if heal > 0.0 => far < 2.4,
+                _ => far < 6.5,
+            };
+            ripe && self.arts.cools[i] <= 0.0
+        });
         let danger = self.marks.iter().find(|m| m.at.distance(here) < m.radius + 0.3 && m.delay - m.age < 0.32).map(|m| m.at)
             .or_else(|| self.shots.iter().find(|s| s.at.distance(here) < 1.5 && (here - s.at).dot(s.going) > 0.0).map(|s| s.at + s.going.perp()));
         if let Some(from) = danger {
@@ -853,19 +911,24 @@ mod tests {
 
     /// Plays a whole fight at sixty frames a second. Gives how it ended, its length, and the Warden's.
     fn play(seed: u64, orders: impl Fn(&Battle, &Player, &Town, u32) -> Orders) -> (Phase, f32, f32, f32) {
-        let town = Town::default();
+        play_as(crate::heroes::DAWNSWORN, &Town::default(), seed, orders)
+    }
+
+    fn play_as(who: usize, town: &Town, seed: u64, orders: impl Fn(&Battle, &Player, &Town, u32) -> Orders) -> (Phase, f32, f32, f32) {
         let ground = &town.ground;
-        let mut b = Battle::seeded(seed);
+        let mut b = Battle { who: &HEROES[who], ..Battle::seeded(seed) };
+        b.most = LIFE * b.who.vigour();
+        b.life = b.most;
         let mut p = Player { at: vec3(0.0, 0.0, 3.4), yaw: std::f32::consts::PI, going: Vec3::ZERO };
         let (dt, mut warden, mut worst) = (1.0 / 60.0, 0.0, 0.0f32);
         for n in 0..60 * 60 * 12 {
             let before = b.life;
-            let o = orders(&b, &p, &town, n);
+            let o = orders(&b, &p, town, n);
             b.act(&o, &mut p, dt);
             b.walk(&mut p, o.way, ground, dt);
             let here = vec2(p.at.x, p.at.z);
-            b.run(here, &town, dt);
-            worst = worst.max(before - b.life);
+            b.run(here, town, dt);
+            worst = worst.max((before - b.life) / b.most * LIFE);
             assert!(ground.clear(here, 0.3) > BODY_WIDE - 0.06, "the hero is in a wall at {here}");
             for f in &b.foes {
                 assert!(f.at.is_finite() && ground.clear(f.at, 0.3) > 0.1, "{:?} is in a wall at {}", f.kind, f.at);
@@ -895,6 +958,49 @@ mod tests {
         println!("won {won} of 20, in {:.0} s, warden {:.0} s", time / n, long / n);
         assert!(won >= 12, "too hard: {won} of 20");
         assert!((45.0..=95.0).contains(&(long / n)), "the Warden took {}", long / n);
+    }
+
+    /// The pilot plays plainly, so whoever it can win with, a person can.
+    #[test]
+    fn all_twelve_can_win_through_every_level() {
+        for (who, hero) in HEROES.iter().enumerate() {
+            let (mut won, mut long, mut time) = (0, 0.0, 0.0);
+            for seed in 0..12 {
+                let town = Town::level(seed as usize % crate::place::LEVELS);
+                let (end, clock, warden, worst) = play_as(who, &town, seed + 40, |b, p, town, _| b.pilot(p, town));
+                assert!(worst <= LIFE * WORST + 0.01 && end != Phase::Fight, "{} never ended", hero.name);
+                if end == Phase::Won {
+                    (won, long, time) = (won + 1, long + warden, time + clock);
+                }
+            }
+            let n = won.max(1) as f32;
+            println!("{:12} won {won} of 12 in {:.0} s, the Guardian took {:.0} s", hero.name, time / n, long / n);
+            assert!(won >= 7, "too hard for the {}", hero.name);
+            assert!((40.0..=100.0).contains(&(long / n)), "the Guardian took {}", long / n);
+        }
+    }
+
+    #[test]
+    fn every_skill_of_every_hero_strikes_somebody() {
+        for (who, hero) in HEROES.iter().enumerate() {
+            for i in 0..4 {
+                let (mut b, mut p, town) = face_a(Kind::Brute, 2.4);
+                (b.who, b.most) = (&HEROES[who], 90.0);
+                b.life = 40.0;
+                let full = b.foes[0].life;
+                b.act(&Orders { skill: Some(i), ..default() }, &mut p, 1.0 / 60.0);
+                for _ in 0..150 {
+                    b.act(&Orders::default(), &mut p, 1.0 / 60.0);
+                    b.walk(&mut p, Vec2::ZERO, &town.ground, 1.0 / 60.0);
+                    let here = vec2(p.at.x, p.at.z);
+                    b.thralls(here, &town, 1.0 / 60.0);
+                    b.hold = 0.0;
+                }
+                let does = &hero.skills[i];
+                let helped = if matches!(does.3, Does::Ward { .. }) { b.life > 50.0 } else { b.foes[0].life < full };
+                assert!(helped && b.arts.cools[i] > 0.0, "{} of the {} did nothing", does.0, hero.name);
+            }
+        }
     }
 
     #[test]

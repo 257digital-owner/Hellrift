@@ -92,6 +92,8 @@ pub enum Kind {
     Light,
     Shade,
     Sky,
+    /// Water, lava and the like, which move.
+    Flow,
 }
 
 /// A lamp that stands still.
@@ -112,11 +114,6 @@ impl Lamp {
     pub fn new(at: Vec3, color: Color, lumens: f32, range: f32, fire: bool) -> Self {
         Self { at, light: color.to_linear().to_vec3() * lumens / (4.0 * PI) * EXPOSURE / PI, range, fire }
     }
-    /// The same strength in another colour.
-    pub fn tint(&mut self, color: Color) {
-        let to = color.to_linear().to_vec3();
-        self.light = to * (self.light.max_element() / to.max_element().max(0.001));
-    }
     fn on(&self, at: Vec3, out: Vec3) -> Vec3 {
         let to = self.at - at;
         let d2 = to.length_squared().max(0.2);
@@ -133,6 +130,8 @@ pub struct Lights {
     pub moon: Vec3,
     /// Towards the moon.
     pub moon_from: Vec3,
+    /// What everything fades into far off.
+    pub haze: Vec3,
 }
 
 impl Lights {
@@ -152,9 +151,9 @@ impl Lights {
     pub fn paint(&self, glow: Vec3, kind: Kind) -> Paint {
         Paint {
             glow: glow.extend(kind as u32 as f32),
-            sky: self.sky.extend(0.0),
-            moon: self.moon.extend(0.0),
-            moon_from: self.moon_from.extend(0.0),
+            sky: self.sky.extend(self.haze.x),
+            moon: self.moon.extend(self.haze.y),
+            moon_from: self.moon_from.extend(self.haze.z),
             lamp_at: self.lamps.map(|l| l.at.extend(l.range.powi(-4))),
             lamp_light: self.lamps.map(|l| l.light.extend(0.0)),
         }
@@ -178,7 +177,7 @@ mod tests {
     #[test]
     fn light_falls_off_and_only_on_what_faces_it() {
         let lamp = Lamp::new(vec3(0.0, 2.0, 0.0), Color::WHITE, 330_000.0, 10.0, true);
-        let lights = Lights { lamps: [lamp; LAMPS], sky: Vec3::splat(0.5), moon: Vec3::ONE, moon_from: Vec3::X };
+        let lights = Lights { lamps: [lamp; LAMPS], sky: Vec3::splat(0.5), moon: Vec3::ONE, moon_from: Vec3::X, haze: Vec3::ZERO };
         let floor = |x: f32| lights.on(vec3(x, 0.0, 0.0), Vec3::Y, 1.0, 1.0);
         assert!(floor(0.0).x > floor(2.0).x && floor(2.0).x > floor(6.0).x);
         assert_eq!(floor(11.0), vec4(0.5, 0.5, 0.5, 0.0));
