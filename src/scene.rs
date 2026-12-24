@@ -375,14 +375,9 @@ impl Game {
     }
 
     pub fn hero_pose(&self) -> Pose {
-        let pose = self.hero_stance();
-        // A painting cannot be turned, but its other sides can be shown one after another.
-        if pose.swing > 0.0 && pose.blow == crate::blows::Blow::Spin && !self.player.class.champion() {
-            let round = ((pose.swing - 0.16) / 0.60).clamp(0.0, 1.0);
-            let a = crate::gait::heading(pose.look) + TAU * round;
-            return Pose { turn: crate::gait::Turn::toward(vec2(a.sin(), a.cos())), ..pose };
-        }
-        pose
+        // A painting is not turned about during a spinning blow: flipping between its front, side and
+        // back several times a second read as a flicker. The rings of light carry the turn.
+        self.hero_stance()
     }
 
     fn hero_stance(&self) -> Pose {

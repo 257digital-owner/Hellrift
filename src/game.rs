@@ -568,6 +568,7 @@ impl Game {
             self.player.vel = v + (goal - v) * (dt * grip).min(1.0);
         }
         self.player.pos = self.map.slide(self.player.pos + self.player.vel * dt, 18.0);
+        self.bump(dt);
         self.site_hazards(dt);
         let pace = self.player.vel.length();
         self.player.moving = pace > 28.0 && self.player.pos != before;

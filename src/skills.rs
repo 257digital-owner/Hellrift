@@ -439,7 +439,7 @@ impl Game {
             if f.follows {
                 f.pos = ppos;
                 // The hero keeps chopping, arm after arm, for as long as the spin lasts.
-                let beat = f.left.max(0.0) * 3.5;
+                let beat = f.left.max(0.0) * 2.4;
                 self.player.step = (beat as u32 % 3) as u8;
                 self.player.blow = Blow::Spin;
                 self.player.swing_len = SWING;
