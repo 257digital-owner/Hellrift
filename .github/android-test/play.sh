@@ -5,6 +5,9 @@ set -u
 adb() { timeout -k 5 "${LIMIT:-45}" "$(type -P adb)" "$@"; }
 say() { echo "$(date +%T) $*"; }
 shot() { adb exec-out screencap -p > /tmp/s.png; convert /tmp/s.png -resize 1100x -quality 70 /tmp/s.jpg 2>/dev/null || python3 -c "print('no convert')"; echo "SHOT $1 $(base64 -w0 /tmp/s.jpg)"; }
+# Every dot is worked out by the processor here, so a quarter of them will do.
+adb shell wm size 540x1200; adb shell wm density 210
+free -m | head -2
 say installing
 LIMIT=240 adb install -r /tmp/Hellrift.apk || exit 1
 adb logcat -c
@@ -13,6 +16,7 @@ adb shell am start -n games.digital257.hellrift/.Play
 # A computer without a graphics chip takes a while.
 for i in $(seq 1 40); do
   sleep 6; say "round $i"
+  [ "$(adb get-state 2>/dev/null)" = device ] || { echo "MEASURE android the emulator itself is gone, not the app"; free -m | head -2; exit 1; }
   adb shell pidof games.digital257.hellrift >/dev/null || adb shell pidof games.digital257.hellrift >/dev/null || { echo "MEASURE android the app is gone"; adb logcat -d | tail -80; exit 1; }
   adb logcat -d -s Hellrift | grep -q "panicked\|RuntimeError" && { adb logcat -d -s Hellrift | tail -40; exit 1; }
   [ "$i" = 3 ] && shot loading
