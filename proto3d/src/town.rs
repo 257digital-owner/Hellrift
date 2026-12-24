@@ -76,8 +76,8 @@ impl Default for Town {
     }
 }
 
-/// The other two who are here, only to be looked at.
-const STANDING: [(&str, Vec2, f32); 2] = [("druid", vec2(-4.3, -1.2), 0.9), ("sorceress", vec2(3.7, -0.6), -0.9)];
+/// The other two who are here, only to be looked at. They keep to the tavern door, out of the fight.
+const STANDING: [(&str, Vec2, f32); 2] = [("druid", vec2(4.55, -3.0), -0.45), ("sorceress", vec2(7.45, -3.05), -0.65)];
 
 /// A mesh put together from flat pieces.
 #[derive(Default)]
@@ -186,7 +186,7 @@ fn stonework(side: bool) -> Shape {
         put(mid, -0.05, WALL + 0.02, vec3(mid + 0.1, 0.13, 0.26));
         put(mid, -0.12, WALL + 0.21, vec3(mid + 0.1, 0.07, 0.17));
         // Pillars where the painting has them, and one at every corner.
-        let first = ((from - BAY * 0.75) / BAY).ceil() * BAY + BAY * 0.75 - from;
+        let first = (from / BAY).ceil() * BAY - from;
         let mut spots = vec![0.0];
         let mut at = first;
         while at < long {
@@ -270,7 +270,8 @@ pub fn build(
     let dark_wood = materials.add(StandardMaterial { base_color: Color::srgb(0.42, 0.34, 0.36), base_color_texture: Some(planks.clone()), perceptual_roughness: 0.9, reflectance: 0.2, ..default() });
     let tiles = materials.add(StandardMaterial { base_color: Color::srgb(0.78, 0.22, 0.20), base_color_texture: Some(planks), perceptual_roughness: 0.8, ..default() });
     let iron = materials.add(StandardMaterial { base_color: Color::srgb(0.16, 0.14, 0.19), perceptual_roughness: 0.5, metallic: 0.6, ..default() });
-    let rock = materials.add(StandardMaterial { base_color: Color::srgb(0.88, 0.80, 0.98), base_color_texture: Some(bare.clone()), ..stone });
+    let dressed = images.add(picture::read(include_bytes!("../art/stone.jpg"), true));
+    let rock = materials.add(StandardMaterial { base_color: Color::srgb(0.80, 0.76, 0.84), base_color_texture: Some(dressed), ..stone });
     let shine = |c: LinearRgba| StandardMaterial { base_color: Color::BLACK, emissive: c, ..default() };
 
     // The floor: the square in three pieces and the four roads.
@@ -463,7 +464,7 @@ pub fn build(
             leg.turned(vec3(0.0, 0.42, 0.20), vec3(0.028, 0.46, 0.028), 1.0, Quat::from_rotation_x(-0.42));
             commands.spawn((Mesh3d(meshes.add(leg.mesh(false))), MeshMaterial3d(iron.clone()), put(0.0).with_rotation(turn)));
         }
-        for (k, (hue, size)) in [(Hue::Red, 0.92), (Hue::Fire, 0.80), (Hue::Fire, 0.62), (Hue::Gold, 0.44)].into_iter().enumerate() {
+        for (k, (hue, size)) in [(Hue::Fire, 0.94), (Hue::Fire, 0.78), (Hue::Fire, 0.60), (Hue::Gold, 0.42)].into_iter().enumerate() {
             let salt = i as f32 * 5.3 + k as f32 * 3.7;
             let off = vec3((salt * 2.1).sin(), 0.0, (salt * 1.3).cos()) * 0.07;
             let place = put(1.14).with_scale(vec3(size, size * 0.72, size));
@@ -512,9 +513,9 @@ pub fn build(
 
     // Moonlight, which throws the one real shadow, and the glow of the sky.
     commands.insert_resource(DirectionalLightShadowMap { size: 2048 });
-    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.72, 0.62, 1.0), brightness: 720.0, ..default() });
+    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.80, 0.74, 1.0), brightness: 760.0, ..default() });
     commands.spawn((
-        DirectionalLight { color: Color::srgb(0.74, 0.76, 1.0), illuminance: 8_200.0, shadow_maps_enabled: true, ..default() },
+        DirectionalLight { color: Color::srgb(0.84, 0.86, 1.0), illuminance: 8_200.0, shadow_maps_enabled: true, ..default() },
         CascadeShadowConfigBuilder { num_cascades: 1, maximum_distance: 30.0, ..default() }.build(),
         Transform::from_xyz(-5.0, 9.0, 6.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
@@ -584,7 +585,6 @@ pub fn shots() -> [FixedCameraZone; 3] {
 pub fn liven(
     time: Res<Time>,
     glows: Res<Glows>,
-    town: Res<Town>,
     camera: Single<&Transform, With<Camera3d>>,
     mut flames: Query<(&Flame, &mut PointLight)>,
     mut tongues: Query<(&Tongue, &mut Transform, &mut Mesh3d), (Without<Camera3d>, Without<Halo>, Without<Spin>)>,
@@ -626,7 +626,7 @@ pub fn liven(
     }
     // From beyond the near walls the wide camera has to see in.
     let eye = camera.translation;
-    let outside = eye.z > 3.0 && town.ground.gap(vec2(eye.x, eye.z), 90.0, 0.0) < 0.0;
+    let outside = eye.z > 3.0 && eye.y > WALL + 0.7;
     for mut seen in &mut walls {
         *seen = if outside { Visibility::Hidden } else { Visibility::Inherited };
     }

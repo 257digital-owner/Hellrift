@@ -27,7 +27,7 @@ jobs:
           restore-keys: 3d-rules-
       - run: rustup update stable && rustup default stable && rustc --version
       - name: Unit tests
-        run: cd proto3d && cargo test 2>&1 | tail -80; exit ${PIPESTATUS[0]}
+        run: cd proto3d && cargo test -- --nocapture 2>&1 | tail -140; exit ${PIPESTATUS[0]}
       - name: Clippy
         run: cd proto3d && cargo clippy 2>&1 | tail -60
       - uses: actions/cache/save@v4

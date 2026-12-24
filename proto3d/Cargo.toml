@@ -2,12 +2,17 @@
 name = "hellrift3d"
 version = "0.1.0"
 edition = "2024"
-description = "Hellrift 3D prototype: one town square, one walking Paladin, two cameras."
+description = "Hellrift 3D: one complete level, fought over the square of Lastlight."
 license = "MIT"
 publish = false
 
 # On its own, so the 2D game's build never touches it.
 [workspace]
+
+# An engine system asks for each thing it needs as an argument of its own.
+[lints.clippy]
+too_many_arguments = "allow"
+type_complexity = "allow"
 
 [dependencies]
 # Real 3D: glTF models with joints, lights, shadows and cameras, which macroquad does not have.

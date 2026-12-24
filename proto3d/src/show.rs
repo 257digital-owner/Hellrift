@@ -123,6 +123,22 @@ fn sweep() -> Mesh {
     s.mesh(false)
 }
 
+/// A lance of light: from nothing at the hand to its widest and away to a point, seen from any side.
+fn spike() -> Mesh {
+    let mut s = Shape::default();
+    let (v, u0, u1) = (576.0 / 1024.0, 660.0 / 1024.0, 880.0 / 1024.0);
+    let edge = 636.0 / 1024.0;
+    for side in [Vec3::X, Vec3::Y] {
+        for k in [-1.0, 1.0] {
+            let wide = side * 0.16 * k;
+            let (tail, waist, tip) = (Vec3::NEG_Z * 0.5, Vec3::Z * 0.12, Vec3::Z * 0.6);
+            s.quad([tail, waist, waist + wide, tail], [vec2(u0, v), vec2(u1, v), vec2(u1, edge), vec2(u0, edge)]);
+            s.quad([waist, tip, tip, waist + wide], [vec2(u0, v), vec2(u1, v), vec2(u1, edge), vec2(u0, edge)]);
+        }
+    }
+    s.mesh(false)
+}
+
 pub fn prepare(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -150,7 +166,7 @@ pub fn prepare(
         cards: Piece::ALL.map(|p| meshes.add(card(p.at(), 1.0, false))).to_vec(),
         paints,
         slash: meshes.add(sweep()),
-        lance: meshes.add(card([642.0, 512.0, 252.0, 128.0], 0.34, false)),
+        lance: meshes.add(spike()),
         flames: (0..16).map(|k| meshes.add(card([k as f32 * 64.0, 256.0, 64.0, 128.0], 2.0, true))).collect(),
         figures: Kind::ALL.map(|k| files.load(GltfAssetLabel::Scene(0).from_asset(format!("models/painted/{}.glb", k.nature().model)))).to_vec(),
         shade: (
@@ -160,6 +176,7 @@ pub fn prepare(
     });
     // A light that flares with the great blows. It is always there, so that nothing has to be rebuilt.
     commands.spawn((Flare(0.0), PointLight { color: Color::srgb(1.0, 0.82, 0.5), intensity: 0.0, range: 14.0, ..default() }, Transform::from_xyz(0.0, 2.0, 0.0)));
+    commands.spawn((Fill, PointLight { color: Color::srgb(1.0, 0.90, 0.78), intensity: 210_000.0, range: 9.0, ..default() }, Transform::default()));
     for _ in 0..10 {
         commands.spawn((Orb, Visibility::Hidden, Transform::default()));
     }
@@ -188,6 +205,14 @@ pub struct Orb;
 pub struct Warning;
 #[derive(Component)]
 pub struct Flare(f32);
+/// A soft light that stays between the camera and the hero, so that nobody fights in the dark.
+#[derive(Component)]
+pub struct Fill;
+
+pub fn fill(player: Single<&Player>, camera: Single<&Transform, (With<Camera3d>, Without<Fill>)>, mut fill: Single<&mut Transform, With<Fill>>) {
+    let back = (camera.translation - player.at).with_y(0.0).normalize_or_zero();
+    fill.translation = player.at + back * 1.6 + Vec3::Y * 2.9;
+}
 
 /// Something short-lived that glows.
 #[derive(Component)]
@@ -227,7 +252,7 @@ pub fn cues(
         (*seed >> 8) as f32 / (1u32 << 24) as f32
     };
     let mut put = |mesh: Handle<Mesh>, at: Vec3, m: Mote| {
-        let place = Transform::from_translation(at).with_scale(Vec3::splat(m.size.0.max(0.001))).with_rotation(m.lies.unwrap_or_default());
+        let place = Transform::from_translation(at).with_scale(Vec3::splat(if m.age < 0.0 { 0.001 } else { m.size.0.max(0.001) })).with_rotation(m.lies.unwrap_or_default());
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(glows.paint(m.hue, 1.0)), place, NotShadowCaster, m));
     };
     let up = |v: Vec2, high: f32| vec3(v.x, high, v.y);
@@ -237,9 +262,21 @@ pub fn cues(
                 let face = Quat::from_rotation_y(yaw);
                 // Tilted as the arm goes: down across, straight on, or over the top.
                 match step {
-                    0 => put(glows.slash.clone(), up(at, 1.15), Mote { lies: Some(face * Quat::from_rotation_z(0.42)), sweeps: 1.5, ..mote(Hue::Gold, 0.30, (0.92, 1.05)) }),
-                    1 => put(glows.lance.clone(), up(at, 1.2) + face * vec3(0.0, 0.0, 1.5), Mote { lies: Some(face * Quat::from_rotation_y(FRAC_PI_2)), going: face * Vec3::Z * 5.0, ..mote(Hue::White, 0.26, (1.8, 2.6)) }),
-                    _ => put(glows.slash.clone(), up(at, 1.0), Mote { lies: Some(face * Quat::from_rotation_z(FRAC_PI_2)), sweeps: -2.1, ..mote(Hue::Gold, 0.40, (1.0, 1.1)) }),
+                    0 => {
+                        for (hue, k) in [(Hue::Gold, 1.0), (Hue::White, 0.93)] {
+                            put(glows.slash.clone(), up(at, 1.05), Mote { age: -0.06, lies: Some(face * Quat::from_rotation_z(0.85)), sweeps: 1.9, ..mote(hue, 0.30, (0.88 * k, 1.05 * k)) });
+                        }
+                    }
+                    1 => {
+                        for (hue, k) in [(Hue::Gold, 1.5), (Hue::White, 0.8)] {
+                            put(glows.lance.clone(), up(at, 1.2) + face * vec3(0.0, 0.0, 1.2), Mote { age: -0.08, lies: Some(face), going: face * Vec3::Z * 5.0, ..mote(hue, 0.26, (1.7 * k, 2.4 * k)) });
+                        }
+                    }
+                    _ => {
+                        for (hue, k) in [(Hue::Gold, 1.0), (Hue::White, 0.92)] {
+                            put(glows.slash.clone(), up(at, 0.95), Mote { age: -0.09, lies: Some(face * Quat::from_rotation_z(FRAC_PI_2 + 0.12)), sweeps: -2.2, ..mote(hue, 0.36, (0.95 * k, 1.1 * k)) });
+                        }
+                    }
                 }
             }
             Cue::Hit { at, high, amount, great } => {
@@ -331,6 +368,11 @@ pub fn motes(
     for (e, mut m, mut place, mut paint) in &mut all {
         m.age += dt;
         let t = m.age / m.life;
+        if t < 0.0 {
+            // Not yet.
+            place.scale = Vec3::splat(0.001);
+            continue;
+        }
         if t >= 1.0 {
             commands.entity(e).despawn();
             continue;

@@ -60,7 +60,7 @@ fn main() {
             Update,
             (
                 (pad::read, camera::toggle, camera::basis, show::fight, hero::walk, show::cast, hero::stride, camera::drive).chain(),
-                (hero::animate, town::liven, show::cues, show::motes, show::shades, pad::show, hud::show, hud::float, report).chain(),
+                (hero::animate, town::liven, show::fill, show::cues, show::motes, show::shades, pad::show, hud::show, hud::float, report).chain(),
             )
                 .chain(),
         )

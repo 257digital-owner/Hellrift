@@ -48,6 +48,8 @@ impl News {
 
 const NUMBERS: usize = 12;
 const BARS: usize = 7;
+/// How wide the life of a foe is at its fullest.
+const BAR: f32 = 54.0;
 
 #[derive(Component)]
 pub enum Part {
@@ -117,8 +119,9 @@ pub fn lay_out(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         }
     }
     for i in 0..BARS {
-        let bar = Node { position_type: PositionType::Absolute, width: px(54), height: px(6), border: UiRect::all(px(1)), ..default() };
-        commands.spawn((Bar(i), bar, BorderColor::all(Color::srgba(0.0, 0.0, 0.0, 0.9)), BackgroundColor(NIGHT), Visibility::Hidden, children![(fill(Color::srgb(0.90, 0.24, 0.14)), BarLife(i))]));
+        let bar = Node { position_type: PositionType::Absolute, width: px(BAR + 4.0), height: px(9), ..default() };
+        let life = Node { position_type: PositionType::Absolute, left: px(2), top: px(2), width: px(BAR), height: px(5), ..default() };
+        commands.spawn((Bar(i), bar, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.85)), Visibility::Hidden, children![(BarLife(i), life, BackgroundColor(Color::srgb(1.0, 0.26, 0.14)))]));
     }
     for i in 0..NUMBERS {
         commands.spawn((Float(i), Text::new(""), words(20.0), TextColor(Color::WHITE), TextShadow::default(), Node { position_type: PositionType::Absolute, ..default() }, Visibility::Hidden));
@@ -221,12 +224,12 @@ pub fn float(
         let at = hurt.get(bar.0).and_then(|f| place(vec3(f.at.x, (TALL + 0.28) * f.kind.nature().size, f.at.y)));
         *seen = if at.is_some() { Visibility::Inherited } else { Visibility::Hidden };
         if let Some(p) = at {
-            (node.left, node.top) = (px(p.x - 27.0), px(p.y));
+            (node.left, node.top) = (px(p.x - BAR / 2.0 - 2.0), px(p.y));
         }
     }
     for (bar, mut node) in &mut fills {
         if let Some(f) = hurt.get(bar.0) {
-            node.width = percent((f.life / f.most * 100.0).max(0.0));
+            node.width = px(BAR * (f.life / f.most).max(0.0));
         }
     }
     for (slot, mut text, mut color, mut font, mut node, mut seen) in &mut floats {
