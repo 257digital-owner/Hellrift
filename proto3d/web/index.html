@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Hellrift 3D prototype</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <link rel="icon" href="../icon.png">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0510; touch-action: none; overscroll-behavior: none; font-family: Georgia, serif; color: #f4e6c8; }
+    #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+    canvas { display: block; outline: none; touch-action: none; }
+    #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; background: #0a0510 url(../loading_paladin.jpg) center / contain no-repeat; transition: opacity .4s; }
+    #words { margin-bottom: 9px; font-size: 16px; font-weight: bold; text-shadow: 0 1px 3px #000; }
+    #bar { width: min(300px, 60vw); height: 8px; margin-bottom: 9px; border: 1px solid #8a5a2a; background: #120a10; }
+    #fill { width: 0; height: 100%; background: linear-gradient(90deg, #a4320c, #ffb347); }
+    #note { position: fixed; left: 14px; bottom: 8px; font-size: 11px; color: rgba(255,255,255,.6); pointer-events: none; }
+    #turn { display: none; position: fixed; inset: 0; background: #0a0510; font-size: 20px; align-items: center; justify-content: center; text-align: center; }
+    @media (orientation: portrait) and (pointer: coarse) { #turn { display: flex; } }
+  </style>
+</head>
+<body>
+  <div id="stage"><canvas id="game"></canvas></div>
+  <div id="note"></div>
+  <div id="loading"><div id="words">Loading...</div><div id="bar"><div id="fill"></div></div></div>
+  <div id="turn">Turn your phone sideways to play</div>
+  <script>
+    var ask = new URLSearchParams(location.search), stage = document.getElementById("stage");
+    // How many dots are really drawn for each one the page counts. A phone's screen has far more
+    // than its graphics chip can fill in 3D, so the picture is drawn smaller and shown larger.
+    var density = window.devicePixelRatio || 1, sharp = Math.min(density, parseFloat(ask.get("sharp")) || 1.5);
+    function fit() {
+      var k = sharp / density;
+      stage.style.width = Math.round(innerWidth * k) + "px";
+      stage.style.height = Math.round(innerHeight * k) + "px";
+      stage.style.transform = "scale(" + 1 / k + ")";
+      note();
+    }
+    var took = 0, size = 0;
+    function note() {
+      var c = document.getElementById("game");
+      document.getElementById("note").textContent = took ? "Loaded in " + took.toFixed(1) + " s, " + (size / 1048576).toFixed(1) + " MB   picture " + Math.round(innerWidth * sharp) + " x " + Math.round(innerHeight * sharp) : "";
+    }
+    addEventListener("resize", fit);
+    fit();
+
+    // The first bytes fill most of the bar; getting ready fills the rest.
+    var shown = 0;
+    function progress(share, words) {
+      shown = Math.max(shown, share);
+      document.getElementById("fill").style.width = shown * 100 + "%";
+      document.getElementById("words").textContent = words;
+    }
+    // If the phone cannot keep up, fewer dots are drawn until it can.
+    function ease() {
+      if (ask.get("sharp")) { return; }
+      var from = performance.now(), n = 0;
+      requestAnimationFrame(function count(now) {
+        n++;
+        if (now - from < 2500) { requestAnimationFrame(count); return; }
+        var fps = n * 1000 / (now - from);
+        if (fps < 40 && sharp > 0.8 && !document.hidden) { sharp = Math.max(0.75, sharp * 0.8); fit(); setTimeout(ease, 800); }
+      });
+    }
+    function hr3dReady() {
+      took = performance.now() / 1000;
+      size = performance.getEntriesByType("resource").reduce(function (sum, r) { return sum + (r.encodedBodySize || 0); }, 0);
+      progress(1, "Ready");
+      var screen_ = document.getElementById("loading");
+      screen_.style.opacity = 0;
+      setTimeout(function () { screen_.style.display = "none"; }, 450);
+      window.hrReady = true;
+      note();
+      setTimeout(ease, 1500);
+    }
+    // Where every finger (or the held mouse) is on the page, in shares of the page's height. Read
+    // here, because the engine's own figures depend on how much smaller the picture is drawn.
+    var fingers = new Map(), gone = [];
+    function place(e, fresh) {
+      var f = fingers.get(e.pointerId) || { fresh: fresh };
+      f.x = e.clientX / innerHeight; f.y = e.clientY / innerHeight;
+      fingers.set(e.pointerId, f);
+    }
+    addEventListener("pointerdown", function (e) { place(e, true); }, true);
+    addEventListener("pointermove", function (e) { if (fingers.has(e.pointerId)) { place(e, false); } }, true);
+    function lift(e) {
+      var f = fingers.get(e.pointerId);
+      // A tap can be over before the game has looked: it is told of it once all the same.
+      if (f && f.fresh) { gone.push([e.pointerId, f]); }
+      fingers.delete(e.pointerId);
+    }
+    addEventListener("pointerup", lift, true);
+    addEventListener("pointercancel", lift, true);
+    addEventListener("blur", function () { fingers.clear(); });
+    function hr3dFingers() {
+      var out = gone.concat(Array.from(fingers)).map(function (p) {
+        var line = [p[0], p[1].x, p[1].y, p[1].fresh ? 1 : 0].join(" ");
+        p[1].fresh = false;
+        return line;
+      });
+      gone = [];
+      return out.join(";");
+    }
+    // A test filming the game moves its clock on one picture at a time.
+    var owed = 0;
+    function hr3dFilmed() { return ask.has("film"); }
+    function hr3dStep() { if (owed > 0) { owed--; return true; } return false; }
+    var hrTrace = [];
+    function hr3dWatched() { return ask.has("watch"); }
+    function hr3dTrace(line) { hrTrace.push(line); if (hrTrace.length > 6000) { hrTrace.splice(0, 2000); } }
+
+    // Phones: the first tap asks for full screen held sideways. Where a browser refuses, it runs in the page.
+    document.addEventListener("touchend", function () {
+      var page = document.documentElement;
+      if (document.fullscreenElement || !page.requestFullscreen || !matchMedia("(pointer: coarse)").matches) { return; }
+      page.requestFullscreen().then(function () {
+        if (screen.orientation && screen.orientation.lock) { screen.orientation.lock("landscape").catch(function () { }); }
+      }).catch(function () { });
+    }, true);
+    document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  </script>
+  <script type="module">
+    import init from "./hellrift3d.js";
+    var BYTES = 0;
+    try {
+      const answer = await fetch("hellrift3d_bg.wasm");
+      const from = answer.body.getReader();
+      let got = 0;
+      const body = new ReadableStream({ async pull(to) {
+        const part = await from.read();
+        if (part.done) { progress(0.75, "Getting ready..."); to.close(); return; }
+        got += part.value.length;
+        progress(0.75 * Math.min(0.99, BYTES ? got / BYTES : got / (got + 8e6)), "Downloading...");
+        to.enqueue(part.value);
+      } });
+      await init({ module_or_path: new Response(body, { status: 200, headers: { "Content-Type": "application/wasm" } }) });
+    } catch (e) {
+      // The engine leaves its start-up by throwing, which is not a fault.
+      if (!String(e).includes("Using exceptions for control flow")) {
+        document.getElementById("words").textContent = "Could not start: " + e;
+        throw e;
+      }
+    }
+  </script>
+</body>
+</html>

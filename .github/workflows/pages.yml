@@ -33,6 +33,31 @@ jobs:
           fi
       - name: Tell the loading screen how big the game is
         run: sed -i "s/var HR_BYTES = 0/var HR_BYTES = $(stat -c%s site/hellrift.wasm)/" site/index.html
+      # The 3D prototype, at /3d/. It takes a long time to build, so what was built is kept until
+      # something it is made from changes. If it fails, the game is published without it.
+      - name: Look for the 3D prototype already built
+        id: three
+        uses: actions/cache/restore@v4
+        with:
+          path: three
+          key: 3d-site-${{ hashFiles('proto3d/**', 'models/painted/paladin.glb', 'models/painted/druid.glb', 'models/painted/sorceress.glb') }}
+      - name: Build the 3D prototype
+        id: build3d
+        if: steps.three.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 45
+        run: |
+          rustup update stable && rustup default stable
+          rm -rf three
+          ./proto3d/build-web.sh three
+      - uses: actions/cache/save@v4
+        if: steps.build3d.outcome == 'success'
+        with:
+          path: three
+          key: ${{ steps.three.outputs.cache-primary-key }}
+      - name: Add the 3D prototype to the site
+        if: steps.three.outputs.cache-hit == 'true' || steps.build3d.outcome == 'success'
+        run: cp -r three site/3d && ls -l site/3d
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:
