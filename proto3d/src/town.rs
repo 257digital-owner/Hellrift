@@ -339,9 +339,9 @@ pub fn build(
     let model = |name: &str| WorldAssetRoot(files.load(GltfAssetLabel::Scene(0).from_asset(format!("models/painted/{name}.glb"))));
     let start = vec3(0.0, 0.0, 3.4);
     commands.spawn(Player { at: start, yaw: std::f32::consts::PI, going: Vec3::ZERO });
-    commands.spawn((model("paladin"), Figure { at: start, yaw: std::f32::consts::PI, ..default() }, Played));
+    commands.spawn((model("paladin"), Figure::new(start, std::f32::consts::PI, 0.0), Played));
     for (name, p, yaw) in STANDING {
-        commands.spawn((model(name), Figure { at: vec3(p.x, 0.0, p.y), yaw, salt: p.x * 3.0, ..default() }));
+        commands.spawn((model(name), Figure::new(vec3(p.x, 0.0, p.y), yaw, p.x * 3.0)));
     }
 
     for zone in shots() {

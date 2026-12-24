@@ -41,7 +41,13 @@ pub struct Figure {
     surge: f32,
     bank: f32,
     /// Sets the idle ones breathing out of step.
-    pub salt: f32,
+    salt: f32,
+}
+
+impl Figure {
+    pub fn new(at: Vec3, yaw: f32, salt: f32) -> Self {
+        Self { at, yaw, salt, ..default() }
+    }
 }
 
 /// The one being played.
