@@ -7,6 +7,7 @@ use std::f32::consts::{PI, TAU};
 use macroquad::prelude::*;
 
 use crate::blows::Blow;
+use crate::step::{bend, Foot, Stride};
 use crate::rig::{ease, Kind, Rig, ARM_L, ARM_R, BONES, CRAWL, FANG, FORE_L, HEAD, LEG_L, LEG_R, SACK};
 
 /// Which side of a figure is seen, and how long it has been.
@@ -60,6 +61,9 @@ pub fn heading(look: Vec2) -> f32 {
     look.x.atan2(look.y)
 }
 
+/// Heights a second at which someone is running flat out.
+const BRISK: f32 = 1.70;
+
 /// Keeps a moving figure's legs in step with the ground it covers.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Gait {
@@ -96,7 +100,9 @@ impl Gait {
         let lean = (off * self.run * 0.9).clamp(-0.6, 0.6);
         self.bank += (lean - self.bank) * (1.0 - (-dt * 9.0).exp());
         let pace = vel.length();
-        let goal = if pace > 14.0 { (pace / (full * 0.92).max(1.0)).clamp(0.12, 1.0) } else { 0.0 };
+        // Whether to walk or to run goes by the pace for someone this tall, not by the best they can do:
+        // a slow giant strides, and a small thing at the same speed scampers.
+        let goal = if pace > 14.0 { (pace / (tall * BRISK)).clamp(0.12, 1.0) } else { 0.0 };
         self.surge += ((goal - self.run).clamp(-1.0, 1.0) - self.surge) * (1.0 - (-dt * 10.0).exp());
         self.run += (goal - self.run) * (1.0 - (-dt * if goal > self.run { 15.0 } else { 11.0 }).exp());
         if self.run < 0.004 {
@@ -111,8 +117,7 @@ impl Gait {
         let phase = if self.solid { 0.5 } else { 0.0 };
         let was = (self.walk / PI - phase).floor();
         // Shorter steps at a slower pace, so that the feet do not slide.
-        // The faster, the longer the stride, so the legs never whirr.
-        let long = if self.solid { 0.125 + 0.105 * ease((self.run - 0.3) / 0.6) } else { 0.155 * self.run.sqrt().max(0.4) };
+        let long = Stride::new(self.run, self.solid).long;
         self.walk += way * pace.max(full * 0.12) * dt / (tall * long);
         (self.walk / PI - phase).floor() != was
     }
@@ -186,6 +191,8 @@ pub struct Motion {
     /// Everything above the legs, leaning from the hips.
     pub torso: f32,
     pub limbs: [Limb; BONES],
+    /// How far each foot is turned at the ankle, left and right, and the same as a sine and a cosine.
+    pub soles: [(f32, Vec2); 2],
     /// The turns above as sines and cosines: each joint's angle and bend, the torso, the whole.
     pub turned: [(Vec2, Vec2); BONES],
     pub leaning: Vec2,
@@ -210,6 +217,9 @@ impl Motion {
         for (to, limb) in self.turned.iter_mut().zip(&self.limbs) {
             *to = (turn(limb.angle), turn(limb.bend));
         }
+        for s in &mut self.soles {
+            s.1 = turn(s.0);
+        }
         (self.leaning, self.standing) = (turn(self.torso), turn(self.angle));
         self
     }
@@ -218,7 +228,7 @@ impl Motion {
 impl Default for Motion {
     fn default() -> Self {
         Self {
-            angle: 0.0, shift: Vec2::ZERO, size: Vec2::ONE, torso: 0.0, limbs: [Limb::default(); BONES],
+            angle: 0.0, shift: Vec2::ZERO, size: Vec2::ONE, torso: 0.0, limbs: [Limb::default(); BONES], soles: [(0.0, RIGHT_UP); 2],
             turned: [(RIGHT_UP, RIGHT_UP); BONES], leaning: RIGHT_UP, standing: RIGHT_UP,
             billow: 0.0, flutter: 0.0, stream: 0.0, flicker: 0.0,
         }
@@ -256,15 +266,23 @@ pub fn motion(rig: &Rig, pose: &Pose) -> Motion {
     } else {
         let awake = 1.0 - ease(pose.fallen * 3.0);
         let run = pose.run.clamp(0.0, 1.0) * awake;
+        let mut feet = Feet::default();
         stand(pose, (1.0 - run) * awake, &mut m);
         if run > 0.0 {
-            stride(rig, pose.walk, run, &mut m);
+            stride(rig, pose.walk, run, &mut m, &mut feet);
         }
         if pose.swing > 0.0 && pose.fallen <= 0.0 {
             match &rig.chops {
-                Some(chops) => chop(rig, chops, pose, run, &mut m),
+                Some(chops) => chop(rig, chops, pose, run, &mut m, &mut feet),
                 None => maul(rig.moves[0], lash(pose.swing), &mut m),
             }
+        }
+        if pose.reel > 0.0 {
+            feet.at[0].ahead -= 0.07 * pose.reel;
+            feet.sink += 0.018 * pose.reel;
+        }
+        if rig.legs {
+            plant(rig, &feet, &mut m);
         }
         if pose.fallen > 0.0 {
             fall(ease(pose.fallen), pose.fallen, &mut m);
@@ -304,40 +322,75 @@ fn stand(pose: &Pose, k: f32, m: &mut Motion) {
     m.limbs[SACK].angle += 0.9 * (a - 1.0).sin() * k;
 }
 
+/// Where the feet of someone seen from the side go, left and right, and how far the hips sink.
+#[derive(Default)]
+struct Feet {
+    at: [Foot; 2],
+    sink: f32,
+}
+
+/// Bends the legs of someone seen from the side so that their feet are where they should be.
+fn plant(rig: &Rig, feet: &Feet, m: &mut Motion) {
+    m.shift.y += feet.sink;
+    for (s, leg) in [LEG_L, LEG_R].into_iter().enumerate() {
+        let (hip, (knee, ankle, floor)) = (rig.joint(leg), rig.shanks[s]);
+        let foot = feet.at[s];
+        let (st, ct) = foot.roll.sin_cos();
+        // Tipped onto the toes or the heel, the foot turns about whichever is on the floor.
+        let (end, high) = (if foot.roll > 0.0 { 0.060 } else { -0.020 }, floor - ankle.y);
+        let want = vec2(ankle.x + foot.ahead + end + high * st - end * ct, floor - foot.up - high * ct - end * st - feet.sink);
+        let (upper, lower) = (knee - hip, ankle - knee);
+        let (t, b) = bend(upper.length(), lower.length(), want.x - hip.x, (want.y - hip.y).max(0.05));
+        // The leg as painted is not quite straight.
+        let (thigh, shin) = (upper.x.atan2(upper.y) - t, lower.x.atan2(lower.y) - b);
+        // Standing still they stand as they were painted.
+        let limb = &mut m.limbs[leg];
+        limb.angle += thigh.to_degrees();
+        limb.bend += (shin - thigh).to_degrees();
+        m.soles[s].0 = (foot.roll - shin).to_degrees();
+    }
+}
+
 /// Walking, and running as `run` nears 1.
-fn stride(rig: &Rig, walk: f32, run: f32, m: &mut Motion) {
-    let (s, c) = walk.sin_cos();
-    // Quick to lengthen, so that even a slow walk takes real steps.
-    let long = run.sqrt();
-    // Highest twice in each cycle, as one leg passes the other.
-    let pass = 0.5 - 0.5 * (walk * 2.0).cos();
+fn stride(rig: &Rig, walk: f32, run: f32, m: &mut Motion, feet: &mut Feet) {
+    // The arms and the cloth come a moment behind the legs.
+    let (s, c) = (walk - 0.25).sin_cos();
+    let step = Stride::new(run, false);
+    let mix = |walking: f32, running: f32| walking + (running - walking) * step.gallop;
+    let since = walk / TAU;
+    let k = (run * 4.0).min(1.0);
+    let sink = step.sink(since) * k;
+    let beat = (2.0 * TAU * (since - 0.08)).cos();
     m.flutter += 0.030 * run;
     m.limbs[HEAD].shift.y += 0.005 * (walk * 2.0 - 1.0).cos() * run;
     m.limbs[SACK].angle += 5.0 * (walk - 0.9).sin() * run;
     m.limbs[SACK].shift.y -= 0.018 * (0.5 - 0.5 * (walk * 2.0 - 1.4).cos()) * run;
     if rig.legs {
-        let reach = 17.0 * rig.stride * long;
-        let hip = -rig.hip().y;
-        // The hips sink as the legs part, which keeps the foot that carries them on the floor.
-        m.shift.y += hip * (1.0 - (reach * c.abs()).to_radians().cos()) * 0.92 - 0.012 * run * pass;
-        m.torso += (2.0 + 5.0 * run) + 1.5 * (walk * 2.0 + 0.6).cos() * run;
-        for (leg, way) in [(LEG_L, -1.0), (LEG_R, 1.0)] {
-            m.limbs[leg].angle += reach * c * way - 3.0 * run;
-            // The knee folds while the foot swings through, most of all early on.
-            let through = (way * (walk + 0.55).sin()).max(0.0);
-            m.limbs[leg].bend += (5.0 + 36.0 * rig.stride * through * through.sqrt()) * long;
+        // Legs that only peep out from under a robe take in less.
+        let robed = rig.stride < 1.0;
+        let reach = if robed { 0.24 } else { 1.0 } * k;
+        for (i, foot) in feet.at.iter_mut().enumerate() {
+            let f = step.foot(since + 0.5 * i as f32);
+            // The far leg has no painted thigh to show in front of a robe.
+            *foot = Foot { ahead: f.ahead * reach - if robed { 0.028 * k } else { 0.0 }, up: f.up * reach, roll: f.roll * reach };
         }
-        m.limbs[ARM_R].angle -= 13.0 * c * long;
-        m.limbs[ARM_R].bend -= (7.0 + 5.0 * c) * run;
-        m.stream += (0.055 + 0.012 * (walk * 2.0).sin()) * run;
+        feet.sink += if robed { sink * 0.3 } else { sink };
+        let lean = mix(2.5, 10.0) + mix(0.7, 2.2) * beat;
+        m.torso += lean * k;
+        m.limbs[HEAD].angle -= lean * 0.45 * k;
+        // An arm that holds something out before it does not swing.
+        let free = if rig.stride < 1.0 { 0.35 } else { 1.0 } * k;
+        m.limbs[ARM_R].angle -= (mix(14.0, 19.0) * c + mix(0.0, 2.0)) * free;
+        m.limbs[ARM_R].bend -= (mix(6.0, 27.0) + mix(4.0, 5.0) * c) * free;
+        m.stream += (0.055 + 0.014 * (walk * 2.0 - 0.8).sin()) * run;
         return;
     }
     if rig.stride > 0.0 {
         // From the side, but the legs are hidden under a robe.
         m.torso += 4.0 * run;
-        m.angle += (2.0 + 3.0 * run) * long;
-        m.shift.y -= rig.bob * pass * run;
-        m.limbs[ARM_R].angle -= 9.0 * c * long;
+        m.angle += (mix(2.0, 6.5) + 1.2 * beat) * k;
+        m.shift.y += sink * 0.8;
+        m.limbs[ARM_R].angle -= mix(9.0, 14.0) * c * k;
         // The robe swings with the knees inside it.
         m.flutter += 0.045 * run;
         m.stream += (0.05 + 0.02 * s) * run;
@@ -345,27 +398,37 @@ fn stride(rig: &Rig, walk: f32, run: f32, m: &mut Motion) {
     }
     // From the front or behind: each foot goes towards or away from the viewer, which on the
     // screen is mostly down or up, and lifts as it comes forward.
-    let ahead = if rig.facing >= 8.0 { vec2(0.10, -0.26) } else { vec2(0.42, 0.24) };
-    m.angle += (if rig.facing >= 8.0 { 0.6 } else { 2.2 } + 1.6 * s) * run;
-    m.shift += vec2(0.010 * s, -rig.bob * pass) * run;
-    m.size += vec2(-0.006, 0.012) * pass * run;
-    for (leg, way) in [(LEG_L, 1.0), (LEG_R, -1.0)] {
-        let lift = (-way * s).max(0.0);
-        m.limbs[leg].shift += (ahead * (0.17 * c * way) - vec2(0.0, 0.075 * lift)) * long;
-        m.limbs[leg].angle += 2.5 * way * s * long;
+    let away = rig.facing >= 8.0;
+    let ahead = if away { vec2(0.12, -0.42) } else { vec2(0.62, 0.36) };
+    m.angle += (if away { 0.8 } else { mix(2.0, 5.0) } + mix(1.6, 1.0) * s) * k;
+    m.shift += vec2(0.012 * s * k, sink * 0.75 - rig.bob * 0.35 * step.gallop * (1.0 - beat) * k);
+    m.size += vec2(0.006, -0.012) * beat * k;
+    for (leg, way, i) in [(LEG_L, 1.0, 0.0), (LEG_R, -1.0, 0.5)] {
+        let foot = step.foot(since + i);
+        // The shift above has taken the feet down with it.
+        m.limbs[leg].shift += (ahead * foot.ahead - vec2(0.0, foot.up * 0.95 + sink * 0.6)) * k;
+        m.limbs[leg].angle += 3.0 * way * s * k;
     }
-    m.limbs[ARM_L].angle -= 8.0 * c * long;
-    m.limbs[ARM_R].angle += 8.0 * c * long;
-    m.limbs[FORE_L].bend -= 4.0 * c * long;
+    // An arm that comes towards the viewer drops and turns in a little, and one that goes back rises.
+    let swing = mix(9.0, 15.0) * k;
+    m.limbs[ARM_L].angle -= swing * c;
+    m.limbs[ARM_R].angle += swing * c;
+    let near = if away { -1.0 } else { 1.0 };
+    m.limbs[ARM_L].shift.y -= 0.014 * near * c * k;
+    m.limbs[ARM_R].shift.y += 0.014 * near * c * k;
+    m.limbs[FORE_L].bend -= mix(4.0, 8.0) * c * k;
+    m.limbs[ARM_L].bend -= mix(2.0, 7.0) * c * k;
+    m.limbs[ARM_R].bend -= mix(2.0, 7.0) * c * k;
 }
 
 /// A hero's blow. While running the legs go on running.
-fn chop(rig: &Rig, chops: &[[Option<crate::rig::Chop>; 2]; 3], pose: &Pose, run: f32, m: &mut Motion) {
+fn chop(rig: &Rig, chops: &[[Option<crate::rig::Chop>; 2]; 3], pose: &Pose, run: f32, m: &mut Motion, feet: &mut Feet) {
     let kind = rig.moves[(pose.step as usize).min(2)];
     let (on, go, home) = sweep(pose.swing);
     let still = on * (1.0 - home);
     let (w, h) = ((1.0 - go) * still, go * still);
-    let heavy = if kind == Kind::Both { 1.6 } else { 1.0 } * rig.lean;
+    // Those who shoot or cast put less of themselves into it, but nobody stands like a post.
+    let heavy = if kind == Kind::Both { 1.6 } else { 1.0 } * if rig.legs { rig.lean.max(0.62) } else { rig.lean };
     let twist = (-9.0 * w + 13.0 * h) * heavy;
     if rig.legs {
         // From the hips, with the feet braced.
@@ -374,7 +437,25 @@ fn chop(rig: &Rig, chops: &[[Option<crate::rig::Chop>; 2]; 3], pose: &Pose, run:
     } else {
         m.angle += twist;
     }
-    m.shift.x += (-0.035 * w + 0.095 * h) * heavy;
+    let drive = (-0.035 * w + 0.095 * h) * heavy;
+    m.shift.x += drive;
+    // What this kind of blow does with the whole body.
+    match pose.blow {
+        // Straight in behind the point, low and long.
+        Blow::Thrust => {
+            m.torso += if rig.legs { 7.0 * h - 4.0 * w } else { 0.0 };
+            m.shift.x += 0.055 * h - 0.02 * w;
+        }
+        // Up on the toes, and down with all the weight there is.
+        Blow::Smash | Blow::Great => m.shift.y -= 0.045 * w * still - 0.012 * h,
+        // The bolt kicks back as it leaves.
+        Blow::Shot | Blow::Twin | Blow::Fan => {
+            let kick = ((pose.swing - 0.30) / 0.10).clamp(0.0, 1.0) * (1.0 - ease((pose.swing - 0.40) / 0.30));
+            m.shift.x -= 0.050 * kick;
+            m.angle -= 4.5 * kick;
+        }
+        _ => {}
+    }
     m.size += vec2(-0.015 * w + 0.045 * h, (0.035 * w - 0.065 * h) * heavy);
     m.flutter += 0.022 * still;
     m.stream += (0.05 * h - 0.05 * w) * rig.lean;
@@ -394,9 +475,13 @@ fn chop(rig: &Rig, chops: &[[Option<crate::rig::Chop>; 2]; 3], pose: &Pose, run:
     }
     let brace = 1.0 - run;
     if rig.legs {
-        m.limbs[LEG_R].angle += (-17.0 * h + 5.0 * w) * brace;
-        m.limbs[LEG_L].angle += (17.0 * h - 6.0 * w) * brace;
-        m.limbs[LEG_L].bend += 14.0 * h * brace;
+        // The front foot steps out and the back one stays, up on its toes, as the hips go forward.
+        let deep = if kind == Kind::Both { 1.15 } else { 1.0 } * brace;
+        feet.at[1].ahead += (0.115 * h - 0.02 * w) * deep - drive * 0.8 * brace;
+        feet.at[1].up += 0.035 * (go.clamp(0.0, 1.0) * PI).sin() * still * deep;
+        feet.at[0].ahead -= (0.075 * h + 0.035 * w) * deep + drive * 0.8 * brace;
+        feet.at[0].roll += 0.55 * h * deep;
+        feet.sink += (0.026 * w + 0.034 * h) * deep;
     } else {
         let brace = brace * if rig.facing >= 8.0 { 0.4 } else { 1.0 };
         m.limbs[LEG_R].angle -= 9.0 * h * brace;
@@ -410,9 +495,10 @@ fn chop(rig: &Rig, chops: &[[Option<crate::rig::Chop>; 2]; 3], pose: &Pose, run:
 /// A monster's blow; `k` is how far back or forward it is.
 fn maul(kind: Kind, k: f32, m: &mut Motion) {
     let (w, h) = ((-k).max(0.0), k.max(0.0));
-    m.angle += -8.0 * w + 12.0 * h;
-    m.shift.x += -0.022 * w + 0.075 * h;
-    m.size += vec2(-0.012 * w + 0.040 * h, 0.022 * w - 0.050 * h);
+    m.angle += -10.0 * w + 15.0 * h;
+    // Down onto the back leg, then forward off it with everything.
+    m.shift += vec2(-0.040 * w + 0.110 * h, 0.012 * w);
+    m.size += vec2(0.014 * w + 0.036 * h, -0.030 * w - 0.045 * h);
     let limb = |m: &mut Motion, i: usize, back: f32, out: f32| m.limbs[i].angle += back * w + out * h;
     match kind {
         Kind::Right => {
@@ -429,8 +515,8 @@ fn maul(kind: Kind, k: f32, m: &mut Motion) {
             m.angle += -3.0 * w + 4.0 * h;
         }
     }
-    m.limbs[LEG_R].shift.x += 0.022 * h;
-    m.limbs[LEG_L].shift.x -= 0.022 * h;
+    m.limbs[LEG_R].shift += vec2(0.045 * h + 0.020 * w, -0.012 * w);
+    m.limbs[LEG_L].shift += vec2(-0.070 * h + 0.030 * w, -0.012 * w);
     m.limbs[HEAD].shift.y += 0.012 * h;
     m.limbs[SACK].angle += -8.0 * w + 8.0 * h;
 }
