@@ -110,8 +110,9 @@ func _process(delta: float) -> void:
 		# Turning slowly, to be looked at.
 		hero.yaw += delta * 0.6
 		hero.tick(delta)
-		_eye.position = Vector3(0.0, 1.25, 7.9)
-		_eye.look_at(Vector3(0.0, 0.45, 3.4))
+		hero.position.z = 1.9
+		_eye.position = Vector3(0.0, 1.25, 6.4)
+		_eye.look_at(Vector3(0.0, 0.45, 1.9))
 		return
 	var walk := _stick + Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	for k in [[KEY_A, Vector2.LEFT], [KEY_D, Vector2.RIGHT], [KEY_W, Vector2.UP], [KEY_S, Vector2.DOWN]]:
