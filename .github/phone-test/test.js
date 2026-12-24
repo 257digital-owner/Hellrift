@@ -151,6 +151,12 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
     await press(sw - 300, 36, 4000);
     await want('after the button', true);
     await shot(p, 'cam-wide');
+    // Back and forth before walking off, since bumping into somebody starts a talk that takes the buttons.
+    await press(sw - 300, 36, 3000);
+    await want('after the button again', false);
+    await shot(p, 'cam-back');
+    await p.keyboard.press('v', { delay: 200 }); await p.waitForTimeout(2500);
+    await want('after the V key', true);
     const session = await context.newCDPSession(p);
     const finger = (type, x, y) => session.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ id: 1, x: (130 + x) * fit, y: (sh - 130 + y) * fit }] });
     const walk = async (x, y, ms, name) => {
@@ -160,11 +166,6 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
     await walk(0, -80, 3500, 'cam-north1');
     await walk(0, -80, 3500, 'cam-north2');
     await walk(-80, 0, 4000, 'cam-west');
-    await press(sw - 300, 36, 3000);
-    await want('after the button again', false);
-    await shot(p, 'cam-back');
-    await p.keyboard.press('v', { delay: 200 }); await p.waitForTimeout(2500);
-    await want('after the V key', true);
     // The choice is still there after leaving and coming back.
     await p.reload(); await p.waitForTimeout(13000);
     await press(sw / 2 - 555 + 185 * 5 + 92, sh / 2, 6000);
