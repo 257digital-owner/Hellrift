@@ -3,6 +3,9 @@
 
 use bevy::math::{Vec2, Vec3, vec2};
 
+/// Round things no wider than this do not hold the camera back.
+pub const THIN: f32 = 1.3;
+
 pub enum Solid {
     Round { at: Vec2, radius: f32, high: f32 },
     Block { at: Vec2, half: Vec2, high: f32 },
@@ -65,7 +68,7 @@ impl Ground {
     }
 
     /// How much of the way from one point to another the camera can go, 0 to 1, with a ball this
-    /// wide kept clear round it. Braziers, crates and people are too thin to hold it back: it would
+    /// wide kept clear round it. Braziers, gates and people are too thin to hold it back: it would
     /// jump forward and back each time one went by.
     pub fn reach(&self, from: Vec3, to: Vec3, body: f32) -> f32 {
         let way = to - from;
@@ -73,7 +76,7 @@ impl Ground {
         let mut gone = 0.0;
         while gone < long {
             let p = from + way * (gone / long);
-            let gap = self.gap(vec2(p.x, p.z), p.y - body, 1.0) - body;
+            let gap = self.gap(vec2(p.x, p.z), p.y - body, THIN) - body;
             if gap < 0.0 {
                 return (gone - 0.03).max(0.0) / long;
             }

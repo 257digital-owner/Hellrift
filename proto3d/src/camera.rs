@@ -455,7 +455,7 @@ mod tests {
                 let mut players = app.world_mut().query::<&Player>();
                 let at = players.single(app.world()).unwrap().at;
                 if !fixed {
-                    let gap = app.world().resource::<Town>().ground.gap(vec2(s.eye.x, s.eye.z), s.eye.y - 0.24, 1.0);
+                    let gap = app.world().resource::<Town>().ground.gap(vec2(s.eye.x, s.eye.z), s.eye.y - 0.24, crate::ground::THIN);
                     assert!(gap > 0.1, "camera {gap} from a wall at {} with the player at {at}", s.eye);
                 } else if i > 60 {
                     let to = s.turn.inverse() * (at + Vec3::Y - s.eye);
