@@ -140,7 +140,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   await page.goto('http://127.0.0.1:8000/?bot=1&hero=assassin&secs=5');
   const who = await begun;
   console.log(`MEASURE named hero: ${who}`);
-  if (!who.includes('hero=Veil Assassin ')) problems.push(`hero=assassin gave: ${who}`);
+  if (!who.includes('hero=Veilblade ')) problems.push(`hero=assassin gave: ${who}`);
   // Every hero's loading painting, on a page whose game never arrives, so the screen stays up.
   const look = async (context, save) => {
     const p = await context.newPage();

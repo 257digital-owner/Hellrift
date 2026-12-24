@@ -83,51 +83,51 @@ pub struct ClassDef {
 pub fn class_def(c: Class) -> ClassDef {
     match c {
         Class::Barbarian => ClassDef {
-            name: "Barbarian", hp: 150.0, speed: 235.0, damage: 22.0, range: 95.0,
+            name: "Ravager", hp: 150.0, speed: 235.0, damage: 22.0, range: 95.0,
             attacks_per_sec: 1.6, melee: true, color: Color::new(0.85, 0.35, 0.20, 1.0),
         },
         Class::Wizard => ClassDef {
-            name: "Wizard", hp: 95.0, speed: 225.0, damage: 19.0, range: 460.0,
+            name: "Stormcaller", hp: 95.0, speed: 225.0, damage: 19.0, range: 460.0,
             attacks_per_sec: 1.9, melee: false, color: Color::new(0.35, 0.65, 1.00, 1.0),
         },
         Class::Monk => ClassDef {
-            name: "Monk", hp: 120.0, speed: 265.0, damage: 17.0, range: 85.0,
+            name: "Sunfist", hp: 120.0, speed: 265.0, damage: 17.0, range: 85.0,
             attacks_per_sec: 2.4, melee: true, color: Color::new(0.95, 0.75, 0.25, 1.0),
         },
         Class::Necromancer => ClassDef {
-            name: "Necromancer", hp: 105.0, speed: 220.0, damage: 20.0, range: 430.0,
+            name: "Gravewright", hp: 105.0, speed: 220.0, damage: 20.0, range: 430.0,
             attacks_per_sec: 1.5, melee: false, color: Color::new(0.45, 0.95, 0.55, 1.0),
         },
         Class::DemonHunter => ClassDef {
-            name: "Demon Hunter", hp: 110.0, speed: 250.0, damage: 14.0, range: 500.0,
+            name: "Duskstalker", hp: 110.0, speed: 250.0, damage: 14.0, range: 500.0,
             attacks_per_sec: 2.6, melee: false, color: Color::new(0.75, 0.35, 0.95, 1.0),
         },
         Class::Crusader => ClassDef {
-            name: "Crusader", hp: 165.0, speed: 215.0, damage: 23.0, range: 100.0,
+            name: "Aegisborn", hp: 165.0, speed: 215.0, damage: 23.0, range: 100.0,
             attacks_per_sec: 1.3, melee: true, color: Color::new(0.95, 0.90, 0.65, 1.0),
         },
         Class::Druid => ClassDef {
-            name: "Thorn Druid", hp: 155.0, speed: 222.0, damage: 22.0, range: 105.0,
+            name: "Briarkin", hp: 155.0, speed: 222.0, damage: 22.0, range: 105.0,
             attacks_per_sec: 1.4, melee: true, color: Color::new(0.38, 0.92, 0.32, 1.0),
         },
         Class::Sorceress => ClassDef {
-            name: "Ember Sorceress", hp: 95.0, speed: 228.0, damage: 19.0, range: 450.0,
+            name: "Pyrewitch", hp: 95.0, speed: 228.0, damage: 19.0, range: 450.0,
             attacks_per_sec: 1.9, melee: false, color: Color::new(1.00, 0.42, 0.12, 1.0),
         },
         Class::Paladin => ClassDef {
-            name: "Dawn Paladin", hp: 168.0, speed: 214.0, damage: 23.0, range: 98.0,
+            name: "Dawnsworn", hp: 168.0, speed: 214.0, damage: 23.0, range: 98.0,
             attacks_per_sec: 1.3, melee: true, color: Color::new(1.00, 0.80, 0.36, 1.0),
         },
         Class::Hexer => ClassDef {
-            name: "Mire Hexer", hp: 108.0, speed: 220.0, damage: 20.0, range: 430.0,
+            name: "Bogweaver", hp: 108.0, speed: 220.0, damage: 20.0, range: 430.0,
             attacks_per_sec: 1.5, melee: false, color: Color::new(0.52, 0.95, 0.22, 1.0),
         },
         Class::Huntress => ClassDef {
-            name: "Javelin Huntress", hp: 114.0, speed: 250.0, damage: 17.0, range: 420.0,
+            name: "Longspear", hp: 114.0, speed: 250.0, damage: 17.0, range: 420.0,
             attacks_per_sec: 2.1, melee: false, color: Color::new(0.62, 0.86, 0.30, 1.0),
         },
         Class::Assassin => ClassDef {
-            name: "Veil Assassin", hp: 116.0, speed: 262.0, damage: 17.0, range: 88.0,
+            name: "Veilblade", hp: 116.0, speed: 262.0, damage: 17.0, range: 88.0,
             attacks_per_sec: 2.4, melee: true, color: Color::new(0.16, 0.86, 0.84, 1.0),
         },
     }

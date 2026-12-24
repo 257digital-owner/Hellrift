@@ -167,7 +167,7 @@
       imports.env.hellrift_loading = function (share) {
         hrProgress(0.7 + 0.3 * share, "Preparing the Reach...");
       };
-      // ?bot=1 or ?bot=all plays the game by itself; &hero=monk or &hero=druid, and &secs=60 narrow it down.
+      // ?bot=1 or ?bot=all plays the game by itself; &hero=sunfist or &hero=briarkin, and &secs=60 narrow it down.
       var ask = new URLSearchParams(location.search);
       imports.env.hellrift_bot = function (which) {
         if (which === 0) { return { "1": 1, "all": 2 }[ask.get("bot")] || 0; }
@@ -177,6 +177,10 @@
             "thorndruid", "embersorceress", "dawnpaladin", "mirehexer", "javelinhuntress", "veilassassin"];
           var short = ["druid", "sorceress", "paladin", "hexer", "huntress", "assassin"];
           var hero = (ask.get("hero") || "").toLowerCase().replace(/[^a-z]/g, "");
+          // The names the classes go by now; the old words still work in a saved link.
+          var now = ["ravager", "stormcaller", "sunfist", "gravewright", "duskstalker", "aegisborn",
+            "briarkin", "pyrewitch", "dawnsworn", "bogweaver", "longspear", "veilblade"];
+          if (now.indexOf(hero) >= 0) { return now.indexOf(hero); }
           var later = short.indexOf(hero);
           return later < 0 ? names.indexOf(hero) : 6 + later;
         }
