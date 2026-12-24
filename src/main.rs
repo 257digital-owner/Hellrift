@@ -267,7 +267,7 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize,
     }
     art::layer();
     centered_text("HELLRIFT", sw / 2.0, 104.0, 92.0, Color::new(1.0, 0.84, 0.36, 1.0));
-    centered_text("Choose your hero", sw / 2.0, 140.0, 25.0, Color::new(0.90, 0.86, 0.96, 1.0));
+    centered_text("The Rift is open and Lastlight's lamps are burning low. Who will answer?", sw / 2.0, 140.0, 23.0, Color::new(0.90, 0.86, 0.96, 1.0));
 
     let mouse = vec2(mouse_position().0, mouse_position().1);
     let click = is_mouse_button_pressed(MouseButton::Left);
