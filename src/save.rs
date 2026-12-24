@@ -172,6 +172,7 @@ mod tests {
             mark: None,
             sites: vec![0, 2, 0, 1],
             painted: 2,
+            seen: 0,
         };
         let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1, wide_camera: true };
         let text = serde_json::to_string(&save).unwrap();
@@ -199,7 +200,7 @@ mod tests {
             peril: Peril::default(),
             mark: None,
             sites: Vec::new(),
-            painted: 0, wardrobe: [None; 3],
+            painted: 0, wardrobe: [None; 3], seen: 0,
         };
         assert_eq!(Save::default().latest(), None);
         let save = Save { heroes: vec![hero(Class::Monk), hero(Class::Hexer)], ..Save::default() };
