@@ -636,6 +636,11 @@ async fn main() {
                         continue;
                     }
                 }
+                // The camera chosen is remembered; a test bot's choice is not the player's.
+                if std::mem::take(&mut g.camera_chosen) && pilot.is_none() {
+                    save.wide_camera = g.eye.wide;
+                    save.write();
+                }
                 if std::mem::take(&mut g.save_wanted) {
                     save.put(g.to_save());
                     kept = get_time();
