@@ -14,7 +14,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The Windows program and the Godot cabinet, for the page at /download/.
+  windows:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude/download')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release
+      - name: Put the files together
+        shell: pwsh
+        run: |
+          mkdir pack, zip | Out-Null
+          copy target/release/hellrift.exe pack/
+          copy godot-arcade/* zip/
+          copy target/release/hellrift.exe zip/
+          Compress-Archive -Path zip/* -DestinationPath pack/Hellrift-Godot-Arcade.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: download
+          path: pack
+          retention-days: 3
+
   build:
+    needs: windows
+    # Other branches have no Windows files, and need none.
+    if: ${{ !cancelled() && needs.windows.result != 'failure' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -58,13 +86,22 @@ jobs:
       - name: Add the 3D prototype to the site
         if: steps.three.outputs.cache-hit == 'true' || steps.build3d.outcome == 'success'
         run: cp -r three site/3d && ls -l site/3d
+      - uses: actions/download-artifact@v4
+        if: needs.windows.result == 'success'
+        with:
+          name: download
+          path: site/download
+      - name: Add the download page
+        if: needs.windows.result == 'success'
+        run: cp web/download/index.html site/download/ && ls -l site/download && test -s site/download/hellrift.exe && unzip -l site/download/Hellrift-Godot-Arcade.zip
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:
           path: site
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    # Said in full: a job skipped further up would otherwise skip this one too.
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' }}
     needs: build
     runs-on: ubuntu-latest
     environment:
