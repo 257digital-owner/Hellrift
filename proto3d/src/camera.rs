@@ -25,6 +25,8 @@ pub struct CameraConfig {
     pub ball: f32,
     /// How quickly the arm grows again once the way is clear; it shortens at once.
     pub arm_return: f32,
+    /// How quickly it draws in from the shoulder when a corner goes by.
+    pub shoulder_draw: f32,
     pub fixed_fov: f32,
     /// Where no zone is placed: how far up and to the south the fixed camera stands.
     pub fallback: Vec2,
@@ -46,6 +48,7 @@ impl Default for CameraConfig {
             look_speed: 0.62,
             ball: 0.24,
             arm_return: 3.0,
+            shoulder_draw: 9.0,
             fixed_fov: 42.0,
             fallback: vec2(7.0, 11.0),
             look_height: 1.2,
@@ -263,11 +266,17 @@ pub fn drive(
     let spine = feet.with_y(pivot.y);
     let give = 1.0 - (-dt * config.arm_return).exp();
     let stretch = |arm: f32, room: f32| if room < arm { room } else { arm + (room - arm) * give };
-    c.arm.x = stretch(c.arm.x, town.ground.reach(spine, pivot, config.ball));
-    let joint = spine.lerp(pivot, c.arm.x);
-    let far = joint + (eye - pivot);
-    c.arm.y = stretch(c.arm.y, town.ground.reach(joint, far, config.ball));
-    let close = Shot { eye: joint.lerp(far, c.arm.y), ..Shot::look(eye, at, config.shoulder_fov) };
+    let room = town.ground.reach(spine, pivot, config.ball);
+    let joint = spine.lerp(pivot, room.min(c.arm.x));
+    c.arm.y = stretch(c.arm.y, town.ground.reach(joint, joint + (eye - pivot), config.ball));
+    let stand = |side: f32| spine.lerp(pivot, side) + (eye - pivot) * c.arm.y;
+    // Drawing in from the shoulder takes a moment, as the camera is well behind it; but only if
+    // that leaves the camera itself clear.
+    let soft = if room < c.arm.x { room + (c.arm.x - room) * (-dt * config.shoulder_draw).exp() } else { stretch(c.arm.x, room) };
+    let clear = |p: Vec3| town.ground.gap(vec2(p.x, p.z), p.y - config.ball, crate::ground::THIN) >= config.ball;
+    let side = if clear(stand(soft)) { soft } else { room.min(soft) };
+    let close = Shot { eye: stand(side), ..Shot::look(eye, at, config.shoulder_fov) };
+    c.arm.x = side;
 
     // Which shot: the most important zone the player is in, keeping the present one a little past its edge.
     let here = vec2(feet.x, feet.z);
