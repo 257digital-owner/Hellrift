@@ -58,11 +58,10 @@ jobs:
           gh release download 4.4.1-stable --repo godotengine/godot --pattern 'Godot_v4.4.1-stable_win64.exe.zip' --output godot.zip
           Expand-Archive godot.zip -DestinationPath godot
           copy mesa/x64/*.dll try/
-          copy mesa/x64/*.dll godot/
           copy .github/godot-test/selftest.gd try/
           $godot = (Get-ChildItem godot/*_console.exe | Select-Object -First 1).FullName
           & $godot --headless --path try --import 2>&1 | Select-Object -Last 15 | Out-Host
-          $g = Start-Process $godot -ArgumentList '--path','try','--rendering-driver','opengl3','--script','res://selftest.gd' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $g = Start-Process $godot -ArgumentList '--path','try','--rendering-driver','opengl3_angle','--script','res://selftest.gd' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
           $null = $g.Handle
           $keys = New-Object -ComObject WScript.Shell
           $seen = $false
