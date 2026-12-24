@@ -230,7 +230,7 @@
         console.log(new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice()));
       };
       imports.env.hellrift_buzz = function (millis) {
-        if (navigator.vibrate) { try { navigator.vibrate(millis); } catch (e) { } }
+        if (navigator.vibrate && !(navigator.userActivation && !navigator.userActivation.hasBeenActive)) { try { navigator.vibrate(millis); } catch (e) { } }
       };
     } });
 
