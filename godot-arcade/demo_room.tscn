@@ -1,0 +1,58 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="PackedScene" path="res://hellrift_cabinet.tscn" id="1"]
+[ext_resource type="Script" path="res://demo_player.gd" id="2"]
+
+[sub_resource type="StandardMaterial3D" id="Floor"]
+albedo_color = Color(0.16, 0.12, 0.2, 1)
+
+[sub_resource type="BoxMesh" id="Slab"]
+material = SubResource("Floor")
+size = Vector3(10, 0.2, 10)
+
+[sub_resource type="BoxShape3D" id="SlabShape"]
+size = Vector3(10, 0.2, 10)
+
+[sub_resource type="CapsuleShape3D" id="Person"]
+radius = 0.3
+height = 1.7
+
+[sub_resource type="Environment" id="Air"]
+background_mode = 1
+background_color = Color(0.03, 0.02, 0.05, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.7, 0.65, 0.85, 1)
+ambient_light_energy = 0.6
+
+[node name="DemoRoom" type="Node3D"]
+
+[node name="Air" type="WorldEnvironment" parent="."]
+environment = SubResource("Air")
+
+[node name="Lamp" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 2.8, 1.5)
+light_color = Color(1, 0.8, 0.6, 1)
+light_energy = 2.0
+omni_range = 8.0
+
+[node name="Floor" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Floor"]
+mesh = SubResource("Slab")
+
+[node name="Shape" type="CollisionShape3D" parent="Floor"]
+shape = SubResource("SlabShape")
+
+[node name="HellriftCabinet" parent="." instance=ExtResource("1")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1.5)
+
+[node name="Player" type="CharacterBody3D" parent="." groups=["player"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.86, 2.2)
+script = ExtResource("2")
+
+[node name="Shape" type="CollisionShape3D" parent="Player"]
+shape = SubResource("Person")
+
+[node name="Eye" type="Camera3D" parent="Player"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, 0)

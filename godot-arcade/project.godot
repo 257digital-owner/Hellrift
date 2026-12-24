@@ -1,0 +1,14 @@
+; Hellrift arcade cabinet for Godot 4.
+config_version=5
+
+[application]
+
+config/name="Hellrift Arcade"
+config/description="An arcade cabinet that starts Hellrift."
+run/main_scene="res://demo_room.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

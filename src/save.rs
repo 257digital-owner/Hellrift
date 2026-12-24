@@ -108,15 +108,27 @@ impl Save {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod store {
+    use std::path::PathBuf;
+
     const FILE: &str = "save.json";
 
+    /// In the folder the game was started from if there is a save there, and otherwise beside the
+    /// program, wherever another game may have started it from.
+    fn place() -> PathBuf {
+        let here = PathBuf::from(FILE);
+        if here.exists() {
+            return here;
+        }
+        std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(FILE))).unwrap_or(here)
+    }
+
     pub fn read() -> Option<String> {
-        std::fs::read_to_string(FILE).ok()
+        std::fs::read_to_string(place()).ok()
     }
     /// Writes a new file first, so a crash half way cannot spoil the old save.
     pub fn write(text: &str) {
-        let fresh = format!("{FILE}.new");
-        let done = std::fs::write(&fresh, text).and_then(|()| std::fs::rename(&fresh, FILE));
+        let (at, fresh) = (place(), place().with_extension("json.new"));
+        let done = std::fs::write(&fresh, text).and_then(|()| std::fs::rename(&fresh, at));
         if let Err(e) = done {
             eprintln!("could not save the game: {e}");
         }

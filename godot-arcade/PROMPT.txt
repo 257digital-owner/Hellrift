@@ -1,0 +1,28 @@
+I am making a game in Godot 4 with an arcade in it, and I want one cabinet to start a finished game
+called HELLRIFT, made by 257digital Games. I have been given a small Godot project for this.
+
+What is in it:
+- hellrift_cabinet.tscn and hellrift_cabinet.gd: a StaticBody3D cabinet. When a body in the group
+  "player" is close and presses E, it runs hellrift.exe with --arcade by OS.create_process, pauses
+  and mutes my game, checks twice a second with OS.is_process_running, and carries on when
+  Hellrift closes. Signals: game_started, game_finished(seconds). play() starts it from code.
+- screen.jpg: the picture on the cabinet's screen.
+- hellrift.exe: the whole game in one file. --arcade makes it full screen and lets Esc on its hero
+  screen close it.
+- demo_room.tscn and demo_player.gd: a room to try it in. I do not need them in my game.
+
+Hellrift itself is written in Rust with macroquad, not in Godot. Its source is at
+https://github.com/257digital-owner/Hellrift
+
+Please:
+1. Look at my project first: my player, my interact key, my levels, my Godot version.
+2. Put the cabinet in my arcade and make it use my own interact action and prompt instead of its
+   own, changing as little of my game as you can.
+3. Make sure my game really is paused and silent while Hellrift is open, that the mouse is given
+   back as it was, and that nothing breaks if hellrift.exe is missing.
+4. When I export for Windows, remind me to copy hellrift.exe beside my game's .exe.
+
+Do not rewrite Hellrift in Godot, and do not try to draw hellrift.exe on the cabinet's screen: a
+separate program cannot be shown inside a Godot scene. If I want it on the screen itself, tell me
+what a web-browser add-on showing https://257digital-owner.github.io/Hellrift/ would take first.
+Tell me what you tested and what you did not.

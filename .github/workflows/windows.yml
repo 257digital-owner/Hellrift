@@ -1,0 +1,103 @@
+name: Windows program
+# Builds hellrift.exe, a single file with everything inside it, and sees that it opens.
+on:
+  push:
+    branches: ['claude/windows-**']
+    # Publishing a release with a new tag, on GitHub, gets the files added to it.
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        env:
+          # Needs nothing else installed on the computer it runs on.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release
+      - name: Put the package together
+        shell: pwsh
+        run: |
+          mkdir pack | Out-Null
+          copy target/release/hellrift.exe pack/
+          mkdir try | Out-Null
+          copy godot-arcade/* try/
+          copy target/release/hellrift.exe try/
+          Compress-Archive -Path try/* -DestinationPath pack/Hellrift-Godot-Arcade.zip
+          git archive --format=zip -o pack/Hellrift-Source.zip HEAD
+          Get-ChildItem pack | ForEach-Object { "MEASURE $($_.Name) $($_.Length) bytes" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hellrift-windows
+          path: pack
+      # The runner has no graphics card, so a software one is laid beside the copies for this test only.
+      - name: Start it from a cabinet in the real Godot, and leave it again
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+            $m = New-Object System.IO.MemoryStream
+            $i.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            Show64 $name $m.ToArray()
+          }
+          function Show64($name, $bytes) {
+            $t = [Convert]::ToBase64String($bytes)
+            for ($k = 0; $k -lt $t.Length; $k += 4000) { Write-Host ("SHOT $name " + $t.Substring($k, [Math]::Min(4000, $t.Length - $k))) }
+          }
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          gh release download --repo pal1000/mesa-dist-win --pattern 'mesa3d-*-release-msvc.7z' --output mesa.7z
+          7z x mesa.7z -omesa -y | Out-Null
+          gh release download 4.4.1-stable --repo godotengine/godot --pattern 'Godot_v4.4.1-stable_win64.exe.zip' --output godot.zip
+          Expand-Archive godot.zip -DestinationPath godot
+          copy mesa/x64/*.dll try/
+          copy .github/godot-test/selftest.gd try/
+          $godot = (Get-ChildItem godot/*_console.exe | Select-Object -First 1).FullName
+          & $godot --headless --path try --import 2>&1 | Select-Object -Last 15 | Out-Host
+          $g = Start-Process $godot -ArgumentList '--path','try','--rendering-driver','opengl3_angle','--script','res://selftest.gd' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $null = $g.Handle
+          $keys = New-Object -ComObject WScript.Shell
+          # With the key's place on the keyboard, as a real one sends it: the game goes by that.
+          Add-Type -Namespace Win -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);'
+          $seen = $false
+          for ($n = 1; $n -le 40 -and -not $g.HasExited; $n++) {
+            Start-Sleep 5
+            $h = Get-Process hellrift -ErrorAction SilentlyContinue
+            if ($h) {
+              $seen = $true
+              if ($n -in 4, 8, 14) { Shot "hellrift$n" }
+              # The menu takes a while with software graphics; Esc does nothing before it is there.
+              if ($n -ge 14) { [void]$keys.AppActivate($h.Id); [Win.Keys]::keybd_event(27, 1, 0, [UIntPtr]::Zero); Start-Sleep 1; [Win.Keys]::keybd_event(27, 1, 2, [UIntPtr]::Zero) }
+            }
+          }
+          Get-Content out.txt, err.txt | Out-Host
+          $room = (Select-String -Path out.txt -Pattern '^ROOM (.*)$').Matches
+          if ($room) { Show64 'room' ([IO.File]::ReadAllBytes($room[0].Groups[1].Value)) }
+          if (Test-Path try/save.json) { "MEASURE save.json is beside the program" }
+          if (-not $g.HasExited) { Shot 'stuck'; Stop-Process -Name hellrift, godot* -Force -ErrorAction SilentlyContinue; "Hellrift never closed"; exit 1 }
+          "MEASURE hellrift seen running: $seen, godot ended with $($g.ExitCode)"
+          if (-not $seen -or $g.ExitCode -ne 0) { exit 1 }
+  release:
+    needs: exe
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hellrift-windows
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Hellrift $GITHUB_REF_NAME for Windows" --notes "hellrift.exe is the whole game in one file. Hellrift-Godot-Arcade.zip is a Godot 4.3+ project with an arcade cabinet that starts it."
+          gh release upload "$GITHUB_REF_NAME" *.exe *.zip --clobber --repo "$GITHUB_REPOSITORY"
