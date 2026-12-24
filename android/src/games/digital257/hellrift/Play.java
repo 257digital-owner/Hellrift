@@ -128,7 +128,12 @@ public class Play extends Activity {
         }
         leaving = now;
         page.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE));
-        page.postDelayed(() -> page.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)), 60);
+        page.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                page.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE));
+            }
+        }, 60);
     }
 
     @Override

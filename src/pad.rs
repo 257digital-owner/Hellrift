@@ -49,9 +49,6 @@ struct Pad {
     mouse: Vec2,
     /// A menu is open: the stick moves the pointer.
     menu: bool,
-    /// Set by a test in place of a controller.
-    #[cfg(test)]
-    fake: Option<([f32; 4], u32)>,
 }
 
 thread_local!(static PAD: RefCell<Pad> = RefCell::new(Pad::default()));
@@ -67,51 +64,90 @@ fn lean(x: f32, y: f32) -> Vec2 {
     if far < SLACK || !far.is_finite() { Vec2::ZERO } else { v / far * ((far - SLACK) / (1.0 - SLACK)).min(1.0) }
 }
 
+impl Pad {
+    /// What the controller says now. `other` tells that something else has just been touched.
+    fn step(&mut self, now: Option<([f32; 4], u32)>, menu: bool, other: bool, size: Vec2, dt: f32) {
+        self.menu = menu;
+        self.was = self.down;
+        let Some((axes, down)) = now else {
+            (self.there, self.using, self.down, self.left, self.right) = (false, false, 0, Vec2::ZERO, Vec2::ZERO);
+            return;
+        };
+        self.there = true;
+        (self.left, self.right, self.down) = (lean(axes[0], axes[1]), lean(axes[2], axes[3]), down);
+        if self.down != 0 || self.left != Vec2::ZERO || self.right != Vec2::ZERO {
+            self.using = true;
+        } else if other {
+            self.using = false;
+        }
+        if self.using && menu {
+            let step = |b: u32| f32::from(u8::from(self.down & (1 << b) != 0));
+            let way = self.left + vec2(step(RIGHT) - step(LEFT), step(DOWN) - step(UP)) * 0.6;
+            // Slow near the middle, for small buttons; quick at the rim, to cross the screen.
+            let at = self.pointer.unwrap_or(size / 2.0) + way * (0.35 + 0.65 * way.length().min(1.0)) * GLIDE * dt.min(0.05);
+            self.pointer = Some(at.clamp(Vec2::ZERO, size - Vec2::ONE));
+        }
+    }
+
+    fn pressed(&self, b: u32) -> bool {
+        self.using && self.down & !self.was & (1 << b) != 0
+    }
+    fn held(&self, b: u32) -> bool {
+        self.using && self.down & (1 << b) != 0
+    }
+
+    /// Adds what it does in the field to what the fingers do.
+    fn play(&self, t: &mut Thumbs) {
+        if !self.using || self.menu {
+            return;
+        }
+        (t.active, t.pad) = (true, true);
+        if self.left != Vec2::ZERO {
+            t.stick = self.left;
+        }
+        t.attack |= self.held(A);
+        t.guard |= self.held(LT);
+        for (b, which, _) in FIELD {
+            if !self.pressed(b) {
+                continue;
+            }
+            // Leaning on the right stick aims a skill.
+            if (1..=4).contains(&which) && self.right != Vec2::ZERO {
+                t.loosed = Some((which - 1, Some(self.right)));
+            } else {
+                t.pressed[which] = true;
+            }
+        }
+    }
+}
+
 /// Reads the controller, once a frame. `menu` says whether something is open that is tapped.
 pub fn read(menu: bool, touched: bool, dt: f32) {
     let now = machine::state(dt);
+    let mouse = Vec2::from(mouse_position());
+    let other = touched || is_mouse_button_pressed(MouseButton::Left) || get_last_key_pressed().is_some();
+    let size = vec2(screen_width(), screen_height());
     with(|p| {
-        #[cfg(test)]
-        let now = p.fake.or(now);
-        p.menu = menu;
-        p.was = p.down;
-        let Some((axes, down)) = now else {
-            (p.there, p.using, p.down, p.left, p.right) = (false, false, 0, Vec2::ZERO, Vec2::ZERO);
-            return;
-        };
-        p.there = true;
-        (p.left, p.right, p.down) = (lean(axes[0], axes[1]), lean(axes[2], axes[3]), down);
-        let mouse = Vec2::from(mouse_position());
-        let other = touched || mouse.distance(p.mouse) > 3.0 || is_mouse_button_pressed(MouseButton::Left) || get_last_key_pressed().is_some();
+        let moved = mouse.distance(p.mouse) > 3.0;
         p.mouse = mouse;
-        if p.down != 0 || p.left != Vec2::ZERO || p.right != Vec2::ZERO {
-            p.using = true;
-        } else if other {
-            p.using = false;
-        }
-        if p.using && menu {
-            let (w, h) = (screen_width(), screen_height());
-            let step = |b: u32| f32::from(u8::from(p.down & (1 << b) != 0));
-            let way = p.left + vec2(step(RIGHT) - step(LEFT), step(DOWN) - step(UP)) * 0.6;
-            // Slow near the middle, for small buttons; quick at the rim, to cross the screen.
-            let at = p.pointer.unwrap_or(vec2(w, h) / 2.0) + way * (0.35 + 0.65 * way.length().min(1.0)) * GLIDE * dt.min(0.05);
-            p.pointer = Some(at.clamp(Vec2::ZERO, vec2(w - 1.0, h - 1.0)));
-        }
+        p.step(now, menu, other || moved, size, dt);
     });
 }
 
-/// A controller is there at all, and is what is being played with.
+/// A controller is there at all.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn there() -> bool {
     with(|p| p.there)
 }
+/// It is what is being played with.
 pub fn using() -> bool {
     with(|p| p.using)
 }
 pub fn pressed(b: u32) -> bool {
-    with(|p| p.using && p.down & !p.was & (1 << b) != 0)
+    with(|p| p.pressed(b))
 }
 pub fn held(b: u32) -> bool {
-    with(|p| p.using && p.down & (1 << b) != 0)
+    with(|p| p.held(b))
 }
 
 /// Where the mouse, the finger or the controller's pointer is.
@@ -132,29 +168,7 @@ pub fn back() -> bool {
 
 /// Adds what the controller does in the field to what the fingers do.
 pub fn play(t: &mut Thumbs) {
-    with(|p| {
-        if !p.using || p.menu {
-            return;
-        }
-        let new = p.down & !p.was;
-        (t.active, t.pad) = (true, true);
-        if p.left != Vec2::ZERO {
-            t.stick = p.left;
-        }
-        t.attack |= p.down & (1 << A) != 0;
-        t.guard |= p.down & (1 << LT) != 0;
-        for (b, which, _) in FIELD {
-            if new & (1 << b) == 0 {
-                continue;
-            }
-            // Leaning on the right stick aims a skill.
-            if (1..=4).contains(&which) && p.right != Vec2::ZERO {
-                t.loosed = Some((which - 1, Some(p.right)));
-            } else {
-                t.pressed[which] = true;
-            }
-        }
-    });
+    with(|p| p.play(t));
 }
 
 /// What is written beside a touch button while a controller is in use.
@@ -320,48 +334,50 @@ mod machine {
 mod tests {
     use super::*;
 
-    fn hold(axes: [f32; 4], buttons: &[u32], menu: bool) {
-        with(|p| p.fake = Some((axes, buttons.iter().fold(0, |a, b| a | 1 << b))));
-        read(menu, false, 1.0 / 60.0);
+    const SCREEN: Vec2 = vec2(1280.0, 800.0);
+
+    impl Pad {
+        fn hold(&mut self, axes: [f32; 4], buttons: &[u32], menu: bool) -> Thumbs {
+            self.step(Some((axes, buttons.iter().fold(0, |a, b| a | 1 << b))), menu, false, SCREEN, 1.0 / 60.0);
+            let mut t = Thumbs::default();
+            self.play(&mut t);
+            t
+        }
     }
 
     #[test]
     fn in_the_field_it_does_what_the_thumbs_do() {
-        hold([0.0; 4], &[], false);
-        hold([1.0, 0.0, 0.0, 0.0], &[A, B, LT, UP], false);
-        let mut t = Thumbs::default();
-        play(&mut t);
+        let mut p = Pad::default();
+        assert!(!p.hold([0.0; 4], &[], false).pad, "nothing has been touched");
+        let t = p.hold([1.0, 0.0, 0.0, 0.0], &[A, B, LT, UP], false);
         assert!(t.active && t.pad && t.attack && t.guard && t.stick.x > 0.99 && t.stick.y == 0.0);
         assert!(t.pressed[touch::DODGE] && t.pressed[touch::ULT] && !t.pressed[touch::PAUSE]);
         // Held down, a button is pressed only once; a stick at rest leans nowhere.
-        hold([0.1, -0.12, 0.0, 0.0], &[A, B], false);
-        let mut t = Thumbs::default();
-        play(&mut t);
+        let t = p.hold([0.1, -0.12, 0.0, 0.0], &[A, B], false);
         assert!(t.attack && !t.pressed[touch::DODGE] && t.stick == Vec2::ZERO);
         // The right stick aims.
-        hold([0.0, 0.0, 0.0, -1.0], &[Y], false);
-        let mut t = Thumbs::default();
-        play(&mut t);
+        let t = p.hold([0.0, 0.0, 0.0, -1.0], &[Y], false);
         assert!(!t.pressed[2] && t.loosed.is_some_and(|(slot, aim)| slot == 1 && aim.unwrap().y < -0.9));
+        // Whoever takes up the mouse again has the mouse, and a controller pulled out is gone.
+        p.step(Some(([0.0; 4], 0)), false, true, SCREEN, 0.016);
+        assert!(!p.using && p.there);
+        p.step(None, false, false, SCREEN, 0.016);
+        assert!(!p.there);
     }
 
     #[test]
     fn in_a_menu_the_stick_moves_the_pointer_and_a_taps() {
-        hold([0.0; 4], &[], true);
-        hold([0.0, 0.0, 0.0, 0.0], &[X], true);
-        let from = pointer();
+        let mut p = Pad::default();
+        p.hold([0.0; 4], &[X], true);
+        assert_eq!(p.pointer, Some(SCREEN / 2.0));
         for _ in 0..200 {
-            hold([1.0, 1.0, 0.0, 0.0], &[], true);
+            p.hold([1.0, 1.0, 0.0, 0.0], &[], true);
         }
-        let at = pointer();
-        assert!(at.x > from.x && at.y > from.y && at.x < screen_width() && at.y < screen_height());
-        hold([0.0; 4], &[A], true);
-        assert!(click() && holding() && !back());
-        let mut t = Thumbs::default();
-        play(&mut t);
-        assert!(!t.attack, "a tap in a menu is not a blow");
-        hold([0.0; 4], &[B], true);
-        assert!(back() && !click());
+        assert_eq!(p.pointer, Some(SCREEN - Vec2::ONE), "it stays on the screen");
+        let t = p.hold([0.0; 4], &[A], true);
+        assert!(p.pressed(A) && !t.attack, "a tap in a menu is not a blow");
+        p.hold([0.0; 4], &[A], true);
+        assert!(!p.pressed(A) && p.held(A));
     }
 
     #[test]

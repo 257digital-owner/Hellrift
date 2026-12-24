@@ -66,6 +66,13 @@ pub fn choice(i: usize, sw: f32, sh: f32) -> (Vec2, f32) {
 impl Game {
     /// The button, the keys and the choice between kinds.
     pub fn update_blessings(&mut self, dt: f32) {
+        let size = vec2(screen_width(), screen_height());
+        let chosen = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3].into_iter().position(is_key_pressed);
+        self.tend_blessings(dt, size, is_key_pressed(KeyCode::B), chosen);
+    }
+
+    /// The same for a key that asks for a blessing or chooses one, on a screen of this size.
+    fn tend_blessings(&mut self, dt: f32, size: Vec2, key: bool, chosen: Option<usize>) {
         for left in &mut self.player.blessings {
             *left = (*left - dt).max(0.0);
         }
@@ -76,23 +83,21 @@ impl Game {
             }
         }
         let kept = self.player.kept();
-        let pick = self.bless.pick.take();
+        let pick = self.bless.pick.take().or(chosen);
         let was_open = self.bless.open > 0.0 && !kept.is_empty();
         self.bless.open = if was_open { self.bless.open - dt } else { 0.0 };
         if was_open {
-            let (sw, sh) = (screen_width(), screen_height());
-            let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3];
             let tap = self.thumbs.tap;
             let chosen = (0..kept.len()).find(|&i| {
-                let (at, r) = choice(i, sw, sh);
-                pick == Some(i) || is_key_pressed(keys[i]) || tap.is_some_and(|t| t.distance(at) <= r + 8.0)
+                let (at, r) = choice(i, size.x, size.y);
+                pick == Some(i) || tap.is_some_and(|t| t.distance(at) <= r + 8.0)
             });
             if let Some(i) = chosen {
                 self.call_blessing(kept[i].0);
                 return;
             }
         }
-        if is_key_pressed(KeyCode::B) || self.thumbs.pressed[touch::BLESS] {
+        if key || self.thumbs.pressed[touch::BLESS] {
             match kept.len() {
                 0 if self.thumbs.pressed[touch::BLESS] => {}
                 0 => self.called = ("No blessings. Sister Ysolde sells them in Lastlight", 1.8),
@@ -304,6 +309,11 @@ mod tests {
     use super::*;
     use crate::player::Class;
 
+    const SCREEN: Vec2 = vec2(1332.0, 600.0);
+    fn wait(g: &mut Game, dt: f32) {
+        g.tend_blessings(dt, SCREEN, false, None);
+    }
+
     #[test]
     fn three_are_carried_and_each_is_spent_once() {
         let mut g = Game::new(Class::Monk);
@@ -320,7 +330,7 @@ mod tests {
         g.call_blessing(Blessing::Stone);
         assert_eq!(g.player.blessings, [KEPT_SECS * 2.0, 0.0, KEPT_SECS, 0.0, 0.0]);
         for _ in 0..(KEPT_SECS * 30.0) as usize + 5 {
-            g.update_blessings(1.0 / 30.0);
+            wait(&mut g, 1.0 / 30.0);
         }
         assert!(g.player.blessed(Blessing::Wrath) && !g.player.blessed(Blessing::Stone) && g.bless.show.is_none());
     }
@@ -330,18 +340,18 @@ mod tests {
         let mut g = Game::new(Class::Druid);
         g.player.keep(Blessing::Storms);
         g.thumbs.pressed[touch::BLESS] = true;
-        g.update_blessings(0.016);
+        wait(&mut g, 0.016);
         assert!(g.player.blessed(Blessing::Storms) && g.player.held.is_empty());
-        g.update_blessings(0.016);
+        wait(&mut g, 0.016);
         assert_eq!(g.bless.open, 0.0, "nothing to choose from");
         g.player.keep(Blessing::Storms);
         g.player.keep(Blessing::Fortune);
-        g.update_blessings(0.016);
+        wait(&mut g, 0.016);
         assert!(g.bless.open > 0.0 && g.player.held.len() == 2);
         g.thumbs.once();
-        let (at, _) = choice(0, screen_width(), screen_height());
+        let (at, _) = choice(0, SCREEN.x, SCREEN.y);
         g.thumbs.tap = Some(at);
-        g.update_blessings(0.016);
+        wait(&mut g, 0.016);
         assert!(g.player.blessed(Blessing::Fortune) && g.player.held == [Blessing::Storms] && g.bless.open == 0.0);
     }
 
