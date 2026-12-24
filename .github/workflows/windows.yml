@@ -64,6 +64,8 @@ jobs:
           $g = Start-Process $godot -ArgumentList '--path','try','--rendering-driver','opengl3_angle','--script','res://selftest.gd' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
           $null = $g.Handle
           $keys = New-Object -ComObject WScript.Shell
+          # With the key's place on the keyboard, as a real one sends it: the game goes by that.
+          Add-Type -Namespace Win -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);'
           $seen = $false
           for ($n = 1; $n -le 40 -and -not $g.HasExited; $n++) {
             Start-Sleep 5
@@ -72,7 +74,7 @@ jobs:
               $seen = $true
               if ($n -in 4, 8, 14) { Shot "hellrift$n" }
               # The menu takes a while with software graphics; Esc does nothing before it is there.
-              if ($n -ge 14) { [void]$keys.AppActivate($h.Id); $keys.SendKeys('{ESC}') }
+              if ($n -ge 14) { [void]$keys.AppActivate($h.Id); [Win.Keys]::keybd_event(27, 1, 0, [UIntPtr]::Zero); Start-Sleep 1; [Win.Keys]::keybd_event(27, 1, 2, [UIntPtr]::Zero) }
             }
           }
           Get-Content out.txt, err.txt | Out-Host
