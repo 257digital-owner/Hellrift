@@ -1,4 +1,4 @@
-class_name Figure
+class_name RiftFigure
 extends Node3D
 ## A hero or a creature that walks, strikes and falls. The models have joints and no animations, so
 ## the joints are turned here: legs and arms swing with the ground covered, a blow is drawn back and
@@ -21,8 +21,8 @@ var _reel := 0.0
 var _fall := 0.0
 
 
-static func from(path: String, tall := 1.0) -> Figure:
-	var f := Figure.new()
+static func from(path: String, tall := 1.0) -> RiftFigure:
+	var f := RiftFigure.new()
 	var model: Node3D = load(path).instantiate()
 	f.add_child(model)
 	f.scale = Vector3.ONE * tall
@@ -35,7 +35,7 @@ static func from(path: String, tall := 1.0) -> Figure:
 
 
 ## Moves over the ground, as far as `level` lets it. `way` is no longer than 1.
-func go(way: Vector2, level: Level, delta: float) -> void:
+func go(way: Vector2, level: RiftLevel, delta: float) -> void:
 	if not alive:
 		return
 	var was := Vector2(position.x, position.z)

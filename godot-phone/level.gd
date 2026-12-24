@@ -1,6 +1,9 @@
-class_name Level
+class_name RiftLevel
 extends Node3D
 ## One of the six painted levels: its model, its light, and where on it anybody can walk.
+
+## The folder all of this lies in, wherever it was put.
+static var home := "res://"
 
 const FILES := ["cathedral", "forge", "temple", "ruins", "crater", "throne"]
 
@@ -11,17 +14,17 @@ var _solids: Array = []
 var _seas: Array[StandardMaterial3D] = []
 
 
-static func open(which: int) -> Level:
-	var all: Array = JSON.parse_string(FileAccess.get_file_as_string("res://levels/levels.json"))
+static func open(which: int) -> RiftLevel:
+	var all: Array = JSON.parse_string(FileAccess.get_file_as_string(home.path_join("levels/levels.json")))
 	var d: Dictionary = all[which]
-	var l := Level.new()
+	var l := RiftLevel.new()
 	l.title = d.name
 	for p in d.ring:
 		l._ring.append(Vector2(p[0], p[1]))
 	for p in d.doors:
 		l.doors.append(Vector2(p[0], p[1]))
 	l._solids = d.solids
-	var model: Node3D = load("res://levels/%s.glb" % d.file).instantiate()
+	var model: Node3D = load(home.path_join("levels/%s.glb" % d.file)).instantiate()
 	l.add_child(model)
 	for m: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		for i in m.mesh.get_surface_count():

@@ -6,9 +6,9 @@ const HEROES := ["Ravager", "Stormcaller", "Sunfist", "Gravewright", "Duskstalke
 const GAME := "https://257digital-owner.github.io/Hellrift/"
 const GOLD := Color(0.96, 0.77, 0.38)
 
-var hero: Figure
-var level: Level
-var foes: Array[Figure] = []
+var hero: RiftFigure
+var level: RiftLevel
+var foes: Array[RiftFigure] = []
 var who := 8
 var where := 0
 var playing := false
@@ -50,7 +50,7 @@ func _ready() -> void:
 func _show_level() -> void:
 	if level:
 		level.queue_free()
-	level = Level.open(where)
+	level = RiftLevel.open(where)
 	add_child(level)
 	_place.text = level.title
 
@@ -58,7 +58,7 @@ func _show_level() -> void:
 func _show_hero() -> void:
 	if hero:
 		hero.queue_free()
-	hero = Figure.from("res://heroes/%s.glb" % HEROES[who].to_lower())
+	hero = RiftFigure.from("res://heroes/%s.glb" % HEROES[who].to_lower())
 	hero.position = Vector3(0, 0, 3.4)
 	add_child(hero)
 	_name.text = HEROES[who]
@@ -93,7 +93,7 @@ func _next_wave() -> void:
 	for i in mini(2 + wave, 6):
 		var great := wave % 3 == 0 and i == 0
 		var kind: String = "riftbrute" if great else ["skeleton", "hag"][i % 2]
-		var f := Figure.from("res://creatures/%s.glb" % kind, 1.3 if great else 0.95)
+		var f := RiftFigure.from("res://creatures/%s.glb" % kind, 1.3 if great else 0.95)
 		f.most = (140.0 if great else 60.0) * (1.0 + 0.12 * wave)
 		f.life = f.most
 		f.speed = 2.1 if great else 2.6 + 0.2 * (i % 3)
@@ -138,8 +138,8 @@ func _process(delta: float) -> void:
 	_follow(delta)
 
 
-func _nearest(from: Vector2, within: float) -> Figure:
-	var best: Figure = null
+func _nearest(from: Vector2, within: float) -> RiftFigure:
+	var best: RiftFigure = null
 	for f in foes:
 		var d := from.distance_to(Vector2(f.position.x, f.position.z))
 		if f.alive and d < within:
@@ -359,5 +359,5 @@ func _choose(by: int) -> void:
 
 
 func _travel(by: int) -> void:
-	where = posmod(where + by, Level.FILES.size())
+	where = posmod(where + by, RiftLevel.FILES.size())
 	_show_level()
