@@ -2,9 +2,9 @@
 
 use bevy::{prelude::*, ui::UiScale};
 
-use crate::battle::{Battle, LIFE, Phase, ROLL as ROLLS, WAVES};
+use crate::battle::{Battle, LAPSE, LIFE, Phase, ROLL as ROLLS, SKILLS, WAVES};
 use crate::hero::{Player, TALL};
-use crate::pad::{DAWN, DRINK, ROLL, STRIKE, put, round, words};
+use crate::pad::{BLOCK, DRINK, FATAL, ROLL, SKILL, STRIKE, ULT, put, round, words};
 use crate::picture;
 
 const GOLD: Color = Color::srgb(0.95, 0.76, 0.36);
@@ -26,6 +26,8 @@ pub struct News {
     banner: String,
     left: f32,
     numbers: Vec<Number>,
+    /// The name of what was just done, and how long it stays.
+    called: (&'static str, f32),
     on_hero: Vec<(String, Color)>,
     /// 1 when the hero has just been hurt, falling to 0.
     pub hurt: f32,
@@ -34,6 +36,9 @@ pub struct News {
 impl News {
     pub fn say(&mut self, words: String, secs: f32) {
         (self.banner, self.left) = (words, secs);
+    }
+    pub fn call(&mut self, words: &'static str) {
+        self.called = (words, 1.2);
     }
     pub fn number(&mut self, at: Vec3, words: String, color: Color, great: bool) {
         if self.numbers.len() >= NUMBERS {
@@ -60,9 +65,12 @@ pub enum Part {
     Boss,
     BossLife,
     BossName,
-    Dawn,
-    DawnRim,
-    Roll,
+    /// The dark lid over a button that is not ready, and which button.
+    Lid(u8),
+    /// The rim of a button that glows when it is ready: the Ultimate, then the Fatal Blow.
+    Rim(u8),
+    Called,
+    Chain,
     Drinks,
     Blood,
 }
@@ -101,23 +109,27 @@ pub fn lay_out(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         ],
     ));
     // The round buttons, each with its picture.
-    for (i, (b, part)) in [(STRIKE, None), (ROLL, Some(Part::Roll)), (DAWN, Some(Part::Dawn)), (DRINK, None)].into_iter().enumerate() {
+    // Each with its place among the pictures.
+    let buttons = [(STRIKE, 0), (ROLL, 1), (ULT, 2), (DRINK, 3), (BLOCK, 4), (SKILL[0], 5), (SKILL[1], 6), (SKILL[2], 7), (SKILL[3], 8), (FATAL, 9)];
+    for (b, i) in buttons {
         let node = Node { right: px(b.x - b.z / 2.0), bottom: px(b.y - b.z / 2.0), overflow: Overflow::clip(), ..round(b.z) };
         let mut e = commands.spawn((node, BorderColor::all(GOLD), BackgroundColor(NIGHT)));
-        if i == 2 {
-            e.insert(Part::DawnRim);
+        if i == 2 || i == 9 {
+            e.insert(Part::Rim(u8::from(i == 9)));
         }
         let picture = ImageNode { image: icons.clone(), rect: Some(Rect::new(160.0 * i as f32, 0.0, 160.0 * (i + 1) as f32, 160.0)), ..default() };
         e.with_child((picture, Node { width: percent(100), height: percent(100), border_radius: BorderRadius::MAX, ..default() }));
-        if let Some(part) = part {
+        if i > 0 {
             // What is still to wait for lies over the picture as a dark lid.
-            e.with_child((part, Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(0), height: percent(0), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.03, 0.72))));
+            e.with_child((Part::Lid(i), Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(0), height: percent(0), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.03, 0.72))));
         }
         if i == 3 {
             let at = Node { position_type: PositionType::Absolute, right: px(b.x - b.z / 2.0 - 2.0), bottom: px(b.y + b.z / 2.0 - 18.0), ..default() };
             commands.spawn((Part::Drinks, at, Text::new("3"), words(17.0), TextColor(Color::WHITE), TextShadow::default()));
         }
     }
+    commands.spawn((line(292.0), children![(Part::Called, Text::new(""), words(16.0), TextColor(Color::WHITE), TextShadow::default())]));
+    commands.spawn((Part::Chain, Text::new(""), words(19.0), TextColor(GOLD), TextShadow::default(), Node { position_type: PositionType::Absolute, left: px(16), top: px(86), ..default() }));
     for i in 0..BARS {
         let bar = Node { position_type: PositionType::Absolute, width: px(BAR + 4.0), height: px(9), ..default() };
         let life = Node { position_type: PositionType::Absolute, left: px(2), top: px(2), width: px(BAR), height: px(5), ..default() };
@@ -154,16 +166,29 @@ pub fn show(
     let dt = time.delta_secs();
     news.left = (news.left - dt).max(0.0);
     news.hurt = (news.hurt - dt * 2.4).max(0.0);
+    news.called.1 = (news.called.1 - dt).max(0.0);
     let warden = battle.warden();
     for (part, text, node, color, back, rim, seen) in &mut parts {
         match (part, text, node) {
             (Part::Life, _, Some(mut n)) => wide(&mut n, percent((battle.life / LIFE * 200.0).round() / 2.0)),
             (Part::BossLife, _, Some(mut n)) => wide(&mut n, percent(warden.map_or(0.0, |w| ((w.life / w.most).max(0.0) * 400.0).round() / 4.0))),
-            (Part::Roll, _, Some(mut n)) => high(&mut n, percent((battle.roll_rest / (ROLLS + 0.75) * 33.0).clamp(0.0, 33.0).round() * 3.03)),
-            (Part::Dawn, _, Some(mut n)) => high(&mut n, percent(((1.0 - battle.dawn) * 100.0).round())),
-            (Part::DawnRim, ..) => {
+            (Part::Lid(i), _, Some(mut n)) => {
+                let a = &battle.arts;
+                // The share of each button still to wait.
+                let wait = match i {
+                    1 => battle.roll_rest / (ROLLS + 0.75),
+                    2 => 1.0 - a.ult / 100.0,
+                    3 => a.potion / 8.0,
+                    4 => 1.0 - a.guard_share(),
+                    5..=8 => a.cools[usize::from(*i) - 5] / SKILLS[usize::from(*i) - 5].1,
+                    _ => 1.0 - a.charge / 100.0,
+                };
+                high(&mut n, percent((wait.clamp(0.0, 1.0) * 50.0).round() * 2.0));
+            }
+            (Part::Rim(which), ..) => {
                 if let Some(mut rim) = rim {
-                    let k = if battle.dawn >= 1.0 { 0.6 + 0.4 * (time.elapsed_secs() * 6.0).sin() } else { 0.0 };
+                    let full = if *which == 0 { battle.arts.ult } else { battle.arts.charge } >= 100.0;
+                    let k = if full { 0.6 + 0.4 * (time.elapsed_secs() * 6.0).sin() } else { 0.0 };
                     rim.set_if_neq(BorderColor::all(GOLD.mix(&Color::WHITE, k)));
                 }
             }
@@ -191,6 +216,12 @@ pub fn show(
                     Phase::Lost if battle.ended > 1.6 => format!("Tap the mace to rise again at wave {}", battle.wave),
                     _ => String::new(),
                 };
+                set(&mut t, &words);
+            }
+            (Part::Called, Some(mut t), _) => set(&mut t, if news.called.1 > 0.0 { news.called.0 } else { "" }),
+            (Part::Chain, Some(mut t), _) => {
+                let a = &battle.arts;
+                let words = if a.chain >= 3 && a.chain_left > 0.0 && a.chain_left <= LAPSE { format!("{} COMBO", a.chain) } else { String::new() };
                 set(&mut t, &words);
             }
             (Part::Banner, Some(mut t), _) => {

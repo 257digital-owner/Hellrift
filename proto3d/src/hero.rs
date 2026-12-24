@@ -156,6 +156,7 @@ pub fn stride(time: Res<Time>, battle: Res<Battle>, player: Single<&Player>, mut
                 fallen: if lost { (battle.ended / 0.75).min(1.0) } else { 0.0 },
                 tumble: if battle.roll > 0.0 { 1.0 - battle.roll / ROLL } else { 0.0 },
                 under: 0.0,
+                guard: if battle.arts.guard { 1.0 } else { 0.0 },
             };
         } else if let Some(foe) = foe.and_then(|m| battle.foes.iter().find(|f| f.id == m.0)) {
             f.go(vec3(foe.at.x, 0.0, foe.at.y), foe.yaw, 3.6, dt);
@@ -395,7 +396,7 @@ mod tests {
     #[test]
     fn feet_stay_on_the_floor_through_every_blow() {
         use crate::moves::Blow;
-        for blow in [Blow::Cut, Blow::BackCut, Blow::Thrust, Blow::Smash, Blow::Cast] {
+        for blow in [Blow::Cut, Blow::BackCut, Blow::Thrust, Blow::Smash, Blow::Cast, Blow::Spin] {
             for i in 1..50 {
                 let act = Act { swing: i as f32 / 50.0, blow, ..default() };
                 let mut p = pose(&Figure { act, size: 1.0, ..default() }, 0.0, false);

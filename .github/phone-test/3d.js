@@ -100,6 +100,13 @@ async function shot(page, name) {
     await fight.touchscreen.tap(915 - 80, 412 - 82); await fight.waitForTimeout(9000);
     let s = await now(); say('after tapping the mace', s);
     check('tapping the mace opens the Rift', s.phase === 'Fight' && s.wave === 1 && s.foes > 0); await shot(fight, '3d-wave1');
+    // The four skills, by their buttons: from the right edge and from the bottom.
+    for (const [i, [x, y]] of [[182, 44], [170, 112], [118, 166], [48, 180]].entries()) {
+      await fight.touchscreen.tap(915 - x, 412 - y); await fight.waitForTimeout(1200); await shot(fight, '3d-skill' + (i + 1));
+      await fight.waitForTimeout(1500);
+    }
+    s = await now(); say('after the four skills', s);
+    check('the four skill buttons cast', s.used >= 4);
     for (const w of [1, 5]) {
       await fight.goto('http://127.0.0.1:8000/3d/?watch=1&sharp=0.6&play=' + w);
       await fight.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 });

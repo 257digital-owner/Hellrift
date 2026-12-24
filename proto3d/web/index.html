@@ -108,7 +108,7 @@
         var told = document.querySelectorAll("#story p");
         document.querySelector("#story h1").style.fontSize = "min(5.5vw, 10vh)";
         document.querySelector("#story h1").textContent = names[hr3dGate() - 1];
-        told[0].textContent = "An early look at this level in 3D, played as the Dawnsworn. Five waves, then its Guardian.";
+        told[0].textContent = "An early look at this level in 3D, played as the Dawnsworn with every one of its attacks. Five waves, then its Guardian.";
         told[1].textContent = "Nothing won here is added to your hero yet.";
         document.getElementById("back").style.display = "block";
       }
@@ -153,7 +153,7 @@
       return out.join(";");
     }
     // Sound: read once the first finger or key comes down, as browsers want it.
-    var SOUNDS = "battle bless bolt1 bolt2 bolt3 boss brute1 bug1 claw1 claw2 claw3 crunch1 crunch2 crunch3 crunch4 cult1 cult2 dash1 dash2 dash3 fallen gate heavy1 heavy2 heavy3 hit1 hit2 hit3 hit4 hit5 holy1 hurt1 hurt2 hurt3 level orb1 orb2 orb3 potion roar1 roar2 slam1 slam2 slam3 soul1 swing1 swing2 swing3 town ultimate", TAKES = { hit: 5, crunch: 4, swing: 3, slam: 3, hurt: 3, claw: 3, orb: 3, bolt: 3, heavy: 3, dash: 3 };
+    var SOUNDS = "battle bless bolt1 bolt2 bolt3 boss brute1 bug1 claw1 claw2 claw3 crunch1 crunch2 crunch3 crunch4 cult1 cult2 dash1 dash2 dash3 fallen gate heavy1 heavy2 heavy3 hit1 hit2 hit3 hit4 hit5 holy1 hurt1 hurt2 hurt3 level orb1 orb2 orb3 potion roar1 roar2 slam1 slam2 slam3 soul1 swing1 swing2 swing3 town ultimate volley1", TAKES = { hit: 5, crunch: 4, swing: 3, slam: 3, hurt: 3, claw: 3, orb: 3, bolt: 3, heavy: 3, dash: 3 };
     var air = null, heard = {}, tune = null, wanted = "town", quiet = ask.has("film") || ask.has("watch");
     function open() {
       if (quiet || air) { if (air && air.state === "suspended") { air.resume(); } return; }
