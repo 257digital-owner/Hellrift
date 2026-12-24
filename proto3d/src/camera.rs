@@ -51,8 +51,8 @@ impl CameraConfig {
 impl Default for CameraConfig {
     fn default() -> Self {
         Self {
-            offset: vec3(0.65, 1.55, 2.8),
-            target: vec3(0.65, 1.45, 4.0),
+            offset: vec3(0.65, 1.75, 3.4),
+            target: vec3(0.65, 1.40, 4.0),
             shoulder_fov: 49.0,
             pitch: (-20.0, 42.0),
             look_speed: 0.62,
@@ -356,8 +356,8 @@ mod tests {
         let config = CameraConfig::default();
         // Facing north, so right is east and behind is south.
         let (_, eye, at) = shoulder(&config, Vec3::ZERO, PI, 0.0);
-        assert!(eye.distance(vec3(0.65, 1.55, 2.8)) < 0.02, "{eye}");
-        assert!(at.distance(vec3(0.65, 1.45, -4.0)) < 0.02, "{at}");
+        assert!(eye.distance(vec3(0.65, 1.75, 3.4)) < 0.02, "{eye}");
+        assert!(at.distance(vec3(0.65, 1.40, -4.0)) < 0.02, "{at}");
     }
 
     #[test]

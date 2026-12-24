@@ -121,7 +121,7 @@ pub fn string_up(
             let paint = known.entry(skin.id()).or_insert_with(|| {
                 paintings.extend(m.base_color_texture.as_ref().map(Handle::id));
                 // The shading is in the paint already, so some of it shows whatever the light.
-                let own = if m.emissive == LinearRgba::BLACK { vec3(0.34, 0.33, 0.38) } else { m.emissive.to_vec3() };
+                let own = if m.emissive == LinearRgba::BLACK { vec3(0.22, 0.21, 0.26) } else { m.emissive.to_vec3() };
                 painted.add(Painted { paint: lights.paint(own, painted::Kind::Lit), picture: m.base_color_texture.clone(), glow: None, mode: AlphaMode::Opaque })
             });
             commands.entity(e).remove::<MeshMaterial3d<StandardMaterial>>().insert(MeshMaterial3d(paint.clone()));
@@ -251,15 +251,15 @@ fn pose(f: &Figure, time: f32, floats: bool) -> Pose {
             let sin = (w - 0.22 + PI * s as f32).sin();
             // On the left is the shield, or whatever is held up: carried, not swung.
             let swung = if s == 0 { 0.30 } else { 1.0 };
-            turn[ARM[s]].x += (sin * mix(0.34, 0.62) + mix(0.0, 0.12)) * k * swung;
-            turn[FORE[s]].x -= (mix(0.10, 0.80) - mix(0.14, 0.26) * sin) * k * swung;
+            turn[ARM[s]].x += (sin * mix(0.28, 0.44) + mix(0.0, 0.10)) * k * swung;
+            turn[FORE[s]].x -= (mix(0.10, 0.58) - mix(0.10, 0.18) * sin) * k * swung;
             turn[ARM[s]].z += if s == 0 { 0.06 } else { -0.06 } * gallop;
         }
         sink += stride.sink(since) * k;
         let beat = (2.0 * TAU * (since - 0.10)).cos();
         turn[BODY] += vec3(mix(0.02, 0.09), mix(0.10, 0.17) * w.sin(), mix(0.050, 0.040) * w.cos()) * k;
-        turn[CHEST] += vec3(mix(0.05, 0.20) + mix(0.012, 0.045) * beat, -mix(0.20, 0.36) * (w - 0.12).sin(), -mix(0.055, 0.045) * w.cos()) * k;
-        turn[HEAD] += vec3(-mix(0.04, 0.20) - mix(0.008, 0.030) * beat, mix(0.10, 0.19) * (w - 0.12).sin(), 0.0) * k;
+        turn[CHEST] += vec3(mix(0.05, 0.20) + mix(0.012, 0.045) * beat, -mix(0.13, 0.22) * (w - 0.12).sin(), -mix(0.055, 0.045) * w.cos()) * k;
+        turn[HEAD] += vec3(-mix(0.04, 0.20) - mix(0.008, 0.030) * beat, mix(0.07, 0.12) * (w - 0.12).sin(), 0.0) * k;
     }
     // Cloth is late for everything: it flies back in a start, swings on after a stop and out in a turn.
     turn[CAPE].x += 0.05 + 0.27 * run + 0.05 * (t * 2.3).sin() + 0.07 * run * (w * 2.0 - 0.9).sin() + 0.32 * f.surge;

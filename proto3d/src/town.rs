@@ -68,8 +68,9 @@ impl Default for Town {
         solids.extend(GATES.map(|(at, _)| Solid::Round { at, radius: 1.25, high: 2.9 }));
         solids.extend(CRATES.map(|(at, r, _)| Solid::Round { at, radius: r * 1.2, high: r * 2.0 }));
         solids.extend(BARRELS.map(|at| Solid::Round { at, radius: 0.36, high: 0.9 }));
-        solids.extend(STANDING.map(|(_, at, _)| Solid::Round { at, radius: 0.45, high: 1.9 }));
-        let ground = Ground { ring: outline(), solids };
+        solids.extend(STANDING.map(|(_, at, _)| Solid::Round { at, radius: 0.60, high: 1.9 }));
+        let veils = GATES.map(|(at, _)| (at, 1.75, 3.6)).to_vec();
+        let ground = Ground { ring: outline(), solids, veils };
         let paths = Paths::new(&ground);
         Self { ground, paths }
     }
@@ -648,7 +649,7 @@ pub fn build(
     }
 
     // The Paladin, and two others to look at.
-    let model = |name: &str| WorldAssetRoot(files.load(GltfAssetLabel::Scene(0).from_asset(format!("models/painted/{name}.glb"))));
+    let model = |name: &str| WorldAssetRoot(files.load(GltfAssetLabel::Scene(0).from_asset(format!("models/hd/{name}.glb"))));
     let start = vec3(0.0, 0.0, 3.4);
     commands.spawn(Player { at: start, yaw: std::f32::consts::PI, going: Vec3::ZERO });
     commands.spawn((model("paladin"), Figure::new(start, std::f32::consts::PI, 0.0), Played));

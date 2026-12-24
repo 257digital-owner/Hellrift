@@ -15,6 +15,9 @@ pub struct Ground {
     /// Corners of the walls, clockwise as seen from above.
     pub ring: Vec<Vec2>,
     pub solids: Vec<Solid>,
+    /// What only the camera keeps out of: place, how wide and how tall. A standing ring is wider and
+    /// taller than the room a body needs by it, and its stones must not fill the picture.
+    pub veils: Vec<(Vec2, f32, f32)>,
 }
 
 /// The ground cut into small squares, and how much room there is at the middle of each.
@@ -114,6 +117,13 @@ impl Ground {
             }
         }
         let mut gap = if inside { near } else { -near };
+        if thin > 0.0 {
+            for &(at, radius, top) in &self.veils {
+                if top > high {
+                    gap = gap.min(p.distance(at) - radius);
+                }
+            }
+        }
         for s in &self.solids {
             gap = gap.min(match s {
                 Solid::Round { at, radius, high: top } if *top > high && *radius >= thin => p.distance(*at) - radius,

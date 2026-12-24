@@ -61,6 +61,14 @@ impl Kind {
     }
 }
 
+/// What is learned as each wave is held off.
+const TOLD: [&str; 4] = [
+    "The hags wear Lastlight's own shawls.",
+    "The hexers are calling a name through the gate.",
+    "It is the Warden's name. He held this door twenty years.",
+    "Stand fast. Something answers to his name now.",
+];
+
 /// Who comes in each wave, and how many stand at once.
 fn wave(n: usize) -> (&'static [Kind], usize) {
     use Kind::*;
@@ -344,7 +352,7 @@ impl Battle {
                     } else {
                         self.phase = Phase::Rest(3.5);
                         self.drinks = (self.drinks + 1).min(5);
-                        self.say("THE RIFT DRAWS BREATH", 2.0);
+                        self.say(TOLD[(self.wave - 1).min(TOLD.len() - 1)], 3.4);
                         self.sound("level", 0.7);
                     }
                 }
@@ -537,7 +545,7 @@ impl Battle {
         // Nobody walks through anybody, but a roll goes past.
         if self.roll <= 0.0 {
             for f in self.foes.iter().filter(|f| f.up() && !matches!(f.mood, Mood::Rising(_))) {
-                let (off, least) = (to - f.at, f.body() + BODY_WIDE - 0.1);
+                let (off, least) = (to - f.at, f.body() + BODY_WIDE + 0.1);
                 if off.length() < least {
                     to = f.at + off.normalize_or(Vec2::Y) * least;
                 }
@@ -621,6 +629,11 @@ impl Battle {
                     };
                     let step = go * n.speed * (1.0 - 0.7 * f.reel) + apart * 5.0;
                     f.at = ground.slide(f.at, f.at + step * dt, f.body());
+                    // Nor do they walk into the hero.
+                    let (off, least) = (f.at - hero, f.body() + BODY_WIDE + 0.1);
+                    if alive && self.roll <= 0.0 && off.length() < least {
+                        f.at = ground.slide(f.at, hero + off.normalize_or(Vec2::Y) * least, f.body());
+                    }
                     let great = f.kind == Kind::Warden;
                     if alive && f.rest <= 0.0 && far < if great { 9.0 } else { reach } {
                         self.wind_up(f, hero, far, reach);
