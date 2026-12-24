@@ -41,6 +41,7 @@ enum Figure {
     Stone(usize),
     Altar(usize),
     Portal(usize),
+    Colossus,
 }
 
 impl Game {
@@ -155,6 +156,7 @@ impl Game {
         let cast = &art.cast;
         dungeon::floor(art, &self.map, view, lights);
         dungeon::pools(art, &self.map, view, lights);
+        self.draw_site_floor(art, view, lights);
         for d in &self.decals {
             d.draw(view, lights);
         }
@@ -495,6 +497,9 @@ impl Game {
         order.extend(self.map.things.iter().enumerate().filter(|(_, t)| seen(t.0, 460.0)).map(|(i, t)| (t.0.y - 30.0, Figure::Thing(i))));
         order.extend(self.map.stones.iter().enumerate().filter(|(_, p)| seen(**p, 250.0)).map(|(i, p)| (p.y, Figure::Stone(i))));
         order.extend(self.map.altars.iter().enumerate().filter(|(_, p)| seen(**p, 200.0)).map(|(i, p)| (p.y, Figure::Altar(i))));
+        if let Some(at) = self.map.colossus.filter(|p| seen(*p, 700.0)) {
+            order.push((at.y, Figure::Colossus));
+        }
         order.push((player.pos.y, Figure::Hero));
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
 
@@ -558,6 +563,10 @@ impl Game {
                     let c = gate_color(door);
                     self.draw_portal(feet, self.story.open(door).then_some(9.0), c);
                     stage.furniture(cast, Scenery::Gate, feet, 0.98, mix(WHITE, c, 0.22), 1.0);
+                }
+                Figure::Colossus => {
+                    stage.flush();
+                    self.draw_colossus(art, view, lights);
                 }
                 Figure::Thing(i) => {
                     let (at, thing) = self.map.things[i];

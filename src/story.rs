@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::sites::Site;
 use crate::zones::Zone;
 
 /// A gate that leads down into a Rift.
@@ -13,6 +14,10 @@ pub enum Door {
     Furnace,
     /// Where the Crimson Warden waits.
     Throne,
+    /// The gate in town that offers the four painted places.
+    Maps,
+    /// One of those places.
+    Map(Site),
 }
 
 /// Where the hero is.
@@ -83,7 +88,7 @@ impl Story {
     /// Whether a gate will let the hero through yet.
     pub fn open(&self, door: Door) -> bool {
         match door {
-            Door::Deep => true,
+            Door::Deep | Door::Maps | Door::Map(_) => true,
             Door::Furnace => self.chapter >= FURNACE_CHAPTER,
             Door::Throne => self.chapter >= THRONE_CHAPTER,
         }
@@ -201,6 +206,8 @@ pub fn land(zone: Zone) -> &'static str {
         Zone::Forge => "THE CINDERLANDS",
         Zone::Grotto => "THE ROTWOOD",
         Zone::Shrine => "THE RED MOOR",
+        // Only ever below ground.
+        Zone::Frost => "HELHEIM",
     }
 }
 

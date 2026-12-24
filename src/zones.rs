@@ -11,9 +11,12 @@ pub enum Zone {
     Forge,
     Grotto,
     Shrine,
+    /// The frozen cathedral.
+    Frost,
 }
 
-pub const ZONES: [Zone; 5] = [Zone::Hall, Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine];
+/// Rifts grow from the first five.
+pub const ZONES: [Zone; 6] = [Zone::Hall, Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine, Zone::Frost];
 
 /// What fills a region's pools.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -121,6 +124,19 @@ static SHRINE: Theme = Theme {
     mist: Color::new(1.00, 0.18, 0.28, 0.10),
 };
 
+static FROST: Theme = Theme {
+    name: "THE FROZEN CATHEDRAL",
+    ambient: [0.22, 0.33, 0.52],
+    shade: [0.004, 0.018, 0.054],
+    flame: rgb(0.45, 0.78, 1.00),
+    light: [0.65, 1.05, 1.65],
+    stone: rgb(0.66, 0.76, 0.90),
+    liquid: Liquid::Water,
+    pool: rgb(0.30, 0.62, 0.95),
+    mote: rgb(0.86, 0.94, 1.00),
+    mist: Color::new(0.62, 0.80, 1.00, 0.13),
+};
+
 pub fn theme(z: Zone) -> &'static Theme {
     match z {
         Zone::Hall => &HALL,
@@ -128,11 +144,12 @@ pub fn theme(z: Zone) -> &'static Theme {
         Zone::Forge => &FORGE,
         Zone::Grotto => &GROTTO,
         Zone::Shrine => &SHRINE,
+        Zone::Frost => &FROST,
     }
 }
 
 /// Mixes something from every theme by the given weights.
-pub fn blend(weights: [f32; 5], pick: impl Fn(&Theme) -> [f32; 3]) -> [f32; 3] {
+pub fn blend(weights: [f32; 6], pick: impl Fn(&Theme) -> [f32; 3]) -> [f32; 3] {
     let mut out = [0.0f32; 3];
     for (z, k) in ZONES.into_iter().zip(weights) {
         if k > 0.0 {

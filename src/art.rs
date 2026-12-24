@@ -17,7 +17,10 @@ pub struct Art {
     pub cast: Cast,
     pub gpu: Gpu,
     /// Painted surfaces of each region, loaded when a floor first needs them.
-    tiles: [Option<Texture2D>; 5],
+    tiles: [Option<Texture2D>; 6],
+    /// The floor circle and colossus of a painted place, while one is being walked.
+    pub site: Option<crate::site_scene::SiteArt>,
+    pub cards: [Texture2D; 4],
     /// The plank floor of the tavern.
     pub boards: Texture2D,
     pub chart: Option<Chart>,
@@ -99,7 +102,7 @@ macro_rules! surface {
         ]
     };
 }
-static SURFACES: [[&[u8]; 3]; 5] = [surface!("hall"), surface!("crypt"), surface!("forge"), surface!("grotto"), surface!("shrine")];
+static SURFACES: [[&[u8]; 3]; 6] = [surface!("hall"), surface!("crypt"), surface!("forge"), surface!("grotto"), surface!("shrine"), surface!("frost")];
 
 /// The painted colours take the left two thirds of a surface sheet; relief, shine and glow
 /// sit beside them at half size.
@@ -141,7 +144,7 @@ impl Art {
         let i = picture(include_bytes!("../assets/ui/icons.png"));
         let icons = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
         icons.set_filter(FilterMode::Linear);
-        Self { cast: Cast::new(), gpu, tiles: [const { None }; 5], boards: boards(), chart: None, icons }
+        Self { cast: Cast::new(), gpu, tiles: [const { None }; 6], site: None, cards: crate::site_scene::cards(), boards: boards(), chart: None, icons }
     }
 
     /// The picture of one of a class's attacks: 0 to 2 for the combo, 3 to 6 for the skills.
@@ -180,6 +183,9 @@ impl Art {
             if map.rooms.iter().all(|r| r.zone != z) {
                 self.tiles[z as usize] = None;
             }
+        }
+        if self.site.as_ref().map(|a| a.site) != map.site {
+            self.site = map.site.map(crate::site_scene::SiteArt::load);
         }
         self.gpu.enter(map);
         self.chart = Some(Chart::new(map));

@@ -79,7 +79,7 @@ impl Sfx {
     /// A footfall on the floor of a region.
     pub fn step(zone: Zone) -> Self {
         match zone {
-            Zone::Hall | Zone::Shrine => Sfx::StepStone,
+            Zone::Hall | Zone::Shrine | Zone::Frost => Sfx::StepStone,
             Zone::Crypt => Sfx::StepWet,
             Zone::Forge => Sfx::StepIron,
             Zone::Grotto => Sfx::StepSoft,
@@ -132,7 +132,7 @@ impl Scene {
     fn wants(self, l: Loop) -> f32 {
         let home = |zone| match zone {
             Zone::Hall => Loop::InHall,
-            Zone::Crypt => Loop::InCrypt,
+            Zone::Crypt | Zone::Frost => Loop::InCrypt,
             Zone::Forge => Loop::InForge,
             Zone::Grotto => Loop::InGrotto,
             Zone::Shrine => Loop::InShrine,

@@ -10,7 +10,8 @@ use crate::enemy::{GUARDS, LONE};
 use crate::fx::{burst, Effect, FloatText, Shape};
 use crate::game::{Game, TAU};
 use crate::loot::{Coin, Rarity};
-use crate::map::{Flow, Map, Role};
+use crate::map::painted::{ARENA, EAST, TRIGGER};
+use crate::map::{Flow, Ground, Map, Role};
 use crate::sound::Sfx;
 use crate::stones::Peril;
 use crate::story::{Door, Place};
@@ -107,6 +108,8 @@ impl Game {
         self.altar_fight = None;
         self.diving = None;
         self.at_gate = 0.0;
+        self.choosing_site = None;
+        self.sealed = false;
     }
 
     /// Puts the hero on the floor at a place, facing the camera.
@@ -153,10 +156,14 @@ impl Game {
             Door::Deep => None,
             Door::Furnace => Some(Zone::Forge),
             Door::Throne => Some(Zone::Shrine),
+            Door::Maps | Door::Map(_) => None,
         };
         self.floor_seed = seed;
         self.inside = false;
-        self.map = Map::floor(seed, self.wave, boss, only);
+        self.map = match door {
+            Door::Map(site) => Map::site(site, seed),
+            _ => Map::floor(seed, self.wave, boss, only),
+        };
         self.clear_floor();
         self.set_down(self.map.start);
 
@@ -165,7 +172,11 @@ impl Game {
         self.quest = Quest { boss, shrines, vaults, visited: vec![false; self.map.rooms.len()], place: (0, 3.2), ..Default::default() };
         self.populate(boss);
         let zone = theme(self.map.zone_at(self.player.pos));
-        self.banner = if door == Door::Deep { format!("RIFT {}  -  {}", self.wave, zone.name) } else { self.whereabouts() };
+        self.banner = match door {
+            Door::Deep => format!("RIFT {}  -  {}", self.wave, zone.name),
+            Door::Map(site) => format!("{}  -  {}", site.title().to_uppercase(), site.hazard()),
+            _ => self.whereabouts(),
+        };
         self.banner_timer = 3.0;
         let at = self.player.pos;
         self.effects.push(Effect::new(Shape::Pillar, at, Color::new(0.45, 0.70, 1.0, 1.0)));
@@ -181,7 +192,11 @@ impl Game {
         let lucky = self.rng.below(packs.len().max(1));
         for (i, pack) in packs.iter().enumerate() {
             let guard = self.map.rooms[pack.room].role == Role::Vault;
-            let elite = i == lucky || guard || self.rng.chance(0.14);
+            let elite = match self.map.site {
+                // The painted places keep their elites to the east.
+                Some(_) => pack.room == EAST && (packs.iter().position(|q| q.room == EAST) == Some(i) || self.rng.chance(0.3)),
+                None => i == lucky || guard || self.rng.chance(0.14),
+            };
             let n = (each + self.rng.below(3)).saturating_sub(1).max(3);
             let from = self.spawn_group(pack.pos, n, elite, i);
             for e in &mut self.enemies[from..] {
@@ -193,6 +208,9 @@ impl Game {
             let i = self.spawn_at(self.map.gate + vec2(0.0, 190.0), true, false, LONE);
             self.enemies[i].awake = false;
             self.enemies[i].rest = vec2(0.0, 1.0);
+            if let Some(site) = self.map.site {
+                self.enemies[i].name = Some(site.warden());
+            }
         } else if self.rng.chance(0.38) {
             if let Some(at) = self.far_place(900.0, 6000.0) {
                 let i = self.spawn_at(at, false, false, LONE);
@@ -300,6 +318,46 @@ impl Game {
             self.sfx.push(Sfx::Level);
             self.feel.quake(7.0);
             self.effects.push(Effect::new(Shape::Pillar, self.map.gate, MAGENTA));
+        }
+    }
+
+    /// The circle that shuts, and the thorns.
+    pub fn site_hazards(&mut self, dt: f32) {
+        if self.map.site.is_none() {
+            return;
+        }
+        let from = self.player.pos - self.map.arena;
+        let guardian = self.enemies.iter().position(|e| e.boss);
+        match guardian {
+            Some(i) if !self.sealed && from.length() < TRIGGER => {
+                self.sealed = true;
+                self.enemies[i].awake = true;
+                self.banner = "THE CIRCLE CLOSES".to_owned();
+                self.banner_timer = 2.5;
+                self.sfx.push(Sfx::Roar);
+                self.feel.quake(8.0);
+            }
+            None => self.sealed = false,
+            _ => {}
+        }
+        if self.sealed {
+            let held = ARENA - 30.0;
+            if from.length() > held {
+                self.player.pos = self.map.arena + from.normalize_or_zero() * held;
+                self.player.vel = Vec2::ZERO;
+            }
+        }
+        self.thorn_cd = (self.thorn_cd - dt).max(0.0);
+        if self.thorn_cd <= 0.0 && self.player.roll <= 0.0 && self.map.ground(self.player.pos) == Some(Ground::Thorns) {
+            self.thorn_cd = 0.7;
+            // A nick, never a death: thorns stop at the last tenth of life.
+            let cut = (self.player.max_hp * 0.025).min(self.player.hp - self.player.max_hp * 0.1);
+            if cut > 0.0 {
+                self.player.hp -= cut;
+                self.feel.hurt = self.feel.hurt.max(0.35);
+                self.sfx.push(Sfx::step(self.map.zone_at(self.player.pos)));
+                burst(&mut self.particles, self.player.pos, RED, 8, 110.0);
+            }
         }
     }
 

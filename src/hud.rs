@@ -321,6 +321,7 @@ impl Game {
             art::layer();
             self.draw_atlas(art, sw, sh);
         }
+        self.draw_site_choice(art);
         if self.paused {
             art::layer();
             self.draw_pause();
@@ -479,6 +480,13 @@ impl Game {
         if self.place != Place::Reach && (known(self.map.gate) || self.quest.open.is_some()) {
             out.push((self.map.gate, 6.5, Color::new(0.85, 0.45, 1.0, 1.0), true));
         }
+        // A painted place shows its circle, shrine and treasure from the start.
+        if self.map.site.is_some() {
+            out.push((self.map.arena, 7.0, Color::new(1.0, 0.25, 0.22, 1.0), true));
+            out.push((self.map.start, 3.5, Color::new(0.45, 0.72, 1.0, 1.0), true));
+            out.extend(self.quest.shrines.iter().filter(|s| s.used.is_none()).map(|s| (s.pos, 5.0, s.blessing.color(), true)));
+            out.extend(self.quest.vaults.iter().filter(|v| v.open.is_none()).map(|v| (v.pos, 5.0, GOLD, true)));
+        }
         for l in &self.loot {
             out.push((l.pos, 2.6, l.item.rarity.color(), true));
         }
@@ -547,7 +555,8 @@ impl Game {
         draw_triangle(mid + f * 8.5, mid - f * 5.0 + f.perp() * 5.5, mid - f * 5.0 - f.perp() * 5.5, WHITE);
         let here = self.map.zone_at(self.player.pos);
         let zone = theme(here);
-        let name = if self.place == Place::Reach { land(here) } else { zone.name };
+        let room = self.map.room_at(self.player.pos);
+        let name = if self.place == Place::Reach { land(here) } else { self.place_name(room).unwrap_or(zone.name) };
         let w = measure_text(name, None, 15, 1.0).width;
         shadow_text(name, r.x + r.w - w, r.y + r.h + 19.0, 15.0, mix(zone.mote, WHITE, 0.3));
     }
@@ -600,7 +609,7 @@ impl Game {
 
     fn draw_banner(&self, sw: f32) {
         // Panels have the screen to themselves.
-        if self.talk.is_some() || self.shop.is_some() || self.map_open || self.evolving() || self.quest.choosing() {
+        if self.talk.is_some() || self.shop.is_some() || self.choosing_site.is_some() || self.map_open || self.evolving() || self.quest.choosing() {
             return;
         }
         let place = &self.quest.place;
@@ -608,7 +617,7 @@ impl Game {
             let a = (place.1 * 1.6).min(1.0) * ((2.6 - place.1) * 3.0).clamp(0.0, 1.0);
             let zone = self.map.rooms[place.0].zone;
             let t = theme(zone);
-            let name = if self.place == Place::Reach { land(zone) } else { t.name };
+            let name = if self.place == Place::Reach { land(zone) } else if self.map.site.is_some() { self.place_name(place.0).unwrap_or("") } else { t.name };
             centered_text(name, sw / 2.0, 160.0, 26.0, alpha(mix(t.mote, WHITE, 0.25), a));
         }
         if self.banner_timer <= 0.0 {
@@ -641,6 +650,8 @@ impl Game {
             Place::Reach => "The Ashen Reach".to_owned(),
             Place::Rift(Door::Furnace) => "The Furnace Deep".to_owned(),
             Place::Rift(Door::Throne) => "The Warden's Throne".to_owned(),
+            Place::Rift(Door::Map(site)) => site.title().to_owned(),
+            Place::Rift(Door::Maps) => "The Painted Deeps".to_owned(),
         };
         centered_text(&format!("{place}   Level {}   Kills {}   Gold {}", self.player.level, self.kills, self.player.gold),
             sw / 2.0, sh / 2.0 + 4.0, 28.0, alpha(WHITE, a));

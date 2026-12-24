@@ -89,6 +89,7 @@ impl Map {
             (self.gate, Door::Deep),
             (town + vec2(500.0, -192.0), Door::Throne),
             (forge - vec2(0.0, (forge_half.y * 0.4 / 48.0).round() * 48.0), Door::Furnace),
+            (town + vec2(384.0, 216.0), Door::Maps),
         ];
         let folk = [
             (Who::Maren, vec2(-156.0, -12.0)), (Who::Tovin, vec2(-312.0, 120.0)), (Who::Ysolde, vec2(312.0, 120.0)),
@@ -361,7 +362,7 @@ mod tests {
             let m = Map::world(seed * 977 + 5);
             assert!(m.joined(), "world {seed} is cut apart");
             assert_eq!(m.rooms.len(), 25);
-            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (3, 7, 3, 5, 4));
+            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (4, 7, 3, 5, 4));
             assert_eq!((m.shrines.len(), m.vaults.len()), (4, 4), "world {seed}");
             // Enough prowling each land for the chapters that count kills there.
             for zone in [Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine] {

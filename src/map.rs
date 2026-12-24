@@ -10,6 +10,7 @@ use crate::art::noise;
 use crate::props::{Prop, PropKind};
 use crate::rng::Rng;
 use crate::scenery::Monument;
+use crate::sites::Site;
 use crate::story::{Door, Who};
 use crate::tavern::Furnish;
 use crate::zones::{Zone, ZONES};
@@ -17,6 +18,10 @@ use crate::zones::{Zone, ZONES};
 /// The open world, laid out by hand-picked regions rather than a wandering path.
 #[path = "map_world.rs"]
 mod world;
+
+/// The four painted places.
+#[path = "map_sites.rs"]
+pub mod painted;
 
 /// Side of a floor slab.
 pub const SLAB: f32 = 96.0;
@@ -63,6 +68,8 @@ pub enum Role {
     Vault,
     Gate,
     Arena,
+    /// A turn in a walk: nothing lives there.
+    Way,
 }
 
 pub struct Room {
@@ -207,6 +214,21 @@ pub struct Runner {
     pub zone: Zone,
 }
 
+/// Floor that does something to whoever walks it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ground {
+    Ice,
+    Shallows,
+    Thorns,
+}
+
+#[derive(Clone, Copy)]
+pub struct Patch {
+    pub mid: Vec2,
+    pub half: Vec2,
+    pub ground: Ground,
+}
+
 /// Where a sleeping group of monsters lies.
 #[derive(Clone, Copy)]
 pub struct Pack {
@@ -262,6 +284,13 @@ pub struct Map {
     pub stones: Vec<Vec2>,
     /// Where each land's champion waits.
     pub thrones: Vec<(Vec2, Zone)>,
+    /// Set for one of the four painted places; the rest are empty otherwise.
+    pub site: Option<Site>,
+    pub patches: Vec<Patch>,
+    /// The middle of the Guardian's circle.
+    pub arena: Vec2,
+    /// Where the great statue stands.
+    pub colossus: Option<Vec2>,
 }
 
 /// Steps to a goal from every path-finding cell.
@@ -360,6 +389,7 @@ impl Map {
             solid: wall.clone(), water: vec![-FAR; wall.len()], wall,
             slabs: Vec::new(), cols, nav, open: Vec::new(), links: Vec::new(), seen: vec![false; nav.0 * nav.1], sketch: 0,
             open_world: false, boards: false, portals: Vec::new(), folk: Vec::new(), who: Vec::new(), things: Vec::new(), altars: Vec::new(), stones: Vec::new(), thrones: Vec::new(),
+            site: None, patches: Vec::new(), arena: Vec2::ZERO, colossus: None,
         };
         Some((map, loops, rows))
     }
@@ -514,8 +544,8 @@ impl Map {
         near
     }
     /// How much each region colours a place, in `ZONES` order; adds up to one.
-    pub fn weights(&self, p: Vec2) -> [f32; 5] {
-        let mut w = [0.0f32; 5];
+    pub fn weights(&self, p: Vec2) -> [f32; 6] {
+        let mut w = [0.0f32; 6];
         for r in &self.rooms {
             // A room a long way off adds nothing that could be seen.
             let out = (p - r.mid).abs() - r.half;
@@ -524,7 +554,7 @@ impl Map {
             }
         }
         let sum = w.iter().sum::<f32>();
-        if sum > 1e-9 { w.map(|k| k / sum) } else { [0.2; 5] }
+        if sum > 1e-9 { w.map(|k| k / sum) } else { [1.0 / 6.0; 6] }
     }
     pub fn slab(&self, x: i32, y: i32) -> Option<Slab> {
         if x < 0 || y < 0 || x as usize >= self.cols {
@@ -960,6 +990,7 @@ impl Map {
             Zone::Forge => Scenery::Boiler,
             Zone::Grotto => Scenery::Stalagmite,
             Zone::Shrine => Scenery::Obelisk,
+            Zone::Frost => Scenery::Column,
         };
         if role == Role::Arena || form == Form::Round {
             let n = if role == Role::Arena { 10 } else { 6 };
@@ -991,6 +1022,7 @@ impl Map {
             Zone::Crypt => &[Scenery::Tomb, Scenery::Sarcophagus, Scenery::Bones, Scenery::Skulls, Scenery::Lamp, Scenery::Tomb],
             Zone::Forge => &[Scenery::Anvil, Scenery::Crucible, Scenery::Rack, Scenery::Brazier, Scenery::Crucible],
             Zone::Grotto => &[Scenery::Mushrooms, Scenery::Crystals, Scenery::Fern, Scenery::Fern, Scenery::Mushrooms, Scenery::Stalagmite, Scenery::Crystals],
+            Zone::Frost => &[Scenery::Crystals, Scenery::Statue, Scenery::Candles],
             Zone::Shrine => &[Scenery::Font, Scenery::Candles, Scenery::Statue, Scenery::Skulls, Scenery::Candles, Scenery::Brazier],
         };
         let want = (area / 26000.0) as usize + 3;
@@ -1095,7 +1127,18 @@ impl Map {
         let gate = gates.iter().flat_map(|&g| posts.map(|(x, r)| (g + vec2(x, 0.0), r)));
         self.shrines.iter().chain(&self.vaults).map(|&p| (p, 30.0))
             .chain(self.altars.iter().chain(&self.stones).map(|&p| (p, 26.0)))
-            .chain(gate).collect()
+            .chain(gate)
+            .chain(self.colossus.into_iter().flat_map(|c| [-90.0, 0.0, 90.0].map(|x| (c + vec2(x * self.colossus_spread(), -20.0), 56.0))))
+            .collect()
+    }
+
+    fn colossus_spread(&self) -> f32 {
+        self.site.map_or(0.0, |s| s.colossus_width() / 420.0)
+    }
+
+    /// What is underfoot at `p`.
+    pub fn ground(&self, p: Vec2) -> Option<Ground> {
+        self.patches.iter().find(|q| ((p - q.mid) / q.half).length_squared() < 1.0).map(|q| q.ground)
     }
 
     /// Moves pillars and statues so the gap to a wall or a shore is either wide enough to walk through or
@@ -1293,6 +1336,7 @@ fn wall_lights(zone: Zone) -> &'static [(f32, f32, [f32; 3], f32, f32)] {
         Zone::Crypt => &[(144.0, 60.0, [0.15, 1.25, 1.15], 330.0, 0.0), (384.0, 118.0, [0.35, 1.30, 1.30], 370.0, 0.9), (528.0, 90.0, [0.25, 0.95, 1.20], 280.0, 0.0), (672.0, 118.0, [0.35, 1.30, 1.30], 370.0, 0.9)],
         Zone::Forge => &[(48.0, 60.0, [1.95, 0.85, 0.22], 370.0, 0.0), (240.0, 80.0, [2.05, 0.75, 0.15], 390.0, 0.0), (432.0, 60.0, [1.95, 0.85, 0.22], 370.0, 0.0), (624.0, 80.0, [2.05, 0.75, 0.15], 390.0, 0.0)],
         Zone::Grotto => &[(112.0, 50.0, [0.25, 1.10, 1.45], 340.0, 0.0), (300.0, 50.0, [0.45, 1.45, 0.70], 320.0, 0.0), (496.0, 50.0, [0.25, 1.10, 1.45], 340.0, 0.0), (679.0, 50.0, [0.45, 1.45, 0.70], 320.0, 0.0)],
+        Zone::Frost => &[(144.0, 60.0, [0.45, 0.85, 1.60], 340.0, 0.0), (384.0, 118.0, [0.70, 1.05, 1.60], 380.0, 0.9), (528.0, 90.0, [0.35, 0.75, 1.50], 290.0, 0.0), (672.0, 118.0, [0.70, 1.05, 1.60], 380.0, 0.9)],
         Zone::Shrine => &[(48.0, 60.0, [1.60, 0.80, 0.36], 330.0, 0.0), (240.0, 90.0, [1.75, 0.22, 0.32], 350.0, 0.0), (480.0, 118.0, [1.70, 0.60, 0.30], 370.0, 0.9), (624.0, 60.0, [1.55, 0.18, 0.28], 320.0, 0.0)],
     }
 }
@@ -1373,6 +1417,8 @@ fn lay_out(rng: &mut Rng, rift: u32, boss: bool) -> (Vec<Room>, Vec<Passage>) {
             Role::Shrine => (6, 6, Form::Round),
             Role::Vault => (6, 5, Form::Hall),
             Role::Arena => (13, 9, Form::Round),
+            // Only the painted places have turns in a walk.
+            Role::Way => (6, 6, Form::Round),
             Role::Gate => (pick(rng, 10, 12), 8, if zone == Zone::Grotto { Form::Cave } else { Form::Cut }),
             Role::Fight => {
                 let form = match (zone, rng.below(5)) {

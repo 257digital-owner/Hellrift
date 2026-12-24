@@ -188,12 +188,12 @@ fn cutout(x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
 /// One batch per region, so each painted sheet is bound once per layer.
 struct Layers<'a> {
     art: &'a Art,
-    batch: [Option<Batch>; 5],
+    batch: [Option<Batch>; 6],
 }
 
 impl<'a> Layers<'a> {
     fn new(art: &'a Art) -> Self {
-        Self { art, batch: [const { None }; 5] }
+        Self { art, batch: [const { None }; 6] }
     }
     fn on(&mut self, zone: Zone) -> &mut Batch {
         self.batch[zone as usize].get_or_insert_with(|| Batch::new(Ink::Ground, self.art.surface(zone)))
@@ -347,6 +347,7 @@ fn reflect(layers: &mut Layers, view: &View, e: &Edge) {
         Zone::Crypt => 0.26,
         Zone::Forge => 0.10,
         Zone::Grotto => 0.0,
+        Zone::Frost => 0.42,
     };
     // Painted lights that fall through onto the floor: place, half width, top and bottom on the wall painting.
     let panes: &[(f32, f32, f32, f32)] = match e.zone {
