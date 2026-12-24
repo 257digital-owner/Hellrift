@@ -73,13 +73,15 @@ impl Ground {
     pub fn reach(&self, from: Vec3, to: Vec3, body: f32) -> f32 {
         let way = to - from;
         let long = way.length();
-        let mut gone = 0.0;
+        let (mut gone, mut last) = (0.0, f32::MIN);
         while gone < long {
             let p = from + way * (gone / long);
             let gap = self.gap(vec2(p.x, p.z), p.y - body, THIN) - body;
-            if gap < 0.0 {
+            // Something already too near may still be left behind.
+            if gap < 0.0 && gap <= last {
                 return (gone - 0.03).max(0.0) / long;
             }
+            last = gap;
             gone += gap.max(0.03);
         }
         1.0
