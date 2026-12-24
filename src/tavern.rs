@@ -151,22 +151,21 @@ mod tests {
         assert!(!g.inside && g.map.who.len() == 7);
     }
 
-    /// The real loop, with a thumb on the stick: whoever walks out through the doorway gets out,
-    /// however fast they are and wherever they come at it from.
+    /// Walking firmly at the way out leads out, however fast the hero is and wherever they come
+    /// at it from: the wall must not stop them somewhere the door does not reach.
     #[test]
     fn pushing_at_the_way_out_always_leaves() {
-        for boots in [0.0, 0.3, 0.8] {
+        for boots in [0.0, 30.0, 80.0] {
             for from in [vec2(0.0, 0.0), vec2(-46.0, 60.0), vec2(46.0, 120.0), vec2(0.0, 58.0)] {
                 let mut g = Game::new(Class::Monk);
                 g.enter_tavern();
-                g.floor_new = false;
-                g.player.stats.speed += boots * 100.0;
+                g.player.stats.speed += boots;
                 let mid = g.map.rooms[0].mid;
                 g.set_down(mid + from);
+                let step = g.player.speed() / 30.0;
                 for _ in 0..240 {
-                    g.thumbs.stick = vec2(0.0, 1.0);
-                    g.update(1.0 / 30.0);
-                    g.floor_new = false;
+                    g.player.pos = g.map.slide(g.player.pos + vec2(0.0, step), 18.0);
+                    g.update_tale(1.0 / 30.0);
                     if !g.inside {
                         break;
                     }

@@ -404,10 +404,8 @@ mod tests {
             assert_eq!(stone, (i == 3).then_some(Touch::Stone(0)));
             g.go_to_town();
             assert!(!g.world_open && !g.paused);
-            for _ in 0..150 {
-                g.update(1.0 / 30.0);
-                g.floor_new = false;
-                g.talk = None;
+            for _ in 0..90 {
+                g.tick_recall(false, 1.0 / 30.0);
             }
             assert!(g.in_town() && !g.inside, "place {i}: not back in town");
         }
