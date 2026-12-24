@@ -131,6 +131,48 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
     const save = JSON.stringify({ heroes: [{ class: name === 'Monk' ? 'Wizard' : 'Monk' }, { class: name }] });
     expect(name, await look(fresh, save), `loading_${name.toLowerCase()}.jpg`);
   }
+  // The two cameras, on a page of their own with a plain hero standing in town.
+  await page.close();
+  {
+    const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
+    await context.addInitScript(h => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [h] })); }, { ...hero, level: 1, xp: 0 });
+    const p = await context.newPage();
+    p.on('pageerror', e => problems.push(`camera page: ${e.message}`));
+    await p.goto('http://127.0.0.1:8000/'); await p.waitForTimeout(13000);
+    const press = async (x, y, ms) => { await p.touchscreen.tap(x * fit, y * fit); await p.waitForTimeout(ms); };
+    const wide = () => p.evaluate(() => !!JSON.parse(localStorage.getItem('hellrift-save')).wide_camera);
+    const want = async (what, value) => {
+      const is = await wide();
+      console.log(`MEASURE camera ${what}: wide=${is}`);
+      if (is !== value) problems.push(`camera ${what}: wide=${is}`);
+    };
+    await press(sw / 2 - 555 + 185 * 5 + 92, sh / 2, 6000);
+    await shot(p, 'cam-close');
+    await press(sw - 300, 36, 4000);
+    await want('after the button', true);
+    await shot(p, 'cam-wide');
+    // Back and forth before walking off, since bumping into somebody starts a talk that takes the buttons.
+    await press(sw - 300, 36, 3000);
+    await want('after the button again', false);
+    await shot(p, 'cam-back');
+    await p.keyboard.press('v', { delay: 200 }); await p.waitForTimeout(2500);
+    await want('after the V key', true);
+    const session = await context.newCDPSession(p);
+    const finger = (type, x, y) => session.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ id: 1, x: (130 + x) * fit, y: (sh - 130 + y) * fit }] });
+    const walk = async (x, y, ms, name) => {
+      await finger('touchStart', 0, 0); await finger('touchMove', x, y);
+      await p.waitForTimeout(ms); await shot(p, name); await finger('touchEnd'); await p.waitForTimeout(600);
+    };
+    await walk(0, -80, 3500, 'cam-north1');
+    await walk(0, -80, 3500, 'cam-north2');
+    await walk(-80, 0, 4000, 'cam-west');
+    // The choice is still there after leaving and coming back.
+    await p.reload(); await p.waitForTimeout(13000);
+    await press(sw / 2 - 555 + 185 * 5 + 92, sh / 2, 6000);
+    await shot(p, 'cam-again');
+    await want('after coming back', true);
+    await context.close();
+  }
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

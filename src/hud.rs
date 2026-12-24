@@ -76,6 +76,15 @@ fn house(p: Vec2) {
     draw_rectangle(p.x - 3.0, p.y + 3.0, 6.0, 8.0, scale(wall, 0.35));
 }
 
+/// A film camera.
+fn lens(p: Vec2) {
+    let body = Color::new(0.80, 0.84, 0.92, 1.0);
+    draw_rectangle(p.x - 13.0, p.y - 7.0, 17.0, 14.0, body);
+    draw_triangle(p + vec2(3.0, 0.0), p + vec2(13.0, -8.0), p + vec2(13.0, 8.0), body);
+    draw_circle(p.x - 9.0, p.y - 11.0, 4.0, body);
+    draw_circle(p.x - 1.0, p.y - 11.0, 4.0, body);
+}
+
 /// A drawstring pouch.
 fn satchel(p: Vec2) {
     let hide = Color::new(0.72, 0.50, 0.30, 1.0);
@@ -238,6 +247,8 @@ impl Game {
             draw_rectangle(p.x - 6.0, p.y - 8.0, 4.0, 16.0, WHITE);
             draw_rectangle(p.x + 2.0, p.y - 8.0, 4.0, 16.0, WHITE);
         });
+        let (at, r) = place(touch::CAMERA);
+        knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: false, lit: WHITE, label: if self.eye.wide { "WIDE" } else { "CLOSE" } }, lens);
         let (at, r) = place(touch::BAG);
         knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: false, lit: WHITE, label: "" }, satchel);
         if self.player.points_left() > 0 {
@@ -684,7 +695,7 @@ impl Game {
         label(&format!("x{}", self.player.potions), at + vec2(26.0, -26.0), 18.0, GREEN);
         let cd = self.player.roll_cd;
         knob(&Knob { at: vec2(x(7.0), y), r: 34.0, wait: cd / 1.4, secs: cd, ready: cd <= 0.0, lit: SKYBLUE, label: "SHIFT" }, boot);
-        centered_text("WASD or right-click: move    Hold left mouse: attack    Hold G: block    T recall    M map    Tab hero    P pause    N sound",
+        centered_text("WASD or right-click: move    Hold left mouse: attack    Hold G: block    T recall    V camera    M map    Tab hero    P pause    N sound",
             sw / 2.0, sh - 126.0, 16.0, Color::new(0.82, 0.80, 0.90, 0.75));
     }
 

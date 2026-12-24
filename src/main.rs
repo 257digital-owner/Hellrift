@@ -50,6 +50,7 @@ mod rng;
 mod save;
 mod scene;
 mod scenery;
+mod shots;
 mod skills;
 mod sound;
 mod stones;
@@ -449,6 +450,11 @@ async fn main() {
                                 },
                                 Game::resume,
                             ));
+                            if let Some(g) = &mut game {
+                                // The camera chosen last time.
+                                g.eye.set_wide(save.wide_camera);
+                                g.cut_camera();
+                            }
                         }
                         Choice::Erase(class) => {
                             save.erase(class);
@@ -571,6 +577,8 @@ async fn main() {
                     // The hero keeps level and gear: back to the same gate's Rift, or to town.
                     let place = g.place;
                     *g = Game::resume(&g.to_save());
+                    g.eye.set_wide(save.wide_camera);
+                    g.cut_camera();
                     if let story::Place::Rift(door) = place {
                         g.enter_rift(door);
                     }
@@ -627,6 +635,11 @@ async fn main() {
                         next_frame().await;
                         continue;
                     }
+                }
+                // The camera chosen is remembered; a test bot's choice is not the player's.
+                if std::mem::take(&mut g.camera_chosen) && pilot.is_none() {
+                    save.wide_camera = g.eye.wide;
+                    save.write();
                 }
                 if std::mem::take(&mut g.save_wanted) {
                     save.put(g.to_save());

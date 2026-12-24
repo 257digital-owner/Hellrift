@@ -123,6 +123,11 @@ pub fn closeness() -> f32 {
     if tall() < 700.0 { 1.35 } else { 1.25 }
 }
 
+/// The width of the screen, or a phone's for the tests.
+pub fn wide() -> f32 {
+    if cfg!(test) { 844.0 } else { screen_width() }
+}
+
 /// The height of the screen. The tests have no window to ask, so they play on a phone's.
 pub fn tall() -> f32 {
     if cfg!(test) { 390.0 } else { screen_height() }
