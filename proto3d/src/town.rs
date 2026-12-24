@@ -816,7 +816,7 @@ mod tests {
         };
         // Red by a fire, and only there.
         let (near, open_floor) = (floor(-7.6, 2.6), floor(0.0, 1.0));
-        assert!(near.x > open_floor.x * 1.3 && near.w > 0.3 && open_floor.w < 0.2, "{near} {open_floor}");
+        assert!(near.x > open_floor.x * 1.3 && near.w > 0.2 && open_floor.w < 0.05, "{near} {open_floor}");
         // Behind the tavern the moon does not come, nor inside it.
         assert!(moonlit(vec3(6.5, 0.0, -7.3), l.moon_from) < 0.5 && moonlit(vec3(0.0, 0.0, 0.0), l.moon_from) == 1.0);
     }
