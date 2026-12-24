@@ -18,7 +18,7 @@ pub enum Tab { Gear, Growth, Look }
 
 /// What the pause menu was asked to do.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Pause { Resume, Sound, Shake, Graphics, Peril, Save, Quit, Town }
+pub enum Pause { Resume, Sound, Shake, Graphics, Peril, Save, Quit, World, Town }
 
 pub fn tab_rect(i: usize) -> Rect {
     let f = frame();
@@ -31,21 +31,22 @@ fn attr_rect(i: usize) -> Rect {
 pub fn power_rect(i: usize) -> Rect {
     Rect::new(screen_width() / 2.0 - 435.0 + i as f32 * 295.0, screen_height() / 2.0 - 60.0, 280.0, 210.0)
 }
-/// The first and the last button are as wide as the panel; the rest stand in pairs.
+/// The first button is as wide as the panel; the rest stand in pairs.
 fn pause_rect(i: usize) -> Rect {
     let (x, y) = (screen_width() / 2.0, screen_height() / 2.0 - 136.0);
     let row = i.div_ceil(2) as f32 * 62.0;
     match i {
-        0 | 7 => Rect::new(x - 262.0, y + row, 524.0, 52.0),
+        0 => Rect::new(x - 262.0, y + row, 524.0, 52.0),
         _ => Rect::new(x - 262.0 + if i.is_multiple_of(2) { 266.0 } else { 0.0 }, y + row, 258.0, 52.0),
     }
 }
 
-const PAUSE: [Pause; 8] = [Pause::Resume, Pause::Sound, Pause::Shake, Pause::Graphics, Pause::Peril, Pause::Save, Pause::Quit, Pause::Town];
+const PAUSE: [Pause; 9] =
+    [Pause::Resume, Pause::Sound, Pause::Shake, Pause::Graphics, Pause::Peril, Pause::Save, Pause::Quit, Pause::World, Pause::Town];
 
-/// Which pause-menu button is under `at`. The last is there only away from town.
-pub fn pause_click(at: Vec2, below: bool) -> Option<Pause> {
-    (0..7 + usize::from(below)).find(|&i| pause_rect(i).contains(at)).map(|i| PAUSE[i])
+/// Which pause-menu button is under `at`.
+pub fn pause_click(at: Vec2) -> Option<Pause> {
+    (0..PAUSE.len()).find(|&i| pause_rect(i).contains(at)).map(|i| PAUSE[i])
 }
 
 impl Game {
@@ -171,16 +172,14 @@ impl Game {
     pub fn draw_pause(&self) {
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.06, 0.62));
-        let below = !self.in_town();
-        let extra = if below { 62.0 } else { 0.0 };
-        panel(sw / 2.0 - 292.0, sh / 2.0 - 212.0, 584.0, 392.0 + extra, EDGE);
+        panel(sw / 2.0 - 292.0, sh / 2.0 - 212.0, 584.0, 454.0, EDGE);
         centered_text("PAUSED", sw / 2.0, sh / 2.0 - 158.0, 46.0, GOLD);
         let shake = if self.still { "VIBRATION: OFF" } else { "VIBRATION: ON" };
         let (graphics, peril) = (format!("GRAPHICS: {}", self.graphics), format!("PERIL: {}", self.peril.name()));
-        for (i, text) in ["RESUME", self.hear.label(), shake, &graphics, &peril, "SAVE GAME", "SAVE AND QUIT", "RECALL TO TOWN"].into_iter().enumerate().take(7 + usize::from(below)) {
+        for (i, text) in ["RESUME", self.hear.label(), shake, &graphics, &peril, "SAVE GAME", "SAVE AND QUIT", "WORLD MAP", "RECALL TO TOWN"].into_iter().enumerate() {
             button(pause_rect(i), text, true);
         }
-        let last = pause_rect(6 + usize::from(below));
+        let last = pause_rect(PAUSE.len() - 1);
         let y = last.y + last.h;
         // How dangerous the world is, and what it takes to make it worse.
         let locked = Peril::ALL.into_iter().find(|p| self.depth < p.opens_at());

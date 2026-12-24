@@ -525,7 +525,10 @@ pub fn circles(map: &Map, view: &View, open: bool, k: f32) {
             decal(GLOW, view.screen(p), vec2(r, r) * 1.2, 0.0, alpha(c, c.a * 0.4), 1.0, 0.0);
         }
     };
-    circle(map.start, 118.0, Color::new(0.35, 0.60, 1.0, (0.30 + 0.07 * (t * 1.4).sin()) * k), 0.10);
+    // The tavern has a door instead.
+    if !map.boards {
+        circle(map.start, 118.0, Color::new(0.35, 0.60, 1.0, (0.30 + 0.07 * (t * 1.4).sin()) * k), 0.10);
+    }
     if open {
         circle(map.gate + vec2(0.0, 26.0), 170.0, Color::new(0.80, 0.45, 1.0, 0.70 + 0.2 * (t * 3.0).sin()), -0.35);
     }

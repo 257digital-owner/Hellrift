@@ -22,6 +22,8 @@ pub struct Art {
     pub site: Option<crate::site_scene::SiteArt>,
     /// The plank floor of the tavern.
     pub boards: Texture2D,
+    /// The painted map of the world, and the land and the walked places it was painted for.
+    pub world: Option<((u64, u64), Texture2D)>,
     pub chart: Option<Chart>,
     /// Pictures of every class's three blows and four skills: a row for each class.
     icons: Texture2D,
@@ -143,7 +145,7 @@ impl Art {
         let i = picture(include_bytes!("../assets/ui/icons.png"));
         let icons = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
         icons.set_filter(FilterMode::Linear);
-        Self { cast: Cast::new(), gpu, tiles: [const { None }; 6], site: None, boards: boards(), chart: None, icons }
+        Self { cast: Cast::new(), gpu, tiles: [const { None }; 6], site: None, boards: boards(), chart: None, world: None, icons }
     }
 
     /// The picture of one of a class's attacks: 0 to 2 for the combo, 3 to 6 for the skills.
@@ -193,6 +195,16 @@ impl Art {
     pub fn chart(&mut self, map: &Map) {
         if let Some(c) = &mut self.chart {
             c.refresh(map);
+        }
+    }
+
+    /// Paints the map of the world, unless it is painted already.
+    pub fn paint_world(&mut self, map: &Map, seed: u64, found: u64) {
+        if self.world.as_ref().is_none_or(|w| w.0 != (seed, found)) {
+            let image = crate::world_map::paint(map, found);
+            let texture = Texture2D::from_rgba8(image.width, image.height, &image.bytes);
+            texture.set_filter(FilterMode::Linear);
+            self.world = Some(((seed, found), texture));
         }
     }
 
@@ -467,8 +479,27 @@ pub fn layer() {
     plain();
     let words = EASEL.with(|e| e.borrow_mut().as_mut().map(|e| std::mem::take(&mut e.words)).unwrap_or_default());
     for (text, x, y, size, color) in words {
-        mq::draw_text(&text, x, y, size, color);
+        write(&text, x, y, size, color);
     }
+}
+
+/// The sizes letters are kept at. The engine never forgets a letter in a size it was once written
+/// in, so numbers that swell and shrink would fill the graphics memory: they are scaled instead.
+const SIZES: [u16; 9] = [14, 17, 20, 24, 29, 36, 46, 62, 92];
+fn kept(size: f32) -> (u16, f32) {
+    let to = SIZES.into_iter().find(|&s| f32::from(s) >= size.floor()).unwrap_or(SIZES[SIZES.len() - 1]);
+    (to, size.floor() / f32::from(to))
+}
+
+fn write(text: &str, x: f32, y: f32, size: f32, color: Color) {
+    let (font_size, font_scale) = kept(size);
+    mq::draw_text_ex(text, x, y, mq::TextParams { font_size, font_scale, color, ..Default::default() });
+}
+
+/// How wide a line of text comes out.
+pub fn text_width(text: &str, size: f32) -> f32 {
+    let (font_size, font_scale) = kept(size);
+    mq::measure_text(text, None, font_size, font_scale).width
 }
 
 /// Writes text now, or at the end of the layer when drawing flat.
@@ -478,7 +509,7 @@ pub fn say(text: &str, x: f32, y: f32, size: f32, color: Color) {
     });
     if !waits {
         plain();
-        mq::draw_text(text, x, y, size, color);
+        write(text, x, y, size, color);
     }
 }
 
@@ -711,6 +742,6 @@ pub fn shadow_text(text: &str, x: f32, y: f32, size: f32, color: Color) {
 
 /// Shadowed text centred on `x`.
 pub fn centered_text(text: &str, x: f32, y: f32, size: f32, color: Color) {
-    let w = measure_text(text, None, size as u16, 1.0).width;
+    let w = text_width(text, size);
     shadow_text(text, x - w / 2.0, y, size, color);
 }

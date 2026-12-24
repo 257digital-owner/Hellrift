@@ -61,6 +61,7 @@ mod stones;
 mod story;
 mod tavern;
 mod touch;
+mod world_map;
 mod zones;
 
 use macroquad::prelude::*;
@@ -191,7 +192,7 @@ fn draw_loading(share: f32, painting: Option<&Texture2D>) {
     draw_rectangle(bar.x, bar.y, bar.w * share.clamp(0.0, 1.0), bar.h, Color::new(1.0, 0.54, 0.12, 1.0));
     let words = format!("Loading... {:.0}%", share * 100.0);
     let size = (h * 0.032).max(14.0);
-    let wide = measure_text(&words, None, size as u16, 1.0).width;
+    let wide = crate::art::text_width(&words, size);
     draw_text(&words, x + (w - wide) / 2.0, y + h * 0.905, size, Color::new(0.95, 0.87, 0.75, 1.0));
 }
 
@@ -258,7 +259,7 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize,
     let mut out = None;
     art::flat(true);
     glow(vec2(sw / 2.0, 70.0), 420.0, 110.0, Color::new(1.0, 0.34, 0.05, 0.50));
-    let w = measure_text("HELLRIFT", None, 92, 1.0).width;
+    let w = crate::art::text_width("HELLRIFT", 92.0);
     for i in 0..11u32 {
         let x = sw / 2.0 - w / 2.0 + w * (i as f32 + 0.5) / 11.0;
         let half = vec2(20.0, 44.0) * (0.8 + 0.3 * art::unit(i, 3));
@@ -420,7 +421,7 @@ async fn main() {
         }
         audio.listen(
             game.as_ref().map_or(Scene::Menu, game::Game::scene_heard),
-            game.as_ref().is_some_and(|g| g.paused || g.bag_open || g.map_open || g.talk.is_some() || g.shop.is_some()),
+            game.as_ref().is_some_and(|g| g.paused || g.bag_open || g.map_open || g.world_open || g.talk.is_some() || g.shop.is_some()),
             get_frame_time().min(0.1),
         );
         match &mut game {
@@ -471,25 +472,17 @@ async fn main() {
                 let click = is_mouse_button_pressed(MouseButton::Left);
                 let mouse = click.then(|| vec2(mouse_position().0, mouse_position().1));
                 let tap = if pilot.is_some() { thumbs.tap } else { mouse };
-                let idle = !g.dead && !g.paused && !g.floor_new && !g.quest.choosing() && g.quest.depart.is_none() && g.talk.is_none() && g.shop.is_none();
+                let idle = !g.dead && !g.paused && !g.world_open && !g.floor_new && !g.quest.choosing() && g.quest.depart.is_none() && g.talk.is_none() && g.shop.is_none();
                 let on_chart = tap.is_some_and(|at| hud::chart_rect(screen_width()).contains(at)) && !g.bag_open;
+                let opened = !g.world_open;
                 if g.map_open {
                     if click || thumbs.tap.is_some() || is_key_pressed(KeyCode::M) || is_key_pressed(KeyCode::Escape) {
-                        // A tap on a woken waystone travels there; anywhere else closes the map.
-                        let stone = tap.zip(art.chart.as_ref()).and_then(|(at, chart)| {
-                            let (r, k) = hud::atlas(chart.size * art::Chart::GRAIN, screen_width(), screen_height());
-                            (0..g.map.stones.len())
-                                .filter(|&i| g.story.stone_woken(i))
-                                .find(|&i| (vec2(r.x, r.y) + g.map.stones[i] * k).distance(at) < 30.0)
-                        });
-                        match stone {
-                            Some(i) => g.travel(i),
-                            None => g.map_open = false,
-                        }
+                        g.map_open = false;
                     }
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
                 } else if (is_key_pressed(KeyCode::M) || thumbs.pressed[touch::MAP] || on_chart) && idle && !g.bag_open && !g.evolving() {
-                    g.map_open = true;
+                    // Out in the open land the map is the world's; below ground it is the floor's.
+                    if g.place == story::Place::Reach { g.open_world_map() } else { g.map_open = true }
                     audio.play(Sfx::Click);
                 }
                 if g.bag_open {
@@ -507,10 +500,27 @@ async fn main() {
                     g.pick = None;
                 }
                 let mut quit = false;
-                if g.paused {
+                if g.world_open {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                    let below = !g.in_town();
-                    let choice = tap.and_then(|at| pause_click(at, below));
+                    let leave = is_key_pressed(KeyCode::M) || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P);
+                    let touch = tap.filter(|_| !opened).and_then(|at| g.world_touch(at, screen_width(), screen_height()));
+                    match touch {
+                        Some(world_map::Touch::Town) => g.go_to_town(),
+                        Some(world_map::Touch::Stone(i)) => {
+                            g.close_world_map();
+                            g.paused = false;
+                            g.travel(i);
+                        }
+                        Some(world_map::Touch::Close) => g.close_world_map(),
+                        None if leave && !opened => g.close_world_map(),
+                        None => {}
+                    }
+                    if touch.is_some() {
+                        audio.play(Sfx::Click);
+                    }
+                } else if g.paused {
+                    thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
+                    let choice = tap.and_then(pause_click);
                     match choice {
                         Some(Pause::Resume) => g.paused = false,
                         Some(Pause::Sound) => {
@@ -537,10 +547,8 @@ async fn main() {
                             save.put(g.to_save());
                             quit = true;
                         }
-                        Some(Pause::Town) => {
-                            g.paused = false;
-                            g.recall();
-                        }
+                        Some(Pause::World) => g.open_world_map(),
+                        Some(Pause::Town) => g.go_to_town(),
                         None if is_key_pressed(KeyCode::P) => g.paused = false,
                         None => {}
                     }
@@ -628,6 +636,9 @@ async fn main() {
                     phone::buzz(shake);
                 }
                 art.chart(&g.map);
+                if g.world_open {
+                    art.paint_world(g.reach_map(), g.story.seed, g.story.found);
+                }
                 g.draw(&mut art);
                 if let Some(p) = &mut pilot {
                     // A test hero is never saved over a real one.

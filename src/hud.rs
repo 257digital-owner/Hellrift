@@ -16,7 +16,7 @@ use crate::zones::theme;
 
 pub const BRONZE: Color = Color::new(0.72, 0.52, 0.26, 1.0);
 pub const BRIGHT: Color = Color::new(1.00, 0.84, 0.48, 1.0);
-const NIGHT: Color = Color::new(0.045, 0.030, 0.075, 0.88);
+pub const NIGHT: Color = Color::new(0.045, 0.030, 0.075, 0.88);
 const GREY: Color = Color::new(0.42, 0.38, 0.44, 1.0);
 
 /// A dark plate with a bright rim.
@@ -130,7 +130,7 @@ fn knob(k: &Knob, icon: impl FnOnce(Vec2)) {
 }
 
 fn label(text: &str, p: Vec2, size: f32, color: Color) {
-    let w = measure_text(text, None, size as u16, 1.0).width;
+    let w = crate::art::text_width(text, size);
     shadow_text(text, p.x - w / 2.0, p.y + size * 0.3, size, color);
 }
 
@@ -264,7 +264,7 @@ impl Game {
         let spent = 1.0 - g.left / crate::guard::STRENGTH;
         knob(&Knob { at, r, wait: spent, secs: g.lock, ready: g.up || g.lock <= 0.0, lit: SKYBLUE, label: "" }, shield);
         label("BLOCK", at + vec2(0.0, r - 1.0), 14.0, WHITE);
-        if !self.in_town() {
+        if !self.in_town() || self.inside {
             let (at, r) = place(touch::HOME);
             knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: self.recalling.is_some(), lit: SKYBLUE, label: "" }, house);
         }
@@ -322,7 +322,9 @@ impl Game {
             self.draw_atlas(art, sw, sh);
         }
         self.draw_site_intro(art);
-        if self.paused {
+        if self.world_open {
+            self.draw_world_map(art, sw, sh);
+        } else if self.paused {
             art::layer();
             self.draw_pause();
         }
@@ -469,7 +471,7 @@ impl Game {
     }
 
     /// Everything worth marking on a map, as (place, half size, colour, importance).
-    fn chart_marks(&self) -> Vec<(Vec2, f32, Color, bool)> {
+    pub fn chart_marks(&self) -> Vec<(Vec2, f32, Color, bool)> {
         let known = |p: Vec2| self.map.seen[self.map.cell(p)];
         let mut out = Vec::new();
         if self.place == Place::Reach {
@@ -563,7 +565,7 @@ impl Game {
         let zone = theme(here);
         let room = self.map.room_at(self.player.pos);
         let name = if self.place == Place::Reach { land(here) } else { self.place_name(room).unwrap_or(zone.name) };
-        let w = measure_text(name, None, 15, 1.0).width;
+        let w = crate::art::text_width(name, 15.0);
         shadow_text(name, r.x + r.w - w, r.y + r.h + 19.0, 15.0, mix(zone.mote, WHITE, 0.3));
     }
 
@@ -587,35 +589,23 @@ impl Game {
         let (me, f) = (at(self.player.pos), self.player.facing.normalize_or_zero());
         glow(me, 26.0, 26.0, Color::new(1.0, 1.0, 0.85, 0.7));
         draw_triangle(me + f * 14.0, me - f * 8.0 + f.perp() * 9.0, me - f * 8.0 - f.perp() * 9.0, WHITE);
-        let reach = self.place == Place::Reach;
-        if reach {
-            // The names of the lands, over where they lie.
-            for zone in [crate::zones::Zone::Crypt, crate::zones::Zone::Forge, crate::zones::Zone::Grotto, crate::zones::Zone::Shrine] {
-                if let Some(t) = self.map.thrones.iter().find(|t| t.1 == zone) {
-                    let q = at(t.0.lerp(self.map.start, 0.25));
-                    centered_text(land(zone), q.x, q.y, 20.0, mix(theme(zone).mote, WHITE, 0.4));
-                }
-            }
-        }
-        let title = if reach { format!("THE ASHEN REACH  -  {} of 4 seals", self.story.seals()) } else { self.whereabouts() };
-        centered_text(&title, sw / 2.0, 42.0, 34.0, GOLD);
+        centered_text(&self.whereabouts(), sw / 2.0, 42.0, 34.0, GOLD);
         let mut x = sw / 2.0 - 330.0;
-        let legend: &[(Color, &str)] = if reach {
-            &[(Color::new(1.0, 0.92, 0.30, 1.0), "Your task"), (SKYBLUE, "Waystone: tap to travel"), (Color::new(0.85, 0.45, 1.0, 1.0), "Gates"), (RED, "Monsters")]
-        } else {
-            &[(Color::new(0.45, 0.72, 1.0, 1.0), "You arrived here"), (Color::new(0.85, 0.45, 1.0, 1.0), "Gate"), (SKYBLUE, "Shrine"), (GOLD, "Chest"), (RED, "Monsters")]
-        };
-        for &(c, text) in legend {
+        let legend = [
+            (Color::new(0.45, 0.72, 1.0, 1.0), "You arrived here"), (Color::new(0.85, 0.45, 1.0, 1.0), "Gate"), (SKYBLUE, "Shrine"),
+            (GOLD, "Chest"), (RED, "Monsters"),
+        ];
+        for (c, text) in legend {
             diamond(x, sh - 27.0, 7.0, c);
             shadow_text(text, x + 13.0, sh - 21.0, 18.0, LIGHTGRAY);
-            x += 42.0 + measure_text(text, None, 18, 1.0).width;
+            x += 42.0 + crate::art::text_width(text, 18.0);
         }
         shadow_text("Tap to close", x + 16.0, sh - 21.0, 18.0, WHITE);
     }
 
     fn draw_banner(&self, sw: f32) {
         // Panels have the screen to themselves.
-        if self.talk.is_some() || self.shop.is_some() || self.map_open || self.evolving() || self.quest.choosing() {
+        if self.talk.is_some() || self.shop.is_some() || self.map_open || self.world_open || self.evolving() || self.quest.choosing() {
             return;
         }
         let place = &self.quest.place;
@@ -631,7 +621,7 @@ impl Game {
         }
         let a = (self.banner_timer * 2.0).min(1.0);
         let size = if self.banner.len() > 26 { 34.0 } else { 46.0 };
-        let w = measure_text(&self.banner, None, size as u16, 1.0).width;
+        let w = crate::art::text_width(&self.banner, size);
         let y = 128.0;
         // A dark ribbon that fades out to both sides.
         let ink = Color::new(0.02, 0.0, 0.05, 0.62 * a);

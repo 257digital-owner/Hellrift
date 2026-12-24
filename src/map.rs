@@ -17,7 +17,7 @@ use crate::zones::{Zone, ZONES};
 
 /// The open world, laid out by hand-picked regions rather than a wandering path.
 #[path = "map_world.rs"]
-mod world;
+pub mod world;
 
 /// The four painted places.
 #[path = "map_sites.rs"]
@@ -30,8 +30,8 @@ pub const STEP: f32 = 16.0;
 /// Spacing of the path-finding grid.
 pub const NAV: f32 = 48.0;
 /// Rooms sit in slots of this many slabs, which always leaves thick rock between them.
-const SLOT: (i32, i32) = (16, 13);
-const MARGIN: i32 = 5;
+pub const SLOT: (i32, i32) = (16, 13);
+pub const MARGIN: i32 = 5;
 /// How tall walls stand on the screen: full height at the back, a low lip in front.
 pub const TALL: f32 = 190.0;
 pub const LOW: f32 = 20.0;

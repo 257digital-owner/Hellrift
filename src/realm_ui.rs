@@ -42,7 +42,7 @@ fn wrap(text: &str, size: u16, width: f32) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         match lines.last_mut() {
-            Some(line) if measure_text(format!("{line} {word}"), None, size, 1.0).width <= width => {
+            Some(line) if crate::art::text_width(&format!("{line} {word}"), f32::from(size)) <= width => {
                 line.push(' ');
                 line.push_str(word);
             }
@@ -155,7 +155,7 @@ impl Game {
             shadow_text(&line, r.x + left, top + n as f32 * 29.0, 24.0, if who == Who::Tale { c } else { WHITE });
         }
         let more = if talk.at + 1 < talk.lines.len() { "Tap to go on" } else { "Tap to close" };
-        let w = measure_text(more, None, 18, 1.0).width;
+        let w = crate::art::text_width(more, 18.0);
         let beat = 0.65 + 0.35 * (get_time() as f32 * 4.0).sin();
         shadow_text(more, r.x + r.w - w - 24.0, r.y + r.h - 16.0, 18.0, alpha(DIM, beat));
     }
@@ -280,6 +280,26 @@ impl Game {
 
     /// Rings on the ground under the waystones, altars and fallen sacs.
     pub fn draw_world_marks(&self, view: &View) {
+        if let Some(door) = self.map.doorway(true).filter(|p| self.inside && view.sees(*p, 260.0)) {
+            // The night outside falls in through the open door, across a mat.
+            let at = |x: f32, y: f32| view.screen(door + vec2(x, y));
+            let night = Color::new(0.55, 0.42, 1.0, 1.0);
+            art::patch(art::SOLID, [at(-70.0, -34.0), at(70.0, -34.0), at(70.0, 62.0), at(-70.0, 62.0)], [Color::new(0.10, 0.03, 0.07, 0.72); 4], 0.0, 0.0);
+            let (far, near) = (alpha(night, 0.0), alpha(night, 0.55));
+            art::patch(art::SOLID, [at(-104.0, -96.0), at(104.0, -96.0), at(66.0, 78.0), at(-66.0, 78.0)], [far, far, near, near], 1.0, 0.0);
+            for (a, b) in [((-70.0, -34.0), (70.0, -34.0)), ((-70.0, -34.0), (-70.0, 62.0)), ((70.0, -34.0), (70.0, 62.0))] {
+                let (a, b) = (at(a.0, a.1), at(b.0, b.1));
+                art::draw_line(a.x, a.y, b.x, b.y, 3.0, alpha(GOLD, 0.75));
+            }
+            for i in 0..3 {
+                let k = (self.time * 0.9 + i as f32 / 3.0).fract();
+                let c = alpha(GOLD, 0.9 * (k * std::f32::consts::PI).sin());
+                let y = -30.0 + 70.0 * k;
+                let (a, b, tip) = (at(-20.0, y), at(20.0, y), at(0.0, y + 18.0));
+                art::draw_line(a.x, a.y, tip.x, tip.y, 4.0, c);
+                art::draw_line(tip.x, tip.y, b.x, b.y, 4.0, c);
+            }
+        }
         for (i, &p) in self.map.stones.iter().enumerate().filter(|(_, p)| view.sees(**p, 160.0)) {
             let k = if self.story.stone_woken(i) { 0.75 } else { 0.25 };
             decal(RUNE, view.screen(p), vec2(86.0, 86.0), self.time * 0.3, alpha(SKYBLUE, k), 1.0, 0.3);

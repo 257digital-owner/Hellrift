@@ -71,7 +71,8 @@ pub fn plate(r: Rect, edge: Color) {
 
 pub fn button(r: Rect, text: &str, on: bool) {
     panel(r.x, r.y, r.w, r.h, if on { LIT } else { Color::new(0.34, 0.28, 0.30, 1.0) });
-    centered_text(text, r.x + r.w / 2.0, r.y + r.h / 2.0 + 7.0, 22.0, if on { WHITE } else { DIM });
+    let size = crate::world_map::fitting(text, 22.0, r.w - 20.0);
+    centered_text(text, r.x + r.w / 2.0, r.y + r.h / 2.0 + 7.0, size, if on { WHITE } else { DIM });
 }
 
 impl Game {
