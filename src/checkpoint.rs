@@ -92,6 +92,7 @@ impl Game {
         self.player.hp = self.player.max_hp * m.life.clamp(0.3, 1.0);
         // A moment's grace, in case something is standing right there.
         self.player.ward = 3.0;
+        self.returned = true;
         self.banner = "BACK WHERE YOU LEFT OFF".to_owned();
         self.banner_timer = 3.0;
     }

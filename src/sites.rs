@@ -1,7 +1,10 @@
-//! The four painted places below Lastlight: what each is called, what it wears and its paintings.
+//! The painted places below Lastlight: what each is called, what it wears and its paintings.
+//! They are played in the order of `Site::ALL`, one leading to the next. To add a level, add it to
+//! the list and answer for it in each `match` here and in `map_sites.rs` and `rites.rs`.
 
 use serde::{Deserialize, Serialize};
 
+use crate::actors::Foe;
 use crate::zones::Zone;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -13,7 +16,16 @@ pub enum Site {
 }
 
 impl Site {
-    pub const ALL: [Site; 4] = [Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins];
+    pub const ALL: &'static [Site] = &[Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins];
+
+    /// Which level it is, counting from 0.
+    pub fn level(self) -> usize {
+        Self::ALL.iter().position(|&s| s == self).unwrap_or(0)
+    }
+    /// The level its gate leads on to, if it is not the last.
+    pub fn next(self) -> Option<Site> {
+        Self::ALL.get(self.level() + 1).copied()
+    }
 
     pub fn title(self) -> &'static str {
         match self {
@@ -60,6 +72,26 @@ impl Site {
             Site::Forge => "Lava channels",
             Site::Temple => "Flooded floors slow you",
             Site::Ruins => "Bloodroot thorns cut",
+        }
+    }
+
+    /// What its Guardian is: a different one in each.
+    pub fn guardian(self) -> Foe {
+        match self {
+            Site::Cathedral => Foe::Valkyrie,
+            Site::Forge => Foe::Guardian,
+            Site::Temple => Foe::Maw,
+            Site::Ruins => Foe::Hag,
+        }
+    }
+
+    /// The painting of its ice, water or thorns, if it has any.
+    pub fn underfoot(self) -> Option<&'static [u8]> {
+        match self {
+            Site::Cathedral => Some(include_bytes!("../assets/maps/ground_ice.png")),
+            Site::Forge => None,
+            Site::Temple => Some(include_bytes!("../assets/maps/ground_shallows.png")),
+            Site::Ruins => Some(include_bytes!("../assets/maps/ground_thorns.png")),
         }
     }
 

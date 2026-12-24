@@ -571,8 +571,11 @@ pub fn atmosphere(map: &Map, view: &View) {
             stamp(MIST, view.screen(p), vec2(300.0, 105.0) * (0.8 + 0.5 * unit(id, 4)), 0.0, alpha(m, m.a * k), 0.7, 0.0);
         }
     }
-    // Motes: a slowly moving field that wraps around the screen.
-    for i in 0..46i32 {
+    // Motes: a slowly moving field that wraps around the screen. In the cathedral it snows, and
+    // over the ruins petals come down.
+    let snow = map.zone_at(view.cam) == Zone::Frost;
+    let petals = map.site == Some(crate::sites::Site::Ruins);
+    for i in 0..if snow { 96i32 } else { 46 } {
         let r = |s: u32| unit(hash(i, 91), s);
         let near = 0.55 + r(1) * 0.9;
         let zone = map.zone_at(view.cam);
@@ -580,6 +583,7 @@ pub fn atmosphere(map: &Map, view: &View) {
             Zone::Forge => 42.0,
             Zone::Shrine => 16.0,
             Zone::Grotto => 9.0,
+            Zone::Frost => -74.0,
             _ => 6.0,
         };
         let x = (r(2) * 1700.0 - view.cam.x * near + (t * (0.4 + r(3)) + r(4) * 6.0).sin() * 24.0).rem_euclid(w + 60.0) - 30.0;
@@ -588,6 +592,11 @@ pub fn atmosphere(map: &Map, view: &View) {
         let c = alpha(theme(zone).mote, k);
         let s = (2.2 + 3.0 * r(9)) * near;
         match zone {
+            Zone::Frost => glow(vec2(x + (t * 0.8 + r(4) * 6.0).sin() * 10.0, y), s * 1.15, s * 1.15, alpha(WHITE, 0.35 + 0.5 * r(7))),
+            Zone::Shrine if petals && i % 3 == 0 => {
+                let down = (r(5) * 1100.0 - view.cam.y * near * SQUASH + t * 46.0 * (0.6 + r(6))).rem_euclid(h + 60.0) - 30.0;
+                stamp(LEAF, vec2(x, down), vec2(s, s) * 1.6, t * (r(3) - 0.5) * 3.0 + r(4) * 6.0, Color::new(0.95, 0.16, 0.26, 0.75), 0.25, 0.0);
+            }
             Zone::Forge | Zone::Shrine => stamp(EMBER, vec2(x, y), vec2(s, s), 0.0, c, 1.0, 1.0),
             Zone::Grotto if i % 4 == 0 => stamp(LEAF, vec2(x, y), vec2(s, s) * 1.7, t * (r(3) - 0.5) * 2.0 + r(4) * 6.0, alpha(Color::new(0.50, 0.80, 0.24, 1.0), 0.55), 0.2, 0.0),
             Zone::Crypt if i % 5 == 0 => stamp(BUBBLE, vec2(x, y), vec2(s, s) * 1.5, 0.0, alpha(c, k * 0.5), 1.0, 0.0),

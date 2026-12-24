@@ -12,6 +12,7 @@ use crate::fx::{burst, Effect, FloatText, Shape};
 use crate::game::{Game, TAU};
 use crate::loot::Rarity;
 use crate::map::Map;
+use crate::sites::Site;
 use crate::rift::{Quest, Shrine, Vault, LEAVE};
 use crate::sound::Sfx;
 use crate::stones::Peril;
@@ -94,13 +95,20 @@ impl Game {
         self.near_folk = self.map.folk.iter().position(|p| p.distance(at) < HAIL);
     }
 
+    /// Where the Painted Gate leads.
+    pub fn next_site(&self) -> Site {
+        Site::ALL.get(self.painted).copied().unwrap_or(Site::ALL[0])
+    }
+
     /// Goes down through a gate.
     pub fn enter_rift(&mut self, door: Door) {
         self.place = Place::Rift(door);
         self.inside = false;
         self.wave = match door {
             Door::Deep => self.depth,
-            Door::Maps | Door::Map(_) => self.depth.max(1),
+            // Each painted level is a little harder than the one before it.
+            Door::Map(site) => self.depth.max(1) + site.level() as u32,
+            Door::Maps => self.depth.max(1),
             Door::Furnace => self.tier(Zone::Forge),
             Door::Throne => self.tier(Zone::Hall) + 4,
         };
@@ -543,14 +551,9 @@ impl Game {
                 self.banner = "THE GATE IS SEALED - FOR NOW".to_owned();
                 self.banner_timer = 2.5;
             }
-        } else if door == Door::Maps {
-            // Offered once for each visit to the gate.
-            if self.at_gate >= GATE_HOLD && self.at_gate - dt < GATE_HOLD {
-                self.choosing_site = Some(0.0);
-                self.sfx.push(Sfx::Quest);
-            }
         } else if self.at_gate >= GATE_HOLD {
-            self.diving = Some(door);
+            // The Painted Gate opens on the first level, or the one a hero has got to.
+            self.diving = Some(if door == Door::Maps { Door::Map(self.next_site()) } else { door });
             self.quest.depart = Some(LEAVE);
             self.sfx.push(Sfx::Gate);
         }

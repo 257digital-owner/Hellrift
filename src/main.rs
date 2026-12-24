@@ -47,6 +47,7 @@ mod props;
 mod realm;
 mod realm_ui;
 mod rift;
+mod rites;
 mod rig;
 mod rng;
 mod save;
@@ -470,7 +471,7 @@ async fn main() {
                 let click = is_mouse_button_pressed(MouseButton::Left);
                 let mouse = click.then(|| vec2(mouse_position().0, mouse_position().1));
                 let tap = if pilot.is_some() { thumbs.tap } else { mouse };
-                let idle = !g.dead && !g.paused && !g.floor_new && !g.quest.choosing() && g.quest.depart.is_none() && g.talk.is_none() && g.shop.is_none() && g.choosing_site.is_none();
+                let idle = !g.dead && !g.paused && !g.floor_new && !g.quest.choosing() && g.quest.depart.is_none() && g.talk.is_none() && g.shop.is_none();
                 let on_chart = tap.is_some_and(|at| hud::chart_rect(screen_width()).contains(at)) && !g.bag_open;
                 if g.map_open {
                     if click || thumbs.tap.is_some() || is_key_pressed(KeyCode::M) || is_key_pressed(KeyCode::Escape) {
@@ -551,9 +552,6 @@ async fn main() {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
                 } else if g.shop.is_some() {
                     g.counter_input(tap);
-                    thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                } else if g.choosing_site.is_some() {
-                    g.site_input(tap);
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
                 } else if g.quest.choosing() {
                     if let Some(i) = g.picked_boon(tap) {

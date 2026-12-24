@@ -108,7 +108,7 @@ impl Game {
         self.altar_fight = None;
         self.diving = None;
         self.at_gate = 0.0;
-        self.choosing_site = None;
+        self.returned = false;
         self.sealed = false;
     }
 
@@ -194,23 +194,22 @@ impl Game {
             let guard = self.map.rooms[pack.room].role == Role::Vault;
             let elite = match self.map.site {
                 // The painted places keep their elites to the east.
-                Some(_) => pack.room == EAST && (packs.iter().position(|q| q.room == EAST) == Some(i) || self.rng.chance(0.3)),
+                Some(_) => pack.room == EAST && (packs.iter().position(|q| q.room == EAST) == Some(i) || self.rng.chance(0.12)),
                 None => i == lucky || guard || self.rng.chance(0.14),
             };
-            let n = (each + self.rng.below(3)).saturating_sub(1).max(3);
+            let n = (each + self.rng.below(3)).saturating_sub(if self.map.site.is_some() { 2 } else { 1 }).max(3);
             let from = self.spawn_group(pack.pos, n, elite, i);
             for e in &mut self.enemies[from..] {
                 e.awake = false;
             }
         }
         self.quest.goal = self.enemies.iter().map(|e| e.worth()).sum::<f32>() * 0.70;
-        if boss {
+        if self.map.site.is_some() {
+            // Its Guardian comes later: see `rites.rs`.
+        } else if boss {
             let i = self.spawn_at(self.map.gate + vec2(0.0, 190.0), true, false, LONE);
             self.enemies[i].awake = false;
             self.enemies[i].rest = vec2(0.0, 1.0);
-            if let Some(site) = self.map.site {
-                self.enemies[i].name = Some(site.warden());
-            }
         } else if self.rng.chance(0.38) {
             if let Some(at) = self.far_place(900.0, 6000.0) {
                 let i = self.spawn_at(at, false, false, LONE);
@@ -300,6 +299,15 @@ impl Game {
                     self.wave += 1;
                     self.enter_floor();
                 }
+                // One painted place leads on to the next, and the last of them home.
+                Place::Rift(Door::Map(site)) => match site.next() {
+                    Some(next) => self.enter_rift(Door::Map(next)),
+                    None => {
+                        self.enter_reach(Some(Door::Map(site)));
+                        self.banner = "EVERY PAINTED LEVEL IS CLEARED".to_owned();
+                        self.banner_timer = 4.0;
+                    }
+                },
                 Place::Rift(door) => self.enter_reach(Some(door)),
                 Place::Reach => {}
             }
@@ -325,6 +333,19 @@ impl Game {
     pub fn site_hazards(&mut self, dt: f32) {
         if self.map.site.is_none() {
             return;
+        }
+        self.raise_warden();
+        self.rites(dt);
+        // Thorns cut whoever is lured into them. A great one hardly feels it.
+        let beat = |age: f32| (age / 0.7) as u32;
+        if beat(self.quest.age) != beat(self.quest.age - dt) {
+            for e in self.enemies.iter_mut().filter(|e| e.awake && !e.boss) {
+                if self.map.ground(e.pos) == Some(Ground::Thorns) {
+                    e.hp -= e.max_hp * if e.elite { 0.008 } else { 0.07 };
+                    e.flash = e.flash.max(0.10);
+                    burst(&mut self.particles, e.pos, RED, 5, 90.0);
+                }
+            }
         }
         let from = self.player.pos - self.map.arena;
         let guardian = self.enemies.iter().position(|e| e.boss);
@@ -559,7 +580,7 @@ impl Game {
         if self.quest.open.is_some() {
             return Some((self.map.gate, Color::new(0.85, 0.50, 1.0, 1.0)));
         }
-        if self.quest.boss {
+        if self.quest.boss && self.waking().is_none() {
             return Some((self.map.gate, Color::new(1.0, 0.30, 0.30, 1.0)));
         }
         // The nearest pack, once the fighting has died down.

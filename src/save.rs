@@ -40,6 +40,12 @@ pub struct Hero {
     pub peril: Peril,
     #[serde(default)]
     pub mark: Option<crate::checkpoint::Mark>,
+    /// How often each painted place has been won.
+    #[serde(default)]
+    pub sites: Vec<u32>,
+    /// The level the Painted Gate leads to, counting from 0.
+    #[serde(default)]
+    pub painted: usize,
 }
 
 /// At most one hero of each class.
@@ -157,6 +163,8 @@ mod tests {
             sockets: [Some(Stone::Oathstone), None, None, Some(Stone::Cinderheart), None, None],
             peril: Peril::Merciless,
             mark: None,
+            sites: vec![0, 2, 0, 1],
+            painted: 2,
         };
         let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1, wide_camera: true };
         let text = serde_json::to_string(&save).unwrap();
@@ -183,6 +191,8 @@ mod tests {
             sockets: Default::default(),
             peril: Peril::default(),
             mark: None,
+            sites: Vec::new(),
+            painted: 0,
         };
         assert_eq!(Save::default().latest(), None);
         let save = Save { heroes: vec![hero(Class::Monk), hero(Class::Hexer)], ..Save::default() };

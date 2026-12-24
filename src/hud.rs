@@ -321,7 +321,7 @@ impl Game {
             art::layer();
             self.draw_atlas(art, sw, sh);
         }
-        self.draw_site_choice(art);
+        self.draw_site_intro(art);
         if self.paused {
             art::layer();
             self.draw_pause();
@@ -428,7 +428,13 @@ impl Game {
         }
         let r = Rect::new(mid - 150.0, 32.0, 300.0, 9.0);
         let (text, share, c) = if q.open.is_some() {
-            ("Step through the gate".to_owned(), 1.0, Color::new(0.78, 0.45, 1.0, 1.0))
+            (match self.map.site.map(crate::sites::Site::next) {
+                Some(Some(next)) => format!("Step through the gate to level {}", next.level() + 1),
+                Some(None) => "The last level is won: step through the gate".to_owned(),
+                None => "Step through the gate".to_owned(),
+            }, 1.0, Color::new(0.78, 0.45, 1.0, 1.0))
+        } else if let Some(k) = self.waking() {
+            (format!("Clear the halls to wake the Guardian   {:.0}%", k * 100.0), k, Color::new(1.0, 0.58, 0.16, 1.0))
         } else if q.boss {
             (match self.enemies.iter().find(|e| e.boss) {
                 Some(e) => format!("Find the {}   {:.0} paces", e.name.unwrap_or(e.kind.title()), e.pos.distance(self.player.pos) / 40.0),
@@ -609,7 +615,7 @@ impl Game {
 
     fn draw_banner(&self, sw: f32) {
         // Panels have the screen to themselves.
-        if self.talk.is_some() || self.shop.is_some() || self.choosing_site.is_some() || self.map_open || self.evolving() || self.quest.choosing() {
+        if self.talk.is_some() || self.shop.is_some() || self.map_open || self.evolving() || self.quest.choosing() {
             return;
         }
         let place = &self.quest.place;
