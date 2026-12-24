@@ -9,6 +9,7 @@ async function shot(page, name) {
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const phone = await browser.newContext({ viewport: { width: 915, height: 412 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
+  await require('./bench.js')(phone, l => console.log(l)); await browser.close(); return;
   const page = await phone.newPage();
   const said = new Map();
   const hear = p => {

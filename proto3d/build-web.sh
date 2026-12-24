@@ -14,7 +14,7 @@ mkdir -p "$out/assets/models/painted"
 can="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue --enable-simd"
 # Smaller to download. The game runs without this step, so it may fail.
 if (cd "$tools" && npm init -y >/dev/null && npm install --no-audit --no-fund --silent binaryen); then
-  if "$tools/node_modules/.bin/wasm-opt" -Os $can "$out/hellrift3d_bg.wasm" -o "$tools/small.wasm"; then
+  if "$tools/node_modules/.bin/wasm-opt" -Os -g $can "$out/hellrift3d_bg.wasm" -o "$tools/small.wasm"; then
     mv "$tools/small.wasm" "$out/hellrift3d_bg.wasm"
   fi
 fi
