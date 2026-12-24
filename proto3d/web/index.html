@@ -50,15 +50,26 @@
       document.getElementById("fill").style.width = shown * 100 + "%";
       document.getElementById("words").textContent = words;
     }
-    // If the phone cannot keep up, fewer dots are drawn until it can.
+    // How long the game itself takes over each picture, which is not the graphics chip's part of it.
+    var frame = window.requestAnimationFrame.bind(window), busy = 0, hurried = 0;
+    window.requestAnimationFrame = function (f) {
+      return frame(function (t) { var from = performance.now(); f(t); busy += (performance.now() - from - busy) * 0.06; });
+    };
+    function hr3dCost() { return busy.toFixed(0) + " ms   " + Math.round(innerWidth * sharp) + " x " + Math.round(innerHeight * sharp); }
+    function hr3dHurried() { return hurried > 0; }
+    // If the phone cannot keep up, fewer dots are drawn until it can. The edges go first.
     function ease() {
       if (ask.get("sharp")) { return; }
       var from = performance.now(), n = 0;
-      requestAnimationFrame(function count(now) {
+      frame(function count(now) {
         n++;
-        if (now - from < 2500) { requestAnimationFrame(count); return; }
+        if (now - from < 2500) { frame(count); return; }
         var fps = n * 1000 / (now - from);
-        if (fps < 40 && sharp > 0.8 && !document.hidden) { sharp = Math.max(0.75, sharp * 0.8); fit(); setTimeout(ease, 800); }
+        if (document.hidden) { setTimeout(ease, 3000); return; }
+        if (fps < 45 && hurried === 0) { hurried = 1; setTimeout(ease, 2500); return; }
+        if (fps < 45 && sharp > 0.65) { sharp = Math.max(0.6, sharp * 0.8); fit(); setTimeout(ease, 1500); return; }
+        // The fight asks for more than the quiet town, so it is looked at again from time to time.
+        if (sharp > 0.65) { setTimeout(ease, 8000); }
       });
     }
     function hr3dReady() {

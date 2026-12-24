@@ -3,12 +3,13 @@
 
 use std::f32::consts::{PI, TAU};
 
-use bevy::{prelude::*, world_serialization::WorldInstanceReady};
+use bevy::{platform::collections::HashMap, prelude::*, world_serialization::WorldInstanceReady};
 
 use crate::battle::{Battle, Mood, Phase, ROLL};
 use crate::camera::{Cameras, heading, short};
 use crate::moves::{Act, posture};
 use crate::pad::Pad;
+use crate::painted::{self, Lights, Painted};
 use crate::picture;
 use crate::step::{Foot, Stride, bend};
 use crate::town::Town;
@@ -97,7 +98,10 @@ pub fn string_up(
     children: Query<&Children>,
     nodes: Query<(&Name, &Transform)>,
     skins: Query<&MeshMaterial3d<StandardMaterial>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    materials: Res<Assets<StandardMaterial>>,
+    mut painted: ResMut<Assets<Painted>>,
+    mut known: Local<HashMap<AssetId<StandardMaterial>, Handle<Painted>>>,
+    lights: Res<Lights>,
     mut images: ResMut<Assets<Image>>,
     mut commands: Commands,
 ) {
@@ -110,18 +114,17 @@ pub fn string_up(
             (rig.joints[i], rig.hang[i]) = (Some(e), place.translation);
         }
         if let Ok(skin) = skins.get(e)
-            && let Some(mut m) = materials.get_mut(skin.id())
+            && let Some(m) = materials.get(skin.id())
         {
-            m.reflectance = 0.25;
-            // The shading is in the paint already, so some of it shows whatever the light.
-            if m.emissive == LinearRgba::BLACK {
-                m.emissive = LinearRgba::rgb(0.34, 0.33, 0.38);
-                m.emissive_texture = m.base_color_texture.clone();
-                // Only the first time: everyone of a kind wears the same paint.
-                if let Some(painting) = &m.base_color_texture {
-                    paintings.push(painting.id());
-                }
-            }
+            // The game's own paint instead of the engine's, which a phone cannot keep up with. One for
+            // everyone of a kind.
+            let paint = known.entry(skin.id()).or_insert_with(|| {
+                paintings.extend(m.base_color_texture.as_ref().map(Handle::id));
+                // The shading is in the paint already, so some of it shows whatever the light.
+                let own = if m.emissive == LinearRgba::BLACK { vec3(0.34, 0.33, 0.38) } else { m.emissive.to_vec3() };
+                painted.add(Painted { paint: lights.paint(own, painted::Kind::Lit), picture: m.base_color_texture.clone(), glow: None, mode: AlphaMode::Opaque })
+            });
+            commands.entity(e).remove::<MeshMaterial3d<StandardMaterial>>().insert(MeshMaterial3d(paint.clone()));
         }
     }
     for id in paintings {

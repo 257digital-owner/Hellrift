@@ -24,6 +24,12 @@ mod page {
         /// One frame's numbers, for the test.
         #[wasm_bindgen(js_name = hr3dTrace)]
         pub fn trace(line: &str);
+        /// Whether the page has had to draw fewer dots to keep up.
+        #[wasm_bindgen(js_name = hr3dHurried)]
+        pub fn hurried() -> bool;
+        /// How long the game itself takes over a picture, and how large the picture is.
+        #[wasm_bindgen(js_name = hr3dCost)]
+        pub fn cost() -> String;
         /// Plays a sound by the name of its file.
         #[wasm_bindgen(js_name = hr3dSound)]
         pub fn sound(name: &str, loud: f32);
@@ -52,6 +58,12 @@ mod page {
         false
     }
     pub fn trace(_: &str) {}
+    pub fn hurried() -> bool {
+        false
+    }
+    pub fn cost() -> String {
+        String::new()
+    }
     pub fn sound(_: &str, _: f32) {}
     pub fn music(_: &str) {}
     pub fn pilot() -> u32 {
