@@ -19,7 +19,7 @@ use bevy::{
     asset::AssetMetaCheck,
     core_pipeline::tonemapping::Tonemapping,
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
-    light::ClusterConfig,
+    light::cluster::ClusterConfig,
     prelude::*,
     time::{TimeSystems, TimeUpdateStrategy},
     window::WindowResizeConstraints,
