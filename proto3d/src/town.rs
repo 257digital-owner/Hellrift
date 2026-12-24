@@ -310,7 +310,7 @@ pub fn build(
     let mut s = Shape::default();
     // Round, so that nothing of the picture's corners lies on the floor.
     for k in 0..32 {
-        let on = |k: usize| Vec2::from_angle(-(k as f32) * std::f32::consts::TAU / 64.0) * 0.985;
+        let on = |k: usize| Vec2::from_angle(-(k as f32) * std::f32::consts::TAU / 64.0) * 0.957;
         let corners = [Vec2::ZERO, on(k * 2), on(k * 2 + 1), on(k * 2 + 2)];
         s.quad(corners.map(|p| vec3(p.x * r, 0.01, p.y * r)), corners.map(|p| (p + Vec2::ONE) / 2.0));
     }
