@@ -107,9 +107,14 @@ impl Game {
         if (hero.y - 150.0..hero.y + 30.0).contains(&at.y) && off.abs() < 74.0 {
             at.x = hero.x + if off < 0.0 { -74.0 } else { 74.0 };
         }
+        // Seen close up it hovers at the shoulder, small enough to stay in the glass.
+        let close = self.mirror.near;
+        if close > 0.0 {
+            at.x = at.x.clamp(hero.x - 74.0 + 4.0 * close, hero.x + 74.0 - 4.0 * close);
+        }
         let mut stage = Stage::new(&art.gpu);
         stage.hand = lights.lit(WHITE, self.wake.friend);
-        friend(&mut stage, &art.cast, kind, at, 1.0, self.player.color(), view.time, vec2(self.wake.drift.x, self.wake.drift.y * SQUASH) / 220.0);
+        friend(&mut stage, &art.cast, kind, at, 1.0 - 0.32 * close, self.player.color(), view.time, vec2(self.wake.drift.x, self.wake.drift.y * SQUASH) / 220.0);
     }
 
     /// The light the companion and the weapon give off.
@@ -333,30 +338,45 @@ pub fn wings(kind: usize, m: &Marks, own: Color, tint: Color, t: f32, front: boo
                 glow(root, 0.26 * u, 0.26 * u, alpha(FLAME, 0.35));
             }
             3 => {
-                // Bat wings: skin stretched between long fingers.
-                let skin = Color::new(0.30 * tint.r, 0.14 * tint.g, 0.36 * tint.b, 0.97);
-                let bone = Color::new(0.62 * tint.r, 0.44 * tint.g, 0.66 * tint.b, 1.0);
+                // Bat wings: thin skin between long fingers, nearly black at the arm, with the hero's own
+                // light coming through where it is thinnest.
+                let lit = |c: Color| Color::new(c.r * tint.r, c.g * tint.g, c.b * tint.b, 1.0);
+                let dark = lit(Color::new(0.075, 0.045, 0.095, 1.0));
+                let thin = lit(mix(Color::new(0.20, 0.10, 0.22, 1.0), own, 0.30));
+                let bone = lit(mix(Color::new(0.36, 0.29, 0.38, 1.0), own, 0.14));
                 let wrist = at(0.44, 0.44 + 0.05 * beat, 0.10);
-                let tips: Vec<Vec2> = [(1.06, 0.62), (1.02, 0.10), (0.72, -0.30), (0.30, -0.46)].iter()
+                let tips: Vec<Vec2> = [(1.10, 0.66), (1.12, 0.26), (0.98, -0.10), (0.68, -0.36), (0.32, -0.48)].iter()
                     .map(|&(a, b)| at(a, b + 0.10 * beat * a, 0.16)).collect();
                 let mut hem = vec![tips[0]];
                 for w in tips.windows(2) {
                     // The skin sags between two fingers.
-                    hem.push((w[0] + w[1]) * 0.5 + (wrist - (w[0] + w[1]) * 0.5) * 0.30);
+                    hem.push((w[0] + w[1]) * 0.5 + (wrist - (w[0] + w[1]) * 0.5) * 0.24);
                     hem.push(w[1]);
                 }
-                hem.push(at(0.10, -0.24, 0.02));
-                for (i, w) in hem.windows(2).enumerate() {
-                    let c = scale(skin, if i % 2 == 0 { 1.0 } else { 0.78 });
-                    draw_triangle(if i + 2 < hem.len() { wrist } else { root }, w[0], w[1], c);
+                let foot = at(0.10, -0.24, 0.02);
+                hem.push(foot);
+                patch(SOLID, [root, wrist, tips[4], foot], [dark, dark, thin, dark], 0.0, 0.0);
+                for (i, w) in hem.windows(2).take(8).enumerate() {
+                    let shade = if i % 2 == 0 { 1.0 } else { 0.72 };
+                    patch(SOLID, [wrist, w[0], w[1], w[1]], [dark, scale(thin, shade), scale(thin, shade), scale(thin, shade)], 0.0, 0.0);
+                    // Light along the torn hem, and a vein to the middle of it.
+                    draw_line(w[0].x, w[0].y, w[1].x, w[1].y, 0.012 * u, alpha(mix(thin, own, 0.55), 0.85));
+                    let vein = wrist.lerp((w[0] + w[1]) * 0.5, 0.86);
+                    draw_line(wrist.x, wrist.y, vein.x, vein.y, 0.008 * u, alpha(scale(dark, 0.5), 0.55));
                 }
-                draw_triangle(root, wrist, tips[3], scale(skin, 0.9));
-                draw_line(root.x, root.y, wrist.x, wrist.y, 0.045 * u, bone);
+                // Fingers, thick at the wrist and sharp at the end, lit from above.
+                let finger = |from: Vec2, to: Vec2, wide: f32| {
+                    let w = (to - from).normalize_or_zero().perp() * wide * u;
+                    draw_triangle(from + w, to, from - w, scale(bone, 0.55));
+                    draw_triangle(from + w * 0.2, to, from - w * 0.8, bone);
+                };
                 for p in &tips {
-                    draw_line(wrist.x, wrist.y, p.x, p.y, 0.022 * u, bone);
+                    finger(wrist, *p, 0.017);
                 }
-                draw_triangle(wrist + up * 0.16 * u, wrist + left * 0.03 * u, wrist - left * 0.03 * u, bone);
-                glow(root, 0.30 * u, 0.30 * u, alpha(GLOOM, 0.35));
+                finger(wrist, root, 0.030);
+                finger(root, wrist, 0.034);
+                finger(wrist - up * 0.02 * u, wrist + (up * 0.17 + left * side * 0.05) * u, 0.022);
+                glow(root, 0.30 * u, 0.30 * u, alpha(mix(GLOOM, own, 0.5), 0.30));
             }
             4 => {
                 for i in 0..4 {
@@ -388,19 +408,28 @@ pub fn wings(kind: usize, m: &Marks, own: Color, tint: Color, t: f32, front: boo
                 }
             }
             _ => {
-                // Boughs in leaf.
-                let bark = Color::new(0.42 * tint.r, 0.28 * tint.g, 0.16 * tint.b, 1.0);
-                for b in 0..4 {
-                    let tip = fan(b, 4, 0.95, 1.05, -0.45);
-                    draw_line(root.x, root.y, tip.x, tip.y, 0.026 * u, bark);
-                    for i in 1..6 {
-                        let f = i as f32 / 5.0;
-                        let id = (b * 7 + i) as u32;
-                        let p = root.lerp(tip, f) + (tip - root).normalize_or_zero().perp() * (if i % 2 == 0 { 0.05 } else { -0.05 }) * u;
-                        let g = mix(Color::new(0.30, 0.66, 0.16, 1.0), Color::new(0.72, 0.86, 0.26, 1.0), unit(id, 3));
-                        let c = Color::new(g.r * tint.r, g.g * tint.g, g.b * tint.b, 1.0);
-                        stamp(LEAF, p, vec2(0.10, 0.10) * u, side * f + (t * 1.8 + id as f32).sin() * 0.25 + unit(id, 4) * 3.0, c, 0.0, 0.0);
+                // Boughs in leaf, each twig a little out of step in the wind.
+                let lit = |c: Color| Color::new(c.r * tint.r, c.g * tint.g, c.b * tint.b, 1.0);
+                let bark = lit(Color::new(0.25, 0.17, 0.11, 1.0));
+                for b in 0..5 {
+                    let tip = fan(b, 5, 1.0, 1.10, -0.50);
+                    let along = (tip - root).normalize_or_zero();
+                    let w = along.perp() * 0.022 * u;
+                    draw_triangle(root + w, tip, root - w, bark);
+                    // The leaves behind first, dark, then those in the light.
+                    for i in 0..18 {
+                        let id = (b * 31 + i) as u32;
+                        let front = i >= 8;
+                        let f = 0.16 + 0.88 * unit(id, 1);
+                        let hang = if i % 2 == 0 { 1.0 } else { -1.0 };
+                        let sway = (t * 1.6 + f * 3.0 + b as f32).sin() * 0.16;
+                        let p = root.lerp(tip, f) + along.perp() * hang * (0.03 + 0.06 * unit(id, 2)) * u;
+                        let (deep, fresh) = (Color::new(0.06, 0.17, 0.07, 1.0), Color::new(0.34, 0.50, 0.16, 1.0));
+                        let g = if front { mix(mix(deep, fresh, 0.35 + 0.65 * unit(id, 3)), own, 0.14) } else { deep };
+                        let turn = along.y.atan2(along.x) + hang * (0.7 + 0.5 * unit(id, 4)) + sway;
+                        stamp(LEAF, p, vec2(1.0, 1.0) * (0.045 + 0.030 * unit(id, 5)) * u, turn, lit(g), 0.0, 0.0);
                     }
+                    stamp(EMBER, tip, vec2(0.04, 0.04) * u, 0.0, alpha(own, 0.45 + 0.25 * (t * 2.0 + b as f32).sin()), 1.0, 0.8);
                 }
             }
         }

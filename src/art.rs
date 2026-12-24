@@ -497,6 +497,17 @@ fn kept(size: f32) -> (u16, f32) {
     (to, size.floor() / f32::from(to))
 }
 
+/// Readies the letters in one size, for the loading screen to do one after another. Returns false
+/// once there are none left. A letter first met in play has the engine send its whole sheet of
+/// letters to the graphics chip again, and when the sheet is full it throws it away for a larger one
+/// in the middle of a picture. The largest are for titles, so only their capitals are readied.
+pub fn ready_letters(font: &mq::Font, i: usize) -> bool {
+    let Some(&size) = SIZES.get(i).filter(|&&s| s < 90) else { return false };
+    let letters: Vec<char> = (' '..='~').filter(|c| size < 60 || !c.is_ascii_lowercase() && c.is_ascii_alphanumeric() || *c == ' ').collect();
+    font.populate_font_cache(&letters, (f32::from(size) * mq::screen_dpi_scale()).ceil() as u16);
+    true
+}
+
 fn write(text: &str, x: f32, y: f32, size: f32, color: Color) {
     let (font_size, font_scale) = kept(size);
     mq::draw_text_ex(text, x, y, mq::TextParams { font_size, font_scale, color, ..Default::default() });

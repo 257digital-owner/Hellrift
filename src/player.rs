@@ -153,6 +153,8 @@ pub struct Player {
     pub roll_cd: f32,
     pub guard: crate::guard::Guard,
     pub look: Look,
+    /// Looks put by to be worn again.
+    pub wardrobe: [Option<Look>; 3],
     /// Points spent, in `Attr` order.
     pub attrs: [u32; 4],
     /// Powers chosen, one per evolution.
@@ -226,6 +228,7 @@ impl Player {
             leap: (0.0, 1.0, 0.0),
             rush: (Vec2::ZERO, 0.0),
             look: Look::default(),
+            wardrobe: [None; 3],
             attrs: [0; 4],
             perks: Vec::new(),
             boons: Vec::new(),
@@ -276,6 +279,7 @@ impl Player {
         p.gold = h.gold;
         p.gear = h.gear.clone();
         p.look = h.look;
+        p.wardrobe = h.wardrobe;
         p.attrs = h.attrs;
         p.perks = h.perks.clone();
         p.perks.truncate(3);

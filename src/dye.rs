@@ -25,9 +25,10 @@ const GOLD: Zone = zone((28.0, 52.0), (0.42, 1.0), (0.30, 1.0), 0.62);
 fn cloth(class: Class) -> Zone {
     match class {
         // Fur and dark cloth: weak colours, none of them bright.
-        Class::Barbarian => zone((0.0, 60.0), (0.0, 0.46), (0.03, 0.46), 0.30),
+        // Steel has no colour at all, which is how the axes stay out of it.
+        Class::Barbarian => zone((0.0, 60.0), (0.17, 0.52), (0.03, 0.48), 0.30),
         Class::Necromancer | Class::DemonHunter => zone((0.0, 360.0), (0.0, 0.48), (0.03, 0.42), 0.24),
-        Class::Druid => zone((0.0, 80.0), (0.0, 0.56), (0.03, 0.50), 0.32),
+        Class::Druid => zone((0.0, 80.0), (0.14, 0.56), (0.03, 0.50), 0.32),
         Class::Wizard => zone((196.0, 262.0), (0.30, 1.0), (0.04, 0.72), 0.42),
         Class::Monk => zone((20.0, 44.0), (0.74, 1.0), (0.30, 1.0), 0.78),
         Class::Crusader => zone((0.0, 360.0), (0.0, 0.24), (0.42, 1.0), 0.78),
@@ -36,6 +37,17 @@ fn cloth(class: Class) -> Zone {
         Class::Hexer => zone((52.0, 160.0), (0.22, 0.80), (0.05, 0.72), 0.42),
         Class::Huntress => zone((56.0, 160.0), (0.18, 1.0), (0.05, 0.70), 0.40),
         Class::Assassin => zone((160.0, 206.0), (0.28, 1.0), (0.08, 0.90), 0.46),
+    }
+}
+
+/// How far the dye goes in. Where it cannot tell cloth from leather, fur and horn, it only stains
+/// them, so that what they are made of still shows.
+fn depth(class: Class) -> f32 {
+    match class {
+        Class::Druid => 0.56,
+        Class::Barbarian => 0.74,
+        Class::Necromancer | Class::DemonHunter => 0.76,
+        _ => 0.92,
     }
 }
 
@@ -92,20 +104,24 @@ pub fn repaint(bytes: &mut [u8], class: Class, look: &Look) {
         .filter(|(_, p)| *p == Part::Outfit || trimmed(class))
         .map(|(z, p)| (z, Look::option(p, look.get(p)).1, 1.0 + 0.16 * f32::from(look.tone(p))))
         .collect();
+    let deep = depth(class);
     for p in bytes.chunks_exact_mut(4) {
         let [r, g, b] = [p[0], p[1], p[2]].map(|c| f32::from(c) / 255.0);
         let (h, s, v) = hsv(r, g, b);
         let mut c = [r, g, b];
         for (z, dye, tone) in &pots {
-            let k = share(z, (h, s, v));
+            let k = share(z, (h, s, v)) * if dye.is_some() { deep } else { 1.0 };
             if k <= 0.0 {
                 continue;
             }
             let new = match dye {
                 Some(d) => {
                     let lit = v / z.usual * tone;
-                    // Highlights go towards white rather than past the colour.
-                    [d.r, d.g, d.b].map(|c| (c * lit.min(1.25) + (lit - 1.25).max(0.0) * 0.3).min(1.0))
+                    // Folds are richer than the light on them, as in real cloth, and highlights go
+                    // towards white rather than past the colour.
+                    let grey = d.r * 0.30 + d.g * 0.59 + d.b * 0.11;
+                    let rich = 1.0 - 0.34 * ((lit - 0.55) / 0.9).clamp(0.0, 1.0);
+                    [d.r, d.g, d.b].map(|c| ((grey + (c - grey) * rich) * lit.min(1.30) + (lit - 1.05).max(0.0) * 0.26).min(1.0))
                 }
                 None => [r, g, b].map(|c| (c * tone).min(1.0)),
             };

@@ -24,6 +24,9 @@ pub struct Hero {
     // Added later: heroes saved before these existed load with the defaults.
     #[serde(default)]
     pub look: Look,
+    /// Looks put by to be worn again.
+    #[serde(default)]
+    pub wardrobe: [Option<Look>; 3],
     #[serde(default)]
     pub attrs: [u32; 4],
     #[serde(default)]
@@ -155,6 +158,7 @@ mod tests {
             gear: [Some(item()), None, Some(item()), None, None, Some(item())],
             bag: vec![item(), item()],
             look: Look { name: 3, outfit: 2, magic: 5, ..Default::default() },
+            wardrobe: [None, Some(Look { wings: 4, ..Default::default() }), None],
             attrs: [4, 3, 2, 1],
             perks: vec![Perk::Bloodthirst, Perk::IronWill],
             boons: vec![Boon::ArcSpark, Boon::ArcSpark, Boon::ThickHide],
@@ -192,7 +196,7 @@ mod tests {
             peril: Peril::default(),
             mark: None,
             sites: Vec::new(),
-            painted: 0,
+            painted: 0, wardrobe: [None; 3],
         };
         assert_eq!(Save::default().latest(), None);
         let save = Save { heroes: vec![hero(Class::Monk), hero(Class::Hexer)], ..Save::default() };

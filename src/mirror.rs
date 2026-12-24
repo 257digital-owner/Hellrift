@@ -27,6 +27,10 @@ enum Act {
 
 pub struct Mirror {
     part: Part,
+    /// The finished looks are shown instead of the choices of one part.
+    sets: bool,
+    /// What the hero wore before each change, the latest last.
+    before: Vec<Look>,
     /// 0 to 1 as the view moves in, and back again on leaving.
     pub near: f32,
     /// Direction shown in radians: 0 faces the player.
@@ -42,7 +46,7 @@ pub struct Mirror {
 
 impl Default for Mirror {
     fn default() -> Self {
-        Self { part: Part::Outfit, near: 0.0, turn: 0.4, grip: None, act: Act::Stand, clock: 0.0, stride: 0.0, turned: Turn::default() }
+        Self { part: Part::Outfit, sets: true, before: Vec::new(), near: 0.0, turn: 0.4, grip: None, act: Act::Stand, clock: 0.0, stride: 0.0, turned: Turn::default() }
     }
 }
 
@@ -71,15 +75,19 @@ impl Mirror {
     }
 }
 
+/// How many changes can be taken back.
+const BACK: usize = 30;
+
 /// The panel with the choices, to the right of the hero.
 fn side() -> Rect {
     let f = frame();
     let x = f.x + 436.0;
     Rect::new(x, f.y, (screen_width() - 14.0 - x).min(700.0), f.h)
 }
+/// The buttons down the side: the finished looks first, then a part each.
 fn part_rect(i: usize) -> Rect {
     let s = side();
-    let step = (s.h - 74.0) / 9.0;
+    let step = (s.h - 74.0) / 10.0;
     Rect::new(s.x + 14.0, s.y + 62.0 + i as f32 * step, 114.0, step - 6.0)
 }
 /// Where the options of a part go.
@@ -97,6 +105,23 @@ fn tone_rect(i: usize) -> Rect {
     let s = shelf();
     let w = s.w / 7.0;
     Rect::new(s.x + i as f32 * w, s.y + s.h - 82.0, w, 50.0)
+}
+/// A finished look.
+fn set_rect(i: usize) -> Rect {
+    let s = shelf();
+    let (w, h) = (s.w / 2.0, (s.h - 150.0) / 4.0);
+    Rect::new(s.x + (i % 2) as f32 * w + 3.0, s.y + (i / 2) as f32 * h + 3.0, w - 6.0, h - 6.0)
+}
+/// One of the hero's own looks: where it is put on, and where the present one is kept in its place.
+fn own_rect(i: usize) -> [Rect; 2] {
+    let s = shelf();
+    let (w, x) = (s.w / 3.0, s.x + i as f32 * s.w / 3.0 + 3.0);
+    [Rect::new(x, s.y + s.h - 116.0, w - 6.0, 64.0), Rect::new(x, s.y + s.h - 48.0, w - 6.0, 44.0)]
+}
+/// Takes the last change back.
+fn undo_rect() -> Rect {
+    let s = side();
+    Rect::new(s.x + s.w - 112.0, s.y + 8.0, 98.0, 44.0)
 }
 fn kind_rect(i: usize, of: usize) -> Rect {
     let s = shelf();
@@ -146,7 +171,7 @@ impl Game {
         let k = k * k * (3.0 - 2.0 * k);
         // Further back than the picture is wide, the world itself is shown smaller: see `Eye::scale`.
         let near = self.eye.closeness().max(1.0);
-        let zoom = near + (2.55 - near) * k;
+        let zoom = near + (3.0 - near) * k;
         // In play the camera draws in about the middle of the screen.
         let middle = vec2(sw, sh) / 2.0;
         let to = (middle + (feet - middle) * near).lerp(vec2(side().x / 2.0, sh * 0.765), k);
@@ -211,15 +236,44 @@ impl Game {
     pub fn click_look(&mut self, at: Vec2) {
         let class = self.player.class;
         let mut look = self.player.look;
+        if part_rect(0).contains(at) {
+            self.mirror.sets = true;
+            self.sfx.push(Sfx::Click);
+            return;
+        }
+        if undo_rect().contains(at) {
+            if let Some(was) = self.mirror.before.pop() {
+                self.dress(was);
+            }
+            return;
+        }
         for (i, part) in crate::dye::offered(self.player.class).into_iter().enumerate() {
-            if part_rect(i).contains(at) {
+            if part_rect(i + 1).contains(at) {
                 self.mirror.part = part;
+                self.mirror.sets = false;
                 self.sfx.push(Sfx::Click);
                 return;
             }
         }
         let part = self.mirror.part;
-        for i in 0..Look::count(part) {
+        if self.mirror.sets {
+            for i in (0..Look::SETS).filter(|&i| set_rect(i).contains(at)) {
+                look = look.set_of(i).1;
+            }
+            for (i, kept) in self.player.wardrobe.iter_mut().enumerate() {
+                let [wear, keep] = own_rect(i);
+                if let (true, Some(own)) = (wear.contains(at), *kept) {
+                    look = Look { name: look.name, ..own };
+                }
+                if keep.contains(at) {
+                    *kept = Some(look);
+                    self.sfx.push(Sfx::Equip);
+                    self.save_wanted = true;
+                    return;
+                }
+            }
+        }
+        for i in (0..Look::count(part)).filter(|_| !self.mirror.sets) {
             let r = if is_color(part) { swatch_rect(i) } else { kind_rect(i, Look::count(part)) };
             if r.contains(at) {
                 look.set(part, i);
@@ -232,7 +286,7 @@ impl Game {
                 }
             }
         }
-        if part.mark().is_some() {
+        if part.mark().is_some() && !self.mirror.sets {
             for i in 0..7 {
                 if tone_rect(i).contains(at) {
                     look.set_tone(part, i as i8 - 3);
@@ -254,11 +308,23 @@ impl Game {
             None => {}
         }
         if look != self.player.look {
-            self.player.look = look;
-            self.sfx.push(Sfx::Click);
-            self.save_wanted = true;
-            self.dress_wanted = true;
+            self.change(look);
         }
+    }
+
+    /// Puts another look on, so that it can be taken back.
+    fn change(&mut self, look: Look) {
+        if self.mirror.before.len() == BACK {
+            self.mirror.before.remove(0);
+        }
+        self.mirror.before.push(self.player.look);
+        self.dress(look);
+    }
+    fn dress(&mut self, look: Look) {
+        self.player.look = look;
+        self.sfx.push(Sfx::Click);
+        self.save_wanted = true;
+        self.dress_wanted = true;
     }
 
     /// Whether the button that starts a new hero's adventure was tapped.
@@ -274,15 +340,19 @@ impl Game {
         let (sh, ink) = (screen_height(), Color::new(0.02, 0.0, 0.05, 0.80 * k));
         art::patch(art::SOLID, [vec2(0.0, sh - 170.0), vec2(s.x, sh - 170.0), vec2(s.x, sh), vec2(0.0, sh)], [alpha(ink, 0.0), alpha(ink, 0.0), ink, ink], 0.0, 0.0);
         panel(s.x, s.y, s.w, s.h, EDGE);
-        for (i, part) in crate::dye::offered(self.player.class).into_iter().enumerate() {
+        let sets = self.mirror.sets;
+        button(undo_rect(), "UNDO", !self.mirror.before.is_empty());
+        let names = std::iter::once(None).chain(crate::dye::offered(self.player.class).into_iter().map(Some));
+        for (i, part) in names.enumerate() {
             let r = part_rect(i);
-            let on = part == self.mirror.part;
+            let on = part.map_or(sets, |p| !sets && p == self.mirror.part);
             plate(r, if on { LIT } else { alpha(EDGE, 0.55) });
             if on {
                 draw_rectangle(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0, Color::new(0.46, 0.28, 0.10, 0.55));
             }
             let c = if on { WHITE } else { DIM };
-            centered_text(part.title(), r.x + r.w / 2.0, r.y + r.h / 2.0 + 6.0, 19.0, c);
+            centered_text(part.map_or("Full looks", Part::title), r.x + r.w / 2.0, r.y + r.h / 2.0 + 6.0, 19.0, c);
+            let Some(part) = part else { continue };
             // A small sign that something other than the class's own look is chosen.
             if look.get(part) > 0 || look.tone(part) != 0 {
                 let dot = Look::option(part, look.get(part)).1.unwrap_or(LIT);
@@ -290,7 +360,9 @@ impl Game {
             }
         }
         let part = self.mirror.part;
-        if is_color(part) {
+        if sets {
+            self.draw_sets();
+        } else if is_color(part) {
             self.draw_swatches(part);
         } else {
             self.draw_kinds(art, part);
@@ -304,7 +376,7 @@ impl Game {
         centered_text(&format!("the {}, level {}", title(p.class, p.form()), p.level), mid, name.y + 45.0, 18.0, DIM);
         button(under(2), "SURPRISE ME", true);
         button(under(3), "RESET", true);
-        button(under(4), match self.mirror.act { Act::Stand => "STAND", Act::Walk => "WALK", Act::Fight => "FIGHT" }, true);
+        button(under(4), match self.mirror.act { Act::Stand => "WALK", Act::Walk => "FIGHT", Act::Fight => "STAND" }, true);
         if self.fresh {
             let r = under(5);
             glow(vec2(r.x + r.w / 2.0, r.y + r.h / 2.0), 150.0, 60.0, Color::new(1.0, 0.62, 0.20, 0.35 + 0.15 * (self.time * 4.0).sin()));
@@ -313,6 +385,51 @@ impl Game {
         if self.mirror.grip.is_none() && k > 0.9 {
             centered_text("Drag to turn", mid, name.y - 8.0, 16.0, alpha(WHITE, 0.55));
         }
+    }
+
+    /// The finished looks, and those the hero has put by.
+    fn draw_sets(&self) {
+        let p = &self.player;
+        let class = p.class;
+        let face = |r: Rect, look: &Look, name: &str| {
+            let on = Look { name: p.look.name, build: p.look.build, ..*look } == p.look;
+            plate(r, if on { LIT } else { alpha(EDGE, 0.7) });
+            if on {
+                draw_rectangle(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0, Color::new(0.46, 0.28, 0.10, 0.45));
+            }
+            // Its cloth, with its trim and its magic beside it.
+            let own = class_def(class).color;
+            let tint = |part| Look::option(part, look.get(part)).1;
+            let (x, y) = (r.x + 36.0, r.y + r.h / 2.0);
+            for (dx, dy, size, c) in [
+                (0.0, 0.0, 20.0, tint(Part::Outfit).unwrap_or(Color::new(0.52, 0.48, 0.56, 1.0))),
+                (20.0, -9.0, 9.5, tint(Part::Trim).unwrap_or(DIM)), (20.0, 10.0, 9.5, tint(Part::Magic).unwrap_or(own)),
+            ] {
+                draw_circle(x + dx, y + dy, size + 2.0, Color::new(0.02, 0.01, 0.04, 1.0));
+                draw_circle(x + dx, y + dy, size, scale(c, 0.72));
+                draw_circle(x + dx - size * 0.07, y + dy - size * 0.09, size * 0.84, c);
+            }
+            let room = r.w - 78.0;
+            let size = crate::world_map::fitting(name, 20.0, room);
+            centered_text(name, r.x + 70.0 + room / 2.0, y + 6.0, size, if on { WHITE } else { DIM });
+        };
+        for i in 0..Look::SETS {
+            let (name, look) = p.look.set_of(i);
+            face(set_rect(i), &look, name);
+        }
+        for (i, kept) in p.wardrobe.iter().enumerate() {
+            let [wear, keep] = own_rect(i);
+            match kept {
+                Some(look) => face(wear, look, &format!("My look {}", i + 1)),
+                None => {
+                    plate(wear, alpha(EDGE, 0.4));
+                    centered_text("empty", wear.x + wear.w / 2.0, wear.y + wear.h / 2.0 + 6.0, 18.0, alpha(DIM, 0.6));
+                }
+            }
+            button(keep, "SAVE", true);
+        }
+        let s = shelf();
+        centered_text("My looks", s.x + s.w / 2.0, own_rect(0)[0].y - 9.0, 18.0, DIM);
     }
 
     fn draw_swatches(&self, part: Part) {
@@ -373,8 +490,11 @@ impl Game {
                 draw_rectangle(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0, Color::new(0.46, 0.28, 0.10, 0.45));
             }
             let name = Look::option(part, i).0;
-            let x = r.x + if plain(part) { r.w / 2.0 } else { 84.0 + (r.w - 84.0) / 2.0 };
+            let x = r.x + if plain(part) && part != Part::Build { r.w / 2.0 } else { 84.0 + (r.w - 84.0) / 2.0 };
             centered_text(name, x, r.y + r.h / 2.0 + 6.0, 19.0, if on { WHITE } else { DIM });
+            if part == Part::Build {
+                figure(vec2(r.x + 44.0, r.y + r.h / 2.0 + 25.0), Look { build: i as u8, ..Look::default() }.bulk(), if on { LIT } else { DIM });
+            }
         }
         if plain(part) {
             return;
@@ -397,6 +517,25 @@ fn is_color(part: Part) -> bool {
 /// Whether the options of a part are told apart by name alone: the hero beside them shows the rest.
 fn plain(part: Part) -> bool {
     matches!(part, Part::Build | Part::Cape | Part::Shoulders | Part::Detail | Part::Head)
+}
+
+/// A small figure of some build, its differences drawn larger than they are so that they can be seen.
+fn figure(feet: Vec2, bulk: Vec2, c: Color) {
+    let k = vec2(1.0 + (bulk.x - 1.0) * 2.6, 1.0 + (bulk.y - 1.0) * 2.0);
+    let at = |x: f32, y: f32| feet + vec2(x * k.x, -y * k.y);
+    let part = |a: [f32; 4], c: Color| {
+        // From a width at one height to a width at another.
+        art::patch(art::SOLID, [at(-a[0], a[1]), at(a[0], a[1]), at(a[2], a[3]), at(-a[2], a[3])], [c; 4], 0.0, 0.0);
+    };
+    for side in [-1.0, 1.0] {
+        let (hip, foot) = (at(side * 3.4, 23.0), at(side * 4.8, 0.0));
+        art::draw_line(hip.x, hip.y, foot.x, foot.y, 5.0 * k.x, scale(c, 0.8));
+        let (arm, hand) = (at(side * 9.6, 37.0), at(side * 11.5, 20.0));
+        art::draw_line(arm.x, arm.y, hand.x, hand.y, 4.0 * k.x, scale(c, 0.8));
+    }
+    part([5.6, 21.0, 10.5, 39.0], c);
+    let head = at(0.0, 45.5);
+    draw_circle(head.x, head.y, 4.8, c);
 }
 
 /// A small live picture of an option.
@@ -448,4 +587,29 @@ fn picture(art: &Art, part: Part, i: usize, mid: Vec2, c: Color, t: f32) {
 /// The hint about dressing up, shown on the gear page.
 pub fn hint(at: Vec2) {
     shadow_text("Colors, wings, auras and more are under LOOK", at.x, at.y, 16.0, DIM);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player::Class;
+
+    #[test]
+    fn a_change_can_be_taken_back_but_not_for_ever() {
+        let mut g = Game::new(Class::Monk);
+        let first = g.player.look;
+        for i in 0..Look::SETS {
+            let look = g.player.look.set_of(i).1;
+            g.change(look);
+        }
+        assert_eq!(g.mirror.before.len(), Look::SETS);
+        while let Some(was) = g.mirror.before.pop() {
+            g.dress(was);
+        }
+        assert_eq!(g.player.look, first);
+        for i in 0..BACK * 2 {
+            g.change(first.set_of(i).1);
+        }
+        assert_eq!(g.mirror.before.len(), BACK);
+    }
 }

@@ -8,6 +8,9 @@ async function shot(page, name) {
 }
 const item = (slot, rarity, power, name, bonuses) => ({ slot, rarity, power, name, bonuses });
 const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones: [4, 0, 1, 0, 0, 0, 0, 2], sockets: [null, null, 'VultureEye', null, null, null], kills: 240, gear: [item('Weapon', 'Rare', 48, 'Barrow Weapon of Ruin', [['Damage', 8]]), null, null, null, null, null], bag: [] };
+// The machine this runs on may draw three pictures a second or thirty, and the game goes by pictures.
+const drawn = (page, n) => page.evaluate(n => new Promise(done => { const end = setTimeout(done, 25000); const next = () => { if (n-- > 0) requestAnimationFrame(next); else { clearTimeout(end); done(); } }; next(); }), n);
+const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(page, n)]);
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const phone = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
@@ -18,7 +21,7 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   const saved = async tag => { const s = JSON.parse(await page.evaluate(() => localStorage.getItem('hellrift-save')));
     console.log(`MEASURE save ${tag} ` + s.heroes.map(h => `${h.class} lv${h.level} rift${h.rift} chapter=${h.story && h.story.chapter} attrs=${h.attrs} perks=${h.perks} stones=${h.stones} sockets=${h.sockets} peril=${h.peril} look=${JSON.stringify(h.look)}`).join(' | ')); };
   const fit = Math.min(1, 915 / 1150, 412 / 600), sw = 915 / fit, sh = 412 / fit;
-  const tap = async (x, y, ms = 1200) => { await page.touchscreen.tap(x * fit, y * fit); await page.waitForTimeout(ms); };
+  const tap = async (x, y, ms = 1200) => { await page.touchscreen.tap(x * fit, y * fit); await rest(page, ms); };
   // The two buttons of the world map: back to town (0) and close (1).
   const notes = Math.min(480, Math.max(330, sw * 0.36)), half = (notes - 42) / 2;
   const mapButton = i => [sw - notes - 24 + (i ? 28 + half * 1.62 : 14 + half * 0.62), sh - 65];
@@ -29,7 +32,7 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   await page.goto('http://127.0.0.1:8000/'); await page.waitForTimeout(700); await shot(page, 'splash'); await page.waitForTimeout(1900); await shot(page, 'loading'); await page.waitForTimeout(12400);
   await page.unroute('**/*.wasm', late);
   await shot(page, 'menu');
-  const card = i => tap(sw / 2 - 555 + 185 * i + 92, sh / 2, 3500);
+  const card = async i => { await tap(sw / 2 - 555 + 185 * i + 92, sh / 2, 3500); await drawn(page, 30); };
   await card(5);                                   // the old-format Crusader, level 10
   await shot(page, 'powers');
   await tap(sw / 2 - 435 + 140, sh / 2 + 40, 2500); // first power
@@ -45,8 +48,17 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   await tap(fx + 330 + 27, fy + 112 + 24); await tap(fx + 330 + 27, fy + 112 + 24);
   await shot(page, 'growth');
   await tap(fx + 478 + 276 + 65, fy + 30);         // look tab
-  await tap(fx + 548 + 28, fy + 74 + 57 + 24, 2500); // outfit
-  await shot(page, 'look');
+  // Full looks: put one on, keep it, take it back, and put the kept one on again.
+  const panelX = fx + 436, panelW = Math.min(700, sw - 14 - panelX), shelfX = panelX + 140, shelfW = panelW - 154;
+  const worn = () => page.evaluate(() => { const h = JSON.parse(localStorage.getItem('hellrift-save')).heroes.slice(-1)[0]; return JSON.stringify([h.look.outfit, h.look.wings, h.look.aura, (h.wardrobe || []).map(l => l && l.outfit)]); });
+  const steps = [];
+  const dress = async (name, x, y) => { await tap(x, y, 2200); steps.push(`${name} ${await worn()}`); };
+  await dress('high court', shelfX + shelfW * 0.75, fy + 62 + 75 * 3.5); await shot(page, 'look');
+  await dress('kept', shelfX + shelfW / 6, fy + 62 + 450 - 26);
+  await dress('undone', panelX + panelW - 63, fy + 30);
+  await dress('worn again', shelfX + shelfW / 6, fy + 62 + 450 - 84); await shot(page, 'look-own');
+  console.log('MEASURE looks: ' + steps.join(' | '));
+  if (steps.join() !== 'high court [4,5,1,[null,null,null]],kept [4,5,1,[4,null,null]],undone [0,0,0,[4,null,null]],worn again [4,5,1,[4,null,null]]') { problems.push('looks: ' + steps.join(' | ')); }
   await tap(fx + 960 - 35, fy + 30);
   await tap(sw - 298, sh - 300, 250); await shot(page, 'dodge');
   await page.waitForTimeout(9000); await shot(page, 'fight');
@@ -86,8 +98,9 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
     await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(4000);
   };
   const outside = async how => {
-    await page.waitForTimeout(5000);
-    const inn = await page.evaluate(() => JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').mark.inn);
+    const still = () => page.evaluate(() => JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').mark.inn);
+    let inn = true;
+    for (let i = 0; i < 12 && inn; i++) { await rest(page, 2500); inn = await still(); }
     console.log(`MEASURE out of the inn by ${how}: ${!inn}`);
     if (inn) problems.push(`still in the inn after ${how}`);
   };
@@ -97,15 +110,16 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   await tap(...mapButton(0), 2500); await shot(page, 'map-to-town'); await outside('the map');
   await inInn();
   await touch('touchStart', [lean(0, 0)]); await touch('touchMove', [lean(0, 80)]);
-  await page.waitForTimeout(6000); await touch('touchEnd', []); await shot(page, 'door-to-town'); await outside('the door');
+  await rest(page, 6000, 60); await touch('touchEnd', []); await shot(page, 'door-to-town'); await outside('the door');
   // The last two painted levels, which have pictures and models of their own.
   for (const site of ['Crater', 'Throne']) {
     await page.evaluate(site => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
+      h.level = 60; // Nobody plays here, and the boss is near: strong enough to stand it.
       h.mark = { door: { Map: site }, inn: false, x: 936, y: 1700, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       localStorage.setItem('hellrift-save', JSON.stringify(s)); }, site);
     await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(6000); await shot(page, 'level-' + site.toLowerCase());
-    const at = await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').mark.door));
+    const at = await page.evaluate(() => { const m = JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').mark; return JSON.stringify(m ? m.door : 'no mark: the hero fell'); });
     console.log(`MEASURE in level: ${at}`);
     if (!at.includes(site)) problems.push(`not in ${site}: ${at}`);
   }
@@ -168,7 +182,7 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
     const p = await context.newPage();
     p.on('pageerror', e => problems.push(`camera page: ${e.message}`));
     await p.goto('http://127.0.0.1:8000/'); await p.waitForTimeout(13000);
-    const press = async (x, y, ms) => { await p.touchscreen.tap(x * fit, y * fit); await p.waitForTimeout(ms); };
+    const press = async (x, y, ms) => { await p.touchscreen.tap(x * fit, y * fit); await rest(p, ms, ms > 5000 ? 40 : 14); };
     const wide = () => p.evaluate(() => !!JSON.parse(localStorage.getItem('hellrift-save')).wide_camera);
     const want = async (what, value) => {
       const is = await wide();
@@ -184,7 +198,7 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
     await press(sw - 300, 36, 3000);
     await want('after the button again', false);
     await shot(p, 'cam-back');
-    await p.keyboard.press('v', { delay: 200 }); await p.waitForTimeout(2500);
+    await p.keyboard.press('v', { delay: 200 }); await rest(p, 2500);
     await want('after the V key', true);
     const session = await context.newCDPSession(p);
     const finger = (type, x, y) => session.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ id: 1, x: (130 + x) * fit, y: (sh - 130 + y) * fit }] });
@@ -203,5 +217,7 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
     await context.close();
   }
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
+  // What the engine's page always mutters is no news; anything else is.
+  if (problems.some(p => !/plugin|AudioContext/.test(p))) process.exitCode = 1;
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });
