@@ -39,6 +39,9 @@ mod page {
         /// The wave the game is to play by itself from, for a test; 0 if somebody is playing.
         #[wasm_bindgen(js_name = hr3dPilot)]
         pub fn pilot() -> u32;
+        /// The Painted Gate level the address asks for; 0 for the town.
+        #[wasm_bindgen(js_name = hr3dGate)]
+        pub fn gate() -> u32;
     }
 }
 
@@ -67,6 +70,9 @@ mod page {
     pub fn sound(_: &str, _: f32) {}
     pub fn music(_: &str) {}
     pub fn pilot() -> u32 {
+        0
+    }
+    pub fn gate() -> u32 {
         0
     }
 }

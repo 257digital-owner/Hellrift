@@ -96,7 +96,7 @@ pub fn lay_out(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(3), ..line(10.0) },
         Visibility::Hidden,
         children![
-            (Part::BossName, Text::new("THE RIFT WARDEN"), words(18.0), TextColor(GOLD), TextShadow::default()),
+            (Part::BossName, Text::new(crate::gate::current().map_or("THE RIFT WARDEN", |g| g.guardian)), words(18.0), TextColor(GOLD), TextShadow::default()),
             (Node { width: px(330), height: px(13), border: UiRect::all(px(1.5)), ..default() }, BorderColor::all(GOLD), BackgroundColor(NIGHT), children![(fill(Color::srgb(0.72, 0.16, 0.86)), Part::BossLife)]),
         ],
     ));

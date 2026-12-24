@@ -3,6 +3,7 @@
 
 mod battle;
 mod camera;
+mod gate;
 mod ground;
 mod hero;
 mod hud;

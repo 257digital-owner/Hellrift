@@ -298,7 +298,7 @@ impl Battle {
         self.to_come = wave(n).0.iter().rev().copied().collect();
         self.next = 0.8;
         if n == WAVES {
-            self.say("THE RIFT WARDEN COMES", 3.0);
+            self.say(format!("{} COMES", crate::gate::current().map_or("THE RIFT WARDEN", |g| g.guardian)), 3.0);
             self.sound("roar1", 0.9);
         } else {
             self.say(format!("WAVE {n} OF {WAVES}"), 2.2);
@@ -347,12 +347,14 @@ impl Battle {
                     if self.wave >= WAVES {
                         self.phase = Phase::Won;
                         let secs = self.clock as u32;
-                        self.say(format!("LASTLIGHT STANDS    {}:{:02}", secs / 60, secs % 60), 9.0);
+                        let done = crate::gate::current().map_or_else(|| "LASTLIGHT STANDS".to_owned(), |g| format!("{} FALLS", g.guardian));
+                        self.say(format!("{done}    {}:{:02}", secs / 60, secs % 60), 9.0);
                         self.sound("bless", 0.9);
                     } else {
                         self.phase = Phase::Rest(3.5);
                         self.drinks = (self.drinks + 1).min(5);
-                        self.say(TOLD[(self.wave - 1).min(TOLD.len() - 1)], 3.4);
+                        let told = if crate::gate::current().is_some() { "THE RIFT DRAWS BREATH" } else { TOLD[(self.wave - 1).min(TOLD.len() - 1)] };
+                        self.say(told, 3.4);
                         self.sound("level", 0.7);
                     }
                 }

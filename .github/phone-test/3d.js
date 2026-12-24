@@ -108,6 +108,18 @@ async function shot(page, name) {
     }
   } catch (e) { problems.push('the fight: ' + e.message.slice(0, 200)); }
   await fight.close();
+  // The Painted Gate's levels: each one's floor from the start, and two of their Guardians.
+  const gate = await phone.newPage(); hear(gate);
+  try {
+    for (const [n, play] of [[1, 0], [2, 5], [3, 0], [4, 0], [5, 5], [6, 5]]) {
+      await gate.goto(`http://127.0.0.1:8000/3d/?watch=1&sharp=0.6&gate=${n}` + (play ? `&play=${play}` : ''));
+      await gate.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 });
+      await gate.waitForTimeout(play ? 20000 : 5000); await shot(gate, '3d-gate' + n);
+      const s = await gate.evaluate(() => JSON.parse(hrTrace[hrTrace.length - 1]));
+      check(`level ${n} opens in 3D`, play ? s.phase !== 'Calm' : s.phase === 'Calm');
+    }
+  } catch (e) { problems.push('a level in 3D: ' + e.message.slice(0, 200)); }
+  await gate.close();
   // Two photographs as sharp as a phone shows them.
   const fine = await phone.newPage(); hear(fine);
   await fine.goto('http://127.0.0.1:8000/3d/?watch=1&sharp=1.5');
