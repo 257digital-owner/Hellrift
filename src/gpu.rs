@@ -138,6 +138,8 @@ pub struct Gpu {
     spent: f32,
     frames: u32,
     settle: u32,
+    /// Very slow frames one after another.
+    crawl: u32,
     /// Looks in a row at full speed, and whether a better picture has been tried this visit.
     smooth: u32,
     tried: bool,
@@ -582,7 +584,7 @@ impl Gpu {
             p.liquid.set_texture("Noise", t.clone());
             t
         });
-        Self { passes, targets: None, grid: None, noise, quality: remembered(), fixed: None, spent: 0.0, frames: 0, settle: 30, smooth: 0, tried: false, close: false }
+        Self { passes, targets: None, grid: None, noise, quality: remembered(), fixed: None, spent: 0.0, frames: 0, settle: 30, crawl: 0, smooth: 0, tried: false, close: false }
     }
 
     /// Whether the shaders work here. When they do not, callers shade by hand.
@@ -637,10 +639,17 @@ impl Gpu {
             self.quality = q;
             return;
         }
-        // A gap this long is the browser or a new floor, not the picture.
+        // One long gap is the browser or a new floor, not the picture. Many in a row are the picture:
+        // a phone that slow must still be helped.
         if dt > 0.25 {
+            self.crawl = if dt < 2.0 { self.crawl + 1 } else { 0 };
+            if self.crawl >= 8 {
+                self.crawl = 0;
+                self.ease_off(2);
+            }
             return;
         }
+        self.crawl = 0;
         if self.settle > 0 {
             self.settle -= 1;
             return;
@@ -664,6 +673,11 @@ impl Gpu {
         } else {
             0
         };
+        self.ease_off(down);
+    }
+
+    /// Moves so many steps down the levels of quality, or up if negative.
+    fn ease_off(&mut self, down: i32) {
         let next = self.quality.step(down);
         if next != self.quality {
             self.quality = next;
@@ -821,7 +835,7 @@ mod tests {
     use super::*;
 
     fn gpu(quality: Quality) -> Gpu {
-        Gpu { passes: None, targets: None, grid: None, noise: None, quality, fixed: None, spent: 0.0, frames: 0, settle: 0, smooth: 0, tried: false, close: false }
+        Gpu { passes: None, targets: None, grid: None, noise: None, quality, fixed: None, spent: 0.0, frames: 0, settle: 0, crawl: 0, smooth: 0, tried: false, close: false }
     }
     fn run(g: &mut Gpu, fps: f32, frames: u32) {
         (0..frames).for_each(|_| g.measure(1.0 / fps));
