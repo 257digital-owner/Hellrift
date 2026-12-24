@@ -4,6 +4,10 @@ on:
     branches: ['claude/**']
     paths: ['proto3d/**', '.github/workflows/3d-prototype.yml', '.github/phone-test/3d.js']
 
+concurrency:
+  group: 3d-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

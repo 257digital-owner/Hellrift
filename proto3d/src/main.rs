@@ -98,7 +98,7 @@ fn report(
         "{{\"t\":{:.4},\"fixed\":{},\"mix\":{:.4},\"eye\":[{:.3},{:.3},{:.3}],\"yaw\":{:.4},\"tip\":{:.4},\"fov\":{:.3},\"at\":[{:.3},{:.3}],\"face\":{:.4},\"zone\":{zone},\"clear\":{:.3},\"off\":[{:.1},{:.1}],\"way\":{:.4},\"stick\":[{:.2},{:.2}],\"fps\":{:.1}}}",
         time.elapsed_secs(), cameras.mode == CameraMode::FixedCinematic, cameras.mix, s.eye.x, s.eye.y, s.eye.z,
         ahead.x.atan2(ahead.z), ahead.y.asin(), s.fov.to_degrees(), p.x, p.z, player.yaw,
-        town.ground.clear(vec2(s.eye.x, s.eye.z), s.eye.y - 0.1), off.x, off.y, way.x.atan2(way.z), pad.stick.x, pad.stick.y, pad::rate(&store),
+        town.ground.gap(vec2(s.eye.x, s.eye.z), s.eye.y - 0.1, 1.0), off.x, off.y, way.x.atan2(way.z), pad.stick.x, pad.stick.y, pad::rate(&store),
     ));
     debug_assert!((heading(player.yaw).length() - 1.0).abs() < 1e-3);
 }

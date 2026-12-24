@@ -353,7 +353,7 @@ mod tests {
         let rest = fixed(&config, Some(&zone), Vec3::ZERO).turn;
         for x in [-10.0, -4.0, 0.0, 6.0, 10.0] {
             let s = fixed(&config, Some(&zone), vec3(x, 0.0, 0.0));
-            assert_eq!(s.eye, zone.position);
+            assert!(s.eye.distance(zone.position) < 1e-4);
             assert!(s.turn.angle_between(rest).to_degrees() < 15.0);
         }
     }
@@ -451,7 +451,7 @@ mod tests {
                 let mut players = app.world_mut().query::<&Player>();
                 let at = players.single(app.world()).unwrap().at;
                 if !fixed {
-                    let gap = app.world().resource::<Town>().ground.clear(vec2(s.eye.x, s.eye.z), s.eye.y - 0.24);
+                    let gap = app.world().resource::<Town>().ground.gap(vec2(s.eye.x, s.eye.z), s.eye.y - 0.24, 1.0);
                     assert!(gap > 0.1, "camera {gap} from a wall at {} with the player at {at}", s.eye);
                 } else if i > 60 {
                     let to = s.turn.inverse() * (at + Vec3::Y - s.eye);

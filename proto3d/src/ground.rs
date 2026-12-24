@@ -17,6 +17,11 @@ pub struct Ground {
 impl Ground {
     /// How far a point is from the nearest wall or solid thing as tall as `high`. Negative inside one.
     pub fn clear(&self, p: Vec2, high: f32) -> f32 {
+        self.gap(p, high, 0.0)
+    }
+
+    /// The same, leaving out round things thinner than `thin`.
+    pub fn gap(&self, p: Vec2, high: f32, thin: f32) -> f32 {
         let (mut near, mut inside) = (f32::MAX, false);
         for (i, &a) in self.ring.iter().enumerate() {
             let b = self.ring[(i + 1) % self.ring.len()];
@@ -30,7 +35,7 @@ impl Ground {
         let mut gap = if inside { near } else { -near };
         for s in &self.solids {
             gap = gap.min(match s {
-                Solid::Round { at, radius, high: top } if *top > high => p.distance(*at) - radius,
+                Solid::Round { at, radius, high: top } if *top > high && *radius >= thin => p.distance(*at) - radius,
                 Solid::Block { at, half, high: top } if *top > high => {
                     let q = (p - *at).abs() - *half;
                     q.max(Vec2::ZERO).length() + q.x.max(q.y).min(0.0)
@@ -59,14 +64,16 @@ impl Ground {
         if self.clear(at, 0.3) > body - 0.02 { at } else { was }
     }
 
-    /// How much of the way from one point to another a ball this wide can go, 0 to 1.
+    /// How much of the way from one point to another the camera can go, 0 to 1, with a ball this
+    /// wide kept clear round it. Braziers, crates and people are too thin to hold it back: it would
+    /// jump forward and back each time one went by.
     pub fn reach(&self, from: Vec3, to: Vec3, body: f32) -> f32 {
         let way = to - from;
         let long = way.length();
         let mut gone = 0.0;
         while gone < long {
             let p = from + way * (gone / long);
-            let gap = self.clear(vec2(p.x, p.z), p.y - body) - body;
+            let gap = self.gap(vec2(p.x, p.z), p.y - body, 1.0) - body;
             if gap < 0.0 {
                 return (gone - 0.03).max(0.0) / long;
             }

@@ -382,7 +382,7 @@ pub fn shots() -> [FixedCameraZone; 3] {
             rail: None,
             look_offset: vec3(0.0, 1.2, 0.0),
             rest: vec3(5.8, 1.5, -3.4),
-            turn: 24.0,
+            turn: 36.0,
             fov: 42.0,
             priority: 2,
         },
@@ -460,7 +460,8 @@ mod tests {
         s.block(Vec3::ZERO, Vec3::ONE, 1.0);
         assert!(s.out[0].y > 0.99);
         assert!(s.at.iter().zip(&s.out).skip(4).all(|(p, n)| p.dot(*n) > 0.9));
-        assert!(heavens().at.iter().zip(&heavens().out).all(|(p, n)| p.dot(*n) <= 0.01));
+        // At the very top and bottom its pieces come to a point and face no way at all.
+        assert!(heavens().at.iter().zip(&heavens().out).filter(|(p, _)| p.y.abs() < 80.0).all(|(p, n)| p.dot(*n) < 0.0));
     }
 
     #[test]
