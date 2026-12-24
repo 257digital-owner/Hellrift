@@ -363,8 +363,9 @@ async fn main() {
     // Every visit finds different floors; within a run, everything follows from this seed.
     rand::srand(macroquad::miniquad::date::now().to_bits());
     // Lettering: Crimson Text, under the Open Font License (assets/fonts/OFL.txt).
-    if let Ok(font) = load_ttf_font_from_bytes(include_bytes!("../assets/fonts/CrimsonText-SemiBold.ttf")) {
-        set_default_font(font);
+    let font = load_ttf_font_from_bytes(include_bytes!("../assets/fonts/CrimsonText-SemiBold.ttf")).ok();
+    if let Some(font) = &font {
+        set_default_font(font.clone());
     }
     let mut save = Save::load();
     let looks = CLASSES.map(|c| save.hero(c).map_or((Look::default(), 0), |h| (h.look, h.perks.len())));
@@ -373,6 +374,14 @@ async fn main() {
     let painting = loading_painting(save.latest());
     draw_loading(0.0, painting.as_ref());
     next_frame().await;
+    if let Some(font) = &font {
+        let mut size = 0;
+        while art::ready_letters(font, size) {
+            size += 1;
+            draw_loading(0.0, painting.as_ref());
+            next_frame().await;
+        }
+    }
     let mut art = Art::new();
     let mut loading = Loading::new();
     loop {
