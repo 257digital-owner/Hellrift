@@ -116,6 +116,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   for (const site of ['Coast', 'Sky', 'Crater', 'Throne']) {
     await page.evaluate(site => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
+      h.perks = ['WideReach', 'IronWill', 'Echo', 'Devout'];
       h.level = 60; // Nobody plays here, and the boss is near: strong enough to stand it.
       h.mark = { door: { Map: site }, inn: false, x: 936, y: 1700, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       localStorage.setItem('hellrift-save', JSON.stringify(s)); }, site);
@@ -125,8 +126,6 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     if (!at.includes(site)) problems.push(`not in ${site}: ${at}`);
   }
   // From the last of them, the pause menu leads out to the 3D look at it.
-  await tap(sw / 2 - 435 + 140, sh / 2 + 40, 6000); // level 60 brings a choice of power first
-  await tap(sw / 2 - 435 + 140, sh / 2 + 40, 6000); // and then of the last one
   await tap(sw - 240, 36); await shot(page, 'pause-level');
   // The 3D pages are built and tested by another workflow; here an empty one stands in for them.
   await page.route('**/3d/**', r => r.fulfill({ contentType: 'text/html', body: '<title>3D</title>' }));
@@ -238,7 +237,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, serviceWorkers: 'block' });
     await context.addInitScript(h => {
-      if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [h] }));
+      if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: ['Barbarian', 'Wizard', 'Monk', 'Necromancer', 'DemonHunter', 'Crusader'].map(c => ({ ...h, class: c })) }));
       window.pad = { axes: [0, 0, 0, 0], down: [] };
       navigator.getGamepads = () => [{ connected: true, mapping: 'standard', axes: window.pad.axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: window.pad.down.includes(i), value: window.pad.down.includes(i) ? 1 : 0 })) }];
     }, { ...hero, level: 1, xp: 0, held: ['Wrath', 'Storms'] });
@@ -248,8 +247,8 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     await p.goto('http://127.0.0.1:8000/'); await p.waitForTimeout(15000);
     const push = (axes, down) => p.evaluate(([axes, down]) => { window.pad = { axes, down }; }, [axes, down]);
     const press = async (b, ms = 1500) => { await push([0, 0, 0, 0], [b]); await drawn(p, 3); await push([0, 0, 0, 0], []); await rest(p, ms); };
-    // Over to the Crusader's card, the last of the six, whatever the speed of this machine.
-    await push([0.8, 0, 0, 0], []); await p.waitForTimeout(400); await push([0, 0, 0, 0], []); await drawn(p, 3); await shot(p, 'pad-heroes');
+    // A little to the right, onto whichever card that is on a machine of this speed.
+    await push([0.5, 0, 0, 0], []); await p.waitForTimeout(400); await push([0, 0, 0, 0], []); await drawn(p, 3); await shot(p, 'pad-heroes');
     await press(0, 7000); await shot(p, 'pad-field');
     const mark = () => p.evaluate(() => { const h = JSON.parse(localStorage.getItem('hellrift-save')).heroes.slice(-1)[0]; return { who: h.class, x: h.mark && h.mark.x, y: h.mark && h.mark.y, held: h.held }; });
     await rest(p, 4000); const from = await mark();
@@ -260,7 +259,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     await press(14, 1200); await shot(p, 'pad-choice'); await press(2, 700); await shot(p, 'pad-blessed'); await rest(p, 4000);
     const spent = await mark();
     console.log(`MEASURE controller blessing: ${JSON.stringify(to.held)} to ${JSON.stringify(spent.held)}`);
-    if (from.who === 'Crusader' && (spent.held || []).length !== 1) problems.push('the controller calls no blessing: ' + JSON.stringify(spent.held));
+    if ((spent.held || []).length !== 1) problems.push('the controller calls no blessing: ' + JSON.stringify(spent.held));
     await press(9, 1500); await shot(p, 'pad-pause'); await press(1, 1200); await shot(p, 'pad-back');
     await context.close();
   }
@@ -286,6 +285,6 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   }
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
   // What the engine's page always mutters is no news; anything else is.
-  if (problems.some(p => !/plugin|AudioContext/.test(p))) process.exitCode = 1;
+  if (problems.some(p => !/plugin|AudioContext|registration blocked by Playwright/.test(p))) process.exitCode = 1;
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

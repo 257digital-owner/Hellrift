@@ -188,6 +188,8 @@ pub fn draw_pointer(time: f32) {
         arc(at, 13.0, 17.0, 0.0, std::f32::consts::TAU, Color::new(0.03, 0.0, 0.05, 0.9));
         arc(at, 13.5, 16.0, 0.0, std::f32::consts::TAU, if held(A) { WHITE } else { GOLD });
         arc(at, 0.0, 3.5, 0.0, std::f32::consts::TAU, WHITE);
+        // Nothing comes after it that would put it on the screen.
+        crate::art::plain();
     }
 }
 
