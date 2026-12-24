@@ -1,14 +1,19 @@
 #!/bin/bash
 # Installs the app on the emulator, goes in with a new hero, and takes pictures into the log.
 set -u
+# Nothing may wait for ever on a phone that has no graphics chip.
+adb() { timeout -k 5 "${LIMIT:-45}" "$(type -P adb)" "$@"; }
+say() { echo "$(date +%T) $*"; }
 shot() { adb exec-out screencap -p > /tmp/s.png; convert /tmp/s.png -resize 1100x -quality 70 /tmp/s.jpg 2>/dev/null || python3 -c "print('no convert')"; echo "SHOT $1 $(base64 -w0 /tmp/s.jpg)"; }
-adb install -r /tmp/Hellrift.apk || exit 1
+say installing
+LIMIT=240 adb install -r /tmp/Hellrift.apk || exit 1
 adb logcat -c
-adb shell am start -W -n games.digital257.hellrift/.Play
+say starting
+adb shell am start -n games.digital257.hellrift/.Play
 # A computer without a graphics chip takes a while.
 for i in $(seq 1 40); do
-  sleep 6
-  adb shell pidof games.digital257.hellrift >/dev/null || { echo "MEASURE android the app is gone"; adb logcat -d | tail -80; exit 1; }
+  sleep 6; say "round $i"
+  adb shell pidof games.digital257.hellrift >/dev/null || adb shell pidof games.digital257.hellrift >/dev/null || { echo "MEASURE android the app is gone"; adb logcat -d | tail -80; exit 1; }
   adb logcat -d -s Hellrift | grep -q "panicked\|RuntimeError" && { adb logcat -d -s Hellrift | tail -40; exit 1; }
   [ "$i" = 3 ] && shot loading
   [ "$i" = 12 ] && shot after-72s
