@@ -136,7 +136,7 @@ pub struct Gpu {
     passes: Option<Passes>,
     targets: Option<Targets>,
     grid: Option<(Texture2D, Vec4)>,
-    noise: Option<Texture2D>,
+    noise: Option<[Texture2D; 2]>,
     pub quality: Quality,
     /// `None` lets the game choose by measuring.
     pub fixed: Option<Quality>,
@@ -613,10 +613,11 @@ impl Gpu {
             let rock = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
             rock.set_filter(FilterMode::Linear);
             p.ground.set_texture("Grain", rock.clone());
-            p.solid.set_texture("Grain", rock);
+            p.solid.set_texture("Grain", rock.clone());
             p.ground.set_uniform("Fine", 1.0f32);
             p.solid.set_uniform("Fine", 0.55f32);
-            t
+            // Kept here: a picture nobody holds is thrown away, whoever is drawing with it.
+            [t, rock]
         });
         Self { passes, targets: None, grid: None, noise, quality: remembered(), fixed: None, spent: 0.0, frames: 0, settle: 30, crawl: 0, smooth: 0, tried: false, close: false }
     }
