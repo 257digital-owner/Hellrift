@@ -2,7 +2,7 @@ name: Windows program
 # Builds hellrift.exe, a single file with everything inside it, and sees that it opens.
 on:
   push:
-    branches: ['claude/windows-**']
+    branches: ['claude/windows-**', 'claude/platforms**']
     # Publishing a release with a new tag, on GitHub, gets the files added to it.
     tags: ['v*']
   workflow_dispatch:

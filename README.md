@@ -5,6 +5,20 @@ of mobile action RPGs: cooldown skills instead of mana,
 primary + 4 skills + Ultimate, potion charges, health orbs, rarity loot,
 elites/bosses, and escalating Rift waves. No Blizzard assets or names.
 
+## Where it plays
+One address, https://257digital-owner.github.io/Hellrift/ , for every device:
+
+| Device | How |
+|---|---|
+| Android | In the browser; "Install Hellrift" puts it on the home screen; or the app from `/download/` |
+| iPhone, iPad | In Safari; Share, then Add to Home Screen, opens it full screen |
+| Windows PC | In the browser, or `hellrift.exe` from `/download/` |
+| Legion Go, ROG Ally and other handheld PCs | The same `hellrift.exe`: it fills the screen when it finds the built-in controller |
+| Steam Deck, Linux, macOS | In the browser, or built from source |
+
+Once it has been opened, the browser version also opens without a network (`web/sw.js`). `android/` holds
+the Android app: one activity that shows the site from its own files, built without Gradle.
+
 ## Cut scenes
 
 A new hero gets an opening; each painted level, the Crimson Warden and the ending have their own, once per hero.
@@ -18,9 +32,16 @@ Requires Rust stable (`rustup update stable`). Dependencies: macroquad with
 its audio feature, and serde + serde_json for saving. On Linux that needs ALSA's headers (`libasound2-dev`).
 Works on Windows/macOS/Linux; macroquad also targets WASM/Android/iOS.
 
+## The painted levels
+Ten, one leading to the next, each with its own floor, landmark and Guardian: the Frozen Helheim Cathedral,
+the Ashen Muspelheim Forge, the Sunken Temple, the Bloodroot Ruins, the Bloodroot Catacombs (the Thornbound
+Executioner), the Obsidian Coast (Vesskar, the Drowned God), the Cinderlands Crater (Vharghul), the Glasswaste
+Expanse (the Shard-Crowned Revenant), the Shattered Sky Bridges (Azh'Gorath, the Rift Dragon) and the Rift
+Throne (Malachor). `src/sites.rs` lists them; a hero saved before a level was added is led to it.
+
 ## The Painted Gate in 3D
 In a browser the Painted Gate opens on `3d/`, a page of its own made from `proto3d/` (Rust and Bevy).
-Its six levels are islands built after the paintings of them, and all twelve heroes fight there with
+Six of the levels are there so far, as islands built after the paintings of them; the four later ones are played from above. All twelve heroes fight there with
 their own combo, skills, Ultimate, Fatal Blow and block. The 2D game hands over who is coming and how
 strong they are, and pays them for what they did when they come back (`src/spoils.rs`). "Play this level
 in 2D instead" keeps the gate in 2D until the pause menu's "Play this level in 3D" is chosen. The Windows
@@ -52,6 +73,7 @@ on a phone held sideways.
 | The four round buttons around it | The Q, E, R and F skills, each with its own picture and name |
 | Blue orb | Ultimate, when full |
 | FATAL BLOW, when it appears | The Fatal Blow: see below |
+| BLESSING, when any is carried | Calls down a blessing from Sister Ysolde; with several kinds, choose one |
 | Flask | Potion. It flashes when life is low |
 | Winged boot (ROLL) | Tumble the way you are moving |
 | Shield (BLOCK) | Hold to block; press just before a hit to counterattack |
@@ -79,6 +101,8 @@ fallen wakes in town.
 | Tab | Hero screen: gear, growth and look |
 | Space | Ultimate at 100% (6s: 2x damage, faster attacks, damage pulses). Takes about 45s of fighting to charge |
 | X | Fatal Blow, when charged |
+| B | A blessing you carry; with several kinds, 1 to 3 choose |
+| F11 | Full screen or window (Windows program) |
 | H | Potion (+45% HP, limited charges, +1 per cleared Rift) |
 | Shift / C | Roll: the hero tumbles, and nothing can hit them while rolling |
 | Hold G | Block: blows do about a third; raise it just before a hit to counterattack |
@@ -137,6 +161,22 @@ the longer it runs; it takes at least 22 seconds of fighting. When the ring is f
 ready, and stays ready. It kills any lesser monster it touches, and takes 40% of an elite's life or 7% of
 a Guardian's. Three seconds without landing a blow end the chain. It is all in `src/fatal.rs`.
 
+## Controller
+Any controller a browser knows, or one Windows treats as an Xbox controller. In menus the left stick moves
+a pointer, A taps and B goes back.
+
+| Button | Action |
+|---|---|
+| Left stick | Move |
+| A (hold) | Attack |
+| B | Roll |
+| X, Y, RB, RT | The four skills; lean on the right stick to aim them |
+| LT (hold) | Block |
+| LB | Potion |
+| D-pad up, right, left, down | Ultimate, Fatal Blow, blessing, map |
+| View, Menu | Hero screen, pause menu |
+| Press the right stick | Camera |
+
 ## The Ashen Reach
 A new game starts in Lastlight, the town in the middle of an open world of four
 lands: the Drowned March (north-west), the Rotwood (south-west), the Cinderlands
@@ -146,7 +186,8 @@ what to do next, and an arrow by the hero's feet points the way.
 - The tale has eleven chapters and an epilogue: kill, gather, cleanse altars, hunt three named
   champions, go down the Furnace Gate, and face the Crimson Warden behind the sealed gate.
 - Walk up to Captain Maren to hear it. Stop beside Tovin to buy gear, or Sister Ysolde
-  to heal and refill potions for nothing, or buy a blessing.
+  to heal and refill potions for nothing, or buy a blessing: Wrath, Gales, Stone, Fortune or Storms. Up to
+  three are carried, and each lasts 45 seconds from when it is called (`src/blessings.rs`).
 - Walk up to a waystone to wake it, then tap it on the full map to travel there.
 - The Deep Gate in the town leads to the endless Rifts. Stand in a gate for a moment to enter it.
   "Return to town" in the pause menu leads back out.
@@ -155,9 +196,14 @@ what to do next, and an arrow by the hero's feet points the way.
 The words and chapters are in `src/story.rs`, the world's layout in `src/map_world.rs`.
 
 ## Growing
-Every level gives a point for Might, Vigor, Grace or Focus. At levels 5, 10 and
-16 the hero evolves: a new title and aura, a new model from the second
-evolution, and a choice of one power out of three. See `src/evolve.rs`.
+Every level gives a point for Might, Vigor, Grace or Focus, heals the hero and adds a potion. At levels 5,
+10, 16 and 24 the hero evolves: a new title and aura, a new model from the second evolution, a choice of
+one power out of three, and a blessing to carry. See `src/evolve.rs`.
+
+- Kills in a combo teach more: 1% for every blow of the chain, up to half again. The first win in a painted
+  level is worth 30% of a level.
+- Life comes back by itself: 2% a second and more once nothing has hurt the hero for 4 seconds, and a
+  little during a fight for those who have evolved or put points in Vigor.
 
 ## Gems
 Eight legendary gems, each with a power of its own. Rift Guardians always drop one; elites sometimes

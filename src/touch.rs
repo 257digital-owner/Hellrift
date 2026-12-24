@@ -66,6 +66,8 @@ pub fn death_button(which: usize, sw: f32, sh: f32) -> Rect {
 pub struct Thumbs {
     /// Set by the first touch and kept: from then on the screen shows buttons.
     pub active: bool,
+    /// It is a controller that is being played with, whose buttons are written beside these.
+    pub pad: bool,
     /// Where the stick thumb came down, while it is down.
     pub origin: Option<Vec2>,
     /// Stick direction and strength, length 0 to 1.

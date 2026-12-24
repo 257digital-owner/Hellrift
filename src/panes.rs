@@ -50,6 +50,11 @@ const PAUSE: [Pause; 10] =
 const FOOT: f32 = 62.0;
 
 impl Game {
+    /// Whether something is open that is tapped, rather than the field being played on.
+    pub fn pointed_at(&self) -> bool {
+        self.paused || self.bag_open || self.map_open || self.world_open || self.talk.is_some() || self.shop.is_some() || self.quest.choosing() || self.evolving() || self.dead
+    }
+
     /// The painted level that can be seen in 3D from here, counted from 1.
     pub fn level_in_3d(&self) -> Option<Site> {
         match self.place {

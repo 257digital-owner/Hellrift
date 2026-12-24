@@ -40,6 +40,7 @@ mod look;
 mod loot;
 mod map;
 mod mirror;
+mod pad;
 mod panes;
 mod glb;
 mod phone;
@@ -264,7 +265,7 @@ fn card_rect(i: usize) -> Rect {
 
 /// How a hero stands on their card; pointed at, they show what they can do.
 fn card_pose(i: usize, time: f32) -> Pose {
-    let on = card_rect(i).contains(vec2(mouse_position().0, mouse_position().1));
+    let on = card_rect(i).contains(pad::pointer());
     let beat = time.rem_euclid(1.4) / 0.5;
     Pose {
         swing: if on && beat < 1.0 { beat.max(0.01) } else { 0.0 },
@@ -290,8 +291,8 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize,
     centered_text("HELLRIFT", sw / 2.0, 104.0, 92.0, Color::new(1.0, 0.84, 0.36, 1.0));
     centered_text("The Rift is open and Lastlight's lamps are burning low. Who will answer?", sw / 2.0, 140.0, 23.0, Color::new(0.90, 0.86, 0.96, 1.0));
 
-    let mouse = vec2(mouse_position().0, mouse_position().1);
-    let click = is_mouse_button_pressed(MouseButton::Left);
+    let mouse = pad::pointer();
+    let click = pad::click();
     // Six to a page: the first six, then the champions.
     let pages = CLASSES.len().div_ceil(6);
     for (back, x) in [(true, card_rect(0).x - 74.0), (false, card_rect(5).x + card_rect(5).w + 14.0)] {
@@ -301,7 +302,7 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize,
         hud::panel(r.x, r.y, r.w, r.h, if on { GOLD } else { hud::BRONZE });
         let (mid, k) = (vec2(r.x + r.w / 2.0, r.y + r.h / 2.0), if back { -1.0 } else { 1.0 });
         art::draw_triangle(mid + vec2(-10.0 * k, -20.0), mid + vec2(-10.0 * k, 20.0), mid + vec2(14.0 * k, 0.0), if on { GOLD } else { WHITE });
-        if (on && click) || is_key_pressed(if back { KeyCode::Left } else { KeyCode::Right }) {
+        if (on && click) || is_key_pressed(if back { KeyCode::Left } else { KeyCode::Right }) || pad::pressed(if back { pad::LB } else { pad::RB }) {
             *page = (*page + way) % pages;
             *sure = None;
             art::flat(false);
@@ -373,7 +374,7 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize,
             out = Some(Choice::Play(*class));
         }
     }
-    centered_text("On a phone: left thumb moves, right thumb fights. Drag a skill to aim it.    On a computer: tap a card or press 1 to 6; arrows turn the page.",
+    centered_text("Phone: left thumb moves, right thumb fights, drag a skill to aim it.    Computer: click a card or press 1 to 6.    Controller: stick and A.",
         sw / 2.0, sh - 26.0, 18.0, Color::new(0.82, 0.80, 0.90, 0.9));
     art::flat(false);
     out
@@ -430,6 +431,8 @@ async fn main() {
     let mut kept = 0.0;
     let mut sure = None;
     let mut page = 0;
+    #[cfg(not(target_arch = "wasm32"))]
+    let (mut whole, mut greeted) = (arcade(), false);
     let mut fingers = touch::Tracker::default();
     // Only when the address asks for it; everything below that mentions it is skipped otherwise.
     let guest = arcade();
@@ -458,6 +461,28 @@ async fn main() {
             }
             None => fingers.read(aimed),
         };
+        // A controller plays in the field and points in the menus.
+        let menu = cut.is_some() || game.as_ref().is_none_or(Game::pointed_at);
+        pad::read(menu, thumbs.tap.is_some() || thumbs.origin.is_some(), get_frame_time());
+        if pilot.is_none() {
+            pad::play(&mut thumbs);
+        }
+        if let Some(g) = game.as_mut().filter(|g| thumbs.pad && g.bless.open > 0.0) {
+            // While a blessing is being chosen, the first three skills are the choice.
+            for i in 0..3 {
+                if std::mem::take(&mut thumbs.pressed[i + 1]) {
+                    g.bless.pick = Some(i);
+                }
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if is_key_pressed(KeyCode::F11) || (!whole && !greeted && pad::there()) {
+            // A PC held in the hands has its controller at once, and wants the whole screen. F11 goes
+            // back to a window, and is not argued with.
+            greeted = true;
+            whole = !whole;
+            set_fullscreen(whole);
+        }
         if is_key_pressed(KeyCode::N) {
             audio.hear = audio.hear.next();
             save.sound = audio.hear as u8;
@@ -469,13 +494,14 @@ async fn main() {
             get_frame_time().min(0.1),
         );
         if let Some(scene) = &mut cut {
-            let click = is_mouse_button_pressed(MouseButton::Left);
-            let leave = is_key_pressed(KeyCode::Escape) || click && cutscene::skip_button(screen_width()).contains(mouse_position().into());
+            let click = pad::click();
+            let leave = pad::back() || click && cutscene::skip_button(screen_width()).contains(pad::pointer());
             let next = click || is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter);
             if leave || !scene.step(get_frame_time().min(0.1), next) {
                 cut = None;
             } else {
                 scene.draw(cut_painting);
+                pad::draw_pointer(get_time() as f32);
             }
             next_frame().await;
             continue;
@@ -496,13 +522,15 @@ async fn main() {
                 let cards: Vec<Sitting> = CLASSES.iter().skip(page * 6).take(6).enumerate().map(|(i, c)| Sitting::Hero(*c, card_pose(i, time), CARD_SIZE)).collect();
                 art.cast.sit(&cards);
                 backdrop.draw(&mut art, time);
-                if guest && is_key_pressed(KeyCode::Escape) {
+                if guest && pad::back() {
                     return;
                 }
                 if guest {
                     shadow_text("Esc  Back to the arcade", 18.0, 30.0, 19.0, LIGHTGRAY);
                 }
-                if let Some(choice) = draw_menu(&art, &save, &mut sure, &mut page, time) {
+                let choice = draw_menu(&art, &save, &mut sure, &mut page, time);
+                pad::draw_pointer(time);
+                if let Some(choice) = choice {
                     audio.play(Sfx::Click);
                     match choice {
                         Choice::Play(class) => {
@@ -534,14 +562,14 @@ async fn main() {
                 }
             }
             Some(g) => {
-                let click = is_mouse_button_pressed(MouseButton::Left);
-                let mouse = click.then(|| vec2(mouse_position().0, mouse_position().1));
+                let click = pad::click();
+                let mouse = click.then(pad::pointer);
                 let tap = if pilot.is_some() { thumbs.tap } else { mouse };
                 let idle = !g.dead && !g.paused && !g.world_open && !g.floor_new && !g.quest.choosing() && g.quest.depart.is_none() && g.talk.is_none() && g.shop.is_none();
                 let on_chart = tap.is_some_and(|at| hud::chart_rect(screen_width()).contains(at)) && !g.bag_open;
                 let opened = !g.world_open;
                 if g.map_open {
-                    if click || thumbs.tap.is_some() || is_key_pressed(KeyCode::M) || is_key_pressed(KeyCode::Escape) {
+                    if click || thumbs.tap.is_some() || is_key_pressed(KeyCode::M) || pad::back() {
                         g.map_open = false;
                     }
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
@@ -555,7 +583,7 @@ async fn main() {
                         g.hold_mirror();
                     }
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                    if !g.fresh && (is_key_pressed(KeyCode::Tab) || is_key_pressed(KeyCode::Escape)) {
+                    if !g.fresh && (is_key_pressed(KeyCode::Tab) || pad::back() || pad::pressed(pad::VIEW)) {
                         g.bag_open = false;
                     } else if let Some(at) = tap {
                         g.click_bag(at);
@@ -567,7 +595,7 @@ async fn main() {
                 let mut quit = false;
                 if g.world_open {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                    let leave = is_key_pressed(KeyCode::M) || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P);
+                    let leave = is_key_pressed(KeyCode::M) || pad::back() || is_key_pressed(KeyCode::P);
                     let touch = tap.filter(|_| !opened).and_then(|at| g.world_touch(at, screen_width(), screen_height()));
                     match touch {
                         Some(world_map::Touch::Town) => g.go_to_town(),
@@ -621,7 +649,7 @@ async fn main() {
                                 phone::gate3d(site.in_3d().unwrap_or(1), &g.for_3d());
                             }
                         }
-                        None if is_key_pressed(KeyCode::P) => g.paused = false,
+                        None if is_key_pressed(KeyCode::P) || pad::pressed(pad::MENU) || pad::pressed(pad::B) => g.paused = false,
                         None => {}
                     }
                     if choice.is_some() {
@@ -657,7 +685,7 @@ async fn main() {
                 };
                 // Not before the buttons have appeared.
                 let over = g.dead && g.fallen > 0.9;
-                if over && (is_key_pressed(KeyCode::Enter) || tapped(0)) {
+                if over && (is_key_pressed(KeyCode::Enter) || tapped(0) || pad::pressed(pad::A)) {
                     // The hero keeps level and gear: back to the same gate's Rift, or to town.
                     let place = g.place;
                     *g = Game::resume(&g.to_save());
@@ -666,7 +694,7 @@ async fn main() {
                     if let story::Place::Rift(door) = place {
                         g.enter_rift(door);
                     }
-                } else if over && (is_key_pressed(KeyCode::Escape) || tapped(1)) {
+                } else if over && (pad::back() || tapped(1)) {
                     game = None;
                     next_frame().await;
                     continue;
@@ -722,12 +750,14 @@ async fn main() {
                 }
                 if !save.still && pilot.is_none() {
                     phone::buzz(shake);
+                    pad::rumble(shake);
                 }
                 art.chart(&g.map);
                 if g.world_open {
                     art.paint_world(g.reach_map(), g.story.seed, g.story.found);
                 }
                 g.draw(&mut art);
+                pad::draw_pointer(get_time() as f32);
                 if let Some(p) = &mut pilot {
                     // A test hero is never saved over a real one.
                     g.save_wanted = false;

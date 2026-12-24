@@ -27,6 +27,8 @@ const REACH: f32 = 210.0;
 pub struct Called {
     /// Seconds left to choose between the kinds, once the button has been touched.
     pub open: f32,
+    /// Which kind a controller has just chosen.
+    pub pick: Option<usize>,
     /// The one coming down now, and for how long it has been.
     pub show: Option<(Blessing, f32)>,
 }
@@ -74,6 +76,7 @@ impl Game {
             }
         }
         let kept = self.player.kept();
+        let pick = self.bless.pick.take();
         let was_open = self.bless.open > 0.0 && !kept.is_empty();
         self.bless.open = if was_open { self.bless.open - dt } else { 0.0 };
         if was_open {
@@ -82,7 +85,7 @@ impl Game {
             let tap = self.thumbs.tap;
             let chosen = (0..kept.len()).find(|&i| {
                 let (at, r) = choice(i, sw, sh);
-                is_key_pressed(keys[i]) || tap.is_some_and(|t| t.distance(at) <= r + 8.0)
+                pick == Some(i) || is_key_pressed(keys[i]) || tap.is_some_and(|t| t.distance(at) <= r + 8.0)
             });
             if let Some(i) = chosen {
                 self.call_blessing(kept[i].0);
@@ -229,7 +232,7 @@ impl Game {
             glow(p, r * 1.7, r * 1.7, alpha(b.color(), 0.45));
             crate::hud::round(p, r, b.color(), true);
             sign(*b, p, r * 0.52, mix(b.color(), WHITE, 0.45));
-            let key = if touching { String::new() } else { format!("{}: ", i + 1) };
+            let key = if self.thumbs.pad { format!("{}: ", crate::pad::sign(i + 1)) } else if touching { String::new() } else { format!("{}: ", i + 1) };
             let much = if *n > 1 { format!("  x{n}") } else { String::new() };
             let text = format!("{key}{}{much}", b.title());
             let w = crate::art::text_width(&text, 18.0);

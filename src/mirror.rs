@@ -212,12 +212,12 @@ impl Game {
 
     /// Turning the hero with a finger, the mouse or the keys.
     pub fn hold_mirror(&mut self) {
-        let at = vec2(mouse_position().0, mouse_position().1);
+        let at = crate::pad::pointer();
         let m = &mut self.mirror;
-        if is_mouse_button_pressed(MouseButton::Left) && at.x < side().x && at.y > 70.0 && at.y < screen_height() - 124.0 {
+        if crate::pad::click() && at.x < side().x && at.y > 70.0 && at.y < screen_height() - 124.0 {
             m.grip = Some(at.x);
         }
-        if !is_mouse_button_down(MouseButton::Left) {
+        if !crate::pad::holding() {
             m.grip = None;
         }
         if let Some(x) = &mut m.grip {

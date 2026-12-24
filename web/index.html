@@ -5,7 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>Hellrift</title>
   <link rel="icon" type="image/png" href="icon.png">
-  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="apple-touch-icon" href="app/icon-192.png">
+  <link rel="manifest" href="app.webmanifest">
+  <meta name="theme-color" content="#0b0503">
+  <meta name="description" content="A dark action RPG by 257digital Games. Plays in the browser on Android, iPhone, iPad and computers, with thumbs, keys or a controller.">
+  <!-- From the home screen of an iPhone it opens without the browser around it. -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Hellrift">
   <style>
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
@@ -44,6 +52,9 @@
     @keyframes rise { 0% { transform: translate(0, 0); opacity: 0; } 12% { opacity: .9; } 100% { transform: translate(6vw, -75vh); opacity: 0; } }
     /* The story so far, a line at a time, under the bar. */
     #tale { position: absolute; left: 0; right: 0; bottom: 1.2vh; z-index: 1; text-align: center; color: #e9d2a8; font: italic 600 min(2.1vw, 3.7vh)/1.2 Georgia, serif; text-shadow: 0 2px 4px #000, 0 0 10px #000; transition: opacity .5s; }
+    /* What this device can do to keep the game, said once at the bottom while it loads. */
+    #keep { display: none; position: fixed; left: 50%; bottom: 7.5vh; transform: translateX(-50%); z-index: 4; padding: 9px 16px; border: 1px solid #8a5a2a; background: rgba(8,3,10,.93); color: #f3dfc0; font: 600 14px/1.3 Georgia, serif; text-decoration: none; cursor: pointer; white-space: nowrap; }
+    #keep b { color: #ffc766; }
     @media (orientation: portrait) and (pointer: coarse) {
       #turn { display: flex; }
     }
@@ -103,6 +114,37 @@
         test.onerror = function () { show("loading.jpg"); };
         test.src = file;
       }
+    })();
+  </script>
+  <a id="keep"></a>
+  <script>
+    // On an Android phone: the app, or the browser's own offer to install. On an iPhone or iPad: how to
+    // put it on the home screen. On Windows: the program. Never inside any of these.
+    (function () {
+      var chip = document.getElementById("keep"), who = navigator.userAgent, ask = location.search;
+      var inside = matchMedia("(display-mode: fullscreen)").matches || matchMedia("(display-mode: standalone)").matches || navigator.standalone || location.hostname.indexOf("appassets") === 0;
+      if ("serviceWorker" in navigator && location.hostname.indexOf("appassets") < 0) { navigator.serviceWorker.register("sw.js").catch(function () { }); }
+      if (inside || /[?&]bot=/.test(ask)) { return; }
+      var seen = 0;
+      try { seen = parseInt(localStorage.getItem("hellrift-kept"), 10) || 0; } catch (e) { }
+      if (seen >= 4) { return; }
+      function offer(html, act, href) {
+        chip.innerHTML = html;
+        if (href) { chip.href = href; } else { chip.removeAttribute("href"); }
+        chip.onclick = function () { chip.style.display = "none"; if (act) { act(); } };
+        chip.style.display = "block";
+      }
+      var ios = /iPhone|iPad|iPod/.test(who) || (/Macintosh/.test(who) && navigator.maxTouchPoints > 1);
+      if (ios) { offer("Full screen on this device: tap <b>Share</b>, then <b>Add to Home Screen</b>"); }
+      else if (/Android/.test(who)) { offer("<b>Get the Android app</b>, or play right here", null, "download/#android"); }
+      else if (/Windows/.test(who)) { offer("<b>Get the Windows version</b>, or play right here", null, "download/#windows"); }
+      addEventListener("beforeinstallprompt", function (e) {
+        e.preventDefault();
+        if (!/Windows/.test(who)) { offer("<b>Install Hellrift</b> on this device", function () { e.prompt(); }); }
+      });
+      if (chip.style.display === "block") { try { localStorage.setItem("hellrift-kept", seen + 1); } catch (e) { } }
+      // Gone before the fighting starts.
+      setTimeout(function () { chip.style.display = "none"; }, 14000);
     })();
   </script>
   <canvas id="glcanvas" tabindex="1"></canvas>
@@ -226,11 +268,32 @@
           return kept >= 0 ? kept : -1;
         } catch (e) { return -1; }
       };
+      // The first controller there is: its sticks, and its buttons one bit each. -1 without one.
+      var hrPad = null;
+      imports.env.hellrift_pad = function (at) {
+        hrPad = null;
+        var all = [];
+        try { all = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { }
+        for (var i = 0; i < all.length; i++) {
+          if (all[i] && all[i].connected && all[i].buttons.length > 9 && (all[i].mapping === "standard" || !hrPad)) { hrPad = all[i]; if (hrPad.mapping === "standard") { break; } }
+        }
+        if (!hrPad) { return -1; }
+        var out = new Float32Array(wasm_memory.buffer, at, 4), down = 0;
+        for (var a = 0; a < 4; a++) { out[a] = hrPad.axes[a] || 0; }
+        for (var b = 0; b < Math.min(17, hrPad.buttons.length); b++) {
+          if (hrPad.buttons[b].pressed || hrPad.buttons[b].value > 0.35) { down |= 1 << b; }
+        }
+        return down;
+      };
       imports.env.hellrift_log = function (at, len) {
         console.log(new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice()));
       };
       imports.env.hellrift_buzz = function (millis) {
         if (navigator.vibrate && !(navigator.userActivation && !navigator.userActivation.hasBeenActive)) { try { navigator.vibrate(millis); } catch (e) { } }
+        var motor = hrPad && hrPad.vibrationActuator;
+        if (motor && motor.playEffect && millis > 0) {
+          try { motor.playEffect("dual-rumble", { duration: Math.max(60, millis * 2), strongMagnitude: millis > 40 ? 0.8 : 0.4, weakMagnitude: 0.4 }).catch(function () { }); } catch (e) { }
+        }
       };
     } });
 

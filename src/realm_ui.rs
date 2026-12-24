@@ -90,7 +90,7 @@ impl Game {
         let chosen = (0..offers).find(|&i| is_key_pressed(keys[i]) || tap.is_some_and(|at| offer_rect(i, offers).contains(at)));
         if let Some(i) = chosen {
             self.buy(counter(shop.who).1[i].1);
-        } else if is_key_pressed(KeyCode::Escape) || tap.is_some_and(|at| leave_rect(offers).contains(at)) {
+        } else if crate::pad::back() || tap.is_some_and(|at| leave_rect(offers).contains(at)) {
             self.shop = None;
             self.sfx.push(crate::sound::Sfx::Click);
         }

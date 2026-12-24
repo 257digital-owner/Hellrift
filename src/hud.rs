@@ -308,9 +308,14 @@ impl Game {
             }
             self.draw_chart(art, sw);
             if touching {
-                stick(self.thumbs, sh);
+                if !self.thumbs.pad {
+                    stick(self.thumbs, sh);
+                }
                 self.thumb_buttons(art, sw, sh);
                 self.draw_bless_button(sw, sh, true);
+                if self.thumbs.pad {
+                    self.pad_signs(sw, sh);
+                }
             } else {
                 self.keyboard_bar(art, sw, sh);
                 self.draw_bless_button(sw, sh, false);
@@ -357,6 +362,29 @@ impl Game {
         let pop = 1.0 + (self.feel.streak_left - 2.35).max(0.0) * 2.4;
         shadow_text(&format!("x{}", self.feel.streak), 22.0, 196.0, (46.0 * pop).round(), alpha(hue, fade));
         shadow_text(word, 24.0, 220.0, 20.0, alpha(WHITE, fade));
+    }
+
+    /// Which button of the controller does what, on the upper left of each.
+    fn pad_signs(&self, sw: f32, sh: f32) {
+        for which in 0..touch::BUTTONS {
+            let hidden = match which {
+                touch::FATAL => !self.fatal.ready(),
+                touch::BLESS => self.player.held.is_empty(),
+                touch::HOME => true,
+                _ => false,
+            };
+            let text = crate::pad::sign(which);
+            if hidden || text.is_empty() {
+                continue;
+            }
+            let (at, r) = touch::button(which, sw, sh);
+            // The map's sign goes under it, clear of the picture.
+            let p = if which == touch::MAP { at + vec2(-72.0, 86.0) } else { at - vec2(r, r) * 0.74 };
+            let w = crate::art::text_width(text, 15.0).max(10.0) / 2.0 + 7.0;
+            art::draw_rectangle(p.x - w, p.y - 10.0, 2.0 * w, 20.0, Color::new(0.03, 0.01, 0.06, 0.92));
+            draw_rectangle_lines(p.x - w, p.y - 10.0, 2.0 * w, 20.0, 2.0, BRIGHT);
+            label(text, p, 15.0, WHITE);
+        }
     }
 
     /// Portrait, life, experience, gold, and what the hero has gathered.
