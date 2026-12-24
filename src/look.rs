@@ -76,6 +76,19 @@ const MAGICS: [Swatch; 12] = [
     ("Violet", [0.75, 0.40, 1.0]), ("Blood", [1.0, 0.18, 0.22]), ("Sun", [1.0, 0.85, 0.35]), ("Starlight", [0.88, 0.92, 1.0]),
     ("Rose", [1.0, 0.45, 0.72]), ("Sea", [0.20, 0.95, 0.80]), ("Void", [0.46, 0.26, 1.0]), ("Amber", [1.0, 0.62, 0.10]),
 ];
+/// A finished look: its name, then outfit, trim, magic, weapon, wings, aura, footsteps and companion.
+type Set = (&'static str, [u8; 8]);
+const SETS: [Set; 8] = [
+    ("Emberlord", [6, 1, 1, 1, 2, 2, 2, 6]), ("Winter Court", [12, 7, 2, 2, 4, 3, 3, 1]),
+    ("Nightveil", [23, 11, 10, 5, 3, 5, 6, 2]), ("Dawnsworn", [22, 2, 6, 6, 1, 7, 7, 4]),
+    ("Wildwood", [3, 5, 3, 4, 7, 6, 4, 5]), ("Thunderhead", [13, 8, 7, 3, 6, 4, 5, 7]),
+    ("Bloodmoon", [11, 9, 5, 7, 3, 1, 1, 3]), ("High Court", [4, 2, 4, 7, 5, 1, 7, 1]),
+];
+/// Colours that go together, for a look made up on the spot: outfit, trim and magic.
+const PALETTES: [[u8; 3]; 14] = [
+    [1, 2, 6], [2, 7, 2], [3, 1, 3], [4, 2, 4], [5, 2, 11], [6, 9, 5], [8, 7, 9], [11, 4, 8], [12, 7, 7], [15, 5, 3],
+    [16, 3, 1], [18, 11, 10], [22, 8, 2], [23, 2, 11],
+];
 const BUILDS: [&str; 5] = ["Balanced", "Lean", "Mighty", "Towering", "Stout"];
 const HEADS: [&str; 11] = [
     "Class default", "Bare head", "Horned helm", "Winged helm", "Crown", "Skull helm", "Deep hood", "Wide hat", "Antlers", "Halo", "Circlet",
@@ -249,20 +262,25 @@ impl Look {
 
     /// A look made up on the spot. It draws on the engine's luck, not on the game's.
     pub fn surprise(name: u8) -> Self {
-        let mut look = Self { name, ..Self::default() };
-        for part in Part::ALL {
+        let [outfit, trim, magic] = PALETTES[rand::gen_range(0, PALETTES.len() as i32) as usize];
+        let mut look = Self { name, outfit, trim, magic, ..Self::default() };
+        for part in Part::ALL.into_iter().filter(|p| !matches!(p, Part::Outfit | Part::Trim | Part::Magic)) {
             // Most of the extras stay off, so that a random hero is not dressed in everything at once.
             let extra = matches!(part, Part::Weapon | Part::Wings | Part::Aura | Part::Steps | Part::Friend);
             if !extra || rand::gen_range(0, 100) < 45 {
                 look.set(part, rand::gen_range(0, Self::count(part) as i32) as usize);
             }
-            if part.mark().is_some() {
-                look.set_tone(part, rand::gen_range(-1, 2) as i8);
-            }
         }
+        look.set_tone(Part::Outfit, rand::gen_range(-1, 2) as i8);
         look
     }
 
+    pub const SETS: usize = SETS.len();
+    /// One of the finished looks, and its name. The hero keeps their own name and build.
+    pub fn set_of(&self, i: usize) -> (&'static str, Self) {
+        let (title, [outfit, trim, magic, weapon, wings, aura, steps, friend]) = SETS[i % SETS.len()];
+        (title, Self { name: self.name, build: self.build, outfit, trim, magic, weapon, wings, aura, steps, friend, ..Self::default() })
+    }
 }
 
 #[cfg(test)]
@@ -288,6 +306,21 @@ mod tests {
         for part in Part::ALL.into_iter().chain([Part::Name]) {
             let names: std::collections::HashSet<_> = (0..Look::count(part)).map(|i| Look::option(part, i).0).collect();
             assert_eq!(names.len(), Look::count(part), "{part:?}");
+        }
+    }
+
+    #[test]
+    fn finished_looks_choose_only_what_there_is() {
+        let own = Look { name: 5, build: 2, tone: [1; 7], ..Default::default() };
+        for i in 0..Look::SETS {
+            let (_, look) = own.set_of(i);
+            assert_eq!((look.name, look.build), (5, 2));
+            for part in [Part::Outfit, Part::Trim, Part::Magic, Part::Weapon, Part::Wings, Part::Aura, Part::Steps, Part::Friend] {
+                assert!(look.get(part) > 0, "{i} {part:?}");
+            }
+        }
+        for [outfit, trim, magic] in PALETTES {
+            assert!((outfit as usize) < CLOTHS.len() && (trim as usize) < METALS.len() && (magic as usize) < MAGICS.len());
         }
     }
 

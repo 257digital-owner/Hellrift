@@ -91,7 +91,7 @@ impl Game {
         // The hero's own light always counts, whatever else is burning.
         let own = self.player.color();
         let c = mix(Color::new(1.0, 0.82, 0.62, 1.0), own, 0.22);
-        lights.list.insert(0, gpu::Light { pos: self.player.pos, high: 70.0, color: bright(c, 0.72 - 0.30 * self.mirror.near), radius: 430.0, shadow: true });
+        lights.list.insert(0, gpu::Light { pos: self.player.pos, high: 70.0, color: bright(c, 0.72 - 0.12 * self.mirror.near), radius: 430.0, shadow: true });
         lights.list.truncate(gpu::LAMPS);
         lights
     }
@@ -174,7 +174,10 @@ impl Game {
         }
         let color = self.player.color();
         self.works.draw_floor(view, color);
-        self.draw_adorn_floor(view, view.screen(self.player.seen_at()) + vec2(0.0, 18.0));
+        let feet = view.screen(self.player.seen_at()) + vec2(0.0, 18.0);
+        if self.mirror.near <= 0.0 {
+            self.draw_adorn_floor(view, feet);
+        }
         self.draw_strikes(view, true);
         for d in &self.dangers {
             d.draw(view);
@@ -209,6 +212,10 @@ impl Game {
         }
         for f in self.fallen_stones.iter().filter(|f| view.sees(f.pos, 320.0)) {
             f.draw(view);
+        }
+        if self.mirror.near > 0.0 {
+            self.draw_backdrop(feet);
+            self.draw_adorn_floor(view, feet);
         }
         self.draw_figures(art, view, lights);
         dungeon::front_walls(art, &self.map, view, lights, self.player.pos.y, true);
@@ -251,6 +258,21 @@ impl Game {
             d.draw_edge(view);
         }
         dungeon::atmosphere(&self.map, view);
+    }
+
+    /// In front of the mirror the world steps back into the dark, and a soft light stands behind the hero.
+    fn draw_backdrop(&self, feet: Vec2) {
+        let k = self.mirror.near;
+        let (w, h) = (screen_width(), screen_height());
+        let ink = Color::new(0.030, 0.016, 0.060, 0.80 * k);
+        let quad = |from: f32, to: f32| [vec2(feet.x - w, from), vec2(feet.x + w, from), vec2(feet.x + w, to), vec2(feet.x - w, to)];
+        let clear = Color::new(ink.r, ink.g, ink.b, 0.66 * k);
+        art::patch(art::SOLID, quad(feet.y - h, feet.y - 90.0), [ink; 4], 0.0, 0.0);
+        art::patch(art::SOLID, quad(feet.y - 90.0, feet.y), [ink, ink, clear, clear], 0.0, 0.0);
+        art::patch(art::SOLID, quad(feet.y, feet.y + h), [clear; 4], 0.0, 0.0);
+        let own = mix(self.player.color(), Color::new(0.72, 0.62, 1.0, 1.0), 0.55);
+        glow(feet - vec2(0.0, 52.0), 92.0, 96.0, alpha(own, 0.26 * k));
+        glow(feet, 84.0, 26.0, alpha(mix(own, WHITE, 0.5), 0.30 * k));
     }
 
     /// The hero again, faintly, over the spells and over a giant standing in the way: however

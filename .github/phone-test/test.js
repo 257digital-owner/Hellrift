@@ -45,8 +45,17 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   await tap(fx + 330 + 27, fy + 112 + 24); await tap(fx + 330 + 27, fy + 112 + 24);
   await shot(page, 'growth');
   await tap(fx + 478 + 276 + 65, fy + 30);         // look tab
-  await tap(fx + 548 + 28, fy + 74 + 57 + 24, 2500); // outfit
-  await shot(page, 'look');
+  // Full looks: put one on, keep it, take it back, and put the kept one on again.
+  const panelX = fx + 436, panelW = Math.min(700, sw - 14 - panelX), shelfX = panelX + 140, shelfW = panelW - 154;
+  const worn = () => page.evaluate(() => { const h = JSON.parse(localStorage.getItem('hellrift-save')).heroes.slice(-1)[0]; return JSON.stringify([h.look.outfit, h.look.wings, h.look.aura, (h.wardrobe || []).map(l => l && l.outfit)]); });
+  const steps = [];
+  const dress = async (name, x, y) => { await tap(x, y, 2200); steps.push(`${name} ${await worn()}`); };
+  await dress('high court', shelfX + shelfW * 0.75, fy + 62 + 75 * 3.5); await shot(page, 'look');
+  await dress('kept', shelfX + shelfW / 6, fy + 62 + 450 - 26);
+  await dress('undone', panelX + panelW - 63, fy + 30);
+  await dress('worn again', shelfX + shelfW / 6, fy + 62 + 450 - 84); await shot(page, 'look-own');
+  console.log('MEASURE looks: ' + steps.join(' | '));
+  if (steps.join() !== 'high court [4,5,1,[null,null,null]],kept [4,5,1,[4,null,null]],undone [0,0,0,[4,null,null]],worn again [4,5,1,[4,null,null]]') { problems.push('looks: ' + steps.join(' | ')); }
   await tap(fx + 960 - 35, fy + 30);
   await tap(sw - 298, sh - 300, 250); await shot(page, 'dodge');
   await page.waitForTimeout(9000); await shot(page, 'fight');

@@ -337,7 +337,7 @@ impl Game {
         Hero {
             class: p.class, level: p.level, xp: p.xp, gold: p.gold, rift: self.depth, kills: self.kills,
             gear: p.gear.clone(), bag: p.bag.clone(), look: p.look, attrs: p.attrs, perks: p.perks.clone(), boons: p.boons.clone(), story: self.story.clone(),
-            stones: p.stones, sockets: p.sockets, peril: self.peril, mark: self.mark(), sites: self.sites_won.clone(), painted: self.painted,
+            stones: p.stones, sockets: p.sockets, peril: self.peril, mark: self.mark(), sites: self.sites_won.clone(), painted: self.painted, wardrobe: p.wardrobe,
         }
     }
 
