@@ -35,8 +35,7 @@ bevy = { version = "=0.20.1", default-features = false, features = ["x11"] }
 debug = 0
 
 [profile.release]
-# For speed, not size: on a phone the game itself takes longer over a picture than the graphics chip.
-opt-level = 3
+opt-level = "s"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
