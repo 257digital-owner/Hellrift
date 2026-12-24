@@ -348,6 +348,17 @@ impl Game {
     }
 
     pub fn hero_pose(&self) -> Pose {
+        let pose = self.hero_stance();
+        // A painting cannot be turned, but its other sides can be shown one after another.
+        if pose.swing > 0.0 && pose.blow == crate::blows::Blow::Spin && !self.player.class.champion() {
+            let round = ((pose.swing - 0.16) / 0.60).clamp(0.0, 1.0);
+            let a = crate::gait::heading(pose.look) + TAU * round;
+            return Pose { turn: crate::gait::Turn::toward(vec2(a.sin(), a.cos())), ..pose };
+        }
+        pose
+    }
+
+    fn hero_stance(&self) -> Pose {
         if self.mirror_open() {
             let pose = self.mirror.pose(self.time);
             return Pose { blow: crate::blows::combo(self.player.class)[pose.step as usize % 3], ..pose };
@@ -367,6 +378,8 @@ impl Game {
     }
 
     fn foe_pose(&self, e: &Enemy) -> Pose {
+        /// How long a monster takes to draw back, in seconds.
+        const COCK: f32 = 0.24;
         if !e.awake {
             // Asleep on their feet, swaying a little.
             return Pose::still(e.rest, self.time * 0.5 + e.speed);
@@ -378,6 +391,8 @@ impl Game {
             Mood::Wind(left) => 0.01 + 0.17 * crate::rig::ease(1.0 - left / 0.6),
             Mood::Rush { .. } => 0.55,
             Mood::Chase if e.attack_cd > 0.0 && since < 0.35 => (0.18 + 0.82 * since / 0.35).clamp(0.18, 1.0),
+            // The arm goes back in time for the next blow, for the hero to see it coming.
+            Mood::Chase if e.attack_cd > 0.0 && e.attack_cd < COCK && e.pos.distance(self.player.pos) < e.radius + 40.0 => 0.01 + 0.17 * crate::rig::ease(1.0 - e.attack_cd / COCK),
             Mood::Chase => 0.0,
         };
         // A Guardian's blows take turns, to match what they do.

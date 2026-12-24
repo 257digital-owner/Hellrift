@@ -53,6 +53,7 @@ mod scenery;
 mod shots;
 mod skills;
 mod sound;
+mod step;
 mod stones;
 mod story;
 mod tavern;
