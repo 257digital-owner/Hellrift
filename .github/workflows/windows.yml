@@ -3,7 +3,7 @@ name: Windows program
 on:
   push:
     branches: ['claude/windows-**']
-    # A version tag also puts the files on the releases page.
+    # Publishing a release with a new tag, on GitHub, gets the files added to it.
     tags: ['v*']
   workflow_dispatch:
 
@@ -98,4 +98,6 @@ jobs:
           name: hellrift-windows
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" *.exe *.zip --repo "$GITHUB_REPOSITORY" --title "Hellrift $GITHUB_REF_NAME for Windows" --notes "**hellrift.exe** is the whole game in one file. **Hellrift-Godot-Arcade.zip** is a Godot 4.3+ project with an arcade cabinet that starts it. **Hellrift-Source.zip** is the source code. The program is not signed, so Windows may warn about an unknown publisher."
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Hellrift $GITHUB_REF_NAME for Windows" --notes "hellrift.exe is the whole game in one file. Hellrift-Godot-Arcade.zip is a Godot 4.3+ project with an arcade cabinet that starts it."
+          gh release upload "$GITHUB_REF_NAME" *.exe *.zip --clobber --repo "$GITHUB_REPOSITORY"

@@ -19,7 +19,8 @@ its audio feature, and serde + serde_json for saving. On Linux that needs ALSA's
 Works on Windows/macOS/Linux; macroquad also targets WASM/Android/iOS.
 
 ## On Windows, and from a Godot game
-`hellrift.exe` on the releases page is the whole game in one file. `hellrift.exe --arcade` fills the
+`hellrift.exe` is the whole game in one file, built by the "Windows program" workflow (its runs
+keep it under Artifacts). `hellrift.exe --arcade` fills the
 screen, and Esc on the hero screen closes it. `godot-arcade/` is a Godot 4.3+ project with an arcade
 cabinet that starts it that way and waits for it: see `godot-arcade/README.txt`.
 
