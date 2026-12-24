@@ -3,14 +3,14 @@
 
 use macroquad::prelude::*;
 
-use crate::art::GOLD;
+use crate::art::{mix, GOLD};
 use crate::actors::Foe;
 use crate::boons::{Blessing, Boon};
 use crate::enemy::{GUARDS, LONE};
 use crate::fx::{burst, Effect, FloatText, Shape};
 use crate::game::{Game, TAU};
 use crate::loot::{Coin, Rarity};
-use crate::map::painted::{ARENA, EAST, TRIGGER};
+use crate::map::painted::{ARENA, EAST, TRIGGER, WEST};
 use crate::map::{Flow, Ground, Map, Role};
 use crate::sound::Sfx;
 use crate::stones::Peril;
@@ -203,6 +203,7 @@ impl Game {
                 e.awake = false;
             }
         }
+        self.place_beasts();
         self.quest.goal = self.enemies.iter().map(|e| e.worth()).sum::<f32>() * 0.70;
         if self.map.site.is_some() {
             // Its Guardian comes later: see `rites.rs`.
@@ -379,6 +380,25 @@ impl Game {
                 self.sfx.push(Sfx::step(self.map.zone_at(self.player.pos)));
                 burst(&mut self.particles, self.player.pos, RED, 8, 110.0);
             }
+        }
+    }
+
+    /// The great beasts of a painted place each lead a pack on their own side.
+    fn place_beasts(&mut self) {
+        let Some(site) = self.map.site else { return };
+        let mut led = Vec::new();
+        for &(west, kind, name) in site.beasts() {
+            let side = if west { WEST } else { EAST };
+            let Some(pack) = (0..self.map.packs.len()).find(|i| self.map.packs[*i].room == side && !led.contains(i)) else { continue };
+            led.push(pack);
+            // Whoever led it before gives way.
+            self.enemies.retain(|e| e.pack != pack || !e.elite);
+            let i = self.spawn_at(self.map.packs[pack].pos, false, true, pack);
+            let e = &mut self.enemies[i];
+            (e.kind, e.name, e.radius, e.awake) = (kind, Some(name), 40.0, false);
+            e.gait.solid = kind.modelled();
+            // Its own colours show through those of its powers.
+            e.tint = mix(WHITE, e.tint, 0.25);
         }
     }
 

@@ -17,7 +17,7 @@ pub struct Art {
     pub cast: Cast,
     pub gpu: Gpu,
     /// Painted surfaces of each region, loaded when a floor first needs them.
-    tiles: [Option<Texture2D>; 6],
+    tiles: [Option<Texture2D>; ZONES.len()],
     /// The floor circle and colossus of a painted place, while one is being walked.
     pub site: Option<crate::site_scene::SiteArt>,
     /// The plank floor of the tavern.
@@ -103,7 +103,10 @@ macro_rules! surface {
         ]
     };
 }
-static SURFACES: [[&[u8]; 3]; 6] = [surface!("hall"), surface!("crypt"), surface!("forge"), surface!("grotto"), surface!("shrine"), surface!("frost")];
+static SURFACES: [[&[u8]; 3]; ZONES.len()] = [
+    surface!("hall"), surface!("crypt"), surface!("forge"), surface!("grotto"), surface!("shrine"), surface!("frost"), surface!("crater"),
+    surface!("throne"),
+];
 
 /// The painted colours take the left two thirds of a surface sheet; relief, shine and glow
 /// sit beside them at half size.
@@ -145,7 +148,7 @@ impl Art {
         let i = picture(include_bytes!("../assets/ui/icons.png"));
         let icons = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
         icons.set_filter(FilterMode::Linear);
-        Self { cast: Cast::new(), gpu, tiles: [const { None }; 6], site: None, boards: boards(), chart: None, world: None, icons }
+        Self { cast: Cast::new(), gpu, tiles: [const { None }; ZONES.len()], site: None, boards: boards(), chart: None, world: None, icons }
     }
 
     /// The picture of one of a class's attacks: 0 to 2 for the combo, 3 to 6 for the skills.
@@ -178,6 +181,9 @@ impl Art {
             if self.prepare(r.zone) {
                 return false;
             }
+        }
+        if self.cast.invite(map.site) {
+            return false;
         }
         // Regions this floor does not visit are let go, to spare the phone's memory.
         for z in ZONES {
@@ -578,16 +584,17 @@ impl Piece {
 pub struct Depth {
     pub mid: Vec2,
     pub tilt: f32,
+    pub scale: f32,
 }
 
 /// How far a wall leans for each unit of its height, a unit away from the middle, next to the tilt.
 const LEAN: f32 = 0.45;
 
 impl Depth {
-    pub const NONE: Depth = Depth { mid: Vec2::ZERO, tilt: 0.0 };
+    pub const NONE: Depth = Depth { mid: Vec2::ZERO, tilt: 0.0, scale: 1.0 };
     /// How large things at this height of the screen are drawn.
     pub fn size(&self, y: f32) -> f32 {
-        (1.0 + (y - self.mid.y) * self.tilt).clamp(0.45, 1.8)
+        (1.0 + (y - self.mid.y) * self.tilt).clamp(0.45, 1.8) * self.scale
     }
     /// Sideways lean of whatever stands at `x`, for each pixel it is tall.
     pub fn lean(&self, x: f32) -> f32 {

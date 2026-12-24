@@ -228,7 +228,7 @@ uniform sampler2D Texture; uniform sampler2D Light; uniform sampler2D Grid; unif
 uniform vec4 Screen; uniform vec4 Eye; uniform vec4 Field; uniform vec4 _Time;
 varying vec2 uv; varying vec4 tint; varying vec4 nd; varying vec2 at;
 // The floor seen at this pixel, looking along it.
-vec2 under() { vec2 d = (at - 0.5) * Screen.xy; float y = d.y / max(1.0 + d.y * Eye.z, 0.3); return Eye.xy + vec2(d.x * (1.0 - y * Eye.z), y / 0.82); }
+vec2 under() { vec2 d = (at - 0.5) * Screen.xy; float y = d.y / max(1.0 + d.y * Eye.z, 0.3); return Eye.xy + vec2(d.x * (1.0 - y * Eye.z), y / 0.82) * Eye.w; }
 vec2 spot(vec2 p) { return vec2(clamp(p.x, 0.003, 0.997), clamp(p.y, 0.008, 0.992) * 0.5); }
 vec3 soft(vec3 c) { float m = max(c.r, max(c.g, c.b)); vec3 k = c * (1.0 - exp(-1.15 * m)) / max(m, 0.001); return mix(c / (1.0 + 0.35 * m), k, 0.7); }
 vec3 light(vec2 p) { vec3 l = texture2D(Light, spot(p)).rgb; l *= l * 4.0; return l * 1.16 / (1.0 + 0.30 * max(l.r, max(l.g, l.b))); }
@@ -760,7 +760,7 @@ impl Gpu {
             m.set_uniform("Screen", screen);
         }
         for m in [&p.ground, &p.liquid] {
-            m.set_uniform("Eye", vec4(view.cam.x, view.cam.y, view.tilt, 0.0));
+            m.set_uniform("Eye", vec4(view.cam.x, view.cam.y, view.tilt, 1.0 / view.scale));
         }
         set_camera(&Sheet(&t.scene, window));
         clear_background(BLACK);

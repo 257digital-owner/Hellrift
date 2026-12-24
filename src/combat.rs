@@ -308,13 +308,13 @@ impl Game {
             self.sfx.push(match kind {
                 _ if boss => Sfx::Roar,
                 Foe::RiftBrute => Sfx::Brute,
-                Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie => Sfx::Roar,
+                Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie | Foe::Vharghul | Foe::Malachor => Sfx::Roar,
                 Foe::Imp | Foe::Thief => Sfx::Imp,
-                Foe::Spider => Sfx::Bug,
-                Foe::Cultist => Sfx::Cultist,
+                Foe::Spider | Foe::Broodmother => Sfx::Bug,
+                Foe::Cultist | Foe::Priest => Sfx::Cultist,
                 Foe::Goatman => Sfx::Beast,
                 Foe::Skeleton => Sfx::Bones,
-                Foe::Brute => Sfx::Brute,
+                Foe::Brute | Foe::Furnace | Foe::Chained => Sfx::Brute,
             });
             let soul = if boss { MAGENTA } else { Color::new(1.0, 0.45, 0.25, 1.0) };
             self.effects.push(Effect::new(Shape::Soul, pos, soul));
@@ -360,10 +360,13 @@ impl Game {
         let push = knock.normalize_or_zero();
         let (stain, chunk) = match kind {
             Foe::Imp | Foe::Thief => (Color::new(0.46, 0.01, 0.02, 0.85), Color::new(0.80, 0.10, 0.08, 1.0)),
-            Foe::Spider => (Color::new(0.16, 0.34, 0.02, 0.85), Color::new(0.45, 0.72, 0.18, 1.0)),
+            Foe::Spider | Foe::Broodmother => (Color::new(0.16, 0.34, 0.02, 0.85), Color::new(0.45, 0.72, 0.18, 1.0)),
             Foe::Cultist => (Color::new(0.07, 0.20, 0.07, 0.80), Color::new(0.34, 0.55, 0.20, 1.0)),
             Foe::Goatman => (Color::new(0.34, 0.03, 0.02, 0.88), Color::new(0.55, 0.20, 0.10, 1.0)),
-            Foe::Skeleton => (Color::new(0.30, 0.27, 0.22, 0.55), Color::new(0.93, 0.89, 0.76, 1.0)),
+            // Stone and slag: they come apart in sparks.
+            Foe::Vharghul => (Color::new(0.16, 0.05, 0.30, 0.90), Color::new(0.62, 0.30, 1.0, 1.0)),
+            Foe::Furnace | Foe::Chained | Foe::Malachor => (Color::new(0.24, 0.05, 0.01, 0.90), Color::new(1.0, 0.42, 0.10, 1.0)),
+            Foe::Skeleton | Foe::Priest => (Color::new(0.30, 0.27, 0.22, 0.55), Color::new(0.93, 0.89, 0.76, 1.0)),
             Foe::Brute | Foe::RiftBrute => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
             Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie => (Color::new(0.30, 0.00, 0.26, 0.90), Color::new(0.70, 0.12, 0.62, 1.0)),
         };

@@ -439,7 +439,7 @@ impl Game {
             (format!("Clear the halls to wake the Guardian   {:.0}%", k * 100.0), k, Color::new(1.0, 0.58, 0.16, 1.0))
         } else if q.boss {
             (match self.enemies.iter().find(|e| e.boss) {
-                Some(e) => format!("Find the {}   {:.0} paces", e.name.unwrap_or(e.kind.title()), e.pos.distance(self.player.pos) / 40.0),
+                Some(e) => format!("Find {}   {:.0} paces", crate::sites::called(e.name.unwrap_or(e.kind.title())), e.pos.distance(self.player.pos) / 40.0),
                 None => "Find the Rift Guardian".to_owned(),
             }, self.enemies.iter().find(|e| e.boss).map_or(0.0, |e| 1.0 - e.pos.distance(self.player.pos) / e.pos.distance(self.map.start).max(1.0)).clamp(0.0, 1.0), Color::new(0.90, 0.25, 0.35, 1.0))
         } else {

@@ -24,6 +24,8 @@ impl Site {
             Site::Forge => Color::new(1.0, 0.48, 0.08, 1.0),
             Site::Temple => Color::new(0.16, 0.92, 0.80, 1.0),
             Site::Ruins => Color::new(1.0, 0.20, 0.38, 1.0),
+            Site::Crater => Color::new(0.66, 0.26, 1.0, 1.0),
+            Site::Throne => Color::new(1.0, 0.30, 0.08, 1.0),
         }
     }
 }
@@ -48,12 +50,13 @@ impl Game {
         e.rest = vec2(0.0, 1.0);
         e.name = Some(site.warden());
         e.kind = site.guardian();
+        e.radius = site.girth();
         e.gait.solid = e.kind.modelled();
         self.rite = REST.0 * 0.5;
         // A breath before the fight.
         self.player.potions = (self.player.potions + 1).min(5);
         self.player.heal(35.0);
-        self.banner = format!("THE {} WAKES IN ITS CIRCLE", site.warden().to_uppercase());
+        self.banner = format!("{} WAKES", crate::sites::called(site.warden()).to_uppercase());
         self.banner_timer = 3.5;
         self.sfx.push(Sfx::Roar);
         self.feel.quake(9.0);
@@ -107,6 +110,23 @@ impl Game {
                     self.dangers.push(mark(within(hero + d), 60.0, 1.10));
                 }
                 self.dangers.push(mark(hero, 105.0, 1.9));
+            }
+            // Both fists: the ground splits all the way to the hero, breaks there, and then on both sides.
+            Site::Crater => {
+                let way = (hero - at + vec2(0.0, 1.0)).normalize_or_zero();
+                self.dangers.push(Danger { to: Some(within(hero + way * 200.0)), ..mark(at, 44.0, 1.05) });
+                self.dangers.push(mark(hero, 120.0, 1.45));
+                for side in [-1.0, 1.0] {
+                    self.dangers.push(mark(within(hero + way.perp() * side * 265.0), 112.0, 1.95));
+                }
+            }
+            // Four portals open round the circle, and each in turn looses its fire through where the hero stands.
+            Site::Throne => {
+                for k in 0..4 {
+                    let from = middle + turned(vec2(ARENA * 0.92, 0.0), a + k as f32 * TAU / 4.0);
+                    let through = hero + (hero - from).normalize_or_zero() * 230.0;
+                    self.dangers.push(Danger { to: Some(within(through)), ..mark(from, 40.0, 1.10 + 0.40 * k as f32) });
+                }
             }
         }
     }

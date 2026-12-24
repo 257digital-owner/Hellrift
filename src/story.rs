@@ -208,6 +208,8 @@ pub fn land(zone: Zone) -> &'static str {
         Zone::Shrine => "THE RED MOOR",
         // Only ever below ground.
         Zone::Frost => "HELHEIM",
+        Zone::Crater => "THE CRATER",
+        Zone::Throne => "THE RIFT THRONE",
     }
 }
 

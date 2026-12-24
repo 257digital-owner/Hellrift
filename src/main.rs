@@ -138,7 +138,7 @@ impl Backdrop {
             m.draw(&mut stage, &art.cast, &view, self.map.zone_at(m.pos), Vec2::ZERO);
         }
         stage.flush();
-        dungeon::front_walls(art, &self.map, &view, &lights);
+        dungeon::front_walls(art, &self.map, &view, &lights, f32::MIN, true);
         for (i, m) in things.iter().enumerate() {
             m.shine(&view, self.map.zone_at(m.pos), i as u32 * 7);
         }

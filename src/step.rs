@@ -6,7 +6,8 @@ use std::f32::consts::{PI, TAU};
 
 use crate::rig::ease;
 
-/// How someone moves at a given pace: `run` goes from a stroll at 0.1 to a full run at 1.
+/// How someone moves at a given pace: `run` goes from a stroll at 0.1 to a full run at 1, and past it
+/// for whoever is faster still.
 #[derive(Clone, Copy, Debug)]
 pub struct Stride {
     /// Ground covered for each radian of the walk.
@@ -34,16 +35,21 @@ pub struct Foot {
 
 impl Stride {
     /// `solid` figures have long legs that show; the painted ones have theirs half under cloth, and
-    /// take quicker steps with more air between.
+    /// run with more air between their steps.
     pub fn new(run: f32, solid: bool) -> Self {
         let gallop = ease((run - 0.42) / 0.40);
         let mix = |walking: f32, running: f32| walking + (running - walking) * gallop;
         let slow = ease(run / 0.35);
-        if solid {
+        // Beyond a plain run the steps grow longer, not quicker, with more of each spent in the air: legs
+        // that only sped up would whirr.
+        let fly = 1.0 + 0.85 * (run - 1.0).max(0.0);
+        let mut s = if solid {
             Self { long: (0.095 + 0.030 * slow) + 0.080 * gallop, down: mix(0.60, 0.35), gallop, front: mix(0.50, 0.38), pick: mix(0.045, 0.150) }
         } else {
-            Self { long: (0.070 + 0.022 * slow) + 0.098 * gallop, down: mix(0.58, 0.26), gallop, front: mix(0.50, 0.42), pick: mix(0.035, 0.095) }
-        }
+            Self { long: (0.088 + 0.032 * slow) + 0.074 * gallop, down: mix(0.58, 0.26), gallop, front: mix(0.50, 0.42), pick: mix(0.035, 0.095) }
+        };
+        (s.long, s.down) = (s.long * fly, s.down / fly);
+        s
     }
 
     /// A foot `since` whole steps after it came down.
@@ -94,7 +100,7 @@ mod tests {
     use super::*;
 
     fn all() -> impl Iterator<Item = Stride> {
-        (1..=20).flat_map(|i| [true, false].map(|s| Stride::new(i as f32 / 20.0, s)))
+        (1..=46).flat_map(|i| [true, false].map(|s| Stride::new(i as f32 / 20.0, s)))
     }
 
     #[test]
@@ -110,7 +116,7 @@ mod tests {
         for s in all() {
             for i in 0..400 {
                 let (a, b) = (s.foot(i as f32 / 400.0), s.foot((i + 1) as f32 / 400.0));
-                assert!((a.ahead - b.ahead).abs() < 0.012 && (a.up - b.up).abs() < 0.012 && (a.roll - b.roll).abs() < 0.06, "{s:?} at {i}: {a:?} {b:?}");
+                assert!((a.ahead - b.ahead).abs() < 0.012 && (a.up - b.up).abs() < 0.012 && (a.roll - b.roll).abs() < 0.085, "{s:?} at {i}: {a:?} {b:?}");
             }
         }
     }

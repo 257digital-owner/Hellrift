@@ -63,6 +63,8 @@ pub fn heading(look: Vec2) -> f32 {
 
 /// Heights a second at which someone is running flat out.
 const BRISK: f32 = 1.70;
+/// How many times that pace the stride still grows with.
+const FASTEST: f32 = 2.3;
 
 /// Keeps a moving figure's legs in step with the ground it covers.
 #[derive(Clone, Copy, Default, Debug)]
@@ -97,12 +99,12 @@ impl Gait {
         let off = (heading(self.look) - self.yaw + PI).rem_euclid(TAU) - PI;
         self.yaw = (self.yaw + off * (1.0 - (-dt * 16.0).exp())).rem_euclid(TAU);
         self.reel = (self.reel - dt * 4.5).max(0.0);
-        let lean = (off * self.run * 0.9).clamp(-0.6, 0.6);
+        let lean = (off * self.run.min(1.0) * 0.9).clamp(-0.6, 0.6);
         self.bank += (lean - self.bank) * (1.0 - (-dt * 9.0).exp());
         let pace = vel.length();
         // Whether to walk or to run goes by the pace for someone this tall, not by the best they can do:
         // a slow giant strides, and a small thing at the same speed scampers.
-        let goal = if pace > 14.0 { (pace / (tall * BRISK)).clamp(0.12, 1.0) } else { 0.0 };
+        let goal = if pace > 14.0 { (pace / (tall * BRISK)).clamp(0.12, FASTEST) } else { 0.0 };
         self.surge += ((goal - self.run).clamp(-1.0, 1.0) - self.surge) * (1.0 - (-dt * 10.0).exp());
         self.run += (goal - self.run) * (1.0 - (-dt * if goal > self.run { 15.0 } else { 11.0 }).exp());
         if self.run < 0.004 {
@@ -136,7 +138,7 @@ pub struct Pose {
     pub yaw: f32,
     /// Walk-cycle angle.
     pub walk: f32,
-    /// From 0, standing, to 1, at full speed.
+    /// From 0, standing, to 1, at a full run, and beyond for the fleetest.
     pub run: f32,
     /// Attack progress from 0 to 1, or 0 when not attacking.
     pub swing: f32,
@@ -269,7 +271,7 @@ pub fn motion(rig: &Rig, pose: &Pose) -> Motion {
         let mut feet = Feet::default();
         stand(pose, (1.0 - run) * awake, &mut m);
         if run > 0.0 {
-            stride(rig, pose.walk, run, &mut m, &mut feet);
+            stride(rig, pose.walk, run.max(pose.run * awake), &mut m, &mut feet);
         }
         if pose.swing > 0.0 && pose.fallen <= 0.0 {
             match &rig.chops {
@@ -361,6 +363,7 @@ fn stride(rig: &Rig, walk: f32, run: f32, m: &mut Motion, feet: &mut Feet) {
     let k = (run * 4.0).min(1.0);
     let sink = step.sink(since) * k;
     let beat = (2.0 * TAU * (since - 0.08)).cos();
+    let run = run.min(1.0);
     m.flutter += 0.030 * run;
     m.limbs[HEAD].shift.y += 0.005 * (walk * 2.0 - 1.0).cos() * run;
     m.limbs[SACK].angle += 5.0 * (walk - 0.9).sin() * run;
@@ -605,6 +608,23 @@ mod tests {
             let settled = t;
             t.follow(at(degrees - 4), 0.02, true);
             assert_eq!((t.view, t.left), (settled.view, settled.left), "{degrees}");
+        }
+    }
+
+    /// Three steps a second is a sprint. A hero in the best of boots must not whirr.
+    #[test]
+    fn nobody_takes_more_steps_than_legs_can() {
+        for solid in [true, false] {
+            for (pace, most) in [(90.0, 2.3), (170.0, 2.8), (265.0, 3.1), (330.0, 3.2), (400.0, 3.3)] {
+                let mut g = Gait { solid, ..Gait::new(vec2(1.0, 0.0), 0.0) };
+                let mut steps = 0;
+                for i in 0..360 {
+                    let down = g.tick(vec2(1.0, 0.0), vec2(pace, 0.0), pace, 102.0, true, 1.0 / 60.0);
+                    steps += u32::from(down && i >= 60);
+                }
+                let each = steps as f32 / 5.0;
+                assert!(each <= most && each > 0.9, "solid {solid}, {pace} a second: {each} steps a second");
+            }
         }
     }
 }

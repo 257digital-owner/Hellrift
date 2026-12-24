@@ -47,6 +47,7 @@ def views(n):
     im=cv2.imread(f'/tmp/art/{n}.png'); M=np.zeros((3,)+im.shape[:2],np.uint8)
     for v,((c,m),(x0,y0,x1,y1)) in enumerate(zip(C.cut(n),C.B[n])): M[v,y0:y0+m.shape[0],x0:x0+m.shape[1]]=m
     np.savez(P,im=im,m=M); return im,M
+def other(n): return n[:-1]+{'l':'r','r':'l'}[n[-1]] if n[-2:] in('_l','_r') else n
 def smooth(e): return e*e*(3-2*e)
 class Model:
     def __init__(s,n,spec):
@@ -80,18 +81,21 @@ class Model:
         return m
     def build(s):
         sp=s.sp; claimed=np.zeros(s.sh,np.uint8); parts=sp['parts']; regs=[]; body=None
-        backclaim=np.zeros(s.sh,np.uint8); sideclaim=np.zeros(s.sh,np.uint8)
+        shine=np.zeros(s.sh,np.uint8); backclaim=np.zeros(s.sh,np.uint8); sideclaim=np.zeros(s.sh,np.uint8)
         for p in parts:
             if p['name']=='body': body=p; regs.append(None); continue
             if p.get('base')=='b':
-                r=s.shape(p,'b')&s.M[2]; p['vis']=r.copy(); regs.append(r); continue
+                r=s.shape(p,'b')&s.M[2]; p['vis']=r.copy(); regs.append(r)
+                if p.get('glow'): shine|=cv2.dilate(r,np.ones((19,19)))
+                continue
+            if p.get('blind'): p['vis']=np.zeros(s.sh,np.uint8); regs.append(s.shape(p)); continue  # wholly behind the rest, as seen from the front
             sh=s.shape(p); r=sh&s.M[0]
             if 'visy' in p:
                 lo=s.XY[1]>p['visy']; r=np.where(lo,r,caps(s.sh,p['bones'],p.get('thin',.8))).astype(np.uint8); own=(sh&s.M[0]&lo).astype(np.uint8)
             elif p.get('full'): own=r.copy(); r=(r|(caps(s.sh,p['bones'],.95)&cv2.dilate(claimed,np.ones((5,5))))).astype(np.uint8)
             else: own=r.copy()
             for q in p.get('cut',[]): t=np.zeros(s.sh,np.uint8); cv2.fillPoly(t,[np.array(q)],1); r&=1-t; own&=1-t
-            p['vis']=own&(1-claimed); claimed|=own; regs.append(r)
+            p['vis']=own&(1-claimed); claimed|=cv2.dilate(own,np.ones((13,13))) if p.get('glow') else own; regs.append(r)
             if not p.get('inside'):
                 backclaim|=s.shape(p,'b'); 
             sideclaim|=s.shape(p,'s')
@@ -107,7 +111,7 @@ class Model:
             body['vis']=r&(1-claimed)&s.M[0]; regs[parts.index(body)]=r
             bb=s.M[2]&(1-backclaim)
             for q in body.get('bcore',[]): t=np.zeros(s.sh,np.uint8); cv2.fillPoly(t,[np.array(q)],1); bb|=t
-            s.bb=cv2.morphologyEx(bb,cv2.MORPH_OPEN,np.ones((7,7),np.uint8))
+            bb&=1-shine; s.bb=cv2.morphologyEx(bb,cv2.MORPH_OPEN,np.ones((7,7),np.uint8))
         s.sidevis=blur((s.M[1]&(1-sideclaim)).astype(np.float32),3)
         for p,r in zip(parts,regs): s.part(p,r)
         s.pack()
@@ -189,8 +193,9 @@ class Model:
                 xc=X[full[sl]>0].mean() if n!='body' else s.fx; bc_=np.where(bm)[1].mean() if n!='body' else s.bx
                 fl,fr=halves(full,Y[:,0],xc); bl,br=halves(bm,B,bc_); sg=1 if s.flip else -1; bl,br=(bl,br) if s.flip else (br,bl)
                 rl=np.minimum(bl/fl,1.6)[:,None]; rr2=np.minimum(br/fr,1.6)[:,None]; dx=X-xc; at=np.c_[(bc_+sg*np.where(dx<0,dx*rl,dx*rr2)).ravel(),np.repeat(B,X.shape[1])]
-                bc=bleed(s.im.astype(np.float32),(cv2.erode(bm,np.ones((3,3)),iterations=2)>0)); back=sample(bc,at).reshape(FC.shape)
+                bc=bleed(s.im.astype(np.float32),(cv2.erode(bm&s.M[2],np.ones((3,3)),iterations=2)>0)); back=sample(bc,at).reshape(FC.shape)
             else: back=front*p.get('backlum',.8)
+            if p.get('blind'): front=back*.55
         else: back=front; front=back*.45
         cb=len(s.charts); s.charts+= [(front,rr),(back,rr)]
         UV=np.concatenate([pts,pts]); chart=np.r_[np.full(len(T1),0),np.full(len(T2),1)]; T=np.concatenate([T1,T2]) if base=='f' else np.concatenate([T1,T2])
@@ -214,7 +219,7 @@ class Model:
         for i,(t,uv,o) in enumerate(zip(ch,uvs,own)):
             if len(t)==0: continue
             u,inv=np.unique(t,return_inverse=True); q=uv[u%m] if len(uv)==m else uv[u]; w_=[(a[u],b[u]) for a,b in WT]; s.out.append((n,V[u],N[u],q,o,inv.reshape(-1,3),w_,p.get('glow',0)))
-            if 'mjoint' in p: s.out.append((n,V[u]*[-1,1,1],N[u]*[-1,1,1],q,o,inv.reshape(-1,3)[:,::-1],[(np.where(a==J[p['joint']],J[p['mjoint']],a),b) for a,b in w_],p.get('glow',0)))
+            if 'mjoint' in p: s.out.append((n,V[u]*[-1,1,1],N[u]*[-1,1,1],q,o,inv.reshape(-1,3)[:,::-1],[(np.array([J[other(JN[i])] for i in a]) if p['mjoint']=='*' else np.where(a==J[p['joint']],J[p['mjoint']],a),b) for a,b in w_],p.get('glow',0)))
     def weights(s,p,V,X,Y,chain):
         n=p['name']; one=lambda j:[(np.full(len(V),J[j]),np.ones(len(V)))]; sp=s.sp
         if n=='body':

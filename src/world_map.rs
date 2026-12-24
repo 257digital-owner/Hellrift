@@ -251,7 +251,7 @@ fn wash(zone: Zone) -> Color {
         Zone::Crypt => rgb(0.16, 0.36, 0.37),
         Zone::Forge => rgb(0.45, 0.25, 0.12),
         Zone::Grotto => rgb(0.22, 0.35, 0.15),
-        Zone::Shrine | Zone::Frost => rgb(0.42, 0.15, 0.17),
+        Zone::Shrine | Zone::Frost | Zone::Crater | Zone::Throne => rgb(0.42, 0.15, 0.17),
     }
 }
 
@@ -363,7 +363,8 @@ fn draw_growth(map: &Map, found: u64, at: &dyn Fn(Vec2) -> Vec2, k: f32) {
                         draw_line(q.x + x, q.y + r * 0.5, q.x + x * 1.6, q.y - r * (0.7 - 0.2 * x.abs() / r), 1.6, c);
                     }
                 }
-                Zone::Hall => {}
+                // The last levels lie below, and the town has no wild ground.
+                Zone::Hall | Zone::Crater | Zone::Throne => {}
             }
         }
     }

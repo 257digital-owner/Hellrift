@@ -58,7 +58,7 @@ impl Game {
             Zone::Hall | Zone::Crypt => 1,
             Zone::Grotto => 2,
             Zone::Forge => 3,
-            Zone::Shrine | Zone::Frost => 4,
+            Zone::Shrine | Zone::Frost | Zone::Crater | Zone::Throne => 4,
         };
         base + self.depth.saturating_sub(3)
     }

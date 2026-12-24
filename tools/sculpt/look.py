@@ -20,7 +20,7 @@ def pose(m,turn):
 def view(m,yaw,turn={},W=430,H=620,k=265,el=.60,light=1):
     P,N=pose(m,turn); U,T,G,tex=m[2],m[3],m[6],m[7]; TH,TW=tex.shape[:2]; c,s=np.cos(yaw),np.sin(yaw); x=P[:,0]*c+P[:,2]*s; z=-P[:,0]*s+P[:,2]*c; ce,se=np.cos(el),np.sin(el); sx=x*k+W/2; sy=H-60-(P[:,1]*ce-z*se)*k/ce; D=P[:,1]*se+z*ce; nx=N[:,0]*c+N[:,2]*s; nz=-N[:,0]*s+N[:,2]*c; lit=.62+.62*np.clip(-.45*nx+.55*N[:,1]+.70*nz,0,1); lit=np.where(G>0,1.25,lit)
     a=np.c_[sx,sy]; t=a[T]; e1,e2=t[:,1]-t[:,0],t[:,2]-t[:,0]; e=e1[:,0]*e2[:,1]-e1[:,1]*e2[:,0]; out,zb=raster(a,np.c_[D,U[:,0]*TW-.5,U[:,1]*TH-.5,lit],T[e<0],W,H,0); hit=zb>-1e8; q=cv2.remap(tex,out[...,1],out[...,2],cv2.INTER_LINEAR); im=np.full((H,W,3),64,np.float32); im[hit]=(q*out[...,3:4])[hit]; return np.clip(im,0,255).astype(np.uint8)
-def sheet(f,out,el=.60,turn={},angles=(0,45,90,135,180,270)):
+def sheet(f,out,el=.60,turn={},angles=(0,45,90,135,180,270),**kw):
     m=load(f); t=[]
-    for a in angles: i=view(m,np.radians(a),turn,el=el); cv2.putText(i,str(a),(8,24),0,.7,(80,220,255),2,16); t.append(i)
+    for a in angles: i=view(m,np.radians(a),turn,el=el,**kw); cv2.putText(i,str(a),(8,24),0,.7,(80,220,255),2,16); t.append(i)
     cv2.imwrite(out,np.vstack([np.hstack(t[:3]),np.hstack(t[3:6])]),[1,90])

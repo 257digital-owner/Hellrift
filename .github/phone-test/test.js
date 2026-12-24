@@ -98,6 +98,17 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   await inInn();
   await touch('touchStart', [lean(0, 0)]); await touch('touchMove', [lean(0, 80)]);
   await page.waitForTimeout(6000); await touch('touchEnd', []); await shot(page, 'door-to-town'); await outside('the door');
+  // The last two painted levels, which have pictures and models of their own.
+  for (const site of ['Crater', 'Throne']) {
+    await page.evaluate(site => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
+      const h = s.heroes.find(h => h.class === 'Crusader');
+      h.mark = { door: { Map: site }, inn: false, x: 936, y: 1700, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      localStorage.setItem('hellrift-save', JSON.stringify(s)); }, site);
+    await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(6000); await shot(page, 'level-' + site.toLowerCase());
+    const at = await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').mark.door));
+    console.log(`MEASURE in level: ${at}`);
+    if (!at.includes(site)) problems.push(`not in ${site}: ${at}`);
+  }
   // The playtest bot, every hero in turn; it must leave the saved heroes alone.
   let botDone = false;
   page.on('console', m => { if (m.text().startsWith('BOT ')) { console.log('MEASURE ' + m.text()); botDone = m.text().startsWith('BOT finished'); } });
