@@ -81,6 +81,12 @@ use player::{class_def, Class, CLASSES};
 use save::Save;
 use sound::{Audio, Hear, Loading, Scene, Sfx};
 
+/// Whether another game started this one, from an arcade cabinet of its own: `hellrift.exe --arcade`.
+/// It then fills the screen, and Esc on the hero screen closes it and gives the other game back.
+fn arcade() -> bool {
+    cfg!(not(target_arch = "wasm32")) && std::env::args().any(|a| a == "--arcade")
+}
+
 fn window_conf() -> macroquad::conf::Conf {
     macroquad::conf::Conf {
         miniquad_conf: Conf {
@@ -88,6 +94,7 @@ fn window_conf() -> macroquad::conf::Conf {
             window_width: 1280,
             window_height: 720,
             high_dpi: true,
+            fullscreen: arcade(),
             sample_count: 4, // smooths the edges of the shapes
             // 257digital's icon; a browser takes its own from the page.
             icon: Some(macroquad::miniquad::conf::Icon {
@@ -423,6 +430,7 @@ async fn main() {
     let mut page = 0;
     let mut fingers = touch::Tracker::default();
     // Only when the address asks for it; everything below that mentions it is skipped otherwise.
+    let guest = arcade();
     let mut pilot = pilot::Pilot::called(u64::from(rand::rand()) << 32 | u64::from(rand::rand()));
     let mut backdrop = Backdrop { map: map::Map::new(u64::from(rand::rand()), 1), ready: false };
     art.gpu.set(save.graphics);
@@ -475,6 +483,12 @@ async fn main() {
                 let cards: Vec<Sitting> = CLASSES.iter().skip(page * 6).take(6).enumerate().map(|(i, c)| Sitting::Hero(*c, card_pose(i, time), CARD_SIZE)).collect();
                 art.cast.sit(&cards);
                 backdrop.draw(&mut art, time);
+                if guest && is_key_pressed(KeyCode::Escape) {
+                    return;
+                }
+                if guest {
+                    shadow_text("Esc  Back to the arcade", 18.0, 30.0, 19.0, LIGHTGRAY);
+                }
                 if let Some(choice) = draw_menu(&art, &save, &mut sure, &mut page, time) {
                     audio.play(Sfx::Click);
                     match choice {

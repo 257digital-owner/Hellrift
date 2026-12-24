@@ -19,32 +19,67 @@ jobs:
           # Needs nothing else installed on the computer it runs on.
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release
+      - name: Put the package together
+        shell: pwsh
+        run: |
+          mkdir pack | Out-Null
+          copy target/release/hellrift.exe pack/
+          mkdir try | Out-Null
+          copy godot-arcade/* try/
+          copy target/release/hellrift.exe try/
+          Compress-Archive -Path try/* -DestinationPath pack/Hellrift-Godot-Arcade.zip
+          git archive --format=zip -o pack/Hellrift-Source.zip HEAD
+          Get-ChildItem pack | ForEach-Object { "MEASURE $($_.Name) $($_.Length) bytes" }
       - uses: actions/upload-artifact@v4
         with:
           name: hellrift-windows
-          path: target/release/hellrift.exe
-      # The runner has no graphics card, so a software one is laid beside a copy for this test only.
-      - name: See that it opens
+          path: pack
+      # The runner has no graphics card, so a software one is laid beside the copies for this test only.
+      - name: Start it from a cabinet in the real Godot, and leave it again
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir try | Out-Null
-          copy target/release/hellrift.exe try/
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+            $m = New-Object System.IO.MemoryStream
+            $i.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            Show64 $name $m.ToArray()
+          }
+          function Show64($name, $bytes) {
+            $t = [Convert]::ToBase64String($bytes)
+            for ($k = 0; $k -lt $t.Length; $k += 4000) { Write-Host ("SHOT $name " + $t.Substring($k, [Math]::Min(4000, $t.Length - $k))) }
+          }
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
           gh release download --repo pal1000/mesa-dist-win --pattern 'mesa3d-*-release-msvc.7z' --output mesa.7z
           7z x mesa.7z -omesa -y | Out-Null
+          gh release download 4.4.1-stable --repo godotengine/godot --pattern 'Godot_v4.4.1-stable_win64.exe.zip' --output godot.zip
+          Expand-Archive godot.zip -DestinationPath godot
           copy mesa/x64/*.dll try/
-          $p = Start-Process -FilePath (Resolve-Path try/hellrift.exe) -WorkingDirectory (Resolve-Path try) -PassThru
-          Start-Sleep 45
-          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
-          $s = New-Object System.Drawing.Bitmap $i, ([int]($b.Width * 0.7)), ([int]($b.Height * 0.7))
-          $m = New-Object System.IO.MemoryStream
-          $s.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-          $t = [Convert]::ToBase64String($m.ToArray())
-          for ($k = 0; $k -lt $t.Length; $k += 4000) { "SHOT windows " + $t.Substring($k, [Math]::Min(4000, $t.Length - $k)) }
-          if ($p.HasExited) { "It closed by itself with $($p.ExitCode)"; exit 1 }
-          "MEASURE still open after 45 s: '$($p.MainWindowTitle)', $((Get-Item target/release/hellrift.exe).Length) bytes"
-          Stop-Process $p
+          copy mesa/x64/*.dll godot/
+          copy .github/godot-test/selftest.gd try/
+          $godot = (Get-ChildItem godot/*_console.exe | Select-Object -First 1).FullName
+          & $godot --headless --path try --import 2>&1 | Select-Object -Last 15 | Out-Host
+          $g = Start-Process $godot -ArgumentList '--path','try','--rendering-driver','opengl3','--script','res://selftest.gd' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $null = $g.Handle
+          $keys = New-Object -ComObject WScript.Shell
+          $seen = $false
+          for ($n = 1; $n -le 40 -and -not $g.HasExited; $n++) {
+            Start-Sleep 5
+            $h = Get-Process hellrift -ErrorAction SilentlyContinue
+            if ($h) {
+              $seen = $true
+              if ($n -in 4, 8, 14) { Shot "hellrift$n" }
+              # The menu takes a while with software graphics; Esc does nothing before it is there.
+              if ($n -ge 14) { [void]$keys.AppActivate($h.Id); $keys.SendKeys('{ESC}') }
+            }
+          }
+          Get-Content out.txt, err.txt | Out-Host
+          $room = (Select-String -Path out.txt -Pattern '^ROOM (.*)$').Matches
+          if ($room) { Show64 'room' ([IO.File]::ReadAllBytes($room[0].Groups[1].Value)) }
+          if (Test-Path try/save.json) { "MEASURE save.json is beside the program" }
+          if (-not $g.HasExited) { Shot 'stuck'; Stop-Process -Name hellrift, godot* -Force -ErrorAction SilentlyContinue; "Hellrift never closed"; exit 1 }
+          "MEASURE hellrift seen running: $seen, godot ended with $($g.ExitCode)"
+          if (-not $seen -or $g.ExitCode -ne 0) { exit 1 }
