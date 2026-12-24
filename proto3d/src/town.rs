@@ -64,7 +64,7 @@ pub fn outline() -> Vec<Vec2> {
 
 impl Default for Town {
     fn default() -> Self {
-        let mut solids: Vec<Solid> = BRAZIERS.map(|at| Solid::Round { at, radius: 0.30, high: 1.3 }).to_vec();
+        let mut solids = Vec::from(BRAZIERS.map(|at| Solid::Round { at, radius: 0.30, high: 1.3 }));
         let mut veils = Vec::new();
         // A level's arena has only its fires; the rest is the town's own.
         if gate::current().is_none() {
