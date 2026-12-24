@@ -125,6 +125,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     if (!at.includes(site)) problems.push(`not in ${site}: ${at}`);
   }
   // From the last of them, the pause menu leads out to the 3D look at it.
+  await tap(sw / 2 - 435 + 140, sh / 2 + 40, 6000); // level 60 brings a choice of power first
   await tap(sw - 240, 36); await shot(page, 'pause-level');
   await tap(sw / 2, sh / 2 + 169, 3000);
   console.log('MEASURE 3D button went to: ' + page.url());
