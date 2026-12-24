@@ -374,7 +374,8 @@ pub fn cast(
     }
     for f in battle.foes.iter().filter(|f| !figures.iter().any(|m| m.1.0 == f.id)) {
         let n = f.kind.nature();
-        let figure = Figure { size: n.size, twin: matches!(f.kind, Kind::Hag | Kind::Brute), ..Figure::new(vec3(f.at.x, 0.0, f.at.y), f.yaw, f.id as f32 * 1.7) };
+        let mut figure = Figure::new(vec3(f.at.x, 0.0, f.at.y), f.yaw, f.id as f32 * 1.7);
+        (figure.size, figure.twin) = (n.size, matches!(f.kind, Kind::Hag | Kind::Brute));
         let hidden = Transform::from_xyz(f.at.x, -4.0, f.at.y);
         commands.spawn((WorldAssetRoot(glows.figures[f.kind as usize].clone()), figure, Foemark(f.id), hidden));
     }
