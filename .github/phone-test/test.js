@@ -111,10 +111,11 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   for (const site of ['Crater', 'Throne']) {
     await page.evaluate(site => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
+      h.level = 60; // Nobody plays here, and the boss is near: strong enough to stand it.
       h.mark = { door: { Map: site }, inn: false, x: 936, y: 1700, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       localStorage.setItem('hellrift-save', JSON.stringify(s)); }, site);
     await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(6000); await shot(page, 'level-' + site.toLowerCase());
-    const at = await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').mark.door));
+    const at = await page.evaluate(() => { const m = JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').mark; return JSON.stringify(m ? m.door : 'no mark: the hero fell'); });
     console.log(`MEASURE in level: ${at}`);
     if (!at.includes(site)) problems.push(`not in ${site}: ${at}`);
   }
