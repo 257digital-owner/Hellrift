@@ -38,6 +38,8 @@ pub struct Fatal {
     room: f32,
     /// Blows landed since this was last counted.
     pub landed: u32,
+    /// How much faster than usual it fills; 0 counts as 1.
+    pub haste: f32,
 }
 
 impl Fatal {
@@ -47,14 +49,15 @@ impl Fatal {
     /// Counts what has landed. Returns true at the moment the charge is full.
     pub fn tick(&mut self, dt: f32) -> bool {
         let was = self.ready();
-        self.room = (self.room + PER_SEC * dt).min(BANK);
+        let haste = self.haste.max(1.0);
+        self.room = (self.room + PER_SEC * haste * dt).min(BANK);
         let landed = std::mem::take(&mut self.landed);
         if landed > 0 {
             self.chain += landed;
             self.left = LAPSE;
             // From 1.5 a blow at the start of a chain to 4 when it is 40 long.
             let each = 1.5 + 2.5 * (self.chain as f32 / 40.0).min(1.0);
-            let gain = (each * landed.min(3) as f32).min(self.room);
+            let gain = (each * haste * landed.min(3) as f32).min(self.room);
             self.room -= gain;
             self.charge = (self.charge + gain).min(100.0);
         } else {

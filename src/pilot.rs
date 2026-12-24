@@ -313,6 +313,12 @@ impl Pilot {
         if g.fatal.ready() && (close >= 3 || grim) {
             return self.tap(button(touch::FATAL, sw, sh).0);
         }
+        if g.bless.open > 0.0 && !g.player.held.is_empty() {
+            return self.tap(crate::blessings::choice(0, sw, sh).0);
+        }
+        if !g.player.held.is_empty() && g.enemies.iter().any(|e| e.boss && e.awake) && g.player.blessings.iter().all(|s| *s <= 0.0) {
+            return self.tap(button(touch::BLESS, sw, sh).0);
+        }
         if g.player.ult >= 100.0 && (close >= 3 || grim) {
             return self.tap(button(touch::ULT, sw, sh).0);
         }

@@ -52,6 +52,9 @@ pub struct Hero {
     /// Which cut scenes have been shown.
     #[serde(default)]
     pub seen: u32,
+    /// Blessings carried for later.
+    #[serde(default)]
+    pub held: Vec<crate::boons::Blessing>,
 }
 
 /// At most one hero of each class.
@@ -185,6 +188,7 @@ mod tests {
             sites: vec![0, 2, 0, 1],
             painted: 2,
             seen: 0,
+            held: vec![crate::boons::Blessing::Wrath, crate::boons::Blessing::Storms],
         };
         let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1, wide_camera: true };
         let text = serde_json::to_string(&save).unwrap();
@@ -212,7 +216,7 @@ mod tests {
             peril: Peril::default(),
             mark: None,
             sites: Vec::new(),
-            painted: 0, wardrobe: [None; 3], seen: 0,
+            painted: 0, wardrobe: [None; 3], seen: 0, held: Vec::new(),
         };
         assert_eq!(Save::default().latest(), None);
         let save = Save { heroes: vec![hero(Class::Monk), hero(Class::Hexer)], ..Save::default() };

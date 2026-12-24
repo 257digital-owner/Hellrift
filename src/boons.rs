@@ -86,7 +86,7 @@ impl Player {
 }
 
 /// What touching a shrine gives, for a while.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Blessing {
     Wrath,
     Gales,
@@ -101,6 +101,10 @@ impl Blessing {
 
     pub fn name(self) -> &'static str {
         ["Shrine of Wrath", "Shrine of Gales", "Shrine of Stone", "Shrine of Fortune", "Shrine of Storms"][self as usize]
+    }
+    /// What it is called when it is carried.
+    pub fn title(self) -> &'static str {
+        ["Blessing of Wrath", "Blessing of Gales", "Blessing of Stone", "Blessing of Fortune", "Blessing of Storms"][self as usize]
     }
     pub fn effect(self) -> &'static str {
         ["+35% damage", "+25% speed, skills recover faster", "half damage taken", "richer loot and gold", "lightning strikes your foes"][self as usize]
@@ -204,7 +208,7 @@ impl Game {
         }
     }
 
-    /// Blessings, fuses and rests that run down with time.
+    /// The storm, the fuses and the rests that run down with time.
     pub fn update_boons(&mut self, dt: f32) {
         self.spark_rest -= dt;
         self.thorn_rest -= dt;
@@ -217,16 +221,13 @@ impl Game {
         for (at, _, dmg) in now {
             self.blast(at, 100.0, dmg, Boon::GraveBurst.color());
         }
-        if let Some((b, left)) = self.player.blessing {
-            if b == Blessing::Storms {
-                self.storm_rest -= dt;
-                if self.storm_rest <= 0.0 {
-                    self.storm_rest = 0.5;
-                    let at = self.player.pos;
-                    self.lightning(at, 1, self.player.damage() * 1.3);
-                }
+        if self.player.blessed(Blessing::Storms) {
+            self.storm_rest -= dt;
+            if self.storm_rest <= 0.0 {
+                self.storm_rest = 0.5;
+                let at = self.player.pos;
+                self.lightning(at, 1, self.player.damage() * 1.3);
             }
-            self.player.blessing = (left > dt).then_some((b, left - dt));
         }
     }
 }

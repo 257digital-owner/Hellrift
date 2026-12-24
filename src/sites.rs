@@ -17,6 +17,10 @@ pub enum Site {
     Ruins,
     Crater,
     Throne,
+    Catacombs,
+    Coast,
+    Glass,
+    Sky,
 }
 
 /// A Guardian as it is spoken of: "the Root Warden", but simply "Malachor, Prince of the Rift".
@@ -25,7 +29,22 @@ pub fn called(name: &str) -> String {
 }
 
 impl Site {
-    pub const ALL: &'static [Site] = &[Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins, Site::Crater, Site::Throne];
+    /// In the order they are played. A save counts them by `slot`, so the order here may change.
+    pub const ALL: &'static [Site] = &[
+        Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins, Site::Catacombs, Site::Coast, Site::Crater, Site::Glass, Site::Sky, Site::Throne,
+    ];
+
+    /// Its place in a save, and in the 3D page's levels, which are the first six: never to change.
+    pub fn slot(self) -> usize {
+        self as usize
+    }
+    /// Its number on the 3D page, counted from 1, if it has been built there.
+    pub fn in_3d(self) -> Option<u32> {
+        (self.slot() < 6).then_some(self.slot() as u32 + 1)
+    }
+    pub fn from_3d(level: usize) -> Option<Site> {
+        Self::ALL.iter().copied().find(|s| s.in_3d() == Some(level as u32))
+    }
 
     /// Which level it is, counting from 0.
     pub fn level(self) -> usize {
@@ -44,6 +63,10 @@ impl Site {
             Site::Ruins => "Bloodroot Alfheim Ruins",
             Site::Crater => "Cinderlands Crater",
             Site::Throne => "Rift Throne Arena",
+            Site::Catacombs => "Bloodroot Catacombs",
+            Site::Coast => "Obsidian Coast",
+            Site::Glass => "Glasswaste Expanse",
+            Site::Sky => "Shattered Sky Bridges",
         }
     }
 
@@ -56,6 +79,10 @@ impl Site {
             Site::Ruins => Zone::Shrine,
             Site::Crater => Zone::Crater,
             Site::Throne => Zone::Throne,
+            Site::Catacombs => Zone::Bone,
+            Site::Coast => Zone::Coast,
+            Site::Glass => Zone::Glass,
+            Site::Sky => Zone::Sky,
         }
     }
 
@@ -68,6 +95,10 @@ impl Site {
             Site::Ruins => ["Shattered Descent", "Elven Ruins", "Rift Shrine", "Crystal Hollow"],
             Site::Crater => ["Shrine of Embers", "Ashen Trail", "Fractured Crossroads", "The Stone Fist"],
             Site::Throne => ["Sealed Arena Gate", "Western Rift Portals", "Eastern Rift Portals", "Rift Throne"],
+            Site::Catacombs => ["Stair of Coffins", "Thorn Galleries", "Hall of Ribs", "The Root Heart"],
+            Site::Coast => ["Wreckers' Landing", "Black Sand Shore", "Tide Caves", "The Leaning Light"],
+            Site::Glass => ["Caravan Camp", "Bones of the Colossus", "The Mirror Lake", "The Glass Crown"],
+            Site::Sky => ["The First Span", "The Gilded Isle", "The Crystal Isle", "The Sky Perch"],
         }
     }
     /// The place in the middle.
@@ -75,6 +106,10 @@ impl Site {
         match self {
             Site::Crater => "Crater of the Worldbreaker",
             Site::Throne => "Boss Arena",
+            Site::Catacombs => "The Burial Ring",
+            Site::Coast => "The Drowned Dial",
+            Site::Glass => "The Fused Sands",
+            Site::Sky => "The Rune Court",
             _ => "The Guardian's Circle",
         }
     }
@@ -87,6 +122,10 @@ impl Site {
             Site::Ruins => "Root Warden",
             Site::Crater => "Vharghul, the Worldbreaker",
             Site::Throne => "Malachor, Prince of the Rift",
+            Site::Catacombs => "Thornbound Executioner",
+            Site::Coast => "Vesskar, the Drowned God",
+            Site::Glass => "Shard-Crowned Revenant",
+            Site::Sky => "Azh'Gorath, the Rift Dragon",
         }
     }
 
@@ -99,6 +138,10 @@ impl Site {
             Site::Ruins => "Bloodroot thorns cut",
             Site::Crater => "Rift fissures burn",
             Site::Throne => "Ember fissures burn",
+            Site::Catacombs => "Bloodroot thorns cut",
+            Site::Coast => "Tide pools slow you",
+            Site::Glass => "Molten glass burns",
+            Site::Sky => "Rift fissures burn",
         }
     }
 
@@ -111,6 +154,10 @@ impl Site {
             Site::Ruins => Foe::Hag,
             Site::Crater => Foe::Vharghul,
             Site::Throne => Foe::Malachor,
+            Site::Catacombs => Foe::Executioner,
+            Site::Coast => Foe::Vesskar,
+            Site::Glass => Foe::Revenant,
+            Site::Sky => Foe::Azhgorath,
         }
     }
     /// How broad its Guardian stands, as a radius in world units.
@@ -118,6 +165,8 @@ impl Site {
         match self {
             Site::Crater => 76.0,
             Site::Throne => 74.0,
+            Site::Coast | Site::Sky => 78.0,
+            Site::Catacombs => 72.0,
             _ => 66.0,
         }
     }
@@ -127,6 +176,10 @@ impl Site {
         match self {
             Site::Crater => &[(true, Foe::Broodmother, "Crystal Broodmother"), (false, Foe::Broodmother, "Crystal Broodmother")],
             Site::Throne => &[(true, Foe::Furnace, "Furnace Titan"), (false, Foe::Chained, "Chained Titan"), (false, Foe::Priest, "Faceless Candlekeeper")],
+            Site::Catacombs => &[(true, Foe::Broodmother, "Bloodroot Broodmother"), (false, Foe::RiftBrute, "Thornhide Ogre")],
+            Site::Coast => &[(true, Foe::Acolyte, "Drowned Choir Acolyte"), (false, Foe::Acolyte, "Drowned Choir Acolyte")],
+            Site::Glass => &[(true, Foe::Revenant, "Glass Revenant"), (false, Foe::Revenant, "Glass Revenant")],
+            Site::Sky => &[(true, Foe::Valkyrie, "Rift Valkyrie"), (false, Foe::Priest, "Faceless Candlekeeper")],
             _ => &[],
         }
     }
@@ -136,9 +189,10 @@ impl Site {
         match self {
             Site::Cathedral => Some(include_bytes!("../assets/maps/ground_ice.png")),
             Site::Forge => None,
-            Site::Temple => Some(include_bytes!("../assets/maps/ground_shallows.png")),
-            Site::Ruins => Some(include_bytes!("../assets/maps/ground_thorns.png")),
-            Site::Crater => Some(include_bytes!("../assets/maps/ground_rift.png")),
+            Site::Temple | Site::Coast => Some(include_bytes!("../assets/maps/ground_shallows.png")),
+            Site::Ruins | Site::Catacombs => Some(include_bytes!("../assets/maps/ground_thorns.png")),
+            Site::Crater | Site::Sky => Some(include_bytes!("../assets/maps/ground_rift.png")),
+            Site::Glass => Some(include_bytes!("../assets/maps/ground_glass.png")),
             Site::Throne => Some(include_bytes!("../assets/maps/ground_embers.png")),
         }
     }
@@ -148,6 +202,9 @@ impl Site {
         match self {
             Site::Crater => Some((include_bytes!("../assets/maps/crater_crystal.png"), 190.0, Color::new(1.00, 0.36, 1.80, 1.0))),
             Site::Throne => Some((include_bytes!("../assets/maps/throne_portal.png"), 165.0, Color::new(1.90, 0.52, 0.22, 1.0))),
+            Site::Coast => Some((include_bytes!("../assets/maps/coast_mark.png"), 175.0, Color::new(0.20, 1.20, 1.30, 1.0))),
+            Site::Glass => Some((include_bytes!("../assets/maps/glass_mark.png"), 190.0, Color::new(1.90, 1.05, 0.30, 1.0))),
+            Site::Sky => Some((include_bytes!("../assets/maps/sky_mark.png"), 200.0, Color::new(1.10, 0.45, 1.80, 1.0))),
             _ => None,
         }
     }
@@ -170,6 +227,10 @@ impl Site {
             Site::Ruins => set!("ruins"),
             Site::Crater => set!("crater"),
             Site::Throne => set!("throne"),
+            Site::Catacombs => set!("catacombs"),
+            Site::Coast => set!("coast"),
+            Site::Glass => set!("glass"),
+            Site::Sky => set!("sky"),
         }
     }
 
@@ -182,6 +243,10 @@ impl Site {
             Site::Ruins => 290.0,
             Site::Crater => 230.0,
             Site::Throne => 380.0,
+            Site::Catacombs => 340.0,
+            Site::Coast => 330.0,
+            Site::Glass => 420.0,
+            Site::Sky => 400.0,
         }
     }
 }

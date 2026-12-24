@@ -210,6 +210,10 @@ pub fn land(zone: Zone) -> &'static str {
         Zone::Frost => "HELHEIM",
         Zone::Crater => "THE CRATER",
         Zone::Throne => "THE RIFT THRONE",
+        Zone::Bone => "THE CATACOMBS",
+        Zone::Coast => "THE OBSIDIAN COAST",
+        Zone::Glass => "THE GLASSWASTE",
+        Zone::Sky => "THE SHATTERED SKY",
     }
 }
 

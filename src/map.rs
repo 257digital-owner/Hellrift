@@ -992,8 +992,8 @@ impl Map {
             Zone::Forge => Scenery::Boiler,
             Zone::Grotto => Scenery::Stalagmite,
             Zone::Shrine => Scenery::Obelisk,
-            Zone::Frost | Zone::Crater => Scenery::Column,
-            Zone::Throne => Scenery::Obelisk,
+            Zone::Frost | Zone::Crater | Zone::Bone | Zone::Coast => Scenery::Column,
+            Zone::Throne | Zone::Glass | Zone::Sky => Scenery::Obelisk,
         };
         if role == Role::Arena || form == Form::Round {
             let n = if role == Role::Arena { 10 } else { 6 };
@@ -1025,7 +1025,7 @@ impl Map {
             Zone::Crypt => &[Scenery::Tomb, Scenery::Sarcophagus, Scenery::Bones, Scenery::Skulls, Scenery::Lamp, Scenery::Tomb],
             Zone::Forge => &[Scenery::Anvil, Scenery::Crucible, Scenery::Rack, Scenery::Brazier, Scenery::Crucible],
             Zone::Grotto => &[Scenery::Mushrooms, Scenery::Crystals, Scenery::Fern, Scenery::Fern, Scenery::Mushrooms, Scenery::Stalagmite, Scenery::Crystals],
-            Zone::Frost | Zone::Crater | Zone::Throne => &[Scenery::Crystals, Scenery::Statue, Scenery::Candles],
+            Zone::Frost | Zone::Crater | Zone::Throne | Zone::Bone | Zone::Coast | Zone::Glass | Zone::Sky => &[Scenery::Crystals, Scenery::Statue, Scenery::Candles],
             Zone::Shrine => &[Scenery::Font, Scenery::Candles, Scenery::Statue, Scenery::Skulls, Scenery::Candles, Scenery::Brazier],
         };
         let want = (area / 26000.0) as usize + 3;
@@ -1341,6 +1341,10 @@ fn wall_lights(zone: Zone) -> &'static [(f32, f32, [f32; 3], f32, f32)] {
         Zone::Grotto => &[(112.0, 50.0, [0.25, 1.10, 1.45], 340.0, 0.0), (300.0, 50.0, [0.45, 1.45, 0.70], 320.0, 0.0), (496.0, 50.0, [0.25, 1.10, 1.45], 340.0, 0.0), (679.0, 50.0, [0.45, 1.45, 0.70], 320.0, 0.0)],
         Zone::Crater => &[(144.0, 60.0, [0.80, 0.34, 1.45], 270.0, 0.0), (384.0, 118.0, [1.35, 0.92, 1.45], 370.0, 0.9), (528.0, 90.0, [0.60, 0.30, 1.20], 220.0, 0.0), (672.0, 118.0, [1.35, 0.92, 1.45], 370.0, 0.9)],
         Zone::Frost => &[(144.0, 60.0, [0.45, 0.85, 1.60], 340.0, 0.0), (384.0, 118.0, [0.70, 1.05, 1.60], 380.0, 0.9), (528.0, 90.0, [0.35, 0.75, 1.50], 290.0, 0.0), (672.0, 118.0, [0.70, 1.05, 1.60], 380.0, 0.9)],
+        Zone::Bone => &[(144.0, 60.0, [1.55, 0.22, 0.18], 300.0, 0.0), (384.0, 118.0, [1.70, 0.80, 0.36], 370.0, 0.9), (528.0, 90.0, [1.40, 0.18, 0.16], 260.0, 0.0), (672.0, 118.0, [1.70, 0.80, 0.36], 370.0, 0.9)],
+        Zone::Coast => &[(144.0, 60.0, [0.15, 1.20, 1.35], 330.0, 0.0), (384.0, 118.0, [0.45, 1.25, 1.35], 370.0, 0.9), (528.0, 90.0, [0.15, 1.05, 1.25], 290.0, 0.0), (672.0, 118.0, [0.45, 1.25, 1.35], 370.0, 0.9)],
+        Zone::Glass => &[(48.0, 90.0, [1.70, 0.95, 0.25], 330.0, 0.0), (192.0, 118.0, [1.80, 1.20, 0.45], 380.0, 0.9), (432.0, 90.0, [1.70, 0.95, 0.25], 330.0, 0.0), (576.0, 118.0, [1.80, 1.20, 0.45], 380.0, 0.9)],
+        Zone::Sky => &[(48.0, 60.0, [1.45, 1.00, 0.70], 330.0, 0.0), (240.0, 90.0, [1.00, 0.45, 1.65], 350.0, 0.0), (480.0, 118.0, [1.50, 1.00, 0.70], 370.0, 0.9), (624.0, 60.0, [0.95, 0.42, 1.60], 320.0, 0.0)],
         Zone::Shrine | Zone::Throne => &[(48.0, 60.0, [1.60, 0.80, 0.36], 330.0, 0.0), (240.0, 90.0, [1.75, 0.22, 0.32], 350.0, 0.0), (480.0, 118.0, [1.70, 0.60, 0.30], 370.0, 0.9), (624.0, 60.0, [1.55, 0.18, 0.28], 320.0, 0.0)],
     }
 }

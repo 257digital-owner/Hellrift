@@ -18,7 +18,9 @@ pub const HOME: usize = 12;
 pub const FATAL: usize = 13;
 /// Changes between the close camera and the wide one.
 pub const CAMERA: usize = 14;
-pub const BUTTONS: usize = 15;
+/// The blessings carried.
+pub const BLESS: usize = 15;
+pub const BUTTONS: usize = 16;
 
 /// How far a thumb travels for full speed.
 pub const STICK_REACH: f32 = 70.0;
@@ -45,6 +47,7 @@ pub fn button(which: usize, sw: f32, sh: f32) -> (Vec2, f32) {
         MAP => (vec2(sw - 109.0, 80.0), 80.0),
         GUARD => (vec2(sw - 182.0, sh - 348.0), 36.0),
         FATAL => (vec2(sw - 488.0, sh - 76.0), 50.0),
+        BLESS => (vec2(sw - 488.0, sh - 196.0), 38.0),
         HOME => (vec2(sw - 240.0, 156.0), 24.0),
         CAMERA => (vec2(sw - 300.0, 36.0), 24.0),
         // Just outside the arc of skills, a short slide from the attack button.

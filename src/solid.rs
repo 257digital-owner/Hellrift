@@ -89,6 +89,8 @@ pub struct Solid {
     crawls: bool,
     /// Its first two spare limbs are wings.
     winged: bool,
+    /// It has neither legs nor wings but a tail: it rises from the floor like a snake.
+    coils: bool,
     /// It stands on its spare limbs: six legs, and two hooks before them.
     treads: bool,
     /// How freely each arm swings with the step: a shield or a staff is carried.
@@ -216,7 +218,7 @@ impl Solid {
             }
         });
         let hip = if has(LEG[0]) { pivot[LEG[0]][1] } else { pivot[BODY][1] };
-        Self { parts, pivot, high: HIGH, hip, fight, tip, texture, crawls: !has(LEG[0]), winged: has(LEG[0]) && has(CRAWL), treads: !has(LEG[0]) && has(CRAWL + 7), swings }
+        Self { parts, pivot, high: HIGH, hip, fight, tip, texture, crawls: !has(LEG[0]), winged: has(LEG[0]) && has(CRAWL), coils: !has(LEG[0]) && has(TAIL) && !has(CRAWL + 7), treads: !has(LEG[0]) && has(CRAWL + 7), swings }
     }
 
     /// The painting in a model's file.
@@ -331,7 +333,13 @@ impl Solid {
             }
             turn[CRAWL + 6][1] = (t * 0.45).rem_euclid(TAU);
             turn[BODY][0] += 0.05 * (t * 1.1).sin() + 0.14 * run;
-            lift += 0.26 + 0.05 * (t * 1.7).sin();
+            if self.coils {
+                // Swaying from side to side over its own coils.
+                turn[CHEST][2] += 0.07 * (t * 1.1).sin();
+                turn[CHEST][1] += 0.10 * (t * 0.8).sin();
+            } else {
+                lift += 0.26 + 0.05 * (t * 1.7).sin();
+            }
         }
 
         if pose.swing > 0.0 && pose.fallen <= 0.0 {

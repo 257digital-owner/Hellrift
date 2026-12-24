@@ -53,7 +53,7 @@ impl Game {
     /// The painted level that can be seen in 3D from here, counted from 1.
     pub fn level_in_3d(&self) -> Option<Site> {
         match self.place {
-            Place::Rift(Door::Map(site)) if crate::phone::HAS_3D => Some(site),
+            Place::Rift(Door::Map(site)) if crate::phone::HAS_3D && site.in_3d().is_some() => Some(site),
             _ => None,
         }
     }
@@ -93,12 +93,12 @@ impl Game {
         draw_rectangle_lines(f.x + 23.0, y + 9.0, 362.0, 14.0, 2.0, EDGE);
 
         shadow_text("Evolution", f.x + 440.0, f.y + 88.0, 24.0, GOLD);
-        for stage in 0..4 {
-            let r = Rect::new(f.x + 440.0, f.y + 104.0 + stage as f32 * 84.0, 490.0, 74.0);
+        for stage in 0..=EVOLVE_AT.len() {
+            let r = Rect::new(f.x + 440.0, f.y + 100.0 + stage as f32 * 68.0, 490.0, 61.0);
             let reached = p.form() >= stage;
             plate(r, if p.form() == stage { LIT } else { alpha(EDGE, 0.7) });
             let c = if reached { WHITE } else { alpha(DIM, 0.75) };
-            shadow_text(title(p.class, stage), r.x + 16.0, r.y + 31.0, 24.0, c);
+            shadow_text(title(p.class, stage), r.x + 16.0, r.y + 26.0, 23.0, c);
             let line = if stage == 0 {
                 "Where every hero begins".to_owned()
             } else if let Some(k) = p.perks.get(stage - 1) {
@@ -106,7 +106,7 @@ impl Game {
             } else {
                 format!("Reach level {} to evolve and choose a power", EVOLVE_AT[stage - 1])
             };
-            shadow_text(&line, r.x + 16.0, r.y + 56.0, 17.0, if reached { Color::new(0.62, 0.82, 1.0, 1.0) } else { DIM });
+            shadow_text(&line, r.x + 16.0, r.y + 48.0, 17.0, if reached { Color::new(0.62, 0.82, 1.0, 1.0) } else { DIM });
         }
     }
 

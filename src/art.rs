@@ -105,7 +105,7 @@ macro_rules! surface {
 }
 static SURFACES: [[&[u8]; 3]; ZONES.len()] = [
     surface!("hall"), surface!("crypt"), surface!("forge"), surface!("grotto"), surface!("shrine"), surface!("frost"), surface!("crater"),
-    surface!("throne"),
+    surface!("throne"), surface!("bone"), surface!("coast"), surface!("glass"), surface!("sky"),
 ];
 
 /// The painted colours take the left two thirds of a surface sheet; relief, shine and glow

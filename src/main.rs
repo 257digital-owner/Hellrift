@@ -16,6 +16,7 @@ mod actors;
 mod adorn;
 mod art;
 mod bag;
+mod blessings;
 mod blows;
 mod boons;
 mod camera;
@@ -617,7 +618,7 @@ async fn main() {
                             // Saved first: coming back, the hero is still here.
                             if let Some(site) = g.level_in_3d() {
                                 save.put(g.to_save());
-                                phone::gate3d(site.level() as u32 + 1, &g.for_3d());
+                                phone::gate3d(site.in_3d().unwrap_or(1), &g.for_3d());
                             }
                         }
                         None if is_key_pressed(KeyCode::P) => g.paused = false,
@@ -675,7 +676,7 @@ async fn main() {
                 g.still = save.still;
                 g.graphics = art.gpu.setting();
                 if std::mem::take(&mut g.dress_wanted) {
-                    art.cast.dress(g.player.class, &g.player.look, g.player.form());
+                    art.cast.dress(g.player.class, &g.player.look, g.player.figure());
                 }
                 if g.floor_new && art.enter(&g.map) {
                     g.floor_new = false;
@@ -702,7 +703,7 @@ async fn main() {
                 if let Some(site) = g.over_to.take() {
                     // Their place in town is kept; coming back, they stand by the gate.
                     save.put(g.to_save());
-                    phone::gate3d(site.level() as u32 + 1, &g.for_3d());
+                    phone::gate3d(site.in_3d().unwrap_or(1), &g.for_3d());
                 }
                 // A test bot has no time for stories.
                 if let Some((wait, scene)) = &mut g.pending_cut {

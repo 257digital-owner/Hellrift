@@ -77,6 +77,10 @@ impl Scenery {
             Zone::Frost => [0.60, 1.00, 1.70],
             Zone::Crater => [1.05, 0.38, 1.80],
             Zone::Throne => [1.90, 0.30, 0.22],
+            Zone::Bone => [1.70, 0.24, 0.20],
+            Zone::Coast => [0.22, 1.25, 1.45],
+            Zone::Glass => [1.85, 1.05, 0.28],
+            Zone::Sky => [1.10, 0.48, 1.80],
         }
     }
 }
@@ -91,6 +95,8 @@ impl Monument {
             (Scenery::Statue | Scenery::Column | Scenery::Sarcophagus, Zone::Frost) => [0.80, 0.92, 1.0],
             (Scenery::Pillar | Scenery::Column, Zone::Crater) => [0.80, 0.66, 0.58],
             (Scenery::Statue | Scenery::Column, Zone::Throne) => [0.62, 0.50, 0.50],
+            (Scenery::Statue | Scenery::Column | Scenery::Sarcophagus | Scenery::Tomb, Zone::Bone) => [0.96, 0.80, 0.70],
+            (Scenery::Statue | Scenery::Column, Zone::Coast) => [0.56, 0.72, 0.80],
             (Scenery::Stalagmite, _) => [0.84, 1.0, 0.86],
             _ => [1.0; 3],
         };

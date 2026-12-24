@@ -36,6 +36,10 @@ pub enum Mood {
 
 /// The light in the cracks that hammers and chains leave.
 const SLAG: Color = Color::new(1.0, 0.45, 0.10, 1.0);
+/// And of the drowned and the glass.
+const TIDE: Color = Color::new(0.20, 0.90, 1.0, 1.0);
+/// How far a drowned acolyte's lantern mends its fellows, and how much of their life it gives back.
+const MENDS: (f32, f32) = (420.0, 0.12);
 
 /// A patch of floor about to be struck.
 #[derive(Default)]
@@ -206,6 +210,7 @@ impl Game {
         let mut blows = 0;
         let map = &self.map;
         let mut escaped = Vec::new();
+        let mut mended = Vec::new();
         for (n, e) in self.enemies.iter_mut().enumerate() {
             e.attack_cd = (e.attack_cd - dt).max(0.0);
             e.special_cd = (e.special_cd - dt).max(0.0);
@@ -313,6 +318,7 @@ impl Game {
                             }
                             self.sfx.push(Sfx::Bolt);
                         }
+                        Foe::Acolyte if !e.boss && e.pattern % 2 == 1 => mended.push(e.pos),
                         Foe::Goatman if !e.boss => {
                             // Down the lane it marked on the floor.
                             e.mood = Mood::Rush { left: 0.32, dir: e.aim, speed: 640.0, hit: false };
@@ -383,6 +389,8 @@ impl Game {
                     Foe::Thief => None,
                     Foe::Broodmother => (90.0..330.0).contains(&dist).then_some((0.60, 3.6)),
                     Foe::Priest => (60.0..430.0).contains(&dist).then_some((0.80, 3.2)),
+                    Foe::Acolyte => (dist < 430.0).then_some((0.90, 3.4)),
+                    Foe::Revenant => (60.0..360.0).contains(&dist).then_some((0.85, 3.8)),
                     Foe::Furnace => (dist < 230.0).then_some((0.95, 4.2)),
                     Foe::Chained => (dist < 330.0).then_some((0.90, 4.2)),
                     // Brutes and the great skeletons bring their weight down.
@@ -427,6 +435,17 @@ impl Game {
                         for (off, late) in [(Vec2::ZERO, 0.0), (side, 0.18), (-side, 0.36)] {
                             self.dangers.push(Danger { venom: true, ..blow(ppos + pvel * 0.3 + off, 62.0, 0.95 + late, 0.8) });
                         }
+                    } else if kind == Foe::Acolyte && e.pattern % 2 == 0 {
+                        // The drowned reach up: once where the hero is, once where they are going.
+                        for (far, late) in [(0.0, 0.0), (0.7, 0.45)] {
+                            self.dangers.push(Danger { tint: Some(TIDE), ..blow(ppos + pvel * far, 70.0, 0.95 + late, 1.0) });
+                        }
+                    } else if kind == Foe::Revenant {
+                        // Three splinters of glass, with room between them.
+                        for side in [-0.36, 0.0, 0.36] {
+                            let to = map.throw(e.pos, e.pos + turned(dir, side) * 380.0);
+                            self.dangers.push(Danger { to: Some(to), pos: e.pos, tint: Some(TIDE), ..blow(e.pos, 28.0, wind, 1.3) });
+                        }
                     } else if kind == Foe::Furnace {
                         // The hammer comes down, and by turns the floor splits beyond it.
                         self.dangers.push(blow(e.pos + dir * dist.min(110.0), 115.0, wind, 1.7));
@@ -445,7 +464,7 @@ impl Game {
                 }
             }
             // A cultist holds its ground at a distance it likes, while it can see the hero.
-            let stands_off = !e.boss && matches!(kind, Foe::Cultist | Foe::Priest) && (150.0..300.0).contains(&dist) && map.sight(e.pos, ppos);
+            let stands_off = !e.boss && matches!(kind, Foe::Cultist | Foe::Priest | Foe::Acolyte) && (150.0..300.0).contains(&dist) && map.sight(e.pos, ppos);
             if stands_off {
                 e.vel = Vec2::ZERO;
             } else if dist > e.radius + 22.0 {
@@ -485,6 +504,17 @@ impl Game {
                         self.effects.push(Effect::new(Shape::Soul, e.pos, Affix::Bloodfed.color()));
                     }
                 }
+            }
+        }
+        for from in mended {
+            // Its lantern flares, and whoever of its own stands in the light is mended. Never
+            // a Guardian: that fight is not to be made longer.
+            self.effects.push(Effect::new(Shape::Nova { radius: MENDS.0 * 0.6 }, from, TIDE));
+            self.sfx.push(Sfx::Bless);
+            for e in self.enemies.iter_mut().filter(|e| !e.boss && e.hp > 0.0 && e.hp < e.max_hp && e.pos.distance(from) < MENDS.0) {
+                let gain = (e.max_hp * MENDS.1).min(e.max_hp - e.hp);
+                e.hp += gain;
+                self.texts.push(FloatText { pos: e.pos - vec2(0.0, e.radius * 3.0), text: format!("+{gain:.0}"), life: 0.9, color: TIDE });
             }
         }
         for n in escaped.into_iter().rev() {
@@ -624,6 +654,7 @@ impl Game {
         }
         crate::pilot::taken(damage.min(p.hp.max(0.0)));
         p.hp -= damage;
+        p.unhurt = 0.0;
         self.sfx.push(Sfx::Hurt);
         self.feel.hurt = 1.0;
         self.feel.quake(3.0);
@@ -684,6 +715,32 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_acolyte_mends_its_own_but_never_a_guardian() {
+        let mut g = Game::new(crate::player::Class::Barbarian);
+        g.enter_rift(crate::story::Door::Map(crate::sites::Site::Coast));
+        g.enemies.clear();
+        let at = g.player.pos;
+        let set = [(Foe::Acolyte, false), (Foe::Skeleton, false), (Foe::Vesskar, true)].map(|(kind, boss)| {
+            let i = g.spawn_at(at + vec2(120.0, 0.0), boss, false, crate::enemy::LONE);
+            let e = &mut g.enemies[i];
+            (e.kind, e.awake, e.pattern) = (kind, true, 0);
+            e.hp = e.max_hp * 0.5;
+            i
+        });
+        // Its next turn is the lantern's.
+        g.enemies[set[0]].special_cd = 0.0;
+        for i in [1, 2] {
+            g.enemies[set[i]].special_cd = 99.0;
+        }
+        for _ in 0..90 {
+            g.update_foes(1.0 / 60.0);
+        }
+        let share = |i: usize| g.enemies[set[i]].hp / g.enemies[set[i]].max_hp;
+        assert!(share(1) > 0.6, "{}", share(1));
+        assert!((share(2) - 0.5).abs() < 0.001, "{}", share(2));
+    }
 
     #[test]
     fn a_lane_only_covers_its_own_length_and_width() {

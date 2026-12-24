@@ -292,7 +292,7 @@ fn hero(class: Class, pose: &Pose) -> Who {
 }
 
 /// The solid models: champions in the order of their classes, then Guardians in the order of their kinds.
-pub static MODELS: [(&str, &[u8], Fight); 16] = [
+pub static MODELS: [(&str, &[u8], Fight); 21] = [
     ("druid", include_bytes!("../models/painted/druid.glb"), Fight::Strike),
     ("sorceress", include_bytes!("../models/painted/sorceress.glb"), Fight::Cast),
     ("paladin", include_bytes!("../models/painted/paladin.glb"), Fight::Strike),
@@ -309,6 +309,11 @@ pub static MODELS: [(&str, &[u8], Fight); 16] = [
     ("furnace", include_bytes!("../models/painted/furnace.glb"), Fight::Strike),
     ("chain", include_bytes!("../models/painted/chain.glb"), Fight::Strike),
     ("priest", include_bytes!("../models/painted/priest.glb"), Fight::Cast),
+    ("executioner", include_bytes!("../models/painted/executioner.glb"), Fight::Strike),
+    ("vesskar", include_bytes!("../models/painted/vesskar.glb"), Fight::Cast),
+    ("revenant", include_bytes!("../models/painted/revenant.glb"), Fight::Strike),
+    ("azhgorath", include_bytes!("../models/painted/azhgorath.glb"), Fight::Bite),
+    ("acolyte", include_bytes!("../models/painted/acolyte.glb"), Fight::Cast),
 ];
 /// How many classes there were before the champions, and which model a champion or a Guardian has.
 const ELDERS: usize = 6;
@@ -851,6 +856,12 @@ pub enum Foe {
     Furnace,
     Chained,
     Priest,
+    /// Of the catacombs, the coast, the glass and the sky.
+    Executioner,
+    Vesskar,
+    Revenant,
+    Azhgorath,
+    Acolyte,
 }
 
 impl Foe {
@@ -895,6 +906,10 @@ impl Foe {
             Foe::Valkyrie => "Rift Valkyrie",
             Foe::Vharghul => "Worldbreaker",
             Foe::Malachor => "Prince of the Rift",
+            Foe::Vesskar => "Drowned God",
+            Foe::Azhgorath => "Rift Dragon",
+            Foe::Executioner => "Executioner",
+            Foe::Revenant => "Revenant",
             _ => "Rift Guardian",
         }
     }
@@ -911,6 +926,10 @@ impl Foe {
             Foe::Valkyrie => &[1, 2, 1, 0],
             Foe::Vharghul => &[0, 1, 0, 3],
             Foe::Malachor => &[1, 3, 0, 2],
+            Foe::Executioner => &[0, 0, 1, 2],
+            Foe::Vesskar => &[2, 0, 3, 0],
+            Foe::Revenant => &[1, 2, 1, 3],
+            Foe::Azhgorath => &[1, 3, 0, 1],
             _ => &[0, 1, 2, 3],
         };
         turn[pattern as usize % turn.len()]
@@ -933,7 +952,10 @@ impl Foe {
             Foe::Malachor => radius * 4.6,
             Foe::Broodmother => radius * 3.8,
             Foe::Furnace | Foe::Chained => radius * 4.5,
-            Foe::Priest => radius * 4.8,
+            Foe::Priest | Foe::Revenant | Foe::Acolyte => radius * 4.8,
+            Foe::Executioner => radius * 4.4,
+            Foe::Vesskar => radius * 4.0,
+            Foe::Azhgorath => radius * 3.8,
         }
     }
 }

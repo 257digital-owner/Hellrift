@@ -79,8 +79,8 @@ impl Sfx {
     /// A footfall on the floor of a region.
     pub fn step(zone: Zone) -> Self {
         match zone {
-            Zone::Hall | Zone::Shrine | Zone::Frost | Zone::Throne => Sfx::StepStone,
-            Zone::Crypt => Sfx::StepWet,
+            Zone::Hall | Zone::Shrine | Zone::Frost | Zone::Throne | Zone::Bone | Zone::Glass | Zone::Sky => Sfx::StepStone,
+            Zone::Crypt | Zone::Coast => Sfx::StepWet,
             Zone::Forge => Sfx::StepIron,
             Zone::Crater => Sfx::StepSoft,
             Zone::Grotto => Sfx::StepSoft,
@@ -132,11 +132,11 @@ impl Scene {
     /// How loud a loop belongs in this scene, from 0 to 1.
     fn wants(self, l: Loop) -> f32 {
         let home = |zone| match zone {
-            Zone::Hall | Zone::Crater => Loop::InHall,
-            Zone::Crypt | Zone::Frost => Loop::InCrypt,
+            Zone::Hall | Zone::Crater | Zone::Glass | Zone::Sky => Loop::InHall,
+            Zone::Crypt | Zone::Frost | Zone::Coast => Loop::InCrypt,
             Zone::Forge | Zone::Throne => Loop::InForge,
             Zone::Grotto => Loop::InGrotto,
-            Zone::Shrine => Loop::InShrine,
+            Zone::Shrine | Zone::Bone => Loop::InShrine,
         };
         let on = |yes: bool| f32::from(u8::from(yes));
         match self {
