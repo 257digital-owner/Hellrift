@@ -25,6 +25,8 @@ pub enum Blow {
     Bite,
     /// Crouched behind the spear.
     Charge,
+    /// Right round on the spot, arms out.
+    Spin,
 }
 
 /// What a figure is in the middle of besides walking.
@@ -41,6 +43,8 @@ pub struct Act {
     pub tumble: f32,
     /// How deep it still is in the floor, in metres.
     pub under: f32,
+    /// How far up the shield is, 0 to 1.
+    pub guard: f32,
 }
 
 /// What a fight adds to a pose.
@@ -63,6 +67,18 @@ pub fn posture(a: &Act, run: f32, twin: bool) -> Posture {
     let mut p = Posture { turn: [Vec3::ZERO; BONES], root: Vec3::ZERO, feet: [Foot::default(); 2], sink: 0.0, drive: 0.0, lift: 0.0, loose: [0.0; 2], about: 0.0 };
     if a.swing > 0.0 && a.fallen <= 0.0 {
         blow(a, run, twin, &mut p);
+    }
+    if a.guard > 0.0 && a.fallen <= 0.0 && a.tumble <= 0.0 {
+        // Behind the shield: the left arm across, the knees bent.
+        let k = a.guard;
+        p.turn[ARM[0]] += vec3(-1.25, 0.0, -0.35) * k;
+        p.turn[FORE[0]].x -= 1.35 * k;
+        p.turn[ARM[1]] += vec3(0.25, 0.0, -0.20) * k;
+        p.turn[CHEST] += vec3(0.16, -0.30, 0.0) * k;
+        p.turn[HEAD].x += 0.08 * k;
+        p.feet[0].ahead += 0.09 * k;
+        p.feet[1].ahead -= 0.09 * k;
+        p.sink += 0.05 * k;
     }
     if a.reel > 0.0 && a.fallen <= 0.0 {
         let k = a.reel;
@@ -135,6 +151,16 @@ fn blow(a: &Act, run: f32, twin: bool, p: &mut Posture) {
         *drive += lead(-0.045, 0.060) * deep;
     };
     match a.blow {
+        Blow::Spin => {
+            root.y += TAU * ease((t - 0.08) / 0.74);
+            for (s, side) in [(0, 1.0), (1, -1.0)] {
+                turn[ARM[s]].z += side * 1.25 * on;
+                turn[ARM[s]].x -= 0.35 * on;
+                turn[FORE[s]].x -= 0.25 * on;
+            }
+            turn[CHEST].x += 0.12 * on;
+            *sink += 0.04 * on * set;
+        }
         Blow::Bite => {
             root.x += go(-0.45, 0.55);
             *lift += go(0.22, -0.08);

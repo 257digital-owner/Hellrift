@@ -18,7 +18,7 @@ pub enum Tab { Gear, Growth, Look }
 
 /// What the pause menu was asked to do.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Pause { Resume, Sound, Shake, Graphics, Peril, Save, Quit, World, Town }
+pub enum Pause { Resume, Sound, Shake, Graphics, Peril, Save, Quit, World, Town, Gate3d }
 
 pub fn tab_rect(i: usize) -> Rect {
     let f = frame();
@@ -31,25 +31,38 @@ fn attr_rect(i: usize) -> Rect {
 pub fn power_rect(i: usize) -> Rect {
     Rect::new(screen_width() / 2.0 - 435.0 + i as f32 * 295.0, screen_height() / 2.0 - 60.0, 280.0, 210.0)
 }
-/// The first button is as wide as the panel; the rest stand in pairs.
-fn pause_rect(i: usize) -> Rect {
-    let (x, y) = (screen_width() / 2.0, screen_height() / 2.0 - 136.0);
+/// The first button is as wide as the panel, the rest stand in pairs, and in a painted level the
+/// way into 3D lies across the foot, the whole menu standing `lift` higher to make room.
+fn pause_rect(i: usize, lift: f32) -> Rect {
+    let (x, y) = (screen_width() / 2.0, screen_height() / 2.0 - 136.0 - lift);
     let row = i.div_ceil(2) as f32 * 62.0;
     match i {
-        0 => Rect::new(x - 262.0, y + row, 524.0, 52.0),
+        0 | 9 => Rect::new(x - 262.0, y + row, 524.0, 52.0),
         _ => Rect::new(x - 262.0 + if i.is_multiple_of(2) { 266.0 } else { 0.0 }, y + row, 258.0, 52.0),
     }
 }
 
-const PAUSE: [Pause; 9] =
-    [Pause::Resume, Pause::Sound, Pause::Shake, Pause::Graphics, Pause::Peril, Pause::Save, Pause::Quit, Pause::World, Pause::Town];
+const PAUSE: [Pause; 10] =
+    [Pause::Resume, Pause::Sound, Pause::Shake, Pause::Graphics, Pause::Peril, Pause::Save, Pause::Quit, Pause::World, Pause::Town, Pause::Gate3d];
 
-/// Which pause-menu button is under `at`.
-pub fn pause_click(at: Vec2) -> Option<Pause> {
-    (0..PAUSE.len()).find(|&i| pause_rect(i).contains(at)).map(|i| PAUSE[i])
-}
+/// How much taller the menu is for the way into 3D.
+const FOOT: f32 = 62.0;
 
 impl Game {
+    /// The painted level that can be seen in 3D from here, counted from 1.
+    pub fn level_in_3d(&self) -> Option<u32> {
+        match self.place {
+            Place::Rift(Door::Map(site)) if crate::phone::HAS_3D => Some(site.level() as u32 + 1),
+            _ => None,
+        }
+    }
+
+    /// Which pause-menu button is under `at`.
+    pub fn pause_click(&self, at: Vec2) -> Option<Pause> {
+        let (count, lift) = if self.level_in_3d().is_some() { (10, FOOT / 2.0) } else { (9, 0.0) };
+        (0..count).find(|&i| pause_rect(i, lift).contains(at)).map(|i| PAUSE[i])
+    }
+
     pub fn click_growth(&mut self, at: Vec2) {
         for (i, a) in Attr::ALL.into_iter().enumerate() {
             if attr_rect(i).contains(at) && self.player.spend(a) {
@@ -172,14 +185,17 @@ impl Game {
     pub fn draw_pause(&self) {
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.06, 0.62));
-        panel(sw / 2.0 - 292.0, sh / 2.0 - 212.0, 584.0, 454.0, EDGE);
-        centered_text("PAUSED", sw / 2.0, sh / 2.0 - 158.0, 46.0, GOLD);
+        let deep = self.level_in_3d().is_some();
+        let (count, foot) = if deep { (10, FOOT) } else { (9, 0.0) };
+        let lift = foot / 2.0;
+        panel(sw / 2.0 - 292.0, sh / 2.0 - 212.0 - lift, 584.0, 454.0 + foot, EDGE);
+        centered_text("PAUSED", sw / 2.0, sh / 2.0 - 158.0 - lift, 46.0, GOLD);
         let shake = if self.still { "VIBRATION: OFF" } else { "VIBRATION: ON" };
         let (graphics, peril) = (format!("GRAPHICS: {}", self.graphics), format!("PERIL: {}", self.peril.name()));
-        for (i, text) in ["RESUME", self.hear.label(), shake, &graphics, &peril, "SAVE GAME", "SAVE AND QUIT", "WORLD MAP", "RECALL TO TOWN"].into_iter().enumerate() {
-            button(pause_rect(i), text, true);
+        for (i, text) in ["RESUME", self.hear.label(), shake, &graphics, &peril, "SAVE GAME", "SAVE AND QUIT", "WORLD MAP", "RECALL TO TOWN", "PLAY THIS LEVEL IN 3D (EARLY)"].into_iter().take(count).enumerate() {
+            button(pause_rect(i, lift), text, true);
         }
-        let last = pause_rect(PAUSE.len() - 1);
+        let last = pause_rect(count - 1, lift);
         let y = last.y + last.h;
         // How dangerous the world is, and what it takes to make it worse.
         let locked = Peril::ALL.into_iter().find(|p| self.depth < p.opens_at());

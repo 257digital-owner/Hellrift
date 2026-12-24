@@ -19,6 +19,7 @@
     #story p { margin: 0; max-width: 40em; font-size: min(2.4vw, 4.4vh); line-height: 1.45; color: #e9d2a8; }
     #story b { font-size: min(2.6vw, 4.8vh); color: #fff; animation: beat 1.6s ease-in-out infinite; }
     @keyframes beat { 50% { opacity: .35; } }
+    #back { display: none; position: fixed; left: 14px; top: 92px; z-index: 1; padding: 8px 14px; border: 1px solid #8a5a2a; background: rgba(6,3,10,.8); color: #f4e6c8; text-decoration: none; font-size: 14px; }
     #turn { display: none; position: fixed; inset: 0; background: #0a0510; font-size: 20px; align-items: center; justify-content: center; text-align: center; }
     @media (orientation: portrait) and (pointer: coarse) { #turn { display: flex; } }
   </style>
@@ -27,6 +28,7 @@
   <div id="stage"><canvas id="game"></canvas></div>
   <div id="note"></div>
   <div id="loading"><div id="words">Loading...</div><div id="bar"><div id="fill"></div></div></div>
+  <a id="back" href="../">Back to the game</a>
   <div id="story">
     <h1>HELLRIFT</h1>
     <p>The winter the Rift opened, the lamps were all the town had left, so they named it Lastlight. For twenty years the Crimson Warden held the door alone. Now something on the other side has learned his name.</p>
@@ -101,6 +103,15 @@
       screen_.style.opacity = 0;
       setTimeout(function () { screen_.style.display = "none"; }, 450);
       window.hrReady = true;
+      if (hr3dGate()) {
+        var names = ["Frozen Helheim Cathedral", "Ashen Muspelheim Forge", "Sunken Temple of the Drowned Gods", "Bloodroot Alfheim Ruins", "Cinderlands Crater", "Rift Throne Arena"];
+        var told = document.querySelectorAll("#story p");
+        document.querySelector("#story h1").style.fontSize = "min(5.5vw, 10vh)";
+        document.querySelector("#story h1").textContent = names[hr3dGate() - 1];
+        told[0].textContent = "An early look at this level in 3D, played as the Dawnsworn with every one of its attacks. Five waves, then its Guardian.";
+        told[1].textContent = "Nothing won here is added to your hero yet.";
+        document.getElementById("back").style.display = "block";
+      }
       // The tale is told once, to a person; a test goes straight in.
       if (!ask.has("watch") && !ask.has("film") && !ask.has("play")) {
         var story = document.getElementById("story");
@@ -142,7 +153,7 @@
       return out.join(";");
     }
     // Sound: read once the first finger or key comes down, as browsers want it.
-    var SOUNDS = "battle bless bolt1 bolt2 bolt3 boss brute1 bug1 claw1 claw2 claw3 crunch1 crunch2 crunch3 crunch4 cult1 cult2 dash1 dash2 dash3 fallen gate heavy1 heavy2 heavy3 hit1 hit2 hit3 hit4 hit5 holy1 hurt1 hurt2 hurt3 level orb1 orb2 orb3 potion roar1 roar2 slam1 slam2 slam3 soul1 swing1 swing2 swing3 town ultimate", TAKES = { hit: 5, crunch: 4, swing: 3, slam: 3, hurt: 3, claw: 3, orb: 3, bolt: 3, heavy: 3, dash: 3 };
+    var SOUNDS = "battle bless bolt1 bolt2 bolt3 boss brute1 bug1 claw1 claw2 claw3 crunch1 crunch2 crunch3 crunch4 cult1 cult2 dash1 dash2 dash3 fallen gate heavy1 heavy2 heavy3 hit1 hit2 hit3 hit4 hit5 holy1 hurt1 hurt2 hurt3 level orb1 orb2 orb3 potion roar1 roar2 slam1 slam2 slam3 soul1 swing1 swing2 swing3 town ultimate volley1", TAKES = { hit: 5, crunch: 4, swing: 3, slam: 3, hurt: 3, claw: 3, orb: 3, bolt: 3, heavy: 3, dash: 3 };
     var air = null, heard = {}, tune = null, wanted = "town", quiet = ask.has("film") || ask.has("watch");
     function open() {
       if (quiet || air) { if (air && air.state === "suspended") { air.resume(); } return; }
@@ -180,6 +191,8 @@
       tune = { name: name, from: from, gain: gain };
     }
     // A test can have the game play by itself, from any wave.
+    // Which Painted Gate level to show, 1 to 6; 0 is the town.
+    function hr3dGate() { var n = parseInt(ask.get("gate"), 10); return n >= 1 && n <= 6 ? n : 0; }
     function hr3dPilot() { return parseInt(ask.get("play"), 10) || 0; }
     // A test filming the game moves its clock on one picture at a time.
     var owed = 0;

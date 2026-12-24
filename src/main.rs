@@ -76,7 +76,7 @@ use art::{alpha, centered_text, glow, mix, scale, shadow_text, stamp, Art, RAYS,
 use game::Game;
 use gait::Pose;
 use look::{Look, Part};
-use panes::{pause_click, Pause, Tab};
+use panes::{Pause, Tab};
 use player::{class_def, Class, CLASSES};
 use save::Save;
 use sound::{Audio, Hear, Loading, Scene, Sfx};
@@ -572,7 +572,7 @@ async fn main() {
                     }
                 } else if g.paused {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                    let choice = tap.and_then(pause_click);
+                    let choice = tap.and_then(|at| g.pause_click(at));
                     match choice {
                         Some(Pause::Resume) => g.paused = false,
                         Some(Pause::Sound) => {
@@ -601,6 +601,13 @@ async fn main() {
                         }
                         Some(Pause::World) => g.open_world_map(),
                         Some(Pause::Town) => g.go_to_town(),
+                        Some(Pause::Gate3d) => {
+                            // Saved first: coming back, the hero is still here.
+                            if let Some(level) = g.level_in_3d() {
+                                save.put(g.to_save());
+                                phone::gate3d(level);
+                            }
+                        }
                         None if is_key_pressed(KeyCode::P) => g.paused = false,
                         None => {}
                     }

@@ -169,6 +169,8 @@
       };
       // ?bot=1 or ?bot=all plays the game by itself; &hero=sunfist or &hero=briarkin, and &secs=60 narrow it down.
       var ask = new URLSearchParams(location.search);
+      // The early 3D look at a painted level lives beside this page.
+      imports.env.hellrift_gate3d = function (level) { location.href = "3d/?gate=" + level; };
       imports.env.hellrift_bot = function (which) {
         if (which === 0) { return { "1": 1, "all": 2 }[ask.get("bot")] || 0; }
         if (which === 1) {

@@ -112,6 +112,11 @@ impl Lamp {
     pub fn new(at: Vec3, color: Color, lumens: f32, range: f32, fire: bool) -> Self {
         Self { at, light: color.to_linear().to_vec3() * lumens / (4.0 * PI) * EXPOSURE / PI, range, fire }
     }
+    /// The same strength in another colour.
+    pub fn tint(&mut self, color: Color) {
+        let to = color.to_linear().to_vec3();
+        self.light = to * (self.light.max_element() / to.max_element().max(0.001));
+    }
     fn on(&self, at: Vec3, out: Vec3) -> Vec3 {
         let to = self.at - at;
         let d2 = to.length_squared().max(0.2);
