@@ -156,8 +156,47 @@
     addEventListener("pointerup", lift, true);
     addEventListener("pointercancel", lift, true);
     addEventListener("blur", function () { fingers.clear(); });
+    // A controller works the same round buttons a thumb does: for every button held there is a finger on
+    // the place where it is drawn. The places are those of `pad.rs`, from the right and from the bottom,
+    // on a screen 412 high.
+    var SPOTS = { 0: [80, 82], 1: [250, 40], 2: [182, 44], 3: [170, 112], 5: [118, 166], 7: [48, 180], 6: [244, 106], 4: [48, 248], 12: [232, 176], 15: [320, 44], 11: [62, 356] };
+    var held = {}, turned = null, walked = null, wasDown = 0;
+    function padded(fingers) {
+      var all = [], pad = null;
+      try { all = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { }
+      for (var i = 0; i < all.length && !pad; i++) { if (all[i] && all[i].connected && all[i].buttons.length > 9) { pad = all[i]; } }
+      if (!pad) { return; }
+      var wide = innerWidth / innerHeight, down = 0;
+      pad.buttons.forEach(function (b, i) { if (b.pressed || b.value > 0.35) { down |= 1 << i; } });
+      var fresh = down & ~wasDown; wasDown = down;
+      var story = document.getElementById("story");
+      if (story.style.display === "flex" && story.style.opacity !== "0") { if (fresh & 1) { story.click(); open(); } return; }
+      if (fresh & (1 << 8)) { location.href = "../"; return; }
+      if (fresh) { open(); }
+      Object.keys(SPOTS).forEach(function (b) {
+        var id = 9000 + +b;
+        if (down & (1 << b)) { fingers.push([id, { x: wide - SPOTS[b][0] / 412, y: 1 - SPOTS[b][1] / 412, fresh: !held[b] }]); }
+        held[b] = down & (1 << b);
+      });
+      var lean = function (x, y) { x = x || 0; y = y || 0; var far = Math.hypot(x, y); return far < 0.2 ? null : [x, y, Math.min(1, far)]; };
+      var go = lean(pad.axes[0], pad.axes[1]), look = lean(pad.axes[2], pad.axes[3]);
+      if (go) {
+        // Down where the stick rests, and then as far as it is pushed.
+        var rest = [104 / 412, 312 / 412];
+        fingers.push([9100, walked ? { x: rest[0] + go[0] * 52 / 412, y: rest[1] + go[1] * 52 / 412, fresh: false } : { x: rest[0], y: rest[1], fresh: true }]);
+      }
+      walked = go;
+      if (look) {
+        if (turned) { turned.x += look[0] * look[2] * 0.021; turned.y += look[1] * look[2] * 0.013; }
+        else { turned = { x: wide * 0.55, y: 0.35 }; }
+        fingers.push([9101, { x: turned.x, y: turned.y, fresh: !turned.kept }]);
+        turned.kept = true;
+      } else { turned = null; }
+    }
     function hr3dFingers() {
-      var out = gone.concat(Array.from(fingers)).map(function (p) {
+      var down = Array.from(fingers);
+      padded(down);
+      var out = gone.concat(down).map(function (p) {
         var line = [p[0], p[1].x, p[1].y, p[1].fresh ? 1 : 0].join(" ");
         p[1].fresh = false;
         return line;

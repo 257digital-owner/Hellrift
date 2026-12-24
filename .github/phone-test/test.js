@@ -13,7 +13,7 @@ const drawn = (page, n) => page.evaluate(n => new Promise(done => { const end = 
 const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(page, n)]);
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const phone = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
+  const phone = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
   await phone.addInitScript(h => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [h] })); }, hero);
   const page = await phone.newPage();
   page.on('pageerror', e => problems.push(`pageerror: ${e.message}`));
@@ -112,10 +112,11 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   await inInn();
   await touch('touchStart', [lean(0, 0)]); await touch('touchMove', [lean(0, 80)]);
   await rest(page, 6000, 60); await touch('touchEnd', []); await shot(page, 'door-to-town'); await outside('the door');
-  // The last two painted levels, which have pictures and models of their own.
-  for (const site of ['Crater', 'Throne']) {
+  // Four of the painted levels, which have pictures and models of their own.
+  for (const site of ['Coast', 'Sky', 'Crater', 'Throne']) {
     await page.evaluate(site => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
+      h.perks = ['WideReach', 'IronWill', 'Echo', 'Devout'];
       h.level = 60; // Nobody plays here, and the boss is near: strong enough to stand it.
       h.mark = { door: { Map: site }, inn: false, x: 936, y: 1700, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       localStorage.setItem('hellrift-save', JSON.stringify(s)); }, site);
@@ -125,7 +126,6 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     if (!at.includes(site)) problems.push(`not in ${site}: ${at}`);
   }
   // From the last of them, the pause menu leads out to the 3D look at it.
-  await tap(sw / 2 - 435 + 140, sh / 2 + 40, 6000); // level 60 brings a choice of power first
   await tap(sw - 240, 36); await shot(page, 'pause-level');
   // The 3D pages are built and tested by another workflow; here an empty one stands in for them.
   await page.route('**/3d/**', r => r.fulfill({ contentType: 'text/html', body: '<title>3D</title>' }));
@@ -183,7 +183,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   // First with the save the game itself has just written.
   const own = await look(phone);
   expect(`of the game's own save (${own.last})`, own, `loading_${String(own.last).toLowerCase()}.jpg`);
-  const fresh = await browser.newContext();
+  const fresh = await browser.newContext({ serviceWorkers: 'block' });
   expect('for a newcomer', await look(fresh), 'loading.jpg');
   expect('for a spoilt save', await look(fresh, 'not json'), 'loading.jpg');
   for (const name of 'Barbarian Wizard Monk Necromancer DemonHunter Crusader Druid Sorceress Paladin Hexer Huntress Assassin'.split(' ')) {
@@ -194,7 +194,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   // The two cameras, on a page of their own with a plain hero standing in town.
   await page.close();
   {
-    const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
+    const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
     await context.addInitScript(h => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [h] })); }, { ...hero, level: 1, xp: 0 });
     const p = await context.newPage();
     p.on('pageerror', e => problems.push(`camera page: ${e.message}`));
@@ -233,8 +233,58 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     await want('after coming back', true);
     await context.close();
   }
+  // A handheld PC: the whole game with a controller and nothing else. Its state is made up here.
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+    await context.addInitScript(h => {
+      if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: ['Barbarian', 'Wizard', 'Monk', 'Necromancer', 'DemonHunter', 'Crusader'].map(c => ({ ...h, class: c })) }));
+      window.pad = { axes: [0, 0, 0, 0], down: [] };
+      navigator.getGamepads = () => [{ connected: true, mapping: 'standard', axes: window.pad.axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: window.pad.down.includes(i), value: window.pad.down.includes(i) ? 1 : 0 })) }];
+    }, { ...hero, level: 1, xp: 0, held: ['Wrath', 'Storms'] });
+    const p = await context.newPage();
+    p.on('pageerror', e => problems.push(`controller page: ${e.message}`));
+    p.on('console', m => { if (m.type() === 'error') problems.push(`controller page: ${m.text().slice(0, 200)}`); });
+    await p.goto('http://127.0.0.1:8000/'); await p.waitForTimeout(15000);
+    const push = (axes, down) => p.evaluate(([axes, down]) => { window.pad = { axes, down }; }, [axes, down]);
+    const press = async (b, ms = 1500) => { await push([0, 0, 0, 0], [b]); await drawn(p, 3); await push([0, 0, 0, 0], []); await rest(p, ms); };
+    // A little to the right, onto whichever card that is on a machine of this speed.
+    await push([0.5, 0, 0, 0], []); await p.waitForTimeout(400); await push([0, 0, 0, 0], []); await drawn(p, 3); await shot(p, 'pad-heroes');
+    await press(0, 7000); await shot(p, 'pad-field');
+    const mark = () => p.evaluate(() => { const h = JSON.parse(localStorage.getItem('hellrift-save')).heroes.slice(-1)[0]; return { who: h.class, x: h.mark && h.mark.x, y: h.mark && h.mark.y, held: h.held }; });
+    await rest(p, 4000); const from = await mark();
+    await push([-1, 0, 0, 0], []); await rest(p, 3000, 40); await shot(p, 'pad-walk'); await push([0, 0, 0, 0], []); await rest(p, 4000);
+    const to = await mark();
+    console.log(`MEASURE controller walks: ${JSON.stringify(from)} to ${JSON.stringify(to)}`);
+    if (!from.who || Math.hypot(from.x - to.x, from.y - to.y) < 40) problems.push('the controller does not walk');
+    await press(14, 1200); await shot(p, 'pad-choice'); await press(2, 700); await shot(p, 'pad-blessed'); await rest(p, 4000);
+    const spent = await mark();
+    console.log(`MEASURE controller blessing: ${JSON.stringify(to.held)} to ${JSON.stringify(spent.held)}`);
+    if ((spent.held || []).length !== 1) problems.push('the controller calls no blessing: ' + JSON.stringify(spent.held));
+    await press(9, 1500); await shot(p, 'pad-pause'); await press(1, 1200); await shot(p, 'pad-back');
+    await context.close();
+  }
+  // Kept on the device: with the network gone it still opens, and it can be installed.
+  {
+    const context = await browser.newContext({ viewport: { width: 1000, height: 600 } });
+    const p = await context.newPage();
+    await p.goto('http://127.0.0.1:8000/'); await p.waitForTimeout(12000);
+    const app = await p.evaluate(async () => {
+      const m = await (await fetch(document.querySelector('link[rel=manifest]').href)).json();
+      const sizes = await Promise.all(m.icons.map(async i => { const g = new Image(); g.src = i.src; await g.decode(); return g.naturalWidth; }));
+      return { name: m.name, display: m.display, sizes, worker: !!(await navigator.serviceWorker.getRegistration()) };
+    });
+    console.log('MEASURE app: ' + JSON.stringify(app));
+    if (app.sizes.join() !== '192,512,512' || !app.worker) problems.push('cannot be installed: ' + JSON.stringify(app));
+    await p.reload(); await p.waitForTimeout(12000);
+    await context.setOffline(true);
+    await p.reload().catch(() => {}); await p.waitForTimeout(15000); await shot(p, 'offline');
+    const open = await p.evaluate(() => document.getElementById('loading') && document.getElementById('loading').style.display === 'none').catch(() => false);
+    console.log('MEASURE opens without a network: ' + open);
+    if (!open) problems.push('does not open without a network');
+    await context.close();
+  }
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
   // What the engine's page always mutters is no news; anything else is.
-  if (problems.some(p => !/plugin|AudioContext/.test(p))) process.exitCode = 1;
+  if (problems.some(p => !/plugin|AudioContext|registration blocked by Playwright/.test(p))) process.exitCode = 1;
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

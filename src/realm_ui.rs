@@ -33,7 +33,10 @@ fn counter(who: Who) -> (&'static str, &'static [(&'static str, usize)]) {
         Who::Bram => ("Pull up a stool. Nobody dies in my house without a drink in them.", &[("A ROUND OF ALE: ULTIMATE READY", 0)]),
         Who::Fizz => ("Don't touch that one. Or that one. Care for a gem, fresh distilled?", &[("DISTIL A GEM", 0)]),
         Who::Silas => ("Half again what the salvage heap pays. For everything you carry.", &[("SELL ME YOUR WHOLE BAG", 0)]),
-        _ => ("Sit a moment. You're bleeding on my floor.", &[("REST: FULL LIFE AND POTIONS", 0), ("A BLESSING", 1)]),
+        _ => ("Sit a moment. You're bleeding on my floor.", &[
+            ("REST: FULL LIFE AND POTIONS", 0), ("WRATH: +35% DAMAGE", 1), ("GALES: SPEED, QUICK SKILLS", 2), ("STONE: HALF DAMAGE", 3),
+            ("FORTUNE: RICHER LOOT", 4), ("STORMS: LIGHTNING", 5),
+        ]),
     }
 }
 
@@ -57,15 +60,20 @@ pub fn talk_rect(sw: f32, sh: f32) -> Rect {
     Rect::new(sw / 2.0 - w / 2.0, sh - 224.0, w, 196.0)
 }
 
-fn counter_rect(sw: f32, sh: f32) -> Rect {
-    Rect::new(sw / 2.0 - 320.0, sh / 2.0 - 180.0, 640.0, 360.0)
+/// A counter is as tall as what lies on it.
+fn counter_rect(sw: f32, sh: f32, offers: usize) -> Rect {
+    let h = (200.0 + offers as f32 * step(offers)).max(360.0).min(sh - 8.0);
+    Rect::new(sw / 2.0 - 320.0, sh / 2.0 - h / 2.0, 640.0, h)
 }
-fn offer_rect(i: usize) -> Rect {
-    let c = counter_rect(screen_width(), screen_height());
-    Rect::new(c.x + 40.0, c.y + 140.0 + i as f32 * 58.0, c.w - 80.0, 50.0)
+fn step(offers: usize) -> f32 {
+    if offers > 3 { 52.0 } else { 58.0 }
 }
-fn leave_rect() -> Rect {
-    let c = counter_rect(screen_width(), screen_height());
+fn offer_rect(i: usize, offers: usize) -> Rect {
+    let c = counter_rect(screen_width(), screen_height(), offers);
+    Rect::new(c.x + 40.0, c.y + 134.0 + i as f32 * step(offers), c.w - 80.0, step(offers) - 7.0)
+}
+fn leave_rect(offers: usize) -> Rect {
+    let c = counter_rect(screen_width(), screen_height(), offers);
     Rect::new(c.x + c.w / 2.0 - 100.0, c.y + c.h - 60.0, 200.0, 44.0)
 }
 
@@ -78,11 +86,11 @@ impl Game {
             return;
         }
         let offers = counter(shop.who).1.len();
-        let keys = [KeyCode::Key1, KeyCode::Key2];
-        let chosen = (0..offers).find(|&i| is_key_pressed(keys[i]) || tap.is_some_and(|at| offer_rect(i).contains(at)));
+        let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6];
+        let chosen = (0..offers).find(|&i| is_key_pressed(keys[i]) || tap.is_some_and(|at| offer_rect(i, offers).contains(at)));
         if let Some(i) = chosen {
-            self.buy(i);
-        } else if is_key_pressed(KeyCode::Escape) || tap.is_some_and(|at| leave_rect().contains(at)) {
+            self.buy(counter(shop.who).1[i].1);
+        } else if crate::pad::back() || tap.is_some_and(|at| leave_rect(offers).contains(at)) {
             self.shop = None;
             self.sfx.push(crate::sound::Sfx::Click);
         }
@@ -165,11 +173,11 @@ impl Game {
         art::layer();
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.05, 0.45));
-        let r = counter_rect(sw, sh);
+        let (hello, offers) = counter(shop.who);
+        let r = counter_rect(sw, sh, offers.len());
         panel(r.x, r.y, r.w, r.h, crate::hud::BRONZE);
         self.draw_likeness(art, shop.who, vec2(r.x + 70.0, r.y + 128.0));
         shadow_text(shop.who.name(), r.x + 140.0, r.y + 46.0, 32.0, GOLD);
-        let (hello, offers) = counter(shop.who);
         let line = if shop.said.is_empty() { hello } else { &shop.said };
         for (n, part) in wrap(line, 20, r.w - 170.0).into_iter().enumerate() {
             shadow_text(&part, r.x + 140.0, r.y + 80.0 + n as f32 * 24.0, 20.0, WHITE);
@@ -177,9 +185,24 @@ impl Game {
         for (i, &(name, choice)) in offers.iter().enumerate() {
             let price = self.price(shop.who, choice);
             let text = if price == 0 { name.to_owned() } else { format!("{name}  -  {price} GOLD") };
-            button(offer_rect(i), &text, self.player.gold >= price);
+            let at = offer_rect(i, offers.len());
+            let kept = shop.who == Who::Ysolde && choice > 0;
+            button(at, &text, self.player.gold >= price && !(kept && self.player.held.len() >= crate::blessings::CARRY));
+            if kept {
+                let b = crate::boons::Blessing::ALL[choice - 1];
+                crate::blessings::sign(b, vec2(at.x + 26.0, at.y + at.h / 2.0), 14.0, mix(b.color(), WHITE, 0.3));
+                let n = self.player.held.iter().filter(|h| **h == b).count();
+                for k in 0..n {
+                    crate::art::diamond(at.x + at.w - 20.0 - 16.0 * k as f32, at.y + at.h / 2.0, 6.0, b.color());
+                }
+            }
         }
-        button(leave_rect(), "LEAVE", true);
+        button(leave_rect(offers.len()), "LEAVE", true);
+        if shop.who == Who::Ysolde {
+            let text = format!("Carrying {} of {} blessings", self.player.held.len(), crate::blessings::CARRY);
+            let w = crate::art::text_width(&text, 18.0);
+            shadow_text(&text, r.x + r.w - 24.0 - w, r.y + r.h - 30.0, 18.0, GOLD);
+        }
         shadow_text(&format!("Gold {}", self.player.gold), r.x + 24.0, r.y + r.h - 30.0, 20.0, GOLD);
     }
 

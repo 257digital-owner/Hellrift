@@ -194,7 +194,7 @@ impl Game {
         let step = (room / Site::ALL.len() as f32).min(33.0);
         for (i, &site) in Site::ALL.iter().enumerate() {
             y += step;
-            let won = self.sites_won.get(i).is_some_and(|&w| w > 0);
+            let won = self.sites_won.get(site.slot()).is_some_and(|&w| w > 0);
             let here = self.place == Place::Rift(Door::Map(site));
             let next = i == self.painted && !here;
             let c = if here { WHITE } else if next { LIT } else if won { Color::new(0.62, 0.90, 0.62, 1.0) } else { DIM };
@@ -251,7 +251,7 @@ fn wash(zone: Zone) -> Color {
         Zone::Crypt => rgb(0.16, 0.36, 0.37),
         Zone::Forge => rgb(0.45, 0.25, 0.12),
         Zone::Grotto => rgb(0.22, 0.35, 0.15),
-        Zone::Shrine | Zone::Frost | Zone::Crater | Zone::Throne => rgb(0.42, 0.15, 0.17),
+        Zone::Shrine | Zone::Frost | Zone::Crater | Zone::Throne | Zone::Bone | Zone::Coast | Zone::Glass | Zone::Sky => rgb(0.42, 0.15, 0.17),
     }
 }
 
@@ -364,7 +364,7 @@ fn draw_growth(map: &Map, found: u64, at: &dyn Fn(Vec2) -> Vec2, k: f32) {
                     }
                 }
                 // The last levels lie below, and the town has no wild ground.
-                Zone::Hall | Zone::Crater | Zone::Throne => {}
+                Zone::Hall | Zone::Crater | Zone::Throne | Zone::Bone | Zone::Coast | Zone::Glass | Zone::Sky => {}
             }
         }
     }

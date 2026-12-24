@@ -726,6 +726,7 @@ impl Game {
         }
         stage.flush();
         self.draw_aura(feet, false);
+        self.draw_blessed(feet, false);
         let size = HERO_SIZE;
         let stand = feet + lean - vec2(0.0, player.lift());
         let marks = art.cast.marks(player.class, stand, size, &pose, art.gpu.on());
@@ -753,10 +754,11 @@ impl Game {
             adorn::aura(look.get(Part::Aura), feet, 1.0, own, t, true);
         }
         self.draw_aura(feet, true);
+        self.draw_blessed(feet, true);
         self.draw_guard(view);
         if player.ward > 0.0 || player.blessed(crate::boons::Blessing::Stone) {
             let shell = feet - vec2(0.0, 50.0);
-            let a = player.ward.max(player.blessing.map_or(0.0, |b| b.1)).min(1.0);
+            let a = player.ward.max(player.blessings[crate::boons::Blessing::Stone as usize]).min(1.0);
             let c = Color::new(1.0, 0.86, 0.42, 1.0);
             stamp(RING, shell, vec2(66.0, 78.0), self.time * 0.8, alpha(c, 0.80 * a), 1.0, 0.4);
             stamp(GLOW, shell, vec2(74.0, 84.0), 0.0, alpha(c, 0.30 * a), 1.0, 0.0);
@@ -812,6 +814,11 @@ impl Game {
         let c = self.player.color();
         let t = self.time;
         let f = form as f32;
+        if form >= 4 && !front {
+            // The last form burns in a ring of its own.
+            decal(RAYS, feet, vec2(104.0, 104.0), -t * 0.35, alpha(mix(c, WHITE, 0.35), 0.50), 1.0, 0.4);
+            decal(RUNE, feet, vec2(88.0, 88.0), -t * 0.5, alpha(c, 0.42), 1.0, 0.3);
+        }
         if !front {
             decal(GLOW, feet, vec2(76.0 + 14.0 * f, 76.0 + 14.0 * f), 0.0, alpha(c, 0.14 + 0.06 * f), 1.0, 0.0);
             decal(RUNE, feet, vec2(1.0, 1.0) * (40.0 + 7.0 * f), t * 0.7, alpha(c, 0.36), 1.0, 0.08);

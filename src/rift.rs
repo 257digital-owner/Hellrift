@@ -290,7 +290,7 @@ impl Game {
         if *left <= 0.0 {
             self.quest.depart = None;
             if let Some(door) = self.diving.take() {
-                if let (Door::Map(site), true) = (door, self.in_3d) {
+                if let (Door::Map(site), true) = (door, self.in_3d && matches!(door, Door::Map(s) if s.in_3d().is_some())) {
                     // That is another page: whoever runs the game takes them there.
                     self.over_to = Some(site);
                     return true;
@@ -454,7 +454,7 @@ impl Game {
             }
             s.used = Some(0.0);
             let (pos, b) = (s.pos, s.blessing);
-            self.player.blessing = Some((b, Blessing::SECS));
+            self.player.bless(b, Blessing::SECS);
             self.banner = format!("{}: {}", b.name(), b.effect());
             self.banner_timer = 3.0;
             self.sfx.push(Sfx::Bless);

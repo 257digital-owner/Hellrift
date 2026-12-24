@@ -59,7 +59,7 @@ impl Game {
             Zone::Hall | Zone::Crypt => 1,
             Zone::Grotto => 2,
             Zone::Forge => 3,
-            Zone::Shrine | Zone::Frost | Zone::Crater | Zone::Throne => 4,
+            Zone::Shrine | Zone::Frost | Zone::Crater | Zone::Throne | Zone::Bone | Zone::Coast | Zone::Glass | Zone::Sky => 4,
         };
         base + self.depth.saturating_sub(3)
     }
@@ -300,7 +300,7 @@ impl Game {
         let w = self.market();
         match (who, choice) {
             (Who::Tovin, 0) => 120 + 60 * w,
-            (Who::Ysolde, 1) => 60 + 20 * w,
+            (Who::Ysolde, 1..) => 60 + 20 * w,
             (Who::Bram, _) => 40 + 15 * w,
             (Who::Fizz, _) => 250 + 120 * w,
             _ => 0,
@@ -314,6 +314,12 @@ impl Game {
         if self.player.gold < price {
             if let Some(shop) = &mut self.shop {
                 shop.said = "Not enough gold.".to_owned();
+            }
+            return;
+        }
+        if who == Who::Ysolde && choice > 0 && self.player.held.len() >= crate::blessings::CARRY {
+            if let Some(shop) = &mut self.shop {
+                shop.said = format!("You carry {} already. A soul can hold no more light than that. Go and use one.", crate::blessings::CARRY);
             }
             return;
         }
@@ -355,10 +361,10 @@ impl Game {
                 "Whole again, and five potions in your belt.".to_owned()
             }
             _ => {
-                let b = Blessing::ALL[self.rng.below(5)];
-                self.player.blessing = Some((b, Blessing::SECS));
+                let b = Blessing::ALL[(choice - 1).min(4)];
+                self.player.keep(b);
                 self.sfx.push(Sfx::Bless);
-                format!("{}: {}", b.name(), b.effect())
+                format!("The {} is yours. Call it when you need it. You carry {} of {}.", b.title(), self.player.held.len(), crate::blessings::CARRY)
             }
         };
         self.save_wanted = true;

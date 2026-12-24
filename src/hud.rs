@@ -107,6 +107,11 @@ struct Knob<'a> {
     label: &'a str,
 }
 
+/// The ground of a round button for whoever draws their own sign on it.
+pub fn round(at: Vec2, r: f32, lit: Color, ready: bool) {
+    knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready, lit, label: "" }, |_| {});
+}
+
 fn knob(k: &Knob, icon: impl FnOnce(Vec2)) {
     let Knob { at, r, .. } = *k;
     stamp(DISC, at, vec2(r, r) * 1.0, 0.0, NIGHT, 0.0, 0.0);
@@ -129,7 +134,7 @@ fn knob(k: &Knob, icon: impl FnOnce(Vec2)) {
     }
 }
 
-fn label(text: &str, p: Vec2, size: f32, color: Color) {
+pub fn label(text: &str, p: Vec2, size: f32, color: Color) {
     let w = crate::art::text_width(text, size);
     shadow_text(text, p.x - w / 2.0, p.y + size * 0.3, size, color);
 }
@@ -303,10 +308,17 @@ impl Game {
             }
             self.draw_chart(art, sw);
             if touching {
-                stick(self.thumbs, sh);
+                if !self.thumbs.pad {
+                    stick(self.thumbs, sh);
+                }
                 self.thumb_buttons(art, sw, sh);
+                self.draw_bless_button(sw, sh, true);
+                if self.thumbs.pad {
+                    self.pad_signs(sw, sh);
+                }
             } else {
                 self.keyboard_bar(art, sw, sh);
+                self.draw_bless_button(sw, sh, false);
             }
         }
         if let Some((spent, _)) = self.recalling {
@@ -352,6 +364,29 @@ impl Game {
         shadow_text(word, 24.0, 220.0, 20.0, alpha(WHITE, fade));
     }
 
+    /// Which button of the controller does what, on the upper left of each.
+    fn pad_signs(&self, sw: f32, sh: f32) {
+        for which in 0..touch::BUTTONS {
+            let hidden = match which {
+                touch::FATAL => !self.fatal.ready(),
+                touch::BLESS => self.player.held.is_empty(),
+                touch::HOME => true,
+                _ => false,
+            };
+            let text = crate::pad::sign(which);
+            if hidden || text.is_empty() {
+                continue;
+            }
+            let (at, r) = touch::button(which, sw, sh);
+            // The map's sign goes under it, clear of the picture.
+            let p = if which == touch::MAP { at + vec2(-72.0, 86.0) } else { at - vec2(r, r) * 0.74 };
+            let w = crate::art::text_width(text, 15.0).max(10.0) / 2.0 + 7.0;
+            art::draw_rectangle(p.x - w, p.y - 10.0, 2.0 * w, 20.0, Color::new(0.03, 0.01, 0.06, 0.92));
+            draw_rectangle_lines(p.x - w, p.y - 10.0, 2.0 * w, 20.0, 2.0, BRIGHT);
+            label(text, p, 15.0, WHITE);
+        }
+    }
+
     /// Portrait, life, experience, gold, and what the hero has gathered.
     fn draw_vitals(&self, art: &Art) {
         let p = &self.player;
@@ -387,9 +422,16 @@ impl Game {
             }
             x += if n > 0 { 5.0 } else { 0.0 };
         }
-        if let Some((b, left)) = p.blessing {
-            gauge(Rect::new(98.0, 101.0, 268.0, 15.0), left / Blessing::SECS, 0.0, b.color());
-            label(&format!("{}  {:.0}s", b.name(), left.ceil()), vec2(232.0, 108.0), 15.0, WHITE);
+        for (n, b) in Blessing::ALL.into_iter().filter(|b| p.blessed(*b)).enumerate() {
+            let (y, left) = (101.0 + 18.0 * n as f32, p.blessings[b as usize]);
+            gauge(Rect::new(98.0, y, 268.0, 15.0), left / crate::blessings::KEPT_SECS, 0.0, b.color());
+            label(&format!("{}  {:.0}s", b.title(), left.ceil()), vec2(232.0, y + 7.0), 15.0, WHITE);
+        }
+        // Wounds closing: a light runs along the bar.
+        if p.unhurt > crate::evolve::CALM && p.hp > 0.0 && share < 1.0 {
+            let at = bar.x + bar.w * share * (self.time * 0.9).fract();
+            glow(vec2(at, bar.y + bar.h / 2.0), 30.0, 14.0, Color::new(0.40, 1.0, 0.50, 0.75));
+            label("+", vec2(bar.x + bar.w - 13.0, bar.y + bar.h / 2.0), 20.0, Color::new(0.55, 1.0, 0.60, 0.6 + 0.4 * (self.time * 5.0).sin()));
         }
     }
 
@@ -702,7 +744,7 @@ impl Game {
         label(&format!("x{}", self.player.potions), at + vec2(26.0, -26.0), 18.0, GREEN);
         let cd = self.player.roll_cd;
         knob(&Knob { at: vec2(x(7.0), y), r: 34.0, wait: cd / 1.4, secs: cd, ready: cd <= 0.0, lit: SKYBLUE, label: "SHIFT" }, boot);
-        centered_text("WASD or right-click: move    Hold left mouse: attack    Hold G: block    T recall    V camera    M map    Tab hero    P pause    N sound",
+        centered_text("WASD or right-click: move    Hold left mouse: attack    Hold G: block    B blessing    T recall    V camera    M map    Tab hero    P pause    N sound",
             sw / 2.0, sh - 126.0, 16.0, Color::new(0.82, 0.80, 0.90, 0.75));
     }
 

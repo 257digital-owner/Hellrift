@@ -10,7 +10,20 @@ use crate::player::{Class, Player};
 use crate::sound::Sfx;
 
 /// The levels at which a hero evolves.
-pub const EVOLVE_AT: [u32; 3] = [5, 10, 16];
+pub const EVOLVE_AT: [u32; 4] = [5, 10, 16, 24];
+
+/// What it takes to get from this level to the next. Steep while a hero learns the trade, and gentler
+/// after the tenth, so that there is always another level in sight.
+pub fn xp_for(level: u32) -> f32 {
+    let early = level.clamp(1, 10) as i32 - 1;
+    let late = level.saturating_sub(10) as i32;
+    60.0 * 1.45f32.powi(early) * 1.26f32.powi(late)
+}
+
+/// Seconds without a wound after which life begins to come back, and how long it takes to get going.
+pub const CALM: f32 = 4.0;
+const WARMS: f32 = 2.0;
+
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Attr { Might, Vigor, Grace, Focus }
@@ -22,7 +35,7 @@ impl Attr {
         ["Might", "Vigor", "Grace", "Focus"][self as usize]
     }
     pub fn effect(self) -> &'static str {
-        ["+2.5% damage", "+8 life", "+0.8% crit, +0.6% speed", "-1% cooldowns, +2% Ult charge"][self as usize]
+        ["+2.5% damage", "+8 life, wounds close faster", "+0.8% crit, +0.6% speed", "-1% cooldowns, +2% Ult charge"][self as usize]
     }
 }
 
@@ -31,16 +44,17 @@ pub enum Perk {
     WideReach, Bloodthirst, QuickFeet,
     Shockwave, IronWill, SwiftMind,
     Echo, StormHeart, SecondWind,
+    Phoenix, Devout, Deathblow,
 }
 
 impl Perk {
     /// The three powers offered at an evolution.
     pub fn offered(stage: usize) -> [Perk; 3] {
         use Perk::*;
-        [[WideReach, Bloodthirst, QuickFeet], [Shockwave, IronWill, SwiftMind], [Echo, StormHeart, SecondWind]][stage.min(2)]
+        [[WideReach, Bloodthirst, QuickFeet], [Shockwave, IronWill, SwiftMind], [Echo, StormHeart, SecondWind], [Phoenix, Devout, Deathblow]][stage.min(3)]
     }
     pub fn name(self) -> &'static str {
-        ["Wide Reach", "Bloodthirst", "Quick Feet", "Shockwave", "Iron Will", "Swift Mind", "Echo", "Storm Heart", "Second Wind"][self as usize]
+        ["Wide Reach", "Bloodthirst", "Quick Feet", "Shockwave", "Iron Will", "Swift Mind", "Echo", "Storm Heart", "Second Wind", "Phoenix Blood", "Devout", "Deathblow"][self as usize]
     }
     pub fn effect(self) -> [&'static str; 2] {
         [
@@ -53,6 +67,9 @@ impl Perk {
             ["1 in 4 skills is", "ready again at once"],
             ["Your Ultimate lasts", "3 seconds longer"],
             ["Once per Rift, a deadly", "blow leaves you at 30%"],
+            ["Life returns twice as fast,", "even in the thick of it"],
+            ["Blessings last half as long", "again and heal you 20%"],
+            ["The Fatal Blow is ready", "a third sooner"],
         ][self as usize]
     }
 }
@@ -73,24 +90,52 @@ pub fn title(class: Class, form: usize) -> &'static str {
         Class::Assassin => ["Veilblade", "Nightblade", "Silent Hand", "Avatar of the Veil"],
         Class::Crusader => ["Aegisborn", "Oathkeeper", "Winged Champion", "Avatar of Dawn"],
     };
-    names[form.min(3)]
+    let last = match class {
+        Class::Barbarian => "Ruin Ascendant",
+        Class::Wizard => "Storm Ascendant",
+        Class::Monk => "Sun Ascendant",
+        Class::Necromancer => "Grave Ascendant",
+        Class::DemonHunter => "Dusk Ascendant",
+        Class::Druid => "Wild Ascendant",
+        Class::Sorceress => "Ember Ascendant",
+        Class::Paladin => "Morning Ascendant",
+        Class::Hexer => "Mire Ascendant",
+        Class::Huntress => "Hunt Ascendant",
+        Class::Assassin => "Veil Ascendant",
+        Class::Crusader => "Dawn Ascendant",
+    };
+    names.get(form).copied().unwrap_or(last)
 }
 
 impl Player {
     /// How many times the hero has evolved.
     pub fn form(&self) -> usize {
-        self.perks.len().min(3)
+        self.perks.len().min(EVOLVE_AT.len())
+    }
+    /// The form as it is painted: the last is the one before it, in a greater light.
+    pub fn figure(&self) -> usize {
+        self.form().min(3)
     }
     pub fn has(&self, perk: Perk) -> bool {
         self.perks.contains(&perk)
     }
     /// Whether an evolution is waiting for the player to choose a power.
     pub fn can_evolve(&self) -> bool {
-        self.form() < 3 && self.level >= EVOLVE_AT[self.form()]
+        self.form() < EVOLVE_AT.len() && self.level >= EVOLVE_AT[self.form()]
     }
     /// One point for every level after the first.
     pub fn points_left(&self) -> u32 {
         (self.level - 1).saturating_sub(self.attrs.iter().sum())
+    }
+    /// Life that comes back every second, as a percentage of the whole: a little all the time for those
+    /// who have grown, and a good deal once nothing has hurt them for a while.
+    pub fn regrowth(&self) -> f32 {
+        let (vigor, form) = (self.attr(Attr::Vigor), self.form() as f32);
+        let fighting = 0.02 * vigor + 0.06 * form;
+        let resting = 2.0 + 0.10 * vigor + 0.5 * form;
+        let k = ((self.unhurt - CALM) / WARMS).clamp(0.0, 1.0);
+        let phoenix = if self.has(Perk::Phoenix) { 2.0 } else { 1.0 };
+        (fighting + (resting - fighting) * k) * phoenix
     }
     pub fn attr(&self, a: Attr) -> f32 {
         self.attrs[a as usize] as f32
@@ -106,6 +151,21 @@ impl Player {
 }
 
 impl Game {
+    /// Wounds close by themselves.
+    pub fn regrow(&mut self, dt: f32) {
+        let p = &mut self.player;
+        p.unhurt += dt;
+        if p.hp > 0.0 && p.hp < p.max_hp {
+            let rate = p.regrowth();
+            p.heal(rate * dt);
+        }
+    }
+
+    /// How much more is learnt from a kill in the middle of a long combo: up to half again.
+    pub fn lesson(&self) -> f32 {
+        1.0 + 0.01 * self.fatal.chain.min(50) as f32
+    }
+
     /// Takes one of the powers on offer and changes form.
     pub fn evolve(&mut self, choice: usize) {
         if !self.player.can_evolve() {
@@ -115,6 +175,9 @@ impl Game {
         self.player.perks.push(perk);
         self.player.refresh();
         self.player.hp = self.player.max_hp;
+        self.player.ult = 100.0;
+        // A new form comes with a blessing, if there is a hand free to take it.
+        self.player.keep(crate::boons::Blessing::ALL[self.player.form() % 5]);
         self.dress_wanted = true;
         self.save_wanted = true;
         self.sfx.push(Sfx::Ultimate);
@@ -152,5 +215,48 @@ mod tests {
         assert!(!p.spend(Attr::Vigor), "spent more points than earned");
         p.perks.push(Perk::IronWill);
         assert!(!p.can_evolve() && p.form() == 1);
+    }
+
+    #[test]
+    fn levels_never_get_cheaper_and_grow_gently_later_on() {
+        for l in 1..60 {
+            assert!(xp_for(l + 1) > xp_for(l) * 1.2);
+            assert!(xp_for(l) <= 60.0 * 1.45f32.powi(l as i32 - 1) * 1.001, "dearer than it was at {l}");
+        }
+        assert_eq!(xp_for(1), 60.0);
+    }
+
+    #[test]
+    fn wounds_close_when_nothing_has_hurt_for_a_while() {
+        let mut g = Game::new(Class::Barbarian);
+        g.player.hp = g.player.max_hp * 0.5;
+        for _ in 0..180 {
+            g.regrow(1.0 / 60.0);
+        }
+        assert!((g.player.hp / g.player.max_hp - 0.5).abs() < 0.001, "a new hero does not heal in the middle of a fight");
+        for _ in 0..600 {
+            g.regrow(1.0 / 60.0);
+        }
+        let share = g.player.hp / g.player.max_hp;
+        assert!((0.60..0.70).contains(&share), "{share}");
+        // Those who have grown heal faster, and the dead not at all.
+        let slow = g.player.regrowth();
+        g.player.perks = vec![Perk::IronWill, Perk::Echo, Perk::Echo, Perk::Phoenix];
+        assert!(g.player.regrowth() > slow * 2.0 && g.player.form() == 4);
+        g.player.hp = 0.0;
+        g.regrow(1.0);
+        assert_eq!(g.player.hp, 0.0);
+    }
+
+    #[test]
+    fn the_last_evolution_comes_at_twenty_four_with_its_own_name() {
+        let mut g = Game::new(Class::Hexer);
+        g.player.level = 24;
+        for _ in 0..5 {
+            g.evolve(1);
+        }
+        assert_eq!(g.player.perks, [Perk::Bloodthirst, Perk::IronWill, Perk::StormHeart, Perk::Devout]);
+        assert_eq!((title(Class::Hexer, 4), g.player.figure()), ("Mire Ascendant", 3));
+        assert_eq!(g.player.held.len(), crate::blessings::CARRY);
     }
 }

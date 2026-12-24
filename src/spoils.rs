@@ -29,7 +29,7 @@ pub fn read(text: &str) -> Vec<Visit> {
             let name = words.next()?;
             let class = CLASSES.into_iter().find(|c| format!("{c:?}") == name)?;
             let level: usize = words.next()?.parse().ok()?;
-            let site = *Site::ALL.get(level.checked_sub(1)?)?;
+            let site = Site::from_3d(level)?;
             // Nobody fells more than this in one go.
             let kills = words.next()?.parse::<u32>().ok()?.min(300);
             let how = words.next()?;
@@ -88,16 +88,26 @@ impl Game {
         false
     }
 
-    /// A level's Guardian has fallen: the gate in town leads to the next one now, or after the last to
-    /// the first again. Returns whether it was the first time.
+    /// A level's Guardian has fallen: the gate in town leads to the first one not yet won now, or after
+    /// the last to the first again. Returns whether it was the first time.
     pub fn site_won(&mut self, site: Site) -> bool {
-        self.painted = site.next().map_or(0, Site::level);
         if self.sites_won.len() < Site::ALL.len() {
             self.sites_won.resize(Site::ALL.len(), 0);
         }
-        let won = &mut self.sites_won[site.level()];
+        let won = &mut self.sites_won[site.slot()];
         *won += 1;
-        *won == 1
+        let first = *won == 1;
+        if first {
+            // The first time teaches more than any other: a good part of a level, whatever the level.
+            self.gain_xp(self.player.xp_next * 0.30);
+        }
+        self.painted = self.unwon().unwrap_or(site.next().map_or(0, Site::level));
+        first
+    }
+
+    /// The first painted level nobody has won yet, as a place in `Site::ALL`.
+    pub fn unwon(&self) -> Option<usize> {
+        Site::ALL.iter().position(|s| self.sites_won.get(s.slot()).is_none_or(|&w| w == 0))
     }
 }
 
@@ -129,6 +139,23 @@ mod tests {
         // Rather here than there.
         assert!(g.bring_back(&read("Monk 3 0 flat")));
         assert_eq!(g.place, Place::Rift(Door::Map(Site::Temple)));
+    }
+
+    #[test]
+    fn levels_added_since_are_come_to_and_what_was_won_is_kept() {
+        let mut g = Game::new(Class::Monk);
+        // Saved when there were six: all but the Throne won.
+        g.sites_won = vec![1, 1, 1, 1, 1, 0];
+        assert_eq!(g.unwon().map(|i| Site::ALL[i]), Some(Site::Catacombs));
+        g.site_won(Site::Catacombs);
+        assert_eq!(g.next_site(), Site::Coast);
+        assert_eq!(g.sites_won[..6], [1, 1, 1, 1, 1, 0], "the old ones are where they were");
+        // The Crater leads straight on for whoever is walking; the gate in town goes back for what was missed.
+        assert_eq!(Site::Crater.next(), Some(Site::Glass));
+        for s in Site::ALL {
+            assert_eq!(s.in_3d().and_then(|n| Site::from_3d(n as usize)), s.in_3d().map(|_| *s));
+        }
+        assert_eq!(Site::ALL.iter().filter(|s| s.in_3d().is_some()).count(), 6);
     }
 
     #[test]

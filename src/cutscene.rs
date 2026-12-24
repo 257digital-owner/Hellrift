@@ -25,9 +25,11 @@ impl Cut {
     pub fn bit(self) -> u32 {
         match self {
             Cut::Opening(_) => 0,
-            Cut::Gate(site) => 1 << site.level(),
-            Cut::Throne => 1 << Site::ALL.len(),
-            Cut::Ending => 1 << (Site::ALL.len() + 1),
+            // Two others were given the seventh and the eighth place before there were more levels.
+            Cut::Gate(site) if site.slot() < 6 => 1 << site.slot(),
+            Cut::Gate(site) => 1 << (site.slot() + 2),
+            Cut::Throne => 1 << 6,
+            Cut::Ending => 1 << 7,
         }
     }
 
@@ -73,6 +75,10 @@ impl Art {
             Art::Place(Site::Ruins) => (0.28, 0.12, 0.45),
             Art::Place(Site::Crater) => (0.33, 0.07, 0.46),
             Art::Place(Site::Throne) => (0.22, 0.01, 0.40),
+            Art::Place(Site::Catacombs) => (0.28, 0.24, 0.46),
+            Art::Place(Site::Coast) => (0.02, 0.00, 0.52),
+            Art::Place(Site::Glass) => (0.10, 0.34, 0.52),
+            Art::Place(Site::Sky) => (0.42, 0.00, 0.50),
         };
         Rect::new(x, y, side, side)
     }

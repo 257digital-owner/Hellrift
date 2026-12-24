@@ -352,13 +352,16 @@ fn reflect(layers: &mut Layers, view: &View, e: &Edge) {
         Zone::Grotto => 0.0,
         Zone::Frost => 0.42,
         Zone::Crater => 0.10,
-        Zone::Throne => 0.36,
+        Zone::Throne | Zone::Coast => 0.36,
+        Zone::Glass => 0.46,
+        Zone::Bone => 0.18,
+        Zone::Sky => 0.24,
     };
     // Painted lights that fall through onto the floor: place, half width, top and bottom on the wall painting.
     let panes: &[(f32, f32, f32, f32)] = match e.zone {
-        Zone::Hall => &[(48.0, 25.0, 45.0, 196.0), (240.0, 25.0, 45.0, 196.0), (432.0, 25.0, 45.0, 196.0), (624.0, 25.0, 45.0, 196.0)],
+        Zone::Hall | Zone::Glass => &[(48.0, 25.0, 45.0, 196.0), (240.0, 25.0, 45.0, 196.0), (432.0, 25.0, 45.0, 196.0), (624.0, 25.0, 45.0, 196.0)],
         Zone::Forge => &[(48.0, 27.0, 90.0, 213.0), (432.0, 27.0, 90.0, 213.0)],
-        Zone::Shrine | Zone::Throne => &[(240.0, 19.0, 55.0, 199.0)],
+        Zone::Shrine | Zone::Throne | Zone::Sky => &[(240.0, 19.0, 55.0, 199.0)],
         _ => &[],
     };
     let b = layers.on(e.zone);
@@ -590,7 +593,8 @@ pub fn atmosphere(map: &Map, view: &View) {
         let zone = map.zone_at(view.cam);
         let rise = match zone {
             Zone::Forge | Zone::Throne => 42.0,
-            Zone::Shrine | Zone::Crater => 16.0,
+            Zone::Shrine | Zone::Crater | Zone::Bone | Zone::Glass => 16.0,
+            Zone::Sky => 26.0,
             Zone::Grotto => 9.0,
             Zone::Frost => -74.0,
             _ => 6.0,
@@ -606,10 +610,10 @@ pub fn atmosphere(map: &Map, view: &View) {
                 let down = (r(5) * 1100.0 - view.cam.y * near * SQUASH + t * 46.0 * (0.6 + r(6))).rem_euclid(h + 60.0) - 30.0;
                 stamp(LEAF, vec2(x, down), vec2(s, s) * 1.6, t * (r(3) - 0.5) * 3.0 + r(4) * 6.0, Color::new(0.95, 0.16, 0.26, 0.75), 0.25, 0.0);
             }
-            Zone::Forge | Zone::Shrine | Zone::Throne => stamp(EMBER, vec2(x, y), vec2(s, s), 0.0, c, 1.0, 1.0),
+            Zone::Forge | Zone::Shrine | Zone::Throne | Zone::Bone | Zone::Glass => stamp(EMBER, vec2(x, y), vec2(s, s), 0.0, c, 1.0, 1.0),
             Zone::Grotto if i % 4 == 0 => stamp(LEAF, vec2(x, y), vec2(s, s) * 1.7, t * (r(3) - 0.5) * 2.0 + r(4) * 6.0, alpha(Color::new(0.50, 0.80, 0.24, 1.0), 0.55), 0.2, 0.0),
-            Zone::Crypt if i % 5 == 0 => stamp(BUBBLE, vec2(x, y), vec2(s, s) * 1.5, 0.0, alpha(c, k * 0.5), 1.0, 0.0),
-            Zone::Hall | Zone::Crater if i % 6 == 0 => stamp(WISP, vec2(x, y), vec2(s, s) * 3.0, t * 0.6 + r(4) * 6.0, alpha(c, k * 0.5), 1.0, 0.4),
+            Zone::Crypt | Zone::Coast if i % 5 == 0 => stamp(BUBBLE, vec2(x, y), vec2(s, s) * 1.5, 0.0, alpha(c, k * 0.5), 1.0, 0.0),
+            Zone::Hall | Zone::Crater | Zone::Sky if i % 6 == 0 => stamp(WISP, vec2(x, y), vec2(s, s) * 3.0, t * 0.6 + r(4) * 6.0, alpha(c, k * 0.5), 1.0, 0.4),
             _ => stamp(EMBER, vec2(x, y), vec2(s, s), 0.0, alpha(c, k * 0.7), 1.0, 0.4),
         }
     }

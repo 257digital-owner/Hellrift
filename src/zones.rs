@@ -1,4 +1,4 @@
-//! The five regions of the Rift and their colours.
+//! The regions of the Rift and their colours.
 
 use macroquad::prelude::*;
 
@@ -17,11 +17,20 @@ pub enum Zone {
     Crater,
     /// The throne of the Rift.
     Throne,
+    /// The catacombs, grown through with red roots.
+    Bone,
+    /// The black coast.
+    Coast,
+    /// The desert that melted into glass.
+    Glass,
+    /// The islands above the storm.
+    Sky,
 }
 
 /// Rifts grow from the first five.
-pub const ZONES: [Zone; 8] =
-    [Zone::Hall, Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine, Zone::Frost, Zone::Crater, Zone::Throne];
+pub const ZONES: [Zone; 12] = [
+    Zone::Hall, Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine, Zone::Frost, Zone::Crater, Zone::Throne, Zone::Bone, Zone::Coast, Zone::Glass, Zone::Sky,
+];
 
 /// What fills a region's pools.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -167,6 +176,55 @@ static THRONE: Theme = Theme {
     mist: Color::new(1.00, 0.26, 0.16, 0.05),
 };
 
+static BONE: Theme = Theme {
+    name: "THE BLOODROOT CATACOMBS",
+    ambient: [0.36, 0.27, 0.27],
+    shade: [0.040, 0.008, 0.010],
+    flame: rgb(1.00, 0.24, 0.16),
+    light: [1.75, 0.78, 0.42],
+    stone: rgb(0.52, 0.47, 0.42),
+    liquid: Liquid::Blood,
+    pool: rgb(0.60, 0.03, 0.06),
+    mote: rgb(1.00, 0.30, 0.24),
+    mist: Color::new(0.60, 0.26, 0.24, 0.10),
+};
+static COAST: Theme = Theme {
+    name: "THE OBSIDIAN COAST",
+    ambient: [0.22, 0.34, 0.40],
+    shade: [0.004, 0.026, 0.040],
+    flame: rgb(0.20, 0.94, 1.00),
+    light: [0.50, 1.25, 1.40],
+    stone: rgb(0.38, 0.44, 0.48),
+    liquid: Liquid::Water,
+    pool: rgb(0.10, 0.72, 0.78),
+    mote: rgb(0.52, 0.96, 1.00),
+    mist: Color::new(0.50, 0.82, 0.90, 0.13),
+};
+static GLASS: Theme = Theme {
+    name: "THE GLASSWASTE",
+    ambient: [0.42, 0.35, 0.30],
+    shade: [0.034, 0.020, 0.030],
+    flame: rgb(1.00, 0.66, 0.16),
+    light: [1.75, 1.20, 0.50],
+    stone: rgb(0.48, 0.42, 0.38),
+    liquid: Liquid::Lava,
+    pool: rgb(1.00, 0.62, 0.14),
+    mote: rgb(1.00, 0.76, 0.30),
+    mist: Color::new(0.90, 0.62, 0.36, 0.06),
+};
+static SKY: Theme = Theme {
+    name: "THE SHATTERED SKY",
+    ambient: [0.44, 0.38, 0.50],
+    shade: [0.022, 0.012, 0.044],
+    flame: rgb(0.78, 0.42, 1.00),
+    light: [1.60, 1.10, 1.30],
+    stone: rgb(0.56, 0.52, 0.62),
+    liquid: Liquid::Water,
+    pool: rgb(0.50, 0.30, 0.95),
+    mote: rgb(0.86, 0.70, 1.00),
+    mist: Color::new(0.82, 0.74, 0.96, 0.15),
+};
+
 pub fn theme(z: Zone) -> &'static Theme {
     match z {
         Zone::Hall => &HALL,
@@ -177,6 +235,10 @@ pub fn theme(z: Zone) -> &'static Theme {
         Zone::Frost => &FROST,
         Zone::Crater => &CRATER,
         Zone::Throne => &THRONE,
+        Zone::Bone => &BONE,
+        Zone::Coast => &COAST,
+        Zone::Glass => &GLASS,
+        Zone::Sky => &SKY,
     }
 }
 

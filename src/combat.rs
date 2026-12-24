@@ -7,7 +7,7 @@ use crate::actors::Foe;
 use crate::blows::{combo, Blow};
 use crate::enemy::hurt_enemy;
 use crate::evolve::Perk;
-use crate::fx::{burst, Corpse, Decal, Effect, Gib, Shape};
+use crate::fx::{burst, FloatText, Corpse, Decal, Effect, Gib, Shape};
 use crate::boons::Blessing;
 use crate::enemy::Affix;
 use crate::foes::Danger;
@@ -308,20 +308,24 @@ impl Game {
             self.sfx.push(match kind {
                 _ if boss => Sfx::Roar,
                 Foe::RiftBrute => Sfx::Brute,
-                Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie | Foe::Vharghul | Foe::Malachor => Sfx::Roar,
+                Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie | Foe::Vharghul | Foe::Malachor | Foe::Vesskar | Foe::Azhgorath => Sfx::Roar,
                 Foe::Imp | Foe::Thief => Sfx::Imp,
                 Foe::Spider | Foe::Broodmother => Sfx::Bug,
-                Foe::Cultist | Foe::Priest => Sfx::Cultist,
+                Foe::Cultist | Foe::Priest | Foe::Acolyte => Sfx::Cultist,
                 Foe::Goatman => Sfx::Beast,
-                Foe::Skeleton => Sfx::Bones,
-                Foe::Brute | Foe::Furnace | Foe::Chained => Sfx::Brute,
+                Foe::Skeleton | Foe::Revenant => Sfx::Bones,
+                Foe::Brute | Foe::Furnace | Foe::Chained | Foe::Executioner => Sfx::Brute,
             });
             let soul = if boss { MAGENTA } else { Color::new(1.0, 0.45, 0.25, 1.0) };
             self.effects.push(Effect::new(Shape::Soul, pos, soul));
             // Deeper Rifts teach more.
             let depth = 1.0 + 0.22 * (self.wave as f32 - 1.0);
             let pay = e.peril.pay();
-            self.gain_xp(pay * depth * if boss { 170.0 } else if elite { 26.0 } else { 4.5 });
+            let xp = pay * depth * self.lesson() * if boss { 170.0 } else if elite { 26.0 } else { 4.5 };
+            if boss || elite {
+                self.texts.push(FloatText { pos: pos - vec2(0.0, 70.0), text: format!("+{xp:.0} XP"), life: 1.5, color: Color::new(0.80, 0.56, 1.0, 1.0) });
+            }
+            self.gain_xp(xp);
             if self.player.has(Perk::Bloodthirst) {
                 self.player.heal(1.0);
             }
@@ -364,10 +368,11 @@ impl Game {
             Foe::Cultist => (Color::new(0.07, 0.20, 0.07, 0.80), Color::new(0.34, 0.55, 0.20, 1.0)),
             Foe::Goatman => (Color::new(0.34, 0.03, 0.02, 0.88), Color::new(0.55, 0.20, 0.10, 1.0)),
             // Stone and slag: they come apart in sparks.
-            Foe::Vharghul => (Color::new(0.16, 0.05, 0.30, 0.90), Color::new(0.62, 0.30, 1.0, 1.0)),
+            Foe::Revenant | Foe::Vesskar | Foe::Acolyte => (Color::new(0.02, 0.16, 0.20, 0.85), Color::new(0.40, 0.95, 1.0, 1.0)),
+            Foe::Vharghul | Foe::Azhgorath => (Color::new(0.16, 0.05, 0.30, 0.90), Color::new(0.62, 0.30, 1.0, 1.0)),
             Foe::Furnace | Foe::Chained | Foe::Malachor => (Color::new(0.24, 0.05, 0.01, 0.90), Color::new(1.0, 0.42, 0.10, 1.0)),
             Foe::Skeleton | Foe::Priest => (Color::new(0.30, 0.27, 0.22, 0.55), Color::new(0.93, 0.89, 0.76, 1.0)),
-            Foe::Brute | Foe::RiftBrute => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
+            Foe::Brute | Foe::RiftBrute | Foe::Executioner => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
             Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie => (Color::new(0.30, 0.00, 0.26, 0.90), Color::new(0.70, 0.12, 0.62, 1.0)),
         };
         self.add_decal(Decal { pos, size: radius * 0.85, color: stain, age: 0.0 });

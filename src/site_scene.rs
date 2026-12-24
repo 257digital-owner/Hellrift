@@ -223,7 +223,7 @@ impl Game {
         }
         centered_text(&format!("LEVEL {} OF {}", a.site.level() + 1, Site::ALL.len()), sw / 2.0, sh * 0.74, 28.0, alpha(WHITE, k));
         centered_text(&a.site.title().to_uppercase(), sw / 2.0, sh * 0.84, 50.0, alpha(GOLD, k));
-        let won = self.sites_won.get(a.site.level()).copied().unwrap_or(0);
+        let won = self.sites_won.get(a.site.slot()).copied().unwrap_or(0);
         let under = if won > 0 { format!("{}    -    cleared {won} time{}", a.site.hazard(), if won == 1 { "" } else { "s" }) } else { a.site.hazard().to_owned() };
         centered_text(&under, sw / 2.0, sh * 0.92, 24.0, alpha(LIGHTGRAY, k));
     }

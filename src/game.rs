@@ -126,6 +126,7 @@ pub struct Game {
     /// The blow on its way to landing.
     pub pending: Option<crate::combat::Pending>,
     pub fatal: crate::fatal::Fatal,
+    pub bless: crate::blessings::Called,
     /// The skill just used, and the seconds its name is still shown.
     pub called: (&'static str, f32),
     pub dangers: Vec<Danger>,
@@ -278,6 +279,7 @@ impl Game {
             feel: Feel::default(),
             pending: None,
             fatal: Default::default(),
+            bless: Default::default(),
             called: ("", 0.0),
             dangers: Vec::new(),
             blazes: Vec::new(),
@@ -335,7 +337,8 @@ impl Game {
         g.story = hero.story.clone();
         g.peril = hero.peril;
         g.sites_won.clone_from(&hero.sites);
-        g.painted = hero.painted;
+        // Levels may have been added before the one they had come to.
+        g.painted = if hero.sites.is_empty() { hero.painted } else { g.unwon().unwrap_or(hero.painted) };
         g.enter_reach(None);
         if let Some(mark) = &hero.mark {
             g.go_back(mark);
@@ -349,7 +352,7 @@ impl Game {
         Hero {
             class: p.class, level: p.level, xp: p.xp, gold: p.gold, rift: self.depth, kills: self.kills,
             gear: p.gear.clone(), bag: p.bag.clone(), look: p.look, attrs: p.attrs, perks: p.perks.clone(), boons: p.boons.clone(), story: self.story.clone(),
-            stones: p.stones, sockets: p.sockets, peril: self.peril, mark: self.mark(), sites: self.sites_won.clone(), painted: self.painted, wardrobe: p.wardrobe, seen: self.seen,
+            stones: p.stones, sockets: p.sockets, peril: self.peril, mark: self.mark(), sites: self.sites_won.clone(), painted: self.painted, wardrobe: p.wardrobe, seen: self.seen, held: p.held.clone(),
         }
     }
 
@@ -358,9 +361,11 @@ impl Game {
         while self.player.xp >= self.player.xp_next {
             self.player.xp -= self.player.xp_next;
             self.player.level += 1;
-            self.player.xp_next *= 1.45;
+            self.player.xp_next = crate::evolve::xp_for(self.player.level);
             self.player.refresh();
-            self.player.heal(35.0);
+            // Whole again, and something to drink.
+            self.player.heal(100.0);
+            self.player.potions = (self.player.potions + 1).min(5);
             self.evolve_wait = 1.4;
             self.banner = format!("LEVEL {}", self.player.level);
             self.banner_timer = 2.0;
@@ -480,6 +485,7 @@ impl Game {
         self.player.combo_timer = (self.player.combo_timer - dt).max(0.0);
         self.follow_through(dt);
         self.called.1 = (self.called.1 - dt).max(0.0);
+        self.fatal.haste = if self.player.has(crate::evolve::Perk::Deathblow) { 1.35 } else { 1.0 };
         if self.fatal.tick(dt) {
             self.sfx.push(Sfx::Bless);
             self.effects.push(Effect::new(Shape::Pillar, self.player.pos, ORANGE));
@@ -659,6 +665,8 @@ impl Game {
         if is_key_pressed(KeyCode::X) || thumbs.pressed[touch::FATAL] {
             self.fatal_blow();
         }
+        self.update_blessings(dt);
+        self.regrow(dt);
         if (is_key_pressed(KeyCode::Space) || thumbs.pressed[touch::ULT]) && self.player.ult >= 100.0 {
             self.player.ult = 0.0;
             self.player.ult_timer = self.player.ult_secs();

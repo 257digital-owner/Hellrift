@@ -161,8 +161,11 @@ pub struct Player {
     pub perks: Vec<Perk>,
     /// Boons taken at gates; the same one can be held more than once.
     pub boons: Vec<Boon>,
-    /// A shrine's blessing and the seconds it has left.
-    pub blessing: Option<(Blessing, f32)>,
+    /// The seconds each blessing has left, in `Blessing` order, and those carried for later.
+    pub blessings: [f32; 5],
+    pub held: Vec<Blessing>,
+    /// Seconds since the hero was last hurt.
+    pub unhurt: f32,
     /// Counts attacks for Cinder Fist.
     pub fifth: u8,
     /// Seconds in which the next blow is sure to be critical, after a perfect dodge.
@@ -232,7 +235,9 @@ impl Player {
             attrs: [0; 4],
             perks: Vec::new(),
             boons: Vec::new(),
-            blessing: None,
+            blessings: [0.0; 5],
+            held: Vec::new(),
+            unhurt: 0.0,
             fifth: 0,
             sure_crit: 0.0,
             graceful: false,
@@ -241,7 +246,7 @@ impl Player {
             max_hp: d.hp,
             level: 1,
             xp: 0.0,
-            xp_next: 60.0,
+            xp_next: crate::evolve::xp_for(1),
             attack_cd: 0.0,
             skill_cds: [0.0; 4],
             ult: 0.0,
@@ -274,7 +279,7 @@ impl Player {
     pub fn from_save(h: &Hero) -> Self {
         let mut p = Self::new(h.class);
         p.level = h.level.max(1);
-        p.xp_next *= 1.45f32.powi(p.level as i32 - 1);
+        p.xp_next = crate::evolve::xp_for(p.level);
         p.xp = h.xp.clamp(0.0, p.xp_next * 0.999);
         p.gold = h.gold;
         p.gear = h.gear.clone();
@@ -282,7 +287,9 @@ impl Player {
         p.wardrobe = h.wardrobe;
         p.attrs = h.attrs;
         p.perks = h.perks.clone();
-        p.perks.truncate(3);
+        p.perks.truncate(crate::evolve::EVOLVE_AT.len());
+        p.held = h.held.clone();
+        p.held.truncate(crate::blessings::CARRY);
         p.boons = h.boons.clone();
         if p.attrs.iter().sum::<u32>() >= p.level {
             p.attrs = [0; 4]; // more points than the level allows: hand them back
@@ -317,9 +324,6 @@ impl Player {
     /// Restores a percentage of full life.
     pub fn heal(&mut self, percent: f32) {
         self.hp = (self.hp + self.max_hp * percent / 100.0).min(self.max_hp);
-    }
-    pub fn blessed(&self, b: Blessing) -> bool {
-        self.blessing.is_some_and(|(x, _)| x == b)
     }
     pub fn crit(&self) -> f32 {
         0.15 + self.stats.crit / 100.0 + self.attr(Attr::Grace) * 0.008 + 0.05 * self.boonf(Boon::HawkEye)
