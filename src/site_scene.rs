@@ -186,7 +186,13 @@ impl Game {
         let ink = Color::new(0.01, 0.0, 0.03, 0.86 * k);
         art::patch(art::SOLID, [vec2(0.0, sh * 0.52), vec2(sw, sh * 0.52), vec2(sw, sh * 0.74), vec2(0.0, sh * 0.74)], [alpha(ink, 0.0), alpha(ink, 0.0), ink, ink], 0.0, 0.0);
         draw_rectangle(0.0, sh * 0.74, sw, sh * 0.26 + 1.0, ink);
-        // The painting has notes and a numbering of its own in its upper corners, which are not the game's.
+        // The painting has notes and a numbering of its own at its sides and in its upper corners,
+        // which are not the game's.
+        for (edge, solid, clear) in [(0.0, 0.13, 0.26), (1.0, 0.82, 0.69)] {
+            let (ink, none) = (alpha(ink, k), alpha(ink, 0.0));
+            art::patch(art::SOLID, [vec2(sw * edge, 0.0), vec2(sw * solid, 0.0), vec2(sw * solid, sh), vec2(sw * edge, sh)], [ink; 4], 0.0, 0.0);
+            art::patch(art::SOLID, [vec2(sw * solid, 0.0), vec2(sw * clear, 0.0), vec2(sw * clear, sh), vec2(sw * solid, sh)], [ink, none, none, ink], 0.0, 0.0);
+        }
         let (x, y) = (sw * 0.30, sh * 0.34);
         let (full, none) = (alpha(ink, 0.97 * k), alpha(ink, 0.0));
         for right in [false, true] {

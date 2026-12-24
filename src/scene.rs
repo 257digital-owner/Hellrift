@@ -251,12 +251,13 @@ impl Game {
         dungeon::atmosphere(&self.map, view);
     }
 
-    /// The hero again, faintly, over the spells: however bright the fight gets, the arms and
-    /// weapon stay in sight.
+    /// The hero again, faintly, over the spells and over a giant standing in the way: however
+    /// bright or crowded the fight gets, the arms and weapon stay in sight.
     fn draw_through(&self, art: &Art, view: &View, lights: &Lights) {
         let player = &self.player;
         let near = self.effects.iter().filter(|f| f.pos.distance(player.pos) < 240.0).count();
-        if self.dead || player.roll > 0.0 || near == 0 || self.mirror_open() {
+        let hidden = self.enemies.iter().filter(|e| e.kind.height(e.radius * FOE_SCALE) > 190.0).map(|e| self.hides_hero(e)).fold(0.0, f32::max);
+        if self.dead || player.roll > 0.0 || (near == 0 && hidden < 0.05) || self.mirror_open() {
             return;
         }
         let pose = self.hero_pose();
@@ -265,7 +266,7 @@ impl Game {
         let feet = view.screen(player.seen_at()) + vec2(0.0, 18.0 - player.lift()) + lean;
         let mut stage = Stage::new(&art.gpu);
         stage.hand = lights.lit(WHITE, player.pos);
-        let fade = (0.38 + 0.12 * near as f32).min(0.68);
+        let fade = if near > 0 { (0.38 + 0.12 * near as f32).min(0.68) } else { 0.0 }.max(hidden * 0.72);
         // Dimmed a little, so that it reads against the glare.
         stage.hero(&art.cast, player.class, feet, HERO_SIZE, Color::new(0.80, 0.80, 0.80, fade), pose, 0.0);
         stage.flush();
@@ -586,6 +587,13 @@ impl Game {
         stage.flush();
     }
 
+    /// How much of the hero someone standing in front of them covers, from 0 to 1.
+    fn hides_hero(&self, e: &Enemy) -> f32 {
+        let gap = e.pos - self.player.pos;
+        let high = e.kind.height(e.radius * FOE_SCALE);
+        ((high * 0.85 - gap.y) / 40.0).min(gap.y / 12.0).min((high * 0.32 + 34.0 - gap.x.abs()) / 24.0).clamp(0.0, 1.0)
+    }
+
     fn draw_foe(&self, stage: &mut Stage, art: &Art, view: &View, lights: &Lights, e: &Enemy) {
         let pose = self.foe_pose(e);
         stage.hand = lights.lit(WHITE, e.pos);
@@ -604,10 +612,8 @@ impl Game {
         // A blow knocks them out of shape for a moment.
         let jolt = (e.flash / 0.11).clamp(0.0, 1.0) * if e.boss { 0.3 } else if e.elite { 0.6 } else { 1.0 };
         // Whatever stands in front of the hero thins out, so the fight stays in view.
-        let gap = e.pos - self.player.pos;
-        let high = e.kind.height(e.radius * FOE_SCALE);
-        let over = ((high * 0.85 - gap.y) / 40.0).min(gap.y / 12.0).min((high * 0.32 + 34.0 - gap.x.abs()) / 24.0).clamp(0.0, 1.0);
-        tint.a = 1.0 - over * if high > 190.0 { 0.34 } else { 0.45 };
+        let over = self.hides_hero(e);
+        tint.a = 1.0 - over * 0.45;
         stage.struck(&art.cast, e.kind, feet, e.radius * FOE_SCALE, tint, flash, jolt, pose);
         let middle = feet - vec2(0.0, e.kind.height(e.radius * FOE_SCALE) * 0.45);
         if e.shield.0 > 0.0 {

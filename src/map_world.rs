@@ -13,7 +13,7 @@ use crate::story::{Door, Who};
 use crate::tavern::Furnish;
 use crate::zones::Zone;
 
-const SIDE: i32 = 5;
+pub const SIDE: i32 = 5;
 /// Half the width of a way between two places, far wider than a Rift's corridors.
 const WIDE: f32 = 200.0;
 const TOWN: (i32, i32) = (2, 2);

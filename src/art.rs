@@ -22,6 +22,8 @@ pub struct Art {
     pub site: Option<crate::site_scene::SiteArt>,
     /// The plank floor of the tavern.
     pub boards: Texture2D,
+    /// The painted map of the world, and the land and the walked places it was painted for.
+    pub world: Option<((u64, u64), Texture2D)>,
     pub chart: Option<Chart>,
     /// Pictures of every class's three blows and four skills: a row for each class.
     icons: Texture2D,
@@ -143,7 +145,7 @@ impl Art {
         let i = picture(include_bytes!("../assets/ui/icons.png"));
         let icons = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
         icons.set_filter(FilterMode::Linear);
-        Self { cast: Cast::new(), gpu, tiles: [const { None }; 6], site: None, boards: boards(), chart: None, icons }
+        Self { cast: Cast::new(), gpu, tiles: [const { None }; 6], site: None, boards: boards(), chart: None, world: None, icons }
     }
 
     /// The picture of one of a class's attacks: 0 to 2 for the combo, 3 to 6 for the skills.
@@ -193,6 +195,16 @@ impl Art {
     pub fn chart(&mut self, map: &Map) {
         if let Some(c) = &mut self.chart {
             c.refresh(map);
+        }
+    }
+
+    /// Paints the map of the world, unless it is painted already.
+    pub fn paint_world(&mut self, map: &Map, seed: u64, found: u64) {
+        if self.world.as_ref().is_none_or(|w| w.0 != (seed, found)) {
+            let image = crate::world_map::paint(map, found);
+            let texture = Texture2D::from_rgba8(image.width, image.height, &image.bytes);
+            texture.set_filter(FilterMode::Linear);
+            self.world = Some(((seed, found), texture));
         }
     }
 

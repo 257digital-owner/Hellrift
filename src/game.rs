@@ -137,6 +137,9 @@ pub struct Game {
     pub mark: Option<usize>,
     /// The large map is on screen.
     pub map_open: bool,
+    /// The map of the world is unrolled, and the land it shows while the hero is not out in it.
+    pub world_open: bool,
+    pub far_land: Option<Box<Map>>,
     /// Life bars drain slowly behind the real ones.
     pub ghost_hp: f32,
     pub ghost_boss: f32,
@@ -271,6 +274,8 @@ impl Game {
             gold_shown: (0, 0.0),
             mark: None,
             map_open: false,
+            world_open: false,
+            far_land: None,
             ghost_hp: 1.0,
             ghost_boss: 1.0,
             guide: None,
@@ -411,7 +416,7 @@ impl Game {
         }
         self.follow_bars(dt);
         self.update_mirror(dt);
-        if self.paused || self.bag_open || self.map_open || self.floor_new {
+        if self.paused || self.bag_open || self.map_open || self.world_open || self.floor_new {
             return;
         }
         if self.departing(dt) {

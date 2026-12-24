@@ -19,6 +19,9 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
     console.log(`MEASURE save ${tag} ` + s.heroes.map(h => `${h.class} lv${h.level} rift${h.rift} chapter=${h.story && h.story.chapter} attrs=${h.attrs} perks=${h.perks} stones=${h.stones} sockets=${h.sockets} peril=${h.peril} look=${JSON.stringify(h.look)}`).join(' | ')); };
   const fit = Math.min(1, 915 / 1150, 412 / 600), sw = 915 / fit, sh = 412 / fit;
   const tap = async (x, y, ms = 1200) => { await page.touchscreen.tap(x * fit, y * fit); await page.waitForTimeout(ms); };
+  // The two buttons of the world map: back to town (0) and close (1).
+  const notes = Math.min(480, Math.max(330, sw * 0.36)), half = (notes - 42) / 2;
+  const mapButton = i => [sw - notes - 24 + (i ? 28 + half * 1.62 : 14 + half * 0.62), sh - 65];
   const fx = sw / 2 - 480, fy = Math.max(62, sh / 2 - 262);
   // Holding the game back a few seconds keeps the loading screen up long enough to photograph.
   const late = async route => { await new Promise(done => setTimeout(done, 4000)); await route.continue(); };
@@ -68,18 +71,33 @@ const hero = { class: 'Crusader', level: 10, xp: 40, gold: 812, rift: 4, stones:
   await page.waitForTimeout(3500); await touch('touchEnd', []); await shot(page, 'talk');
   for (let i = 0; i < 8; i++) await tap(sw / 2, sh - 120, 2600);
   await shot(page, 'chapter'); await saved('after-talk');
-  await tap(sw - 110, 80, 2500); await shot(page, 'world-map'); await tap(sw / 2, 60, 2500);
+  await tap(sw - 110, 80, 2500); await shot(page, 'world-map'); await tap(...mapButton(1), 2500); await shot(page, 'map-closed');
   await touch('touchStart', [lean(0, 0)]); await touch('touchStart', [lean(0, 0), hit]); await touch('touchMove', [lean(-80, 0), hit]);
   for (let i = 0; i < 8; i++) { await page.waitForTimeout(2500); await shot(page, 'west' + i); }
   await touch('touchEnd', []); await saved('end');
   // Every skill once, to see its shape.
   for (const [i, [x, y]] of [[280, 112], [257.5, 196], [196, 257.5], [112, 280]].entries()) { await page.touchscreen.tap((sw - x) * fit, (sh - y) * fit); await page.waitForTimeout(450); await shot(page, 'skill' + i); await page.waitForTimeout(1500); }
-  // Wake the Crusader inside the tavern, and have a look at the room and its keeper.
-  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
-    const h = s.heroes.find(h => h.class === 'Crusader');
-    h.mark = { door: null, inn: true, x: 960, y: 1000, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
-    localStorage.setItem('hellrift-save', JSON.stringify(s)); });
-  await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(4000); await shot(page, 'tavern');
+  // Wake the Crusader inside the tavern twice: out by the world map's button, then out by the door.
+  const inInn = async () => {
+    await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
+      const h = s.heroes.find(h => h.class === 'Crusader');
+      h.mark = { door: null, inn: true, x: 960, y: 1000, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      localStorage.setItem('hellrift-save', JSON.stringify(s)); });
+    await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(4000);
+  };
+  const outside = async how => {
+    await page.waitForTimeout(5000);
+    const inn = await page.evaluate(() => JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').mark.inn);
+    console.log(`MEASURE out of the inn by ${how}: ${!inn}`);
+    if (inn) problems.push(`still in the inn after ${how}`);
+  };
+  await inInn(); await shot(page, 'tavern');
+  await tap(sw - 240, 36); await shot(page, 'pause-inn');
+  await tap(sw / 2 - 133, sh / 2 + 138, 2500); await shot(page, 'map-inn');
+  await tap(...mapButton(0), 2500); await shot(page, 'map-to-town'); await outside('the map');
+  await inInn();
+  await touch('touchStart', [lean(0, 0)]); await touch('touchMove', [lean(0, 80)]);
+  await page.waitForTimeout(6000); await touch('touchEnd', []); await shot(page, 'door-to-town'); await outside('the door');
   // The playtest bot, every hero in turn; it must leave the saved heroes alone.
   let botDone = false;
   page.on('console', m => { if (m.text().startsWith('BOT ')) { console.log('MEASURE ' + m.text()); botDone = m.text().startsWith('BOT finished'); } });

@@ -103,12 +103,41 @@ impl Game {
 
     /// Begins the recall to town, or calls off one already begun.
     pub fn recall(&mut self) {
-        if self.recalling.take().is_some() || self.in_town() || self.dead {
+        if self.recalling.take().is_some() || self.dead {
+            return;
+        }
+        if self.inside {
+            // The town is just outside, and nothing in here can break the spell.
+            self.leave_tavern();
+            return;
+        }
+        if self.in_town() {
             return;
         }
         self.recalling = Some((0.0, self.player.hp));
         self.player.move_target = None;
         self.sfx.push(Sfx::Bless);
+    }
+
+    /// From the menus: back to the middle of town from wherever the hero is.
+    pub fn go_to_town(&mut self) {
+        self.paused = false;
+        self.close_world_map();
+        if self.in_town() && !self.inside {
+            self.recalling = None;
+            self.arrive_in_town();
+        } else if self.recalling.is_none() {
+            self.recall();
+        }
+    }
+
+    fn arrive_in_town(&mut self) {
+        self.set_down(self.map.start);
+        self.near_folk = self.map.folk.iter().position(|p| p.distance(self.player.pos) < crate::realm::HAIL);
+        self.banner = "LASTLIGHT".to_owned();
+        self.banner_timer = 3.0;
+        self.effects.push(Effect::new(Shape::Pillar, self.player.pos, SKYBLUE));
+        self.sfx.push(Sfx::Gate);
     }
 
     /// `busy` is whether the hero is moving, fighting or blocking.
@@ -128,13 +157,10 @@ impl Game {
         }
         self.recalling = None;
         if self.place == Place::Reach {
-            self.set_down(self.map.start);
-            self.near_folk = self.map.folk.iter().position(|p| p.distance(self.player.pos) < crate::realm::HAIL);
-            self.banner = "LASTLIGHT".to_owned();
-            self.banner_timer = 3.0;
-        } else {
-            self.enter_reach(None);
+            self.arrive_in_town();
+            return;
         }
+        self.enter_reach(None);
         let at = self.player.pos;
         self.effects.push(Effect::new(Shape::Pillar, at, SKYBLUE));
         self.sfx.push(Sfx::Gate);

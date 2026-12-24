@@ -41,9 +41,11 @@ pub const NAME: &str = "The Last Lamp";
 pub const STEP_IN: Vec2 = vec2(24.0, -14.0);
 /// The doorway of the room, from its middle.
 pub const STEP_OUT: Vec2 = vec2(0.0, 306.0);
-/// How close to a doorway takes a hero through it, and for how long they have to stand there.
+/// How close to the doorstep takes a hero in, how far to either side of the middle still counts
+/// as the way out, and for how long they have to stand there.
 const REACH: f32 = 34.0;
-const HOLD: f32 = 0.25;
+const WIDE: f32 = 78.0;
+const HOLD: f32 = 0.2;
 
 impl Map {
     /// Where the doorway of this map is: the tavern's own in town, the way out inside.
@@ -87,7 +89,10 @@ impl Game {
     /// Takes a hero who stands in a doorway through it.
     pub fn doors(&mut self, dt: f32) {
         let Some(door) = self.map.doorway(self.inside) else { return };
-        if self.player.pos.distance(door) > REACH {
+        let off = self.player.pos - door;
+        // The way out reaches all the way to the wall, so nobody can walk past it and be stuck.
+        let there = if self.inside { off.x.abs() < WIDE && off.y > -REACH } else { off.length() <= REACH };
+        if !there {
             self.at_door = 0.0;
             return;
         }
@@ -144,6 +149,31 @@ mod tests {
             g.doors(1.0 / 60.0);
         }
         assert!(!g.inside && g.map.who.len() == 7);
+    }
+
+    /// The real loop, with a thumb on the stick: whoever walks out through the doorway gets out,
+    /// however fast they are and wherever they come at it from.
+    #[test]
+    fn pushing_at_the_way_out_always_leaves() {
+        for boots in [0.0, 0.3, 0.8] {
+            for from in [vec2(0.0, 0.0), vec2(-46.0, 60.0), vec2(46.0, 120.0), vec2(0.0, 58.0)] {
+                let mut g = Game::new(Class::Monk);
+                g.enter_tavern();
+                g.floor_new = false;
+                g.player.stats.speed += boots * 100.0;
+                let mid = g.map.rooms[0].mid;
+                g.set_down(mid + from);
+                for _ in 0..240 {
+                    g.thumbs.stick = vec2(0.0, 1.0);
+                    g.update(1.0 / 30.0);
+                    g.floor_new = false;
+                    if !g.inside {
+                        break;
+                    }
+                }
+                assert!(!g.inside, "boots {boots}, from {from:?}: stuck at {:?}", g.player.pos - mid);
+            }
+        }
     }
 
     #[test]
