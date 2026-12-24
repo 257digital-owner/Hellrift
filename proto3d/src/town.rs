@@ -3,17 +3,16 @@
 
 use bevy::{
     asset::RenderAssetUsages,
-    light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster},
-    mesh::{Indices, PrimitiveTopology},
+    mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
-    render::render_resource::Face,
 };
 
 use crate::camera::FixedCameraZone;
 use crate::ground::{Ground, Paths, Solid};
 use crate::hero::{Figure, Played, Player};
+use crate::painted::{Kind, Lamp, Lights, Painted};
 use crate::picture;
-use crate::show::{Glows, Hue, Piece};
+use crate::show::{Hue, Look, Piece};
 
 /// Half the square, what is cut off its corners, half the width of a road, and how long a road is.
 const HALF: Vec2 = vec2(11.56, 8.0);
@@ -36,9 +35,6 @@ pub struct Town {
     pub paths: Paths,
 }
 
-/// A light that flickers.
-#[derive(Component)]
-pub struct Flame(f32);
 /// A tongue of fire: which of them it is, how large, and how quickly it burns.
 #[derive(Component)]
 pub struct Tongue(f32, f32, f32);
@@ -89,6 +85,8 @@ pub struct Shape {
     out: Vec<Vec3>,
     uv: Vec<Vec2>,
     faces: Vec<u32>,
+    /// What each stretch of corners, up to the number given, is dyed, and whether it shines by itself.
+    dyes: Vec<(usize, Vec3, bool)>,
 }
 
 impl Shape {
@@ -131,15 +129,165 @@ impl Shape {
             }
         }
     }
-    pub fn mesh(self, bumps: bool) -> Mesh {
-        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+    /// Dyes everything added since the last time.
+    fn dye(&mut self, color: Color) {
+        self.dyes.push((self.at.len(), color.to_linear().to_vec3(), false));
+    }
+    /// Has everything added since the last time shine by itself.
+    fn shine(&mut self, light: Vec3) {
+        self.dyes.push((self.at.len(), light, true));
+    }
+    /// Moves everything to where it stands.
+    fn moved(mut self, place: Transform) -> Self {
+        for (at, out) in self.at.iter_mut().zip(&mut self.out) {
+            (*at, *out) = (place.transform_point(*at), place.rotation * *out);
+        }
+        self
+    }
+    fn add(&mut self, other: Shape) {
+        let n = self.at.len() as u32;
+        self.at.extend(other.at);
+        self.out.extend(other.out);
+        self.uv.extend(other.uv);
+        self.faces.extend(other.faces.iter().map(|i| i + n));
+        self.dyes.extend(other.dyes.iter().map(|d| (d.0 + n as usize, d.1, d.2)));
+    }
+    /// One of the engine's own solids.
+    fn solid(&mut self, mesh: impl Into<Mesh>, place: Transform) {
+        let mesh: Mesh = mesh.into();
+        let read = |a| match mesh.attribute(a) {
+            Some(VertexAttributeValues::Float32x3(v)) => v.iter().map(|v| Vec3::from_array(*v)).collect(),
+            _ => Vec::new(),
+        };
+        let uv = match mesh.attribute(Mesh::ATTRIBUTE_UV_0) {
+            Some(VertexAttributeValues::Float32x2(v)) => v.iter().map(|v| Vec2::from_array(*v)).collect(),
+            _ => Vec::new(),
+        };
+        let faces = mesh.indices().map(|i| i.iter().map(|i| i as u32).collect()).unwrap_or_default();
+        let s = Shape { at: read(Mesh::ATTRIBUTE_POSITION), out: read(Mesh::ATTRIBUTE_NORMAL), uv, faces, dyes: Vec::new() };
+        assert!(s.at.len() == s.out.len() && s.at.len() == s.uv.len() && !s.faces.is_empty());
+        self.add(s.moved(place));
+    }
+    /// Cuts its pieces into smaller ones, so that light worked out at their corners is right between
+    /// them as well. Only for shapes made of nothing but `quad`s.
+    fn split(self, step: f32) -> Self {
+        assert_eq!(self.at.len() * 6, self.faces.len() * 4);
+        let mut s = Shape { dyes: Vec::new(), ..default() };
+        let mut dyes = self.dyes.iter().peekable();
+        for q in 0..self.at.len() / 4 {
+            let i = q * 4;
+            while dyes.peek().is_some_and(|d| d.0 <= i) {
+                s.dyes.extend(dyes.next().map(|d| (s.at.len(), d.1, d.2)));
+            }
+            let c: [Vec3; 4] = std::array::from_fn(|k| self.at[i + k]);
+            let t: [Vec2; 4] = std::array::from_fn(|k| self.uv[i + k]);
+            let along = (c[0].distance(c[1]).max(c[3].distance(c[2])) / step).ceil().max(1.0) as u32;
+            let up = (c[0].distance(c[3]).max(c[1].distance(c[2])) / step).ceil().max(1.0) as u32;
+            let n = s.at.len() as u32;
+            for y in 0..=up {
+                for x in 0..=along {
+                    let (x, y) = (x as f32 / along as f32, y as f32 / up as f32);
+                    s.at.push(c[0].lerp(c[1], x).lerp(c[3].lerp(c[2], x), y));
+                    s.uv.push(t[0].lerp(t[1], x).lerp(t[3].lerp(t[2], x), y));
+                    s.out.push(self.out[i]);
+                }
+            }
+            for y in 0..up {
+                for x in 0..along {
+                    let a = n + y * (along + 1) + x;
+                    let d = a + along + 1;
+                    s.faces.extend([a, a + 1, d + 1, a, d + 1, d]);
+                }
+            }
+        }
+        s.dyes.extend(dyes.map(|d| (s.at.len(), d.1, d.2)));
+        s
+    }
+    /// The finished mesh, with the light that falls on each of its corners.
+    fn lit(self, lights: &Lights, ground: &Ground) -> Mesh {
+        let mut dyes = self.dyes.iter().peekable();
+        let colors: Vec<[f32; 4]> = (0..self.at.len())
+            .map(|i| {
+                while dyes.peek().is_some_and(|d| d.0 <= i) {
+                    dyes.next();
+                }
+                let (dye, shines) = dyes.peek().map_or((Vec3::ONE, false), |d| (d.1, d.2));
+                if shines {
+                    return dye.extend(0.6).to_array();
+                }
+                let (at, out) = (self.at[i], self.out[i]);
+                let light = lights.on(at, out, moonlit(at, lights.moon_from), open(at, out, ground));
+                (light.truncate() * dye).extend(light.w).to_array()
+            })
+            .collect();
+        self.mesh().with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    }
+    pub fn mesh(self) -> Mesh {
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.at.iter().map(|v| v.to_array()).collect::<Vec<_>>())
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.out.iter().map(|v| v.to_array()).collect::<Vec<_>>())
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uv.iter().map(|v| v.to_array()).collect::<Vec<_>>())
-            .with_inserted_indices(Indices::U32(self.faces));
-        if bumps { mesh.with_generated_tangents().expect("a mesh has no tangents") } else { mesh }
+            .with_inserted_indices(Indices::U32(self.faces))
+    }
+    /// Its corners and where on the picture they are, four to a piece.
+    pub fn corners(&self) -> Vec<(Vec3, Vec2)> {
+        self.at.iter().copied().zip(self.uv.iter().copied()).collect()
     }
 }
+
+/// How much of the moon reaches a place: the tavern stands in its way.
+fn moonlit(at: Vec3, moon: Vec3) -> f32 {
+    // Its own walls and roof are shaded by which way they face.
+    let off = (vec2(at.x, at.z) - HOUSE.0).abs() - HOUSE.1;
+    if at.y > 0.06 && off.x < 0.95 && off.y < 0.8 {
+        return 1.0;
+    }
+    let (mid, half) = (vec3(HOUSE.0.x, 1.75, HOUSE.0.y), vec3(HOUSE.1.x + 0.15, 1.75, HOUSE.1.y + 0.15));
+    let from = at + moon * 0.12 - mid;
+    let (mut near, mut far) = (0.0f32, 99.0f32);
+    for k in 0..3 {
+        let (a, b) = ((-half[k] - from[k]) / moon[k], (half[k] - from[k]) / moon[k]);
+        (near, far) = (near.max(a.min(b)), far.min(a.max(b)));
+    }
+    if near < far { 0.12 } else { 1.0 }
+}
+
+/// How much of the sky a place sees: corners and whatever stands close by take some of it.
+fn open(at: Vec3, out: Vec3, ground: &Ground) -> f32 {
+    let soft = |k: f32| k.clamp(0.0, 1.0) * k.clamp(0.0, 1.0) * (3.0 - 2.0 * k.clamp(0.0, 1.0));
+    if out.y > 0.9 && at.y < 0.05 {
+        let room = ground.clear(vec2(at.x, at.z), 0.3);
+        return if room < -0.3 { 0.3 } else { 0.42 + 0.58 * soft(room / 1.1) };
+    }
+    if out.y < -0.5 {
+        return 0.35;
+    }
+    0.55 + 0.45 * soft(at.y / 1.3)
+}
+
+/// Everything that gives light in the town.
+pub fn lights() -> Lights {
+    let mut lamps = vec![
+        Lamp::new(vec3(HOUSE.0.x, 2.32, HOUSE.0.y + HOUSE.1.y + 0.75), Color::srgb(1.0, 0.62, 0.30), 170_000.0, 9.0, false),
+        // Violet, from behind and above, which draws an edge round everybody.
+        Lamp::new(vec3(1.0, 7.5, -10.5), Color::srgb(0.66, 0.40, 1.0), 1_500_000.0, 26.0, false),
+    ];
+    lamps.extend(BRAZIERS.map(|p| Lamp::new(vec3(p.x, 1.9, p.y), Color::srgb(1.0, 0.55, 0.24), 340_000.0, 10.0, true)));
+    lamps.extend(GATES.map(|(p, awake)| {
+        let ahead = Quat::from_rotation_y((-p.x).atan2(-p.y)) * Vec3::Z * 0.8;
+        let (color, lumens) = if awake { (GATE_LIGHT, 260_000.0) } else { (GATE_SEALED, 60_000.0) };
+        Lamp::new(vec3(p.x, 1.55, p.y) + ahead, color, lumens, 9.0, false)
+    }));
+    Lights {
+        lamps: lamps.try_into().unwrap_or_else(|_| panic!("the shader counts {} lamps", crate::painted::LAMPS)),
+        sky: Color::srgb(0.80, 0.74, 1.0).to_linear().to_vec3() * 0.76,
+        moon: Color::srgb(0.84, 0.86, 1.0).to_linear().to_vec3() * 2.6,
+        moon_from: vec3(-5.0, 9.0, 6.0).normalize(),
+    }
+}
+
+const GATE_LIGHT: Color = Color::srgb(0.85, 0.45, 1.0);
+const GATE_SEALED: Color = Color::srgb(0.50, 0.10, 0.12);
 
 /// Whether the wall from `a` to `b` is one the wide camera has to look over.
 fn near(a: Vec2, b: Vec2) -> bool {
@@ -231,51 +379,27 @@ fn heavens() -> Shape {
     s
 }
 
-/// A soft round light, drawn rather than read from a file.
-pub fn halo() -> Image {
-    const N: usize = 64;
-    let mut data = Vec::with_capacity(N * N * 4);
-    for y in 0..N {
-        for x in 0..N {
-            let d = vec2(x as f32 + 0.5, y as f32 + 0.5) / (N as f32 / 2.0) - Vec2::ONE;
-            let k = (1.0 - d.length()).max(0.0).powf(2.2);
-            data.extend([(k * 255.0) as u8; 4]);
-        }
-    }
-    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    let size = Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: 1 };
-    Image::new(size, TextureDimension::D2, data, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
-}
-
 pub fn build(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<Painted>>,
     mut images: ResMut<Assets<Image>>,
     files: Res<AssetServer>,
-    glows: Res<Glows>,
+    lights: Res<Lights>,
+    town: Res<Town>,
 ) {
     let mut paint = |bytes: &[u8]| images.add(picture::read(bytes, true));
     let (floor, wall, planks) = (paint(include_bytes!("../art/floor.jpg")), paint(include_bytes!("../art/wall.jpg")), paint(include_bytes!("../art/planks.jpg")));
     let (circle, carpet, sky) = (paint(include_bytes!("../art/circle.jpg")), paint(include_bytes!("../art/carpet.jpg")), paint(include_bytes!("../art/sky.jpg")));
     let (wall_glow, circle_glow) = (paint(include_bytes!("../art/wall_glow.jpg")), paint(include_bytes!("../art/circle_glow.jpg")));
-    let floor_bumps = images.add(picture::read(include_bytes!("../art/floor_normal.jpg"), false));
-    let wall_bumps = images.add(picture::read(include_bytes!("../art/wall_normal.jpg"), false));
-    let halo = images.add(halo());
-
-    let bare = floor.clone();
-    let stone = StandardMaterial { perceptual_roughness: 0.78, reflectance: 0.35, ..default() };
-    let floor = materials.add(StandardMaterial { base_color_texture: Some(floor), normal_map_texture: Some(floor_bumps), ..stone.clone() });
-    let wall = materials.add(StandardMaterial {
-        base_color_texture: Some(wall), normal_map_texture: Some(wall_bumps), emissive: LinearRgba::rgb(2.6, 2.6, 2.6), emissive_texture: Some(wall_glow), ..stone.clone()
-    });
-    let wood = materials.add(StandardMaterial { base_color_texture: Some(planks.clone()), perceptual_roughness: 0.9, reflectance: 0.2, ..default() });
-    let dark_wood = materials.add(StandardMaterial { base_color: Color::srgb(0.42, 0.34, 0.36), base_color_texture: Some(planks.clone()), perceptual_roughness: 0.9, reflectance: 0.2, ..default() });
-    let tiles = materials.add(StandardMaterial { base_color: Color::srgb(0.78, 0.22, 0.20), base_color_texture: Some(planks), perceptual_roughness: 0.8, ..default() });
-    let iron = materials.add(StandardMaterial { base_color: Color::srgb(0.16, 0.14, 0.19), perceptual_roughness: 0.5, metallic: 0.6, ..default() });
-    let dressed = images.add(picture::read(include_bytes!("../art/stone.jpg"), true));
-    let rock = materials.add(StandardMaterial { base_color: Color::srgb(0.80, 0.76, 0.84), base_color_texture: Some(dressed), ..stone });
-    let shine = |c: LinearRgba| StandardMaterial { base_color: Color::BLACK, emissive: c, ..default() };
+    let stone = paint(include_bytes!("../art/stone.jpg"));
+    // Everything of one picture is one mesh, so the whole town is drawn in ten pieces.
+    let mut put = |commands: &mut Commands, s: Shape, m: Painted| {
+        commands.spawn((Mesh3d(meshes.add(s.lit(&lights, &town.ground))), MeshMaterial3d(materials.add(m)))).id()
+    };
+    let lit = |picture: &Handle<Image>| lights.material(Some(picture.clone()), None, Kind::Lit);
+    let (rock_dye, dark_dye, tile_dye, iron_dye) = (Color::srgb(0.80, 0.76, 0.84), Color::srgb(0.42, 0.34, 0.36), Color::srgb(0.78, 0.22, 0.20), Color::srgb(0.20, 0.17, 0.23));
+    let (mut rock, mut timber, mut plain) = (Shape::default(), Shape::default(), Shape::default());
 
     // The floor: the square in three pieces and the four roads.
     let mut s = Shape::default();
@@ -288,20 +412,24 @@ pub fn build(
     s.floor(rect(vec2(-WIDE, y), vec2(WIDE, y + LONG)), 0.0);
     s.floor(rect(vec2(-x - LONG, -WIDE), vec2(-x, WIDE)), 0.0);
     s.floor(rect(vec2(x, -WIDE), vec2(x + LONG, WIDE)), 0.0);
-    commands.spawn((Mesh3d(meshes.add(s.mesh(true))), MeshMaterial3d(floor), NotShadowCaster));
+    let mut s = s.split(0.5);
+    s.dye(Color::WHITE);
     // The dark ground outside, which only the fixed camera sees.
-    let outside = materials.add(StandardMaterial { base_color: Color::srgb(0.16, 0.13, 0.20), base_color_texture: Some(bare), perceptual_roughness: 1.0, reflectance: 0.0, ..default() });
-    let mut s = Shape::default();
     s.floor(rect(Vec2::splat(-60.0), Vec2::splat(60.0)), -0.05);
-    commands.spawn((Mesh3d(meshes.add(s.mesh(false))), MeshMaterial3d(outside), NotShadowCaster));
+    s.dye(Color::srgb(0.16, 0.13, 0.20));
+    put(&mut commands, s, lit(&floor));
     for side in [false, true] {
-        let mut e = commands.spawn((Mesh3d(meshes.add(walls(side).mesh(true))), MeshMaterial3d(wall.clone()), NotShadowCaster));
+        let e = put(&mut commands, walls(side).split(0.5), lights.material(Some(wall.clone()), Some((wall_glow.clone(), 2.6)), Kind::Lit));
         if side {
-            e.insert(Near);
+            commands.entity(e).insert(Near);
         }
-        let mut e = commands.spawn((Mesh3d(meshes.add(stonework(side).mesh(false))), MeshMaterial3d(rock.clone()), NotShadowCaster));
+        let mut s = stonework(side).split(0.7);
+        s.dye(rock_dye);
         if side {
-            e.insert(Near);
+            let e = put(&mut commands, s, lit(&stone));
+            commands.entity(e).insert(Near);
+        } else {
+            rock.add(s);
         }
     }
 
@@ -314,10 +442,7 @@ pub fn build(
         let corners = [Vec2::ZERO, on(k * 2), on(k * 2 + 1), on(k * 2 + 2)];
         s.quad(corners.map(|p| vec3(p.x * r, 0.01, p.y * r)), corners.map(|p| (p + Vec2::ONE) / 2.0));
     }
-    let m = materials.add(StandardMaterial {
-        base_color_texture: Some(circle), emissive: LinearRgba::rgb(2.2, 2.2, 2.2), emissive_texture: Some(circle_glow.clone()), perceptual_roughness: 0.6, ..default()
-    });
-    commands.spawn((Mesh3d(meshes.add(s.mesh(false))), MeshMaterial3d(m), NotShadowCaster));
+    put(&mut commands, s, lights.material(Some(circle), Some((circle_glow, 2.2)), Kind::Lit));
     let mut s = Shape::default();
     for turn in 0..4 {
         let edge = if turn % 2 == 0 { HALF.y } else { HALF.x };
@@ -326,28 +451,26 @@ pub fn build(
         let to = (far - near) / 5.4;
         s.quad([vec3(-w, 0.012, near), vec3(-w, 0.012, far), vec3(w, 0.012, far), vec3(w, 0.012, near)].map(|p| q * p), [Vec2::ZERO, vec2(to, 0.0), vec2(to, 1.0), Vec2::Y]);
     }
-    let m = materials.add(StandardMaterial { base_color_texture: Some(carpet), perceptual_roughness: 1.0, reflectance: 0.1, ..default() });
-    commands.spawn((Mesh3d(meshes.add(s.mesh(false))), MeshMaterial3d(m), NotShadowCaster));
-
-    let m = materials.add(StandardMaterial { base_color_texture: Some(sky), unlit: true, fog_enabled: false, ..default() });
-    commands.spawn((Mesh3d(meshes.add(heavens().mesh(false))), MeshMaterial3d(m), NotShadowCaster));
+    put(&mut commands, s.split(0.6), lit(&carpet));
+    put(&mut commands, heavens(), lights.material(Some(sky), None, Kind::Sky));
 
     // The tavern: timber walls, posts, a steep red roof, and light in the windows.
     let (at, half) = (vec3(HOUSE.0.x, 0.0, HOUSE.0.y), HOUSE.1);
-    let house = |commands: &mut Commands, mesh: Handle<Mesh>, m: &Handle<StandardMaterial>| {
-        commands.spawn((Mesh3d(mesh), MeshMaterial3d(m.clone()), Transform::from_translation(at)));
-    };
+    let house = Transform::from_translation(at);
     let high = 2.5;
     let mut s = Shape::default();
     s.block(vec3(0.0, high / 2.0, 0.0), vec3(half.x, high / 2.0, half.y), 2.6);
-    house(&mut commands, meshes.add(s.mesh(false)), &wood);
+    let mut s = s.split(0.6);
+    s.dye(Color::WHITE);
+    timber.add(s.moved(house));
     // A foot of stone, a chimney, and a step before the door.
     let mut s = Shape::default();
     s.block(vec3(0.0, 0.24, 0.0), vec3(half.x + 0.10, 0.24, half.y + 0.10), 5.0);
     s.block(vec3(-1.25, 3.2, -0.55), vec3(0.30, 1.5, 0.30), 5.0);
     s.block(vec3(-1.25, 4.74, -0.55), vec3(0.38, 0.09, 0.38), 5.0);
     s.block(vec3(0.0, 0.07, half.y + 0.42), vec3(0.75, 0.07, 0.32), 5.0);
-    house(&mut commands, meshes.add(s.mesh(false)), &rock);
+    s.dye(rock_dye);
+    rock.add(s.moved(house));
     let mut s = Shape::default();
     for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
         s.block(vec3(x * half.x, high / 2.0, z * half.y), vec3(0.11, high / 2.0, 0.11), 2.0);
@@ -369,7 +492,8 @@ pub fn build(
     // The sign on its bracket.
     s.block(vec3(half.x + 0.42, 2.25, half.y - 0.05), vec3(0.42, 0.04, 0.04), 1.6);
     s.block(vec3(half.x + 0.50, 1.88, half.y - 0.05), vec3(0.26, 0.20, 0.03), 0.9);
-    house(&mut commands, meshes.add(s.mesh(false)), &dark_wood);
+    s.dye(dark_dye);
+    timber.add(s.moved(house));
     let (over, ridge) = (vec2(half.x + 0.35, half.y + 0.45), high + 1.7);
     let (l, r) = (vec3(-over.x, ridge, 0.0), vec3(over.x, ridge, 0.0));
     let eave = |x: f32, z: f32| vec3(x * over.x, high - 0.12, z * over.y);
@@ -390,7 +514,8 @@ pub fn build(
             s.turned(mid + turn * Vec3::Y * (0.05 + 0.02 * (k % 2) as f32), vec3(over.x, 0.035, over.y / 9.0 * 0.66 / slope.cos()), 1.9, turn * Quat::from_rotation_x(side * 0.10));
         }
     }
-    house(&mut commands, meshes.add(s.mesh(false)), &tiles);
+    s.dye(tile_dye);
+    timber.add(s.moved(house));
     let mut s = Shape::default();
     s.block(vec3(0.0, ridge + 0.07, 0.0), vec3(over.x + 0.04, 0.08, 0.10), 1.6);
     for side in [-1.0, 1.0] {
@@ -399,14 +524,16 @@ pub fn build(
             s.turned(vec3(x * (over.x + 0.02), (ridge + high - 0.12) / 2.0, side * over.y / 2.0), vec3(0.05, 0.09, long + 0.06), 1.6, Quat::from_rotation_x(side * slope));
         }
     }
-    house(&mut commands, meshes.add(s.mesh(false)), &dark_wood);
+    s.dye(dark_dye);
+    timber.add(s.moved(house));
     let mut s = Shape::default();
     for x in [-1.0, 1.0] {
         let (e, top) = (x * half.x, vec3(x * half.x, ridge - 0.12, 0.0));
         let (a, b) = (vec3(e, high, half.y * x), vec3(e, high, -half.y * x));
         s.quad([a, b, top, top], [Vec2::Y, Vec2::ONE, vec2(0.5, 0.0), vec2(0.5, 0.0)]);
     }
-    house(&mut commands, meshes.add(s.mesh(false)), &wood);
+    s.dye(Color::WHITE);
+    timber.add(s.moved(house));
     let mut s = Shape::default();
     for x in [-1.25, 1.25] {
         for (i, j) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
@@ -415,22 +542,21 @@ pub fn build(
             s.quad([m - w - h, m + w - h, m + w + h, m - w + h], [Vec2::Y, Vec2::ONE, Vec2::X, Vec2::ZERO]);
         }
     }
-    let m = materials.add(shine(LinearRgba::rgb(1.9, 0.85, 0.22)));
-    house(&mut commands, meshes.add(s.mesh(false)), &m);
-    let glare = |c: Color| StandardMaterial { base_color: c, base_color_texture: Some(halo.clone()), unlit: true, fog_enabled: false, alpha_mode: AlphaMode::Add, ..default() };
-    let warm = materials.add(glare(Color::srgb(0.95, 0.45, 0.14)));
-    let card = meshes.add(Rectangle::new(1.0, 1.0));
+    let window = vec3(1.9, 0.85, 0.22);
+    s.shine(window);
+    plain.add(s.moved(house));
     let lantern = at + vec3(0.0, 2.32, half.y + 0.35);
-    commands.spawn((PointLight { color: Color::srgb(1.0, 0.62, 0.30), intensity: 170_000.0, range: 9.0, ..default() }, Transform::from_translation(lantern + Vec3::Z * 0.4)));
-    commands.spawn((Mesh3d(meshes.add(Cuboid::new(0.16, 0.24, 0.16))), MeshMaterial3d(m), Transform::from_translation(lantern), NotShadowCaster));
-    commands.spawn((Mesh3d(card.clone()), MeshMaterial3d(warm.clone()), Transform::from_translation(lantern).with_scale(Vec3::splat(1.3)), Halo, NotShadowCaster));
+    plain.solid(Cuboid::new(0.16, 0.24, 0.16), Transform::from_translation(lantern));
+    plain.shine(window);
+    let halo = |at: Vec3, wide: f32| (Look::new(Piece::Glow, Hue::Ember, 1.0), Transform::from_translation(at).with_scale(Vec3::splat(wide)), Halo);
+    commands.spawn(halo(lantern, 1.3));
 
     for (p, r, turn) in CRATES {
+        let place = Transform::from_xyz(p.x, 0.0, p.y).with_rotation(Quat::from_rotation_y(turn));
         let mut s = Shape::default();
         s.block(vec3(0.0, r, 0.0), Vec3::splat(r), 1.1);
-        commands.spawn((Mesh3d(meshes.add(s.mesh(false))), MeshMaterial3d(wood.clone()), Transform::from_xyz(p.x, 0.0, p.y).with_rotation(Quat::from_rotation_y(turn))));
+        s.dye(Color::WHITE);
         // Battens round its edges.
-        let mut s = Shape::default();
         for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
             s.block(vec3(x * r, r, z * r), vec3(0.035, r + 0.01, 0.035), 1.1);
         }
@@ -440,63 +566,59 @@ pub fn build(
                 s.turned(turn * vec3(0.0, 0.0, r) + Vec3::Y * y, vec3(r, 0.035, 0.03), 1.1, turn);
             }
         }
-        commands.spawn((Mesh3d(meshes.add(s.mesh(false))), MeshMaterial3d(dark_wood.clone()), Transform::from_xyz(p.x, 0.0, p.y).with_rotation(Quat::from_rotation_y(turn))));
+        s.dye(dark_dye);
+        timber.add(s.moved(place));
     }
-    let staves = meshes.add(Cylinder::new(0.30, 0.86));
-    let girth = meshes.add(Cylinder::new(0.345, 0.30));
-    let band = meshes.add(Torus::new(0.325, 0.365));
     for p in BARRELS {
-        commands.spawn((Mesh3d(staves.clone()), MeshMaterial3d(wood.clone()), Transform::from_xyz(p.x, 0.43, p.y)));
-        commands.spawn((Mesh3d(girth.clone()), MeshMaterial3d(wood.clone()), Transform::from_xyz(p.x, 0.43, p.y)));
+        let put = |high: f32| Transform::from_xyz(p.x, high, p.y);
+        timber.solid(Cylinder::new(0.30, 0.86).mesh().resolution(14), put(0.43));
+        timber.solid(Cylinder::new(0.345, 0.30).mesh().resolution(14), put(0.43));
         for y in [0.24, 0.62] {
-            commands.spawn((Mesh3d(band.clone()), MeshMaterial3d(iron.clone()), Transform::from_xyz(p.x, y, p.y)));
+            plain.solid(Cylinder::new(0.355, 0.05).mesh().resolution(14), put(y));
         }
     }
+    timber.dye(Color::WHITE);
+    plain.dye(iron_dye);
 
     // Braziers.
-    let stand = meshes.add(Cylinder::new(0.07, 0.95));
-    let foot = meshes.add(Cylinder::new(0.26, 0.10));
-    let bowl = meshes.add(ConicalFrustum { radius_top: 0.36, radius_bottom: 0.13, height: 0.30 });
-    let coals = meshes.add(Cylinder::new(0.30, 0.03));
-    let ember = materials.add(shine(LinearRgba::rgb(9.0, 2.2, 0.3)));
     for (i, p) in BRAZIERS.into_iter().enumerate() {
         let put = |high: f32| Transform::from_xyz(p.x, high, p.y);
-        commands.spawn((Mesh3d(stand.clone()), MeshMaterial3d(iron.clone()), put(0.48)));
-        commands.spawn((Mesh3d(foot.clone()), MeshMaterial3d(iron.clone()), put(0.05)));
-        commands.spawn((Mesh3d(bowl.clone()), MeshMaterial3d(iron.clone()), put(1.08)));
-        commands.spawn((Mesh3d(coals.clone()), MeshMaterial3d(ember.clone()), put(1.22), NotShadowCaster));
+        plain.solid(Cylinder::new(0.07, 0.95).mesh().resolution(8), put(0.48));
+        plain.solid(Cylinder::new(0.26, 0.10).mesh().resolution(14), put(0.05));
+        plain.solid(ConicalFrustum { radius_top: 0.36, radius_bottom: 0.13, height: 0.30 }.mesh().resolution(16), put(1.08));
         // Three legs, and fire in the bowl: painted tongues that change as they burn, and sparks.
         for k in 0..3 {
             let turn = Quat::from_rotation_y(k as f32 * 2.094 + 0.5);
             let mut leg = Shape::default();
             leg.turned(vec3(0.0, 0.42, 0.20), vec3(0.028, 0.46, 0.028), 1.0, Quat::from_rotation_x(-0.42));
-            commands.spawn((Mesh3d(meshes.add(leg.mesh(false))), MeshMaterial3d(iron.clone()), put(0.0).with_rotation(turn)));
+            plain.add(leg.moved(put(0.0).with_rotation(turn)));
         }
-        for (k, (hue, size)) in [(Hue::Fire, 0.94), (Hue::Fire, 0.78), (Hue::Fire, 0.60), (Hue::Gold, 0.42)].into_iter().enumerate() {
+        plain.dye(iron_dye);
+        plain.solid(Cylinder::new(0.30, 0.03).mesh().resolution(14), put(1.22));
+        plain.shine(vec3(9.0, 2.2, 0.3));
+        for (k, (hue, size)) in [(Hue::Fire, 0.94), (Hue::Fire, 0.70), (Hue::Gold, 0.44)].into_iter().enumerate() {
             let salt = i as f32 * 5.3 + k as f32 * 3.7;
             let off = vec3((salt * 2.1).sin(), 0.0, (salt * 1.3).cos()) * 0.07;
             let place = put(1.14).with_scale(vec3(size, size * 0.72, size));
-            commands.spawn((Mesh3d(glows.flames[0].clone()), MeshMaterial3d(glows.paint(hue, 0.8)), Transform { translation: place.translation + off, ..place }, Tongue(salt, size, 13.0 + k as f32 * 2.0), NotShadowCaster));
+            commands.spawn((Look::flame(0, hue), Transform { translation: place.translation + off, ..place }, Tongue(salt, size, 13.0 + k as f32 * 2.0)));
         }
         for k in 0..4 {
             let salt = i as f32 * 1.7 + k as f32 * 0.27;
-            commands.spawn((Mesh3d(glows.card(Piece::Glow)), MeshMaterial3d(glows.paint(Hue::Fire, 1.0)), put(1.4), Wisp { from: vec3(p.x, 1.35, p.y), salt, high: 1.9, size: 0.07 }, NotShadowCaster));
+            commands.spawn((Look::new(Piece::Glow, Hue::Fire, 1.0), put(1.4), Wisp { from: vec3(p.x, 1.35, p.y), salt, high: 1.9, size: 0.07 }));
         }
-        commands.spawn((Mesh3d(card.clone()), MeshMaterial3d(warm.clone()), put(1.5).with_scale(Vec3::splat(2.6)), Halo, NotShadowCaster));
-        commands.spawn((PointLight { color: Color::srgb(1.0, 0.55, 0.24), intensity: 330_000.0, range: 10.0, ..default() }, put(1.9), Flame(i as f32)));
+        commands.spawn(halo(vec3(p.x, 1.5, p.y), 2.6));
     }
 
     // Two standing rings: the deep gate, awake, and the sealed one.
-    let hoop = meshes.add(Torus::new(1.22, 1.38));
-    let disc = meshes.add(Circle::new(1.18));
     for (p, awake) in GATES {
-        let c = if awake { Color::srgb(0.85, 0.45, 1.0) } else { Color::srgb(0.50, 0.10, 0.12) };
+        let c = if awake { GATE_LIGHT } else { GATE_SEALED };
         let facing = Quat::from_rotation_y((-p.x).atan2(-p.y));
         let mid = vec3(p.x, 1.55, p.y);
         let mut s = Shape::default();
         s.block(vec3(0.0, 0.12, 0.0), vec3(1.5, 0.12, 0.55), REPEAT);
         s.block(vec3(0.0, 0.30, 0.0), vec3(0.9, 0.08, 0.36), REPEAT);
-        commands.spawn((Mesh3d(meshes.add(s.mesh(false))), MeshMaterial3d(rock.clone()), Transform::from_xyz(p.x, 0.0, p.y).with_rotation(facing)));
+        s.dye(rock_dye);
+        rock.add(s.moved(Transform::from_xyz(p.x, 0.0, p.y).with_rotation(facing)));
         // Cut stones in a ring, every other one standing proud, with light in the joints between them.
         let mut s = Shape::default();
         const STONES: usize = 18;
@@ -506,33 +628,21 @@ pub fn build(
             let big = if k % 3 == 0 { 0.06 } else { 0.0 };
             s.turned(turn * Vec3::X * (1.32 + big * 0.5), vec3(0.19 + big, 0.205, 0.20 + big), REPEAT * 0.4, turn);
         }
-        commands.spawn((Mesh3d(meshes.add(s.mesh(false))), MeshMaterial3d(rock.clone()), Transform::from_translation(mid).with_rotation(facing)));
-        let glow = materials.add(shine(c.to_linear() * if awake { 3.0 } else { 0.8 }));
-        commands.spawn((Mesh3d(hoop.clone()), MeshMaterial3d(glow), Transform::from_translation(mid).with_rotation(facing * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)), NotShadowCaster));
-        for (tex, k, spin) in [(&halo, 0.9, 0.0), (&circle_glow, 1.0, if awake { 0.35 } else { 0.0 })] {
-            let m = materials.add(StandardMaterial {
-                base_color: c.darker(1.0 - k), base_color_texture: Some(tex.clone()), unlit: true, alpha_mode: AlphaMode::Add, cull_mode: None::<Face>, ..default()
-            });
-            commands.spawn((Mesh3d(disc.clone()), MeshMaterial3d(m), Transform::from_translation(mid + facing * Vec3::Z * k * 0.03).with_rotation(facing), Spin(spin), NotShadowCaster));
+        s.dye(rock_dye);
+        rock.add(s.moved(Transform::from_translation(mid).with_rotation(facing)));
+        plain.solid(Torus::new(1.22, 1.38).mesh().major_resolution(32).minor_resolution(6), Transform::from_translation(mid).with_rotation(facing * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)));
+        plain.shine(c.to_linear().to_vec3() * if awake { 3.0 } else { 0.8 });
+        let hue = if awake { Hue::Violet } else { Hue::Red };
+        for (piece, power, wide, spin) in [(Piece::Glow, 0.55, 2.7, 0.0), (Piece::Rune, if awake { 0.8 } else { 0.3 }, 2.3, if awake { 0.35 } else { 0.0 })] {
+            commands.spawn((Look::new(piece, hue, power), Transform::from_translation(mid + facing * Vec3::Z * 0.03).with_rotation(facing).with_scale(Vec3::splat(wide)), Spin(spin)));
         }
-        let power = if awake { 260_000.0 } else { 60_000.0 };
-        commands.spawn((PointLight { color: c, intensity: power, range: 9.0, ..default() }, Transform::from_translation(mid + facing * Vec3::Z * 0.8)));
     }
-
-    // Moonlight, which throws the one real shadow, and the glow of the sky.
-    commands.insert_resource(DirectionalLightShadowMap { size: 2048 });
-    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.80, 0.74, 1.0), brightness: 760.0, ..default() });
-    commands.spawn((
-        DirectionalLight { color: Color::srgb(0.84, 0.86, 1.0), illuminance: 8_200.0, shadow_maps_enabled: true, ..default() },
-        CascadeShadowConfigBuilder { num_cascades: 1, maximum_distance: 30.0, ..default() }.build(),
-        Transform::from_xyz(-5.0, 9.0, 6.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
-    // Violet light from behind and above, which draws an edge round everybody. (A phone's browser is
-    // allowed only one light like the moon, so this one is a lamp.)
-    commands.spawn((PointLight { color: Color::srgb(0.66, 0.40, 1.0), intensity: 1_500_000.0, range: 26.0, ..default() }, Transform::from_xyz(1.0, 7.5, -10.5)));
+    put(&mut commands, rock, lit(&stone));
+    put(&mut commands, timber, lit(&planks));
+    put(&mut commands, plain, lights.material(None, None, Kind::Lit));
     for k in 0..5 {
         let from = at + vec3(-1.25, 4.9, -0.55);
-        commands.spawn((Mesh3d(glows.card(Piece::Smoke)), MeshMaterial3d(glows.paint(Hue::Dust, 0.8)), Transform::from_translation(from), Wisp { from, salt: k as f32 * 0.2, high: 2.6, size: -1.5 }, NotShadowCaster));
+        commands.spawn((Look::new(Piece::Smoke, Hue::Dust, 0.8), Transform::from_translation(from), Wisp { from, salt: k as f32 * 0.2, high: 2.6, size: -1.5 }));
     }
 
     // The Paladin, and two others to look at.
@@ -592,28 +702,19 @@ pub fn shots() -> [FixedCameraZone; 3] {
 /// Fires flicker, gates turn, and soft lights face whoever is looking.
 pub fn liven(
     time: Res<Time>,
-    glows: Res<Glows>,
     camera: Single<&Transform, With<Camera3d>>,
-    mut flames: Query<(&Flame, &mut PointLight)>,
-    mut tongues: Query<(&Tongue, &mut Transform, &mut Mesh3d), (Without<Camera3d>, Without<Halo>, Without<Spin>)>,
+    mut tongues: Query<(&Tongue, &mut Transform, &mut Look), (Without<Camera3d>, Without<Halo>, Without<Spin>)>,
     mut wisps: Query<(&Wisp, &mut Transform), (Without<Camera3d>, Without<Halo>, Without<Spin>, Without<Tongue>)>,
     mut halos: Query<&mut Transform, (With<Halo>, Without<Camera3d>, Without<Spin>)>,
     mut spins: Query<(&Spin, &mut Transform), Without<Camera3d>>,
     mut walls: Query<&mut Visibility, With<Near>>,
 ) {
     let t = time.elapsed_secs();
-    for (f, mut light) in &mut flames {
-        let k = 0.5 + 0.22 * (t * 9.0 + f.0 * 7.0).sin() + 0.16 * (t * 15.7 + f.0 * 3.0).sin() + 0.12 * (t * 4.1 + f.0).sin();
-        light.intensity = 270_000.0 + 150_000.0 * k;
-    }
     // Fire stands upright and only turns to face the camera.
     let ahead = camera.rotation * Vec3::Z;
     let upright = Quat::from_rotation_y(ahead.x.atan2(ahead.z));
-    for (tongue, mut place, mut mesh) in &mut tongues {
-        let now = &glows.flames[(t * tongue.2 + tongue.0) as usize % glows.flames.len()];
-        if mesh.0 != *now {
-            mesh.0 = now.clone();
-        }
+    for (tongue, mut place, mut look) in &mut tongues {
+        look.burn((t * tongue.2 + tongue.0) as usize);
         place.rotation = upright;
         place.scale.y = tongue.1 * (0.72 + 0.10 * (t * 7.0 + tongue.0).sin());
     }
@@ -636,7 +737,7 @@ pub fn liven(
     let eye = camera.translation;
     let outside = eye.z > 3.0 && eye.y > WALL + 0.7;
     for mut seen in &mut walls {
-        *seen = if outside { Visibility::Hidden } else { Visibility::Inherited };
+        seen.set_if_neq(if outside { Visibility::Hidden } else { Visibility::Inherited });
     }
 }
 
@@ -691,8 +792,33 @@ mod tests {
         let mut s = Shape::default();
         s.turned(Vec3::ONE, Vec3::splat(0.5), 1.0, Quat::from_rotation_y(0.7) * Quat::from_rotation_x(0.4));
         assert!(s.at.iter().zip(&s.out).all(|(p, n)| (*p - Vec3::ONE).dot(*n) > 0.4));
+        // Cut up small it is as large as it was, and every piece still faces the same way.
+        let area = |s: &Shape| s.faces.chunks(3).map(|f| {
+            let [a, b, c] = [s.at[f[0] as usize], s.at[f[1] as usize], s.at[f[2] as usize]];
+            let way = (b - a).cross(c - a);
+            assert!(way.length() < 1e-6 || way.dot(s.out[f[0] as usize]) > 0.0);
+            way.length() / 2.0
+        }).sum::<f32>();
+        s.dye(Color::BLACK);
+        let whole = area(&s);
+        let s = s.split(0.3);
+        assert!((area(&s) - whole).abs() < 0.001 && s.dyes == vec![(s.at.len(), Vec3::ZERO, false)]);
         // At the very top and bottom its pieces come to a point and face no way at all.
         assert!(heavens().at.iter().zip(&heavens().out).filter(|(p, _)| p.y.abs() < 80.0).all(|(p, n)| p.dot(*n) < 0.0));
+    }
+
+    #[test]
+    fn the_town_is_lit_by_its_fires_and_shaded_by_its_tavern() {
+        let (l, g) = (lights(), Town::default().ground);
+        let floor = |x: f32, z: f32| {
+            let at = vec3(x, 0.0, z);
+            l.on(at, Vec3::Y, moonlit(at, l.moon_from), open(at, Vec3::Y, &g))
+        };
+        // Red by a fire, and only there.
+        let (near, open_floor) = (floor(-7.6, 2.6), floor(0.0, 1.0));
+        assert!(near.x > open_floor.x * 1.3 && near.w > 0.2 && open_floor.w < 0.05, "{near} {open_floor}");
+        // Behind the tavern the moon does not come, nor inside it.
+        assert!(moonlit(vec3(6.5, 0.0, -7.3), l.moon_from) < 0.5 && moonlit(vec3(0.0, 0.0, 0.0), l.moon_from) == 1.0);
     }
 
     #[test]

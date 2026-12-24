@@ -1,0 +1,77 @@
+// The one way everything in the 3D game is drawn. A phone's chip works this out for every dot of the
+// picture, so it does as little as it can: the light on the town was worked out once, when it was
+// built, and comes with each corner; only the figures are lit here.
+import bevy_pbr::render::forward_io::VertexOutput;
+import bevy_pbr::render::mesh_view_bindings::{view, globals};
+
+const LAMPS: u32 = 9u;
+
+struct Paint {
+    // How strongly its own light shows, and in w what it is: 0 lit, 1 light itself, 2 shade, 3 sky.
+    glow: vec4<f32>,
+    sky: vec4<f32>,
+    moon: vec4<f32>,
+    moon_from: vec4<f32>,
+    lamp_at: array<vec4<f32>, 9>,
+    lamp_light: array<vec4<f32>, 9>,
+}
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> paint: Paint;
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var picture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var picture_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(3) var glow_picture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(4) var glow_sampler: sampler;
+
+// Stephen Hill's fit of the ACES film curve, as the engine's own.
+fn film(c: vec3<f32>) -> vec3<f32> {
+    let a = vec3<f32>(dot(vec3<f32>(0.59719, 0.35458, 0.04823), c), dot(vec3<f32>(0.07600, 0.90834, 0.01566), c), dot(vec3<f32>(0.02840, 0.13383, 0.83777), c));
+    let b = (a * (a + 0.0245786) - 0.000090537) / (a * (0.983729 * a + 0.4329510) + 0.238081);
+    return saturate(vec3<f32>(dot(vec3<f32>(1.60475, -0.53108, -0.07367), b), dot(vec3<f32>(-0.10208, 1.10813, -0.00605), b), dot(vec3<f32>(-0.00327, -0.07276, 1.07602), b)));
+}
+
+// What falls on one place of a figure.
+fn light_on(at: vec3<f32>, out: vec3<f32>, to_eye: vec3<f32>, far: f32) -> vec3<f32> {
+    var sum = paint.sky.rgb + paint.moon.rgb * max(dot(out, paint.moon_from.xyz), 0.0);
+    for (var i = 0u; i < LAMPS; i++) {
+        let to = paint.lamp_at[i].xyz - at;
+        let d2 = max(dot(to, to), 0.2);
+        let edge = max(1.0 - d2 * d2 * paint.lamp_at[i].w, 0.0);
+        sum += paint.lamp_light[i].rgb * (max(dot(out, to) * inverseSqrt(d2), 0.0) * edge * edge / d2);
+    }
+    // A soft light from where one is looking, so that nobody fights in the dark.
+    return sum + vec3<f32>(1.25, 1.0, 0.76) * (max(dot(out, to_eye), 0.0) * saturate(1.5 - far * 0.13));
+}
+
+@fragment
+fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    let seen = textureSample(picture, picture_sampler, in.uv);
+@if(VERTEX_COLORS) {
+    if paint.glow.w > 2.5 {
+        return vec4<f32>(film(seen.rgb), 1.0);
+    }
+    if paint.glow.w > 1.5 {
+        return vec4<f32>(0.0, 0.0, 0.008, seen.r * in.color.a);
+    }
+    if paint.glow.w > 0.5 {
+        // Nothing covers what is behind it: it is only added.
+        return vec4<f32>(film(seen.rgb * in.color.rgb), 0.0);
+    }
+}
+    let to_eye = view.world_position - in.world_position.xyz;
+    let far = length(to_eye);
+@if(VERTEX_COLORS)
+    // The share of the light that is fire's comes along as well, and flickers.
+    let flicker = 0.10 * sin(globals.time * 9.0 + in.world_position.x) + 0.07 * sin(globals.time * 15.7 + in.world_position.z);
+@if(VERTEX_COLORS)
+    let light = in.color.rgb * (1.0 + flicker * in.color.a);
+@if(VERTEX_COLORS)
+    let own = textureSample(glow_picture, glow_sampler, in.uv).rgb * paint.glow.rgb;
+@if(!VERTEX_COLORS)
+    let light = light_on(in.world_position.xyz, normalize(in.world_normal), to_eye / far, far);
+@if(!VERTEX_COLORS)
+    let own = seen.rgb * paint.glow.rgb;
+    let thick = far * 0.022;
+    let clear = exp(-thick * thick);
+    let haze = vec3<f32>(0.0066, 0.0023, 0.0123);
+    return vec4<f32>(film(mix(haze, seen.rgb * light + own, clear)), 1.0);
+}

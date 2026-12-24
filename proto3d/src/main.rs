@@ -8,6 +8,7 @@ mod hero;
 mod hud;
 mod moves;
 mod pad;
+mod painted;
 mod picture;
 mod show;
 mod step;
@@ -18,7 +19,7 @@ use bevy::{
     asset::AssetMetaCheck,
     core_pipeline::tonemapping::Tonemapping,
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
-    pbr::{DistanceFog, FogFalloff},
+    light::cluster::ClusterConfig,
     prelude::*,
     time::{TimeSystems, TimeUpdateStrategy},
     window::WindowResizeConstraints,
@@ -45,7 +46,8 @@ fn main() {
                 .set(WindowPlugin { primary_window: Some(window), ..default() })
                 .set(AssetPlugin { file_path: folder.into(), meta_check: AssetMetaCheck::Never, ..default() }),
         )
-        .add_plugins(FrameTimeDiagnosticsPlugin::default())
+        .add_plugins((FrameTimeDiagnosticsPlugin::default(), painted::PaintedPlugin))
+        .insert_resource(town::lights())
         .insert_resource(ClearColor(Color::srgb(0.035, 0.016, 0.055)))
         .init_resource::<CameraConfig>()
         .init_resource::<Cameras>()
@@ -55,12 +57,12 @@ fn main() {
         .init_resource::<hud::News>()
         .add_observer(hero::string_up)
         .add_systems(First, film.before(TimeSystems))
-        .add_systems(Startup, (show::prepare, (town::build, show::dress, hud::lay_out, pad::lay_out, open_eye)).chain())
+        .add_systems(Startup, (show::prepare, (town::build, hud::lay_out, pad::lay_out, open_eye)).chain())
         .add_systems(
             Update,
             (
                 (pad::read, camera::toggle, camera::basis, show::fight, hero::walk, show::cast, hero::stride, camera::drive).chain(),
-                (hero::animate, town::liven, show::fill, show::cues, show::motes, show::shades, pad::show, hud::show, hud::float, report).chain(),
+                (hero::animate, town::liven, show::cues, show::motes, show::gather, pad::show, hud::show, hud::float, spare, report).chain(),
             )
                 .chain(),
         )
@@ -79,10 +81,21 @@ fn open_eye(mut commands: Commands) {
     commands.spawn((
         Camera3d::default(),
         Projection::from(PerspectiveProjection { near: 0.08, far: 200.0, ..default() }),
-        Tonemapping::AcesFitted,
+        // The game's own paint sees to the haze and the film curve, and there are no lamps to sort.
+        Tonemapping::None,
+        ClusterConfig::None,
         Msaa::Sample4,
-        DistanceFog { color: Color::srgb(0.075, 0.030, 0.115), falloff: FogFalloff::ExponentialSquared { density: 0.022 }, ..default() },
     ));
+}
+
+/// Lets the smoothing of edges go when the phone cannot keep up. The page says when.
+fn spare(time: Res<Time>, mut next: Local<f32>, mut eye: Single<&mut Msaa, With<Camera3d>>) {
+    if time.elapsed_secs() > *next {
+        *next = time.elapsed_secs() + 1.0;
+        if **eye != Msaa::Off && web::hurried() {
+            **eye = Msaa::Off;
+        }
+    }
 }
 
 /// Tells the page when everything has arrived, and a test what every frame looked like.

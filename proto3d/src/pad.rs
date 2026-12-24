@@ -234,6 +234,15 @@ pub fn round(d: f32) -> Node {
     }
 }
 
+/// Puts something on the screen, and leaves it alone if it is there already: whatever is touched has
+/// the engine lay out the whole screen again.
+pub fn put(node: &mut Mut<Node>, at: Vec2) {
+    let (left, top) = (px(at.x.round()), px(at.y.round()));
+    if node.left != left || node.top != top {
+        (node.left, node.top) = (left, top);
+    }
+}
+
 pub fn words(size: f32) -> TextFont {
     TextFont { font_size: FontSize::Px(size), ..default() }
 }
@@ -253,10 +262,10 @@ pub fn show(
     let from = pad.thumb.map_or(REST, |t| t.1);
     let at = from + pad.stick * vec2(1.0, -1.0) * REACH;
     for mut n in &mut rims {
-        (n.left, n.top) = (px(from.x - REACH - 4.0), px(from.y - REACH - 4.0));
+        put(&mut n, from - REACH - 4.0);
     }
     for mut n in &mut knobs {
-        (n.left, n.top) = (px(at.x - 23.0), px(at.y - 23.0));
+        put(&mut n, at - 23.0);
     }
     let name = match cameras.mode {
         CameraMode::OverShoulder => "CLOSE",
@@ -271,7 +280,7 @@ pub fn show(
     if time.elapsed_secs() > *next {
         *next = time.elapsed_secs() + 0.25;
         // A filmed game runs to the camera's clock, so its frame rate would mean nothing.
-        let mut line = if crate::web::filmed() { String::new() } else { format!("{:.0} fps", rate(&store)) };
+        let mut line = if crate::web::filmed() { String::new() } else { format!("{:.0} fps  {}", rate(&store), crate::web::cost()) };
         if battle.phase == Phase::Calm {
             line += if pad.touched { "\nLeft thumb walks, right thumb looks round" } else { "\nWASD walk   J strike   Space roll   F Dawn   Q drink   V view   hold mouse: look" };
         }

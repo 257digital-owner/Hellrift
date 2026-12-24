@@ -4,7 +4,7 @@ use bevy::{prelude::*, ui::UiScale};
 
 use crate::battle::{Battle, LIFE, Phase, ROLL as ROLLS, WAVES};
 use crate::hero::{Player, TALL};
-use crate::pad::{DAWN, DRINK, ROLL, STRIKE, round, words};
+use crate::pad::{DAWN, DRINK, ROLL, STRIKE, put, round, words};
 use crate::picture;
 
 const GOLD: Color = Color::srgb(0.95, 0.76, 0.36);
@@ -128,7 +128,17 @@ pub fn lay_out(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     }
 }
 
-fn set(text: &mut Text, words: &str) {
+fn wide(node: &mut Mut<Node>, to: Val) {
+    if node.width != to {
+        node.width = to;
+    }
+}
+fn high(node: &mut Mut<Node>, to: Val) {
+    if node.height != to {
+        node.height = to;
+    }
+}
+fn set(text: &mut Mut<Text>, words: &str) {
     if text.0 != words {
         words.clone_into(&mut text.0);
     }
@@ -147,26 +157,26 @@ pub fn show(
     let warden = battle.warden();
     for (part, text, node, color, back, rim, seen) in &mut parts {
         match (part, text, node) {
-            (Part::Life, _, Some(mut n)) => n.width = percent(battle.life / LIFE * 100.0),
-            (Part::BossLife, _, Some(mut n)) => n.width = percent(warden.map_or(0.0, |w| (w.life / w.most).max(0.0) * 100.0)),
-            (Part::Roll, _, Some(mut n)) => n.height = percent((battle.roll_rest / (ROLLS + 0.75) * 100.0).clamp(0.0, 100.0)),
-            (Part::Dawn, _, Some(mut n)) => n.height = percent((1.0 - battle.dawn) * 100.0),
+            (Part::Life, _, Some(mut n)) => wide(&mut n, percent((battle.life / LIFE * 200.0).round() / 2.0)),
+            (Part::BossLife, _, Some(mut n)) => wide(&mut n, percent(warden.map_or(0.0, |w| ((w.life / w.most).max(0.0) * 400.0).round() / 4.0))),
+            (Part::Roll, _, Some(mut n)) => high(&mut n, percent((battle.roll_rest / (ROLLS + 0.75) * 33.0).clamp(0.0, 33.0).round() * 3.03)),
+            (Part::Dawn, _, Some(mut n)) => high(&mut n, percent(((1.0 - battle.dawn) * 100.0).round())),
             (Part::DawnRim, ..) => {
                 if let Some(mut rim) = rim {
                     let k = if battle.dawn >= 1.0 { 0.6 + 0.4 * (time.elapsed_secs() * 6.0).sin() } else { 0.0 };
-                    *rim = BorderColor::all(GOLD.mix(&Color::WHITE, k));
+                    rim.set_if_neq(BorderColor::all(GOLD.mix(&Color::WHITE, k)));
                 }
             }
             (Part::Blood, ..) => {
                 if let Some(mut back) = back {
                     let faint = if battle.fighting() && battle.life < 30.0 { 0.10 + 0.04 * (time.elapsed_secs() * 5.0).sin() } else { 0.0 };
                     let lost = if battle.phase == Phase::Lost { 0.28 } else { 0.0 };
-                    back.0 = Color::srgba(0.6, 0.0, 0.02, (news.hurt * 0.30).max(faint).max(lost));
+                    back.set_if_neq(BackgroundColor(Color::srgba(0.6, 0.0, 0.02, (news.hurt * 0.30).max(faint).max(lost))));
                 }
             }
             (Part::Boss, ..) => {
                 if let Some(mut seen) = seen {
-                    *seen = if warden.is_some() { Visibility::Inherited } else { Visibility::Hidden };
+                    seen.set_if_neq(if warden.is_some() { Visibility::Inherited } else { Visibility::Hidden });
                 }
             }
             (Part::LifeWords, Some(mut t), _) => set(&mut t, &format!("{:.0} / {LIFE:.0}", battle.life.ceil())),
@@ -186,7 +196,7 @@ pub fn show(
             (Part::Banner, Some(mut t), _) => {
                 set(&mut t, if news.left > 0.0 { &news.banner } else { "" });
                 if let Some(mut c) = color {
-                    c.0 = GOLD.with_alpha((news.left * 2.0).min(1.0));
+                    c.set_if_neq(TextColor(GOLD.with_alpha((news.left * 2.0).min(1.0))));
                 }
             }
             _ => {}
@@ -222,20 +232,20 @@ pub fn float(
     let hurt: Vec<_> = battle.foes.iter().filter(|f| f.up() && f.life < f.most && f.kind != crate::battle::Kind::Warden).take(BARS).collect();
     for (bar, mut node, mut seen) in &mut bars {
         let at = hurt.get(bar.0).and_then(|f| place(vec3(f.at.x, (TALL + 0.28) * f.kind.nature().size, f.at.y)));
-        *seen = if at.is_some() { Visibility::Inherited } else { Visibility::Hidden };
+        seen.set_if_neq(if at.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let Some(p) = at {
-            (node.left, node.top) = (px(p.x - BAR / 2.0 - 2.0), px(p.y));
+            put(&mut node, p - vec2(BAR / 2.0 + 2.0, 0.0));
         }
     }
     for (bar, mut node) in &mut fills {
         if let Some(f) = hurt.get(bar.0) {
-            node.width = px(BAR * (f.life / f.most).max(0.0));
+            wide(&mut node, px((BAR * (f.life / f.most).max(0.0)).round()));
         }
     }
     for (slot, mut text, mut color, mut font, mut node, mut seen) in &mut floats {
         let n = news.numbers.get(slot.0);
         let at = n.and_then(|n| place(n.at));
-        *seen = if at.is_some() { Visibility::Inherited } else { Visibility::Hidden };
+        seen.set_if_neq(if at.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let (Some(n), Some(p)) = (n, at) {
             set(&mut text, &n.words);
             color.0 = n.color.with_alpha(((FLOATS - n.age) * 3.0).min(1.0));
@@ -243,7 +253,7 @@ pub fn float(
             if font.font_size != size {
                 font.font_size = size;
             }
-            (node.left, node.top) = (px(p.x - 6.0 * n.words.len() as f32), px(p.y - 14.0));
+            put(&mut node, p - vec2(6.0 * n.words.len() as f32, 14.0));
         }
     }
 }
