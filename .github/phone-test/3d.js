@@ -33,7 +33,7 @@ async function shot(page, name) {
   const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
   const wait = ms => page.waitForTimeout(ms);
   const change = async () => { await page.touchscreen.tap(915 - 62, 56); await wait(4500); };
-  const S = { id: 1, x: 110, y: 310 };
+  const S = { id: 1, x: 110, y: 300 };
   const push = async (x, y, ms) => { await touch('touchStart', [S]); await touch('touchMove', [{ ...S, x: S.x + x * 60, y: S.y - y * 60 }]); await wait(ms); };
   const off = async () => { await touch('touchEnd', []); await wait(900); };
   const drag = async (dx, dy) => {
@@ -48,7 +48,7 @@ async function shot(page, name) {
     let a = await last(); say('start', a); await shot(page, '3d-close');
     check('starts over the shoulder, with the hero left of the middle', !a.fixed && a.off[0] < -4);
     await drag(140, 0); let b = await last(); say('after dragging right', b); await shot(page, '3d-looked');
-    check('dragging turns the close camera', turned(a.yaw, b.yaw) > 0.2);
+    check("dragging turns the close camera, as far as the thumb went", Math.abs(turned(a.yaw, b.yaw) - 0.37) < 0.08);
     await drag(-140, 0);
     await push(0, 1, 2600); await shot(page, '3d-run'); b = await last(); await off(); say('running north', b);
     check('pushing up runs away from the camera', b.at[1] < a.at[1] - 0.5 && turned(b.face, b.yaw) < 0.3);

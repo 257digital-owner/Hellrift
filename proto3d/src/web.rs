@@ -9,6 +9,9 @@ mod page {
         /// Everything is there: take the loading screen away.
         #[wasm_bindgen(js_name = hr3dReady)]
         pub fn ready();
+        /// How much smaller the picture is drawn than it is shown.
+        #[wasm_bindgen(js_name = hr3dShrink)]
+        pub fn shrink() -> f32;
         /// Whether a test is watching.
         #[wasm_bindgen(js_name = hr3dWatched)]
         pub fn watched() -> bool;
@@ -21,6 +24,9 @@ mod page {
 #[cfg(not(target_arch = "wasm32"))]
 mod page {
     pub fn ready() {}
+    pub fn shrink() -> f32 {
+        1.0
+    }
     pub fn watched() -> bool {
         false
     }

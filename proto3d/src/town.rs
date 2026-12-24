@@ -177,8 +177,9 @@ pub fn build(
     let wall_bumps = images.add(picture::read(include_bytes!("../art/wall_normal.jpg"), false));
     let halo = images.add(halo());
 
+    let bare = floor.clone();
     let stone = StandardMaterial { perceptual_roughness: 0.78, reflectance: 0.35, ..default() };
-    let floor = materials.add(StandardMaterial { base_color_texture: Some(floor.clone()), normal_map_texture: Some(floor_bumps), ..stone.clone() });
+    let floor = materials.add(StandardMaterial { base_color_texture: Some(floor), normal_map_texture: Some(floor_bumps), ..stone.clone() });
     let wall = materials.add(StandardMaterial {
         base_color_texture: Some(wall), normal_map_texture: Some(wall_bumps), emissive: LinearRgba::rgb(2.6, 2.6, 2.6), emissive_texture: Some(wall_glow), ..stone.clone()
     });
@@ -201,6 +202,11 @@ pub fn build(
     s.floor(rect(vec2(-x - LONG, -WIDE), vec2(-x, WIDE)), 0.0);
     s.floor(rect(vec2(x, -WIDE), vec2(x + LONG, WIDE)), 0.0);
     commands.spawn((Mesh3d(meshes.add(s.mesh(true))), MeshMaterial3d(floor), NotShadowCaster));
+    // The dark ground outside, which only the fixed camera sees.
+    let outside = materials.add(StandardMaterial { base_color: Color::srgb(0.16, 0.13, 0.20), base_color_texture: Some(bare), perceptual_roughness: 1.0, reflectance: 0.0, ..default() });
+    let mut s = Shape::default();
+    s.floor(rect(Vec2::splat(-60.0), Vec2::splat(60.0)), -0.05);
+    commands.spawn((Mesh3d(meshes.add(s.mesh(false))), MeshMaterial3d(outside), NotShadowCaster));
     commands.spawn((Mesh3d(meshes.add(walls().mesh(true))), MeshMaterial3d(wall), NotShadowCaster));
 
     // The great circle in the middle and a carpet along each road.

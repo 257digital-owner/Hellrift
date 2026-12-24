@@ -73,6 +73,7 @@
       setTimeout(ease, 1500);
     }
     var hrTrace = [];
+    function hr3dShrink() { return sharp / density; }
     function hr3dWatched() { return ask.has("watch"); }
     function hr3dTrace(line) { hrTrace.push(line); if (hrTrace.length > 6000) { hrTrace.splice(0, 2000); } }
 

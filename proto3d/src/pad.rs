@@ -3,7 +3,7 @@
 
 use bevy::{
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
-    input::mouse::AccumulatedMouseMotion,
+    input::{mouse::AccumulatedMouseMotion, touch::Touch},
     prelude::*,
     ui::UiScale,
 };
@@ -28,7 +28,8 @@ pub struct Pad {
     pub toggled: bool,
     /// The stick thumb: which finger, and where it came down.
     thumb: Option<(u64, Vec2)>,
-    eye: Option<u64>,
+    /// The look finger, and where it was last frame.
+    eye: Option<(u64, Vec2)>,
     touched: bool,
 }
 
@@ -56,28 +57,30 @@ pub fn read(
         scale.0 = k;
     }
     let wide = size.x / k;
+    // Fingers are reported where they are on the page, not on the smaller picture; the mouse is not.
+    let finger = |t: &Touch| t.position() * crate::web::shrink() / k;
     let on_button = |p: Vec2| p.distance(vec2(wide - BUTTON.x, BUTTON.y)) < BUTTON_SIZE * 0.5 + 10.0;
 
     pad.toggled = keys.just_pressed(KeyCode::KeyV);
     pad.look = Vec2::ZERO;
     for t in touches.iter_just_pressed() {
         pad.touched = true;
-        let p = t.position() / k;
+        let p = finger(t);
         if on_button(p) {
             pad.toggled = true;
         } else if p.x < wide * 0.45 {
             if pad.thumb.is_none_or(|(id, _)| touches.get_pressed(id).is_none()) {
                 pad.thumb = Some((t.id(), p));
             }
-        } else if pad.eye.is_none_or(|id| touches.get_pressed(id).is_none()) {
-            pad.eye = Some(t.id());
+        } else if pad.eye.is_none_or(|(id, _)| touches.get_pressed(id).is_none()) {
+            pad.eye = Some((t.id(), p));
         }
     }
     pad.stick = Vec2::ZERO;
     if let Some((id, from)) = pad.thumb {
         match touches.get_pressed(id) {
             Some(t) => {
-                let pull = (t.position() / k - from) / REACH;
+                let pull = (finger(t) - from) / REACH;
                 // A little play in the middle.
                 if pull.length() > 0.12 {
                     pad.stick = (pull * vec2(1.0, -1.0)).clamp_length_max(1.0);
@@ -86,9 +89,13 @@ pub fn read(
             None => pad.thumb = None,
         }
     }
-    if let Some(id) = pad.eye {
+    if let Some((id, was)) = pad.eye {
         match touches.get_pressed(id) {
-            Some(t) => pad.look = t.delta() / size.y,
+            Some(t) => {
+                // Not the engine's own difference, which stays as it was while a finger rests.
+                pad.look = (finger(t) - was) / HIGH;
+                pad.eye = Some((id, finger(t)));
+            }
             None => pad.eye = None,
         }
     }
