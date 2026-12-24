@@ -8,6 +8,7 @@ use bevy::{
 };
 
 use crate::camera::FixedCameraZone;
+use crate::gate;
 use crate::ground::{Ground, Paths, Solid};
 use crate::hero::{Figure, Played, Player};
 use crate::painted::{Kind, Lamp, Lights, Painted};
@@ -63,13 +64,17 @@ pub fn outline() -> Vec<Vec2> {
 
 impl Default for Town {
     fn default() -> Self {
-        let mut solids = vec![Solid::Block { at: HOUSE.0, half: HOUSE.1, high: 4.2 }];
-        solids.extend(BRAZIERS.map(|at| Solid::Round { at, radius: 0.30, high: 1.3 }));
-        solids.extend(GATES.map(|(at, _)| Solid::Round { at, radius: 1.25, high: 2.9 }));
-        solids.extend(CRATES.map(|(at, r, _)| Solid::Round { at, radius: r * 1.2, high: r * 2.0 }));
-        solids.extend(BARRELS.map(|at| Solid::Round { at, radius: 0.36, high: 0.9 }));
-        solids.extend(STANDING.map(|(_, at, _)| Solid::Round { at, radius: 0.60, high: 1.9 }));
-        let veils = GATES.map(|(at, _)| (at, 1.40, 3.6)).to_vec();
+        let mut solids: Vec<Solid> = BRAZIERS.map(|at| Solid::Round { at, radius: 0.30, high: 1.3 }).to_vec();
+        let mut veils = Vec::new();
+        // A level's arena has only its fires; the rest is the town's own.
+        if gate::current().is_none() {
+            solids.push(Solid::Block { at: HOUSE.0, half: HOUSE.1, high: 4.2 });
+            solids.extend(GATES.map(|(at, _)| Solid::Round { at, radius: 1.25, high: 2.9 }));
+            solids.extend(CRATES.map(|(at, r, _)| Solid::Round { at, radius: r * 1.2, high: r * 2.0 }));
+            solids.extend(BARRELS.map(|at| Solid::Round { at, radius: 0.36, high: 0.9 }));
+            solids.extend(STANDING.map(|(_, at, _)| Solid::Round { at, radius: 0.60, high: 1.9 }));
+            veils = GATES.map(|(at, _)| (at, 1.40, 3.6)).to_vec();
+        }
         let ground = Ground { ring: outline(), solids, veils };
         let paths = Paths::new(&ground);
         Self { ground, paths }
@@ -239,6 +244,9 @@ impl Shape {
 
 /// How much of the moon reaches a place: the tavern stands in its way.
 fn moonlit(at: Vec3, moon: Vec3) -> f32 {
+    if gate::current().is_some() {
+        return 1.0;
+    }
     // Its own walls and roof are shaded by which way they face.
     let off = (vec2(at.x, at.z) - HOUSE.0).abs() - HOUSE.1;
     if at.y > 0.06 && off.x < 0.95 && off.y < 0.8 {
@@ -280,9 +288,21 @@ pub fn lights() -> Lights {
         let (color, lumens) = if awake { (GATE_LIGHT, 260_000.0) } else { (GATE_SEALED, 60_000.0) };
         Lamp::new(vec3(p.x, 1.55, p.y) + ahead, color, lumens, 9.0, false)
     }));
+    let mut sky = Color::srgb(0.80, 0.74, 1.0);
+    if let Some(level) = gate::current() {
+        // The level's own colour, in the sky and in the lamps that are not fires.
+        let (r, g, b) = level.tint;
+        let tint = Color::srgb(r, g, b);
+        sky = Color::srgb(0.45 + 0.55 * r, 0.45 + 0.55 * g, 0.45 + 0.55 * b);
+        for (i, lamp) in lamps.iter_mut().enumerate() {
+            if !(2..7).contains(&i) {
+                lamp.tint(tint);
+            }
+        }
+    }
     Lights {
         lamps: lamps.try_into().unwrap_or_else(|_| panic!("the shader counts {} lamps", crate::painted::LAMPS)),
-        sky: Color::srgb(0.80, 0.74, 1.0).to_linear().to_vec3() * 0.76,
+        sky: sky.to_linear().to_vec3() * 0.76,
         moon: Color::srgb(0.84, 0.86, 1.0).to_linear().to_vec3() * 2.6,
         moon_from: vec3(-5.0, 9.0, 6.0).normalize(),
     }
@@ -437,7 +457,9 @@ pub fn build(
     }
 
     // The great circle in the middle and a carpet along each road.
-    let r = 2.67;
+    let level = gate::current();
+    // A level's floor lies wide across the square.
+    let r = if level.is_some() { 7.9 } else { 2.67 };
     let mut s = Shape::default();
     // Round, so that nothing of the picture's corners lies on the floor.
     for k in 0..32 {
@@ -445,7 +467,15 @@ pub fn build(
         let corners = [Vec2::ZERO, on(k * 2), on(k * 2 + 1), on(k * 2 + 2)];
         s.quad(corners.map(|p| vec3(p.x * r, 0.01, p.y * r)), corners.map(|p| (p + Vec2::ONE) / 2.0));
     }
-    put(&mut commands, s, lights.material(Some(circle), Some((circle_glow, 2.2)), Kind::Lit));
+    match level {
+        Some(level) => {
+            let painting = paint(level.floor);
+            put(&mut commands, s.split(0.6), lights.material(Some(painting), None, Kind::Lit));
+        }
+        None => {
+            put(&mut commands, s, lights.material(Some(circle), Some((circle_glow, 2.2)), Kind::Lit));
+        }
+    }
     let mut s = Shape::default();
     for turn in 0..4 {
         let edge = if turn % 2 == 0 { HALF.y } else { HALF.x };
@@ -457,7 +487,9 @@ pub fn build(
     put(&mut commands, s.split(0.6), lit(&carpet));
     put(&mut commands, heavens(), lights.material(Some(sky), None, Kind::Sky));
 
+    let halo = |at: Vec3, wide: f32| (Look::new(Piece::Glow, Hue::Ember, 1.0), Transform::from_translation(at).with_scale(Vec3::splat(wide)), Halo);
     // The tavern: timber walls, posts, a steep red roof, and light in the windows.
+    if level.is_none() {
     let (at, half) = (vec3(HOUSE.0.x, 0.0, HOUSE.0.y), HOUSE.1);
     let house = Transform::from_translation(at);
     let high = 2.5;
@@ -551,7 +583,6 @@ pub fn build(
     let lantern = at + vec3(0.0, 2.32, half.y + 0.35);
     plain.solid(Cuboid::new(0.16, 0.24, 0.16), Transform::from_translation(lantern));
     plain.shine(window);
-    let halo = |at: Vec3, wide: f32| (Look::new(Piece::Glow, Hue::Ember, 1.0), Transform::from_translation(at).with_scale(Vec3::splat(wide)), Halo);
     commands.spawn(halo(lantern, 1.3));
 
     for (p, r, turn) in CRATES {
@@ -582,6 +613,7 @@ pub fn build(
     }
     timber.dye(Color::WHITE);
     plain.dye(iron_dye);
+    }
 
     // Braziers.
     for (i, p) in BRAZIERS.into_iter().enumerate() {
@@ -613,7 +645,7 @@ pub fn build(
     }
 
     // Two standing rings: the deep gate, awake, and the sealed one.
-    for (p, awake) in GATES {
+    for (p, awake) in GATES.into_iter().filter(|_| level.is_none()) {
         let c = if awake { GATE_LIGHT } else { GATE_SEALED };
         let facing = Quat::from_rotation_y((-p.x).atan2(-p.y));
         let mid = vec3(p.x, 1.55, p.y);
@@ -643,8 +675,8 @@ pub fn build(
     put(&mut commands, rock, lit(&stone));
     put(&mut commands, timber, lit(&planks));
     put(&mut commands, plain, lights.material(None, None, Kind::Lit));
-    for k in 0..5 {
-        let from = at + vec3(-1.25, 4.9, -0.55);
+    for k in 0..if level.is_none() { 5 } else { 0 } {
+        let from = vec3(HOUSE.0.x, 0.0, HOUSE.0.y) + vec3(-1.25, 4.9, -0.55);
         commands.spawn((Look::new(Piece::Smoke, Hue::Dust, 0.8), Transform::from_translation(from), Wisp { from, salt: k as f32 * 0.2, high: 2.6, size: -1.5 }));
     }
 
@@ -653,7 +685,7 @@ pub fn build(
     let start = vec3(0.0, 0.0, 3.4);
     commands.spawn(Player { at: start, yaw: std::f32::consts::PI, going: Vec3::ZERO });
     commands.spawn((model("paladin"), Figure::new(start, std::f32::consts::PI, 0.0), Played));
-    for (name, p, yaw) in STANDING {
+    for (name, p, yaw) in STANDING.into_iter().filter(|_| level.is_none()) {
         commands.spawn((model(name), Figure::new(vec3(p.x, 0.0, p.y), yaw, p.x * 3.0)));
     }
 

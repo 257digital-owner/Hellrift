@@ -230,7 +230,15 @@ pub fn prepare(
         shapes,
         light,
         shade,
-        figures: Kind::ALL.map(|k| files.load(GltfAssetLabel::Scene(0).from_asset(format!("models/hd/{}.glb", k.nature().model)))).to_vec(),
+        figures: Kind::ALL.map(|k| {
+            // A level's Guardian wears its own shape.
+            let model = match crate::gate::current() {
+                Some(level) if k == Kind::Warden => level.model,
+                _ => k.nature().model,
+            };
+            files.load(GltfAssetLabel::Scene(0).from_asset(format!("models/hd/{model}.glb")))
+        })
+        .to_vec(),
     });
 }
 

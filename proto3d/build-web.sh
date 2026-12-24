@@ -18,7 +18,7 @@ if (cd "$tools" && npm init -y >/dev/null && npm install --no-audit --no-fund --
     mv "$tools/small.wasm" "$out/hellrift3d_bg.wasm"
   fi
 fi
-for who in paladin druid sorceress hag hexer riftbrute valkyrie; do
+for who in paladin druid sorceress hag hexer riftbrute valkyrie furnace vharghul malachor; do
   python3 tools/feet.py "models/hd/$who.glb" "$out/assets/models/hd/$who.glb"
 done
 # It hangs in the air and has no feet to give it.
