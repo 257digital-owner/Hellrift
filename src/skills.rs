@@ -239,9 +239,18 @@ impl Game {
         let crit = self.player.crit();
         let ppos = self.player.pos;
         let color = self.player.color();
-        self.player.blow = Blow::Cut;
-        self.player.swing_len = SWING;
-        self.player.swing = SWING;
+        // Each kind of skill has a movement of its own.
+        (self.player.blow, self.player.step) = match def.kind {
+            Kind::Nova { .. } | Kind::Summon { .. } | Kind::Storm { .. } | Kind::Ward { .. } => (Blow::Great, 2),
+            Kind::Volley { .. } => (Blow::Spin, 2),
+            Kind::Fan { .. } => (Blow::Fan, 0),
+            Kind::Dash { .. } | Kind::Beam { .. } => (Blow::Thrust, 1),
+            Kind::Trap { .. } => (Blow::BackCut, 1),
+            Kind::Slam { .. } | Kind::Whirl { .. } => (Blow::Smash, 2),
+        };
+        let long = if self.player.blow == Blow::Great { crate::player::SWING_HEAVY } else { SWING };
+        self.player.swing_len = long;
+        self.player.swing = long;
         let ahead = (target - ppos).normalize_or_zero();
         let ahead = if ahead == Vec2::ZERO { self.player.facing } else { ahead };
         // Its name goes to the foot of the screen, clear of the fight.

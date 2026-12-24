@@ -12,6 +12,7 @@ use crate::blows::Blow;
 use crate::gait::Pose;
 use crate::glb::{add, dot, sub, Glb, Place, V};
 use crate::rig::ease;
+use crate::step::{bend, Foot, Stride};
 
 // Joints.
 const BODY: usize = 0;
@@ -27,13 +28,22 @@ const SKIRT: usize = 14;
 const TAIL: usize = 15;
 /// The eight legs of a spider: the four on the left, then those on the right.
 const CRAWL: usize = 16;
-const JOINTS: usize = 24;
+/// The feet, which the files do not have as joints: they are cut from the shins.
+const FOOT: [usize; 2] = [24, 25];
+const JOINTS: usize = 26;
+
+/// How high the ankle is, and how far the toes and the heel are from it, in heights of the figure.
+const ANKLE: f32 = 0.050;
+const TOE: f32 = 0.066;
+const HEEL: f32 = 0.022;
 
 /// How far the camera looks down on a figure.
 const TIP: f32 = 0.60;
 /// How much deeper into the picture one pixel down the floor is, in the same terms.
 const FLOOR: f32 = 1.462;
 const UPRIGHT: f32 = 0.684;
+/// The height every model is made to.
+const HIGH: f32 = 1.9;
 /// Everything in view fits between -1 and 1.
 const REACH: f32 = 4000.0;
 
@@ -79,6 +89,19 @@ pub struct Solid {
     crawls: bool,
     /// Its first two spare limbs are wings.
     winged: bool,
+    /// How freely each arm swings with the step: a shield or a staff is carried.
+    swings: [f32; 2],
+}
+
+/// What the legs are asked to do, before the knees are worked out from it.
+#[derive(Clone, Copy, Default)]
+struct Stance {
+    feet: [Foot; 2],
+    /// How far each leg is let off standing, to kick or curl up.
+    loose: [f32; 2],
+    /// How far the hips are below, and ahead of, where they are at rest.
+    sink: f32,
+    drive: f32,
 }
 
 /// Where a point of a skin is, given what each of its joints would do with it.
@@ -97,6 +120,22 @@ pub fn canvas(i: &Image) -> Texture2D {
     let t = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
     t.set_filter(FilterMode::Linear);
     t
+}
+
+/// Hands what is below the ankle over from the shin to the foot, gently.
+fn with_feet(mut b: [(u8, f32); 4], up: f32) -> [(u8, f32); 4] {
+    let share = 1.0 - ease((up / HIGH - ANKLE * 0.75) / (ANKLE * 0.75));
+    for s in 0..2 {
+        if let (true, Some(i)) = (share > 0.0, b.iter().position(|(j, w)| usize::from(*j) == SHIN[s] && *w > 0.0)) {
+            let whole = b[i].1;
+            // The least of the four makes room for the foot.
+            let spare = if b[3].1 <= 0.02 { 3 } else { i };
+            b[i].1 = whole * (1.0 - share);
+            b[spare] = if spare == i { (if share > 0.5 { FOOT[s] } else { SHIN[s] } as u8, whole) } else { (FOOT[s] as u8, whole * share) };
+        }
+    }
+    b.sort_by(|a, b| b.1.total_cmp(&a.1));
+    b
 }
 
 /// The joint of a skin with this name.
@@ -135,13 +174,16 @@ impl Solid {
         for (i, (_, at)) in slot.iter().zip(&glb.joints) {
             pivot[*i] = *at;
         }
+        for s in 0..2 {
+            pivot[FOOT[s]] = [pivot[SHIN[s]][0], ANKLE * HIGH, pivot[SHIN[s]][2]];
+        }
         let has = |i: usize| slot.contains(&i);
         let parts: Vec<Part> = glb.pieces.into_iter().map(|p| {
             // Corners that touch share a point only if the same joints carry them.
             let mut seen = std::collections::HashMap::new();
             let (mut points, mut binds, mut corners) = (Vec::new(), Vec::new(), Vec::new());
             for (c, b) in p.corners.iter().zip(&p.binds) {
-                let b = b.map(|(j, w)| (slot.get(usize::from(j)).copied().unwrap_or(BODY) as u8, w));
+                let b = with_feet(b.map(|(j, w)| (slot.get(usize::from(j)).copied().unwrap_or(BODY) as u8, w)), c.at[1]);
                 let key = (c.at.map(|v| (v * 4096.0).round() as i32), b.map(|(j, w)| (j, (w * 64.0) as u8)));
                 let i = *seen.entry(key).or_insert_with(|| {
                     points.push(c.at);
@@ -159,8 +201,20 @@ impl Solid {
             let far = |c: V| dot(sub(c, from), sub(c, from)) * if c[1] > from[1] { 2.5 } else { 1.0 };
             parts.iter().flat_map(|p| p.points.iter().zip(&p.binds)).filter(|(_, b)| usize::from(b[0].0) == HELD[s]).map(|(p, _)| *p).max_by(|a, b| far(*a).total_cmp(&far(*b)))
         });
+        let swings = [0, 1].map(|s| {
+            // From the lowest to the highest point of whatever is carried by these joints.
+            let span = |on: &[usize]| parts.iter().flat_map(|p| p.points.iter().zip(&p.binds)).filter(|(_, b)| on.contains(&usize::from(b[0].0))).fold((f32::MAX, f32::MIN), |a, (p, _)| (a.0.min(p[1]), a.1.max(p[1])));
+            let (held, arm) = (span(&[HELD[s]]), span(&[ARM[s], FORE[s]]));
+            if held.1 - held.0 > 1.2 {
+                0.45 // a staff
+            } else if arm.0 < pivot[HELD[s]][1] - 0.20 {
+                0.30 // a shield strapped to the arm
+            } else {
+                1.0
+            }
+        });
         let hip = if has(LEG[0]) { pivot[LEG[0]][1] } else { pivot[BODY][1] };
-        Self { parts, pivot, high: 1.9, hip, fight, tip, texture, crawls: !has(LEG[0]), winged: has(LEG[0]) && has(CRAWL) }
+        Self { parts, pivot, high: HIGH, hip, fight, tip, texture, crawls: !has(LEG[0]), winged: has(LEG[0]) && has(CRAWL), swings }
     }
 
     /// The painting in a model's file.
@@ -193,41 +247,51 @@ impl Solid {
             turn[FORE[s]][0] -= 0.07;
         }
 
+        // The hips settle with each breath and shift from one leg to the other, over feet that stay put.
+        let mut stance = Stance { sink: (0.006 + 0.004 * (t * 1.9).sin()) * rest, ..Default::default() };
+        turn[BODY][2] += 0.018 * rest * (t * 0.62).sin();
+        turn[CHEST][2] -= 0.022 * rest * (t * 0.62).sin();
+
         // A walk and a run are different movements, and one turns into the other: a walk keeps a
         // foot down, stands tall and swings the arms low; a run leans in, kicks the heels up,
         // pumps bent arms and leaves the floor between strides.
-        let gallop = ease((run - 0.45) / 0.35);
-        let mix = |walking: f32, running: f32| walking + (running - walking) * gallop;
         if run > 0.0 {
+            let stride = Stride::new(run, true);
+            let gallop = stride.gallop;
+            let mix = |walking: f32, running: f32| walking + (running - walking) * gallop;
             let k = (run * 4.0).min(1.0);
-            for (s, phase) in [(0, 0.0), (1, PI)] {
-                let a = w + phase;
-                let (sin, cos) = a.sin_cos();
-                // The leg swings forward while the cosine is up, and carries the weight while it is down.
-                turn[LEG[s]][0] -= (sin * mix(0.42, 0.78) + mix(0.0, 0.16)) * k;
-                let fold = (a + mix(0.1, 0.55)).cos().max(0.0);
-                let load = (-cos).max(0.0) * (a - 0.5).cos().max(0.0);
-                turn[SHIN[s]][0] += (0.06 + fold * fold.sqrt() * mix(0.95, 1.85) + load * mix(0.18, 0.55)) * k;
-                turn[ARM[s]][0] += (sin * mix(0.30, 0.66) + mix(0.0, 0.10)) * k;
-                turn[FORE[s]][0] -= (mix(0.05, 0.70) - mix(0.14, 0.24) * sin) * k;
-                turn[ARM[s]][2] += if s == 0 { 0.05 } else { -0.05 } * gallop;
+            // Shorter legs take in less at a time.
+            let legs = (self.hip / (0.48 * self.high)).clamp(0.6, 1.1) * k;
+            let since = w / TAU - 0.25;
+            for s in 0..2 {
+                let foot = stride.foot(since + 0.5 * s as f32);
+                stance.feet[s] = Foot { ahead: foot.ahead * legs, up: foot.up * legs, roll: foot.roll * k };
+                // The arm goes back as its own leg comes forward, a moment behind the hips.
+                let sin = (w - 0.22 + PI * s as f32).sin();
+                let swung = self.swings[s];
+                turn[ARM[s]][0] += (sin * mix(0.34, 0.62) + mix(0.0, 0.12)) * k * swung;
+                turn[FORE[s]][0] -= (mix(0.10, 0.80) - mix(0.14, 0.26) * sin) * k * swung;
+                turn[ARM[s]][2] += if s == 0 { 0.06 } else { -0.06 } * gallop;
             }
-            turn[BODY][1] += mix(0.09, 0.15) * w.sin() * k;
-            turn[CHEST][1] -= mix(0.18, 0.40) * w.sin() * k;
-            turn[HEAD][1] += mix(0.09, 0.25) * w.sin() * k;
-            turn[CHEST][0] += mix(0.05, 0.20) * k;
-            turn[BODY][0] += mix(0.0, 0.08) * k;
-            turn[HEAD][0] -= mix(0.03, 0.17) * k;
-            turn[BODY][2] += mix(0.045, 0.02) * w.cos() * k;
-            turn[CHEST][2] -= mix(0.035, 0.015) * w.cos() * k;
-            // Off the floor when the legs are furthest apart.
-            lift += 0.085 * gallop * w.sin().powi(2);
+            stance.sink += stride.sink(since) * k;
+            turn[BODY][1] += mix(0.10, 0.17) * w.sin() * k;
+            turn[CHEST][1] -= mix(0.20, 0.36) * (w - 0.12).sin() * k;
+            turn[HEAD][1] += mix(0.10, 0.19) * (w - 0.12).sin() * k;
+            // The chest gives a little as each foot takes the weight.
+            let beat = (2.0 * TAU * (since - 0.10)).cos();
+            turn[CHEST][0] += (mix(0.05, 0.20) + mix(0.012, 0.045) * beat) * k;
+            turn[BODY][0] += mix(0.02, 0.09) * k;
+            turn[HEAD][0] -= (mix(0.04, 0.20) + mix(0.008, 0.030) * beat) * k;
+            // The hip drops on the side whose foot is in the air.
+            turn[BODY][2] += mix(0.050, 0.040) * w.cos() * k;
+            turn[CHEST][2] -= mix(0.055, 0.045) * w.cos() * k;
         }
         // Into a start, back against a stop, and banking round a turn.
         root[0] += 0.22 * pose.surge * awake;
         root[2] -= 0.30 * pose.bank * awake;
-        turn[CAPE][0] += 0.05 + 0.27 * run + 0.05 * (t * 2.3).sin() + 0.07 * run * (w * 2.0).sin();
-        turn[CAPE][2] += 0.03 * (t * 1.7).sin();
+        // Cloth is late for everything: it flies back in a start, swings on after a stop and out in a turn.
+        turn[CAPE][0] += 0.05 + 0.27 * run + 0.05 * (t * 2.3).sin() + 0.07 * run * (w * 2.0 - 0.9).sin() + 0.32 * pose.surge * awake;
+        turn[CAPE][2] += 0.03 * (t * 1.7).sin() + (0.05 * run * (w - 0.7).sin() + 0.35 * pose.bank) * awake;
         turn[SKIRT][0] += 0.05 * run * (w * 2.0).sin();
         turn[SKIRT][1] += 0.10 * run * w.sin();
         turn[TAIL][1] += 0.35 * (t * 2.6 + w).sin();
@@ -254,8 +318,8 @@ impl Solid {
         }
 
         if pose.swing > 0.0 && pose.fallen <= 0.0 {
-            let (mut d, mut r) = ([[0.0; 3]; JOINTS], [0.0; 3]);
-            self.blow(pose, &mut d, &mut r, &mut lift);
+            let (mut d, mut r, mut feet) = ([[0.0; 3]; JOINTS], [0.0; 3], Stance::default());
+            self.blow(pose, &mut d, &mut r, &mut lift, &mut feet);
             // Whoever holds their weapon in the left hand does it all the other way round.
             let left = self.tip[1].is_none() && self.tip[0].is_some() && self.fight == Fight::Strike;
             let k = if left { -1.0 } else { 1.0 };
@@ -263,7 +327,14 @@ impl Solid {
                 for [a, b] in [ARM, FORE, HELD, LEG, SHIN] {
                     d.swap(a, b);
                 }
+                feet.feet.swap(0, 1);
+                feet.loose.swap(0, 1);
             }
+            for s in 0..2 {
+                let (to, by) = (&mut stance.feet[s], feet.feet[s]);
+                *to = Foot { ahead: to.ahead + by.ahead, up: to.up + by.up, roll: to.roll + by.roll };
+            }
+            stance = Stance { feet: stance.feet, loose: feet.loose, sink: stance.sink + feet.sink, drive: stance.drive + feet.drive };
             for (to, by) in turn.iter_mut().zip(&d) {
                 *to = add(*to, [by[0], by[1] * k, by[2] * k]);
             }
@@ -284,6 +355,10 @@ impl Solid {
             turn[HEAD][0] -= 0.28 * k;
             turn[ARM[0]][2] += 0.35 * k;
             turn[ARM[1]][2] -= 0.35 * k;
+            // A foot goes back to catch the weight.
+            stance.feet[1].ahead -= 0.10 * k;
+            stance.sink += 0.025 * k;
+            stance.drive -= 0.030 * k;
         }
         // Held things stay upright while the arm that carries them only sways.
         for s in 0..2 {
@@ -308,6 +383,7 @@ impl Solid {
         if pose.tumble > 0.0 {
             // Head over heels, curled up small.
             let k = (pose.tumble * PI).sin().max(0.0).sqrt();
+            stance.loose = [stance.loose[0].max(k), stance.loose[1].max(k)];
             about = [0.0, self.high * 0.30, 0.0];
             root[0] += TAU * ease(pose.tumble);
             lift -= 0.10 * self.high * k;
@@ -322,8 +398,21 @@ impl Solid {
         }
 
         let mut out = [Place::HERE; JOINTS];
+        let turned = Place::turn([0.0, pose.yaw, 0.0], [0.0; 3]);
+        let high = self.high;
+        let mut hips = Place::turn(root, about);
+        if !crawls {
+            lift -= stance.sink * high * awake;
+            hips.at = add(hips.at, [0.0, 0.0, stance.drive * high * awake]);
+        }
+        hips.at[1] += lift;
+        out[BODY] = turned.then(&hips).then(&Place::turn(turn[BODY], self.pivot[BODY]));
+        if !crawls && awake > 0.0 {
+            for s in 0..2 {
+                self.plant(&turned, &out[BODY], s, stance.feet[s], (1.0 - stance.loose[s].clamp(0.0, 1.0)) * awake, root[0], &mut turn);
+            }
+        }
         let own = |i: usize| Place::turn(turn[i], self.pivot[i]);
-        out[BODY] = Place::turn([0.0, pose.yaw, 0.0], [0.0; 3]).then(&Place::turn(root, about)).then(&own(BODY));
         out[CHEST] = out[BODY].then(&own(CHEST));
         out[HEAD] = out[CHEST].then(&own(HEAD));
         out[CAPE] = out[CHEST].then(&own(CAPE));
@@ -335,24 +424,49 @@ impl Solid {
             out[HELD[s]] = out[FORE[s]].then(&own(HELD[s]));
             out[LEG[s]] = out[BODY].then(&own(LEG[s]));
             out[SHIN[s]] = out[LEG[s]].then(&own(SHIN[s]));
+            out[FOOT[s]] = out[SHIN[s]].then(&own(FOOT[s]));
         }
-        for i in CRAWL..JOINTS {
+        for i in CRAWL..CRAWL + 8 {
             out[i] = out[if self.winged { CHEST } else { BODY }].then(&own(i));
         }
-        // Whatever the legs are doing, the lower foot is on the floor, so nobody floats or sinks.
+        // Nobody's feet go through the floor.
         if !crawls && pose.fallen <= 0.0 && pose.tumble <= 0.0 {
-            let foot = |s: usize| out[SHIN[s]].point([self.pivot[SHIN[s]][0], 0.0, self.pivot[SHIN[s]][2]])[1];
-            lift -= foot(0).min(foot(1));
-        }
-        for joint in &mut out {
-            joint.at[1] += lift;
+            let sole = |s: usize| {
+                let [x, _, z] = self.pivot[FOOT[s]];
+                out[FOOT[s]].point([x, 0.0, z + TOE * high])[1].min(out[FOOT[s]].point([x, 0.0, z - HEEL * high])[1])
+            };
+            let under = -sole(0).min(sole(1)).min(0.0);
+            for joint in &mut out {
+                joint.at[1] += under;
+            }
         }
         out
     }
 
+    /// Bends a leg so that its foot is where the stance wants it, whatever the body above it does.
+    #[allow(clippy::too_many_arguments)]
+    fn plant(&self, turned: &Place, body: &Place, s: usize, foot: Foot, firm: f32, lean: f32, turn: &mut [V; JOINTS]) {
+        let (hip, knee, ankle, high) = (self.pivot[LEG[s]], self.pivot[SHIN[s]], self.pivot[FOOT[s]], self.high);
+        let (st, ct) = foot.roll.sin_cos();
+        // Tipped onto the toes or the heel, the foot turns about whichever is on the floor.
+        let end = if foot.roll > 0.0 { TOE } else { -HEEL } * high;
+        let want = [ankle[0], foot.up * high + ankle[1] * ct + end * st, ankle[2] + foot.ahead * high + end + ankle[1] * st - end * ct];
+        let off = sub(turned.point(want), body.point(hip));
+        let v = [dot(off, body.x), dot(off, body.y), dot(off, body.z)];
+        let (upper, lower) = (sub(knee, hip), sub(ankle, knee));
+        let whole = sub(ankle, hip);
+        let (t, b) = bend(upper[1].hypot(upper[2]), lower[1].hypot(lower[2]), v[2], (-v[1]).max(0.05).hypot(v[0]));
+        // The model as it stands is not quite straight in the knee.
+        let (thigh, shin) = (upper[2].atan2(-upper[1]) - t, lower[2].atan2(-lower[1]) - b);
+        turn[LEG[s]][0] += thigh * firm;
+        turn[LEG[s]][2] += (v[0].atan2((-v[1]).max(0.05)) - whole[0].atan2(-whole[1])) * firm;
+        turn[SHIN[s]][0] += (shin - thigh) * firm;
+        turn[FOOT[s]][0] += (foot.roll - lean - turn[BODY][0] - shin) * firm;
+    }
+
     /// A blow: drawn back, whipped through, carried past and brought home. The game lands it
     /// where the sweep is fastest.
-    fn blow(&self, pose: &Pose, turn: &mut [V; JOINTS], root: &mut V, lift: &mut f32) {
+    fn blow(&self, pose: &Pose, turn: &mut [V; JOINTS], root: &mut V, lift: &mut f32, stance: &mut Stance) {
         let t = pose.swing;
         let x = ((t - 0.18) / 0.18).clamp(0.0, 1.0);
         let past = ((t - 0.36) / 0.22).clamp(0.0, 1.0);
@@ -363,12 +477,20 @@ impl Solid {
         let punch = (sweep.clamp(0.0, 1.0) * PI).sin().max(0.0) * on;
         // A runner keeps running under the blow; someone standing puts their legs into it.
         let set = 1.0 - (pose.run * 1.5).min(0.92);
-        let step = |turn: &mut [V; JOINTS], fore: usize, deep: f32| {
+        // The hips go first, then the trunk, then the arm.
+        let early = ((t - 0.12) / 0.18).clamp(0.0, 1.0);
+        let early = early * early * (3.0 - 2.0 * early);
+        let lead = |from: f32, to: f32| (from + (to - from) * early) * on;
+        let mut step = |fore: usize, deep: f32| {
             let back = 1 - fore;
-            turn[LEG[fore]][0] -= go(0.10, 0.62 * deep) * set;
-            turn[SHIN[fore]][0] += go(0.18, 0.62 * deep) * set;
-            turn[LEG[back]][0] += go(0.08, 0.48 * deep) * set;
-            turn[SHIN[back]][0] += go(0.22, 0.14) * set;
+            let deep = deep * set;
+            // The weight sinks onto the back leg, the front foot steps out, and the hips drive after it.
+            stance.feet[fore].ahead += lead(-0.02, 0.155) * deep;
+            stance.feet[fore].up += 0.050 * (early * PI).sin() * on * deep;
+            stance.feet[back].ahead -= lead(0.05, 0.110) * deep;
+            stance.feet[back].roll += lead(0.0, 0.50) * deep;
+            stance.sink += lead(0.030, 0.052) * deep;
+            stance.drive += lead(-0.045, 0.060) * deep;
         };
         match self.fight {
             Fight::Bite => {
@@ -390,8 +512,8 @@ impl Solid {
                         turn[FORE[s]][0] -= go(1.2, 0.25);
                         turn[ARM[s]][2] -= k * 0.22 * on;
                     }
-                    turn[CHEST][1] += go(0.55, -0.55);
-                    step(turn, 0, 0.6);
+                    turn[CHEST][1] += lead(0.55, -0.55);
+                    step(0, 0.6);
                 }
                 // Everything gathered overhead and hurled.
                 Blow::Great => {
@@ -404,7 +526,7 @@ impl Solid {
                     turn[CHEST][0] += go(-0.42, 0.46);
                     turn[HEAD][0] += go(-0.20, -0.20);
                     *lift += go(0.07, 0.0);
-                    step(turn, 0, 1.0);
+                    step(0, 1.0);
                 }
                 // A sweep of the arm that scatters them across.
                 Blow::Fan => {
@@ -412,9 +534,9 @@ impl Solid {
                     turn[ARM[1]][1] += go(-1.20, 0.95);
                     turn[FORE[1]][0] -= go(0.45, 0.10);
                     turn[ARM[0]][0] += go(-0.30, 0.35);
-                    turn[CHEST][1] += go(-0.70, 0.75);
+                    turn[CHEST][1] += lead(-0.70, 0.75);
                     turn[HELD[1]][0] += 1.0 * on;
-                    step(turn, 0, 0.6);
+                    step(0, 0.6);
                 }
                 // Both hands gather, then push out ahead.
                 _ => {
@@ -424,8 +546,8 @@ impl Solid {
                     turn[FORE[1]][0] -= go(1.3, 0.4);
                     turn[HELD[1]][0] += go(0.9, 0.9);
                     turn[CHEST][0] += go(-0.24, 0.28);
-                    turn[CHEST][1] += go(0.45, -0.45);
-                    step(turn, 0, 0.7);
+                    turn[CHEST][1] += lead(0.45, -0.45);
+                    step(0, 0.7);
                 }
             },
             Fight::Strike => match pose.blow {
@@ -439,7 +561,7 @@ impl Solid {
                     turn[CHEST][0] += go(-0.48, 0.74);
                     turn[HEAD][0] += go(0.15, -0.35);
                     *lift += go(0.10, 0.0);
-                    step(turn, 0, 1.25);
+                    step(0, 1.25);
                 }
                 // All the way round with the arms out, and a leg with them from the empty-handed.
                 Blow::Spin => {
@@ -451,12 +573,13 @@ impl Solid {
                     }
                     turn[CHEST][0] += 0.14 * on;
                     if self.tip.iter().all(Option::is_none) {
+                        stance.loose[1] = on;
                         turn[LEG[1]][0] -= 1.50 * on;
                         turn[LEG[1]][2] -= 0.35 * on;
                         turn[BODY][0] -= 0.28 * on;
-                        turn[SHIN[0]][0] += 0.30 * on;
+                        stance.sink += 0.04 * on;
                     } else {
-                        step(turn, 0, 0.5);
+                        step(0, 0.5);
                     }
                 }
                 // Drawn back to the hip and driven straight out.
@@ -468,11 +591,11 @@ impl Solid {
                     turn[HELD[s]][0] += if self.tip.iter().any(Option::is_some) { 1.45 * on } else { 0.0 };
                     turn[ARM[0]][0] -= go(1.10, -0.35);
                     turn[FORE[0]][0] -= go(1.10, 1.40);
-                    turn[CHEST][1] += go(0.85, -0.55);
-                    turn[BODY][1] += go(0.25, -0.25);
+                    turn[CHEST][1] += lead(0.85, -0.55);
+                    turn[BODY][1] += lead(0.25, -0.25);
                     turn[CHEST][0] += go(-0.06, 0.30);
                     turn[HEAD][1] -= go(0.60, -0.40);
-                    step(turn, 0, 1.30);
+                    step(0, 1.30);
                 }
                 // Down and across, with the whole trunk behind it: one way, then back again.
                 _ => {
@@ -486,8 +609,8 @@ impl Solid {
                         turn[FORE[s]][0] -= go(1.35, 0.10);
                         turn[ARM[s]][2] += k * go(-0.75, 0.95);
                         turn[ARM[o]][0] += go(0.45, -0.35);
-                        turn[CHEST][1] -= k * go(-0.95, 0.90);
-                        turn[BODY][1] -= k * go(-0.28, 0.30);
+                        turn[CHEST][1] -= k * lead(-0.95, 0.90);
+                        turn[BODY][1] -= k * lead(-0.28, 0.30);
                         turn[CHEST][0] += go(0.30, -0.12);
                         turn[HEAD][1] += k * go(-0.65, 0.65);
                     } else {
@@ -495,12 +618,12 @@ impl Solid {
                         turn[FORE[s]][0] -= go(1.35, 0.05);
                         turn[ARM[s]][2] += k * go(0.65, -0.65);
                         turn[ARM[o]][0] += go(-0.45, 0.65);
-                        turn[CHEST][1] += k * go(-0.95, 0.95);
-                        turn[BODY][1] += k * go(-0.28, 0.32);
+                        turn[CHEST][1] += k * lead(-0.95, 0.95);
+                        turn[BODY][1] += k * lead(-0.28, 0.32);
                         turn[CHEST][0] += go(-0.14, 0.38);
                         turn[HEAD][1] -= k * go(-0.65, 0.68);
                     }
-                    step(turn, o, 1.0);
+                    step(o, 1.0);
                 }
             },
         }

@@ -82,6 +82,9 @@ pub struct Rig {
     pub chops: Option<[[Option<Chop>; 2]; 3]>,
     marked: Option<Marked>,
     layers: Vec<Layer>,
+    /// For the legs that are layers of their own, left and right: the knee, the ankle and how far
+    /// down the sole is.
+    pub shanks: [(Vec2, Vec2, f32); 2],
 }
 
 /// Reads the little-endian numbers of a file one after another.
@@ -134,7 +137,7 @@ impl Reader<'_> {
             back: self.corner(),
             held: std::array::from_fn(|_| (self.whole(), self.corner(), self.corner())),
         });
-        let layers = (0..self.whole())
+        let layers: Vec<Layer> = (0..self.whole())
             .map(|_| {
                 let (bone, shade) = (self.signed(), self.whole() as f32 / 255.0);
                 let (corners, cells) = (self.whole(), self.whole());
@@ -146,7 +149,19 @@ impl Reader<'_> {
                 }
             })
             .collect();
-        Rig { units, facing, bob, lean, stride, hem, knee, top, crawls, legs, joints, moves, chops: chops.then_some(table), marked, layers }
+        // Where a leg is thinnest across is not marked in the file, but its middle can be found.
+        let shanks = [LEG_L, LEG_R].map(|leg| {
+            let of = |low: f32, high: f32| {
+                let near = layers.iter().filter(|l: &&Layer| l.bone == Some(leg)).flat_map(|l| &l.corners).filter(|c| (low..high).contains(&c.at.y));
+                let (sum, n) = near.fold((0.0, 0.0), |a, c| (a.0 + c.at.x, a.1 + 1.0));
+                (n > 0.0).then_some(sum / n)
+            };
+            let hip = joints[leg].unwrap_or(Vec2::ZERO);
+            let floor = layers.iter().filter(|l| l.bone == Some(leg)).flat_map(|l| &l.corners).map(|c| c.at.y).fold(f32::MIN, f32::max);
+            let ankle = floor - 0.055;
+            (vec2(of(knee - 0.05, knee + 0.05).unwrap_or(hip.x), knee), vec2(of(ankle - 0.05, ankle + 0.01).unwrap_or(hip.x), ankle), floor)
+        });
+        Rig { shanks, units, facing, bob, lean, stride, hem, knee, top, crawls, legs, joints, moves, chops: chops.then_some(table), marked, layers }
     }
 }
 
@@ -182,9 +197,14 @@ impl Rig {
             }
             Some(bone @ (LEG_L | LEG_R)) => {
                 let ((angle, bend), hip) = (m.turned[bone], self.joint(bone));
+                let (knee, ankle, _) = self.shanks[bone - LEG_L];
+                let foot = ease((p.y - ankle.y) / 0.05 + 0.6);
+                let p = p.lerp(about(p, ankle, m.soles[bone - LEG_L].1), foot);
                 let shin = ease((p.y - self.knee) / 0.07 + 0.5);
-                let bent = p.lerp(about(p, vec2(hip.x, self.knee), bend), shin);
-                out = about(bent, hip, angle) + m.limbs[bone].shift;
+                let bent = p.lerp(about(p, knee, bend), shin);
+                // The top of the thigh stays under the clothes.
+                let free = ease((p.y - hip.y + 0.02) / 0.12);
+                out = bent.lerp(about(bent, hip, angle), free) + m.limbs[bone].shift;
             }
             _ => {
                 for &(bone, pull) in &corner.pull {
