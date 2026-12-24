@@ -69,7 +69,7 @@ impl Default for Town {
         solids.extend(CRATES.map(|(at, r, _)| Solid::Round { at, radius: r * 1.2, high: r * 2.0 }));
         solids.extend(BARRELS.map(|at| Solid::Round { at, radius: 0.36, high: 0.9 }));
         solids.extend(STANDING.map(|(_, at, _)| Solid::Round { at, radius: 0.60, high: 1.9 }));
-        let veils = GATES.map(|(at, _)| (at, 1.75, 3.6)).to_vec();
+        let veils = GATES.map(|(at, _)| (at, 1.40, 3.6)).to_vec();
         let ground = Ground { ring: outline(), solids, veils };
         let paths = Paths::new(&ground);
         Self { ground, paths }
