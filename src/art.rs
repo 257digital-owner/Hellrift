@@ -479,8 +479,27 @@ pub fn layer() {
     plain();
     let words = EASEL.with(|e| e.borrow_mut().as_mut().map(|e| std::mem::take(&mut e.words)).unwrap_or_default());
     for (text, x, y, size, color) in words {
-        mq::draw_text(&text, x, y, size, color);
+        write(&text, x, y, size, color);
     }
+}
+
+/// The sizes letters are kept at. The engine never forgets a letter in a size it was once written
+/// in, so numbers that swell and shrink would fill the graphics memory: they are scaled instead.
+const SIZES: [u16; 9] = [14, 17, 20, 24, 29, 36, 46, 62, 92];
+fn kept(size: f32) -> (u16, f32) {
+    let to = SIZES.into_iter().find(|&s| f32::from(s) >= size.floor()).unwrap_or(SIZES[SIZES.len() - 1]);
+    (to, size.floor() / f32::from(to))
+}
+
+fn write(text: &str, x: f32, y: f32, size: f32, color: Color) {
+    let (font_size, font_scale) = kept(size);
+    mq::draw_text_ex(text, x, y, mq::TextParams { font_size, font_scale, color, ..Default::default() });
+}
+
+/// How wide a line of text comes out.
+pub fn text_width(text: &str, size: f32) -> f32 {
+    let (font_size, font_scale) = kept(size);
+    mq::measure_text(text, None, font_size, font_scale).width
 }
 
 /// Writes text now, or at the end of the layer when drawing flat.
@@ -490,7 +509,7 @@ pub fn say(text: &str, x: f32, y: f32, size: f32, color: Color) {
     });
     if !waits {
         plain();
-        mq::draw_text(text, x, y, size, color);
+        write(text, x, y, size, color);
     }
 }
 
@@ -723,6 +742,6 @@ pub fn shadow_text(text: &str, x: f32, y: f32, size: f32, color: Color) {
 
 /// Shadowed text centred on `x`.
 pub fn centered_text(text: &str, x: f32, y: f32, size: f32, color: Color) {
-    let w = measure_text(text, None, size as u16, 1.0).width;
+    let w = text_width(text, size);
     shadow_text(text, x - w / 2.0, y, size, color);
 }

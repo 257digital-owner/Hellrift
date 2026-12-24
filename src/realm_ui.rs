@@ -42,7 +42,7 @@ fn wrap(text: &str, size: u16, width: f32) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         match lines.last_mut() {
-            Some(line) if measure_text(format!("{line} {word}"), None, size, 1.0).width <= width => {
+            Some(line) if crate::art::text_width(&format!("{line} {word}"), f32::from(size)) <= width => {
                 line.push(' ');
                 line.push_str(word);
             }
@@ -155,7 +155,7 @@ impl Game {
             shadow_text(&line, r.x + left, top + n as f32 * 29.0, 24.0, if who == Who::Tale { c } else { WHITE });
         }
         let more = if talk.at + 1 < talk.lines.len() { "Tap to go on" } else { "Tap to close" };
-        let w = measure_text(more, None, 18, 1.0).width;
+        let w = crate::art::text_width(more, 18.0);
         let beat = 0.65 + 0.35 * (get_time() as f32 * 4.0).sin();
         shadow_text(more, r.x + r.w - w - 24.0, r.y + r.h - 16.0, 18.0, alpha(DIM, beat));
     }

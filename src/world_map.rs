@@ -201,7 +201,7 @@ impl Game {
             diamond(x + 7.0, y - 6.0, 6.0, c);
             let state = if here { "here" } else if next { "next" } else if won { "cleared" } else { "ahead" };
             let size = 20.0f32.min(step - 4.0);
-            let w = measure_text(state, None, size as u16, 1.0).width;
+            let w = crate::art::text_width(state, size);
             let title = format!("{}  {}", i + 1, site.title());
             shadow_text(&title, x + 22.0, y, fitting(&title, size, wide - w - 34.0), c);
             shadow_text(state, x + wide - w, y, size, c);
@@ -209,7 +209,7 @@ impl Game {
         y += 28.0;
         shadow_text(&format!("The Deep Gate: Rift {}", self.depth), x, y, 18.0, WHITE);
         let seals = format!("Seals: {} of 4", self.story.seals());
-        let w = measure_text(&seals, None, 18, 1.0).width;
+        let w = crate::art::text_width(&seals, 18.0);
         shadow_text(&seals, x + wide - w, y, 18.0, WHITE);
         y += 27.0;
         let task = self.story.now().title;
@@ -224,7 +224,7 @@ impl Game {
         let mut y = s.town.y - 62.0;
         let mut at = x;
         for (c, text) in marks {
-            let w = measure_text(text, None, 16, 1.0).width;
+            let w = crate::art::text_width(text, 16.0);
             if at + 12.0 + w > x + wide {
                 (at, y) = (x, y + 22.0);
             }
@@ -371,7 +371,7 @@ fn draw_growth(map: &Map, found: u64, at: &dyn Fn(Vec2) -> Vec2, k: f32) {
 
 /// The largest size up to `size` at which `text` is no wider than `wide`.
 pub fn fitting(text: &str, size: f32, wide: f32) -> f32 {
-    let w = measure_text(text, None, size as u16, 1.0).width;
+    let w = crate::art::text_width(text, size);
     if w > wide { (size * wide / w).floor() } else { size }
 }
 

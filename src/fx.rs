@@ -88,7 +88,7 @@ impl FloatText {
         let number = self.text.parse::<i32>().is_ok();
         let pop = if number { 1.0 + ((self.life - 0.50) * 5.0).clamp(0.0, 0.45) } else { 1.0 };
         let size = if !number { 19.0 } else if self.color == ORANGE { 27.0 } else { 19.0 } * pop;
-        let w = measure_text(&self.text, None, size as u16, 1.0).width;
+        let w = crate::art::text_width(&self.text, size);
         shadow_text(&self.text, s.x - w / 2.0, s.y, size, alpha(self.color, (self.life * 2.5).min(1.0)));
     }
 }

@@ -192,7 +192,7 @@ fn draw_loading(share: f32, painting: Option<&Texture2D>) {
     draw_rectangle(bar.x, bar.y, bar.w * share.clamp(0.0, 1.0), bar.h, Color::new(1.0, 0.54, 0.12, 1.0));
     let words = format!("Loading... {:.0}%", share * 100.0);
     let size = (h * 0.032).max(14.0);
-    let wide = measure_text(&words, None, size as u16, 1.0).width;
+    let wide = crate::art::text_width(&words, size);
     draw_text(&words, x + (w - wide) / 2.0, y + h * 0.905, size, Color::new(0.95, 0.87, 0.75, 1.0));
 }
 
@@ -259,7 +259,7 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize,
     let mut out = None;
     art::flat(true);
     glow(vec2(sw / 2.0, 70.0), 420.0, 110.0, Color::new(1.0, 0.34, 0.05, 0.50));
-    let w = measure_text("HELLRIFT", None, 92, 1.0).width;
+    let w = crate::art::text_width("HELLRIFT", 92.0);
     for i in 0..11u32 {
         let x = sw / 2.0 - w / 2.0 + w * (i as f32 + 0.5) / 11.0;
         let half = vec2(20.0, 44.0) * (0.8 + 0.3 * art::unit(i, 3));

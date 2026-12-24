@@ -130,7 +130,7 @@ fn knob(k: &Knob, icon: impl FnOnce(Vec2)) {
 }
 
 fn label(text: &str, p: Vec2, size: f32, color: Color) {
-    let w = measure_text(text, None, size as u16, 1.0).width;
+    let w = crate::art::text_width(text, size);
     shadow_text(text, p.x - w / 2.0, p.y + size * 0.3, size, color);
 }
 
@@ -565,7 +565,7 @@ impl Game {
         let zone = theme(here);
         let room = self.map.room_at(self.player.pos);
         let name = if self.place == Place::Reach { land(here) } else { self.place_name(room).unwrap_or(zone.name) };
-        let w = measure_text(name, None, 15, 1.0).width;
+        let w = crate::art::text_width(name, 15.0);
         shadow_text(name, r.x + r.w - w, r.y + r.h + 19.0, 15.0, mix(zone.mote, WHITE, 0.3));
     }
 
@@ -598,7 +598,7 @@ impl Game {
         for (c, text) in legend {
             diamond(x, sh - 27.0, 7.0, c);
             shadow_text(text, x + 13.0, sh - 21.0, 18.0, LIGHTGRAY);
-            x += 42.0 + measure_text(text, None, 18, 1.0).width;
+            x += 42.0 + crate::art::text_width(text, 18.0);
         }
         shadow_text("Tap to close", x + 16.0, sh - 21.0, 18.0, WHITE);
     }
@@ -621,7 +621,7 @@ impl Game {
         }
         let a = (self.banner_timer * 2.0).min(1.0);
         let size = if self.banner.len() > 26 { 34.0 } else { 46.0 };
-        let w = measure_text(&self.banner, None, size as u16, 1.0).width;
+        let w = crate::art::text_width(&self.banner, size);
         let y = 128.0;
         // A dark ribbon that fades out to both sides.
         let ink = Color::new(0.02, 0.0, 0.05, 0.62 * a);

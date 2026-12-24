@@ -117,7 +117,7 @@ impl Loot {
     pub fn draw_label(&self, view: &View) {
         let s = view.screen(self.pos);
         let c = self.item.rarity.color();
-        let w = measure_text(&self.item.name, None, 16, 1.0).width;
+        let w = crate::art::text_width(&self.item.name, 16.0);
         crate::art::plain();
         use macroquad::prelude::draw_rectangle;
         draw_rectangle(s.x - w / 2.0 - 5.0, s.y - 53.0, w + 10.0, 18.0, Color::new(0.03, 0.02, 0.06, 0.78));
