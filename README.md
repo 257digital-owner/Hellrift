@@ -18,6 +18,11 @@ Requires Rust stable (`rustup update stable`). Dependencies: macroquad with
 its audio feature, and serde + serde_json for saving. On Linux that needs ALSA's headers (`libasound2-dev`).
 Works on Windows/macOS/Linux; macroquad also targets WASM/Android/iOS.
 
+## On Windows, and from a Godot game
+`hellrift.exe` on the releases page is the whole game in one file. `hellrift.exe --arcade` fills the
+screen, and Esc on the hero screen closes it. `godot-arcade/` is a Godot 4.3+ project with an arcade
+cabinet that starts it that way and waits for it: see `godot-arcade/README.txt`.
+
 ## Play in a browser
 `.github/workflows/pages.yml` builds the web version and publishes it with
 GitHub Pages. In the repository, set Settings > Pages > Source to

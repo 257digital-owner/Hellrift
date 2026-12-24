@@ -3,6 +3,8 @@ name: Windows program
 on:
   push:
     branches: ['claude/windows-**']
+    # A version tag also puts the files on the releases page.
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -84,3 +86,16 @@ jobs:
           if (-not $g.HasExited) { Shot 'stuck'; Stop-Process -Name hellrift, godot* -Force -ErrorAction SilentlyContinue; "Hellrift never closed"; exit 1 }
           "MEASURE hellrift seen running: $seen, godot ended with $($g.ExitCode)"
           if (-not $seen -or $g.ExitCode -ne 0) { exit 1 }
+  release:
+    needs: exe
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hellrift-windows
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" *.exe *.zip --repo "$GITHUB_REPOSITORY" --title "Hellrift $GITHUB_REF_NAME for Windows" --notes "**hellrift.exe** is the whole game in one file. **Hellrift-Godot-Arcade.zip** is a Godot 4.3+ project with an arcade cabinet that starts it. **Hellrift-Source.zip** is the source code. The program is not signed, so Windows may warn about an unknown publisher."
