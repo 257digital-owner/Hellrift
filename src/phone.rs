@@ -11,6 +11,10 @@ mod page {
         fn hellrift_bot(which: u32) -> i32;
         fn hellrift_ease(level: i32) -> i32;
         fn hellrift_log(text: *const u8, len: u32);
+        fn hellrift_gate3d(level: u32);
+    }
+    pub fn gate3d(level: u32) {
+        unsafe { hellrift_gate3d(level) };
     }
     pub fn bot(which: u32) -> i32 {
         unsafe { hellrift_bot(which) }
@@ -32,6 +36,7 @@ mod page {
 #[cfg(not(target_arch = "wasm32"))]
 mod page {
     pub fn buzz(_millis: u32) {}
+    pub fn gate3d(_level: u32) {}
     pub fn loading(_share: f32) {}
     /// Without a page there is no address: `HELLRIFT_BOT`, `_HERO` and `_SECS` stand in for it.
     pub fn bot(which: u32) -> i32 {
@@ -63,6 +68,14 @@ pub fn weight(sound: Sfx) -> u32 {
         Sfx::Fallen => 140,
         _ => 0,
     }
+}
+
+/// Only the page has the 3D look at the painted levels beside it.
+pub const HAS_3D: bool = cfg!(target_arch = "wasm32");
+
+/// Leaves this page for the 3D look at a painted level, counted from 1.
+pub fn gate3d(level: u32) {
+    page::gate3d(level);
 }
 
 /// A short shake of the phone.

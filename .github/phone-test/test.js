@@ -124,6 +124,11 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     console.log(`MEASURE in level: ${at}`);
     if (!at.includes(site)) problems.push(`not in ${site}: ${at}`);
   }
+  // From the last of them, the pause menu leads out to the 3D look at it.
+  await tap(sw - 240, 36); await shot(page, 'pause-level');
+  await tap(sw / 2, sh / 2 + 169, 3000);
+  console.log('MEASURE 3D button went to: ' + page.url());
+  if (!page.url().includes('3d/?gate=6')) problems.push('the 3D button went to ' + page.url());
   // The playtest bot, every hero in turn; it must leave the saved heroes alone.
   let botDone = false;
   page.on('console', m => { if (m.text().startsWith('BOT ')) { console.log('MEASURE ' + m.text()); botDone = m.text().startsWith('BOT finished'); } });
