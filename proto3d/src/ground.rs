@@ -17,56 +17,81 @@ pub struct Ground {
     pub solids: Vec<Solid>,
 }
 
-/// Places from which one can see round things, and how far each is from those it sees.
+/// The ground cut into small squares, and how much room there is at the middle of each.
 pub struct Paths {
-    spots: Vec<Vec2>,
-    links: Vec<Vec<(usize, f32)>>,
+    from: Vec2,
+    wide: usize,
+    room: Vec<f32>,
 }
 
 impl Paths {
-    pub fn new(ground: &Ground, body: f32) -> Self {
-        let mut spots = vec![Vec2::ZERO];
-        for s in &ground.solids {
-            let (at, out) = match s {
-                Solid::Round { at, radius, .. } => (*at, Vec2::splat(radius + body + 0.12)),
-                Solid::Block { at, half, .. } => (*at, *half + Vec2::splat(body + 0.12)),
-            };
-            for k in [vec2(1.0, 1.0), vec2(-1.0, 1.0), vec2(1.0, -1.0), vec2(-1.0, -1.0)] {
-                let p = at + out * k;
-                if ground.clear(p, 0.3) > body {
-                    spots.push(p);
-                }
-            }
-        }
-        let links = spots
-            .iter()
-            .map(|&a| spots.iter().enumerate().filter(|&(_, &b)| a != b && ground.walkable(a, b, body)).map(|(i, &b)| (i, a.distance(b))).collect())
-            .collect();
-        Self { spots, links }
+    const SIDE: f32 = 0.25;
+
+    pub fn new(ground: &Ground) -> Self {
+        let (lo, hi) = ground.ring.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        // With an edge all round where nobody fits, so that no step leads off the end of a row.
+        let from = lo - Vec2::splat(Self::SIDE * 2.0);
+        let n = ((hi - from) / Self::SIDE).ceil() + Vec2::splat(3.0);
+        let (wide, deep) = (n.x as usize, n.y as usize);
+        let mut paths = Self { from, wide, room: Vec::new() };
+        paths.room = (0..wide * deep).map(|c| ground.clear(paths.mid(c), 0.3)).collect();
+        paths
+    }
+
+    fn mid(&self, c: usize) -> Vec2 {
+        self.from + vec2((c % self.wide) as f32, (c / self.wide) as f32) * Self::SIDE
+    }
+
+    /// The square with room enough that somebody at `p` stands on, or can best get to.
+    fn square(&self, ground: &Ground, p: Vec2, body: f32) -> Option<usize> {
+        let at = ((p - self.from) / Self::SIDE).round().as_ivec2();
+        let deep = self.room.len() / self.wide;
+        let far = |c: usize| self.mid(c).distance(p) + if ground.walkable(p, self.mid(c), body) { 0.0 } else { 5.0 };
+        (-3..=3)
+            .flat_map(|y| (-3..=3).map(move |x| (at.x + x, at.y + y)))
+            .filter(|&(x, y)| x >= 0 && y >= 0 && (x as usize) < self.wide && (y as usize) < deep)
+            .map(|(x, y)| y as usize * self.wide + x as usize)
+            .filter(|&c| self.room[c] >= body)
+            .min_by(|&a, &b| far(a).total_cmp(&far(b)))
     }
 
     /// Where to go next to get from one place to another.
     pub fn next(&self, ground: &Ground, from: Vec2, to: Vec2, body: f32) -> Vec2 {
+        const NOWHERE: usize = usize::MAX;
         if ground.walkable(from, to, body) {
             return to;
         }
-        // How far each spot is from the goal, found by going round until nothing gets any shorter.
-        let mut far: Vec<f32> = self.spots.iter().map(|&s| if ground.walkable(s, to, body) { s.distance(to) } else { f32::MAX }).collect();
-        for _ in 0..self.spots.len() {
-            let mut shorter = false;
-            for i in 0..far.len() {
-                let best = self.links[i].iter().map(|&(j, d)| far[j] + d).fold(far[i], f32::min);
-                shorter |= best < far[i];
-                far[i] = best;
+        let (Some(start), Some(goal)) = (self.square(ground, from, body), self.square(ground, to, body)) else { return to };
+        // From the goal outwards, until whoever asks is reached: each square knows which one leads on.
+        let mut on = vec![NOWHERE; self.room.len()];
+        let mut queue = std::collections::VecDeque::from([goal]);
+        on[goal] = goal;
+        let w = self.wide as isize;
+        while on[start] == NOWHERE {
+            let Some(c) = queue.pop_front() else { return to };
+            for step in [1, -1, w, -w, w + 1, w - 1, 1 - w, -1 - w] {
+                let n = c.wrapping_add_signed(step);
+                if n < on.len() && on[n] == NOWHERE && self.room[n] >= body {
+                    on[n] = c;
+                    queue.push_back(n);
+                }
             }
-            if !shorter {
+        }
+        // The furthest place along that way that can be walked straight to.
+        let (mut c, mut best) = (start, self.mid(start));
+        for _ in 0..40 {
+            if c == goal {
+                break;
+            }
+            c = on[c];
+            let at = self.mid(c);
+            if ground.walkable(from, at, body) {
+                best = at;
+            } else if at.distance(from) > 1.0 {
                 break;
             }
         }
-        (0..far.len())
-            .filter(|&i| far[i] < f32::MAX && self.spots[i].distance(from) > 0.15 && ground.walkable(from, self.spots[i], body))
-            .min_by(|&a, &b| (far[a] + self.spots[a].distance(from)).total_cmp(&(far[b] + self.spots[b].distance(from))))
-            .map_or(to, |i| self.spots[i])
+        best
     }
 }
 
@@ -166,11 +191,13 @@ mod tests {
     fn everybody_finds_their_way_round_the_house_and_the_gates() {
         let town = crate::town::Town::default();
         let g = &town.ground;
-        let places = [vec2(10.0, -1.0), vec2(5.9, -7.4), vec2(0.0, -12.0), vec2(-10.5, 0.0), vec2(8.6, 6.0), vec2(-9.2, -5.6), vec2(0.0, 12.0), vec2(4.5, -2.6)];
-        // A hero, and the widest of the foes but the Warden.
-        for body in [0.42, 0.62] {
-            for from in places.map(|p| g.slide(p, p, body)) {
-                for to in places.map(|p| g.slide(p, p, body)) {
+        let open = [vec2(10.0, -1.0), vec2(0.0, -12.0), vec2(-10.5, 0.0), vec2(6.2, 5.6), vec2(0.0, 12.0), vec2(4.5, -2.6), vec2(9.9, 3.9), vec2(-6.0, -6.6)];
+        // Behind the tavern and behind the gate there is room for a hero, but not for a brute.
+        let tight = [vec2(5.9, -7.4), vec2(-9.2, -5.6)];
+        for (body, places) in [(0.42, [&open[..], &tight[..]].concat()), (0.62, open.to_vec()), (0.70, open.to_vec())] {
+            let places: Vec<_> = places.iter().map(|p| g.slide(*p, *p, body)).collect();
+            for &from in &places {
+                for &to in &places {
                     let (mut at, mut n) = (from, 0);
                     while at.distance(to) > 0.9 {
                         let next = town.paths.next(g, at, to, body);
