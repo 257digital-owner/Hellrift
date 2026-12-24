@@ -57,7 +57,9 @@
     };
     function hr3dCost() { return busy.toFixed(0) + " ms   " + Math.round(innerWidth * sharp) + " x " + Math.round(innerHeight * sharp); }
     function hr3dHurried() { return hurried > 0; }
-    // If the phone cannot keep up, fewer dots are drawn until it can. The edges go first.
+    // If the graphics chip cannot keep up, fewer dots are drawn until it can. The edges go first. Where
+    // it is the game itself that takes the time, a coarser picture would gain nothing, so it stays sharp.
+    var tried = null, enough = false;
     function ease() {
       if (ask.get("sharp")) { return; }
       var from = performance.now(), n = 0;
@@ -66,10 +68,18 @@
         if (now - from < 2500) { frame(count); return; }
         var fps = n * 1000 / (now - from);
         if (document.hidden) { setTimeout(ease, 3000); return; }
-        if (fps < 45 && hurried === 0) { hurried = 1; setTimeout(ease, 2500); return; }
-        if (fps < 45 && sharp > 0.65) { sharp = Math.max(0.6, sharp * 0.8); fit(); setTimeout(ease, 1500); return; }
+        if (tried) {
+          // Was it worth it? If not, the sharper picture comes back and is kept.
+          if (fps < tried.fps * 1.12) { sharp = tried.sharp; enough = true; fit(); }
+          tried = null;
+        }
+        var own = busy * fps / 1000;
+        if (fps < 50 && own < 0.75) {
+          if (hurried === 0) { hurried = 1; setTimeout(ease, 2500); return; }
+          if (sharp > 0.85 && !enough) { tried = { fps: fps, sharp: sharp }; sharp = Math.max(0.8, sharp * 0.8); fit(); setTimeout(ease, 1500); return; }
+        }
         // The fight asks for more than the quiet town, so it is looked at again from time to time.
-        if (sharp > 0.65) { setTimeout(ease, 8000); }
+        if (!enough) { setTimeout(ease, 8000); }
       });
     }
     function hr3dReady() {

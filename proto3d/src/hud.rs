@@ -176,7 +176,7 @@ pub fn show(
             }
             (Part::Boss, ..) => {
                 if let Some(mut seen) = seen {
-                    seen.set_if_neq(if warden.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+                    seen.set_if_neq(if warden.is_some() && battle.phase == Phase::Fight { Visibility::Inherited } else { Visibility::Hidden });
                 }
             }
             (Part::LifeWords, Some(mut t), _) => set(&mut t, &format!("{:.0} / {LIFE:.0}", battle.life.ceil())),

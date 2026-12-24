@@ -116,6 +116,8 @@ async function shot(page, name) {
     await fine.waitForTimeout(6000); await shot(fine, '3d-fine-close');
     await fine.touchscreen.tap(915 - 62, 56); await fine.waitForTimeout(9000); await shot(fine, '3d-fine-fixed');
   } catch (e) { problems.push('sharp: ' + e.message.slice(0, 200)); }
+  await fine.close();
+  try { await require('./bench.js')(phone, l => console.log(l)); } catch (e) { problems.push('bench: ' + e.message.slice(0, 200)); }
   for (const [t, n] of said) console.log(`SAID ${n}x ${t}`);
   for (const p of problems) console.log('PROBLEM ' + p);
   console.log(`PROBLEMS ${problems.length}`);

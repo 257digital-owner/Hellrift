@@ -29,6 +29,8 @@ pub struct CameraConfig {
     /// How quickly it draws in from the shoulder when a corner goes by.
     pub shoulder_draw: f32,
     pub fixed_fov: f32,
+    /// How far off the player may be before a fixed shot begins to draw them nearer.
+    pub near_enough: f32,
     /// Where no zone is placed: how far up and to the south the fixed camera stands.
     pub fallback: Vec2,
     /// How far above the player's feet the fixed camera looks.
@@ -58,6 +60,7 @@ impl Default for CameraConfig {
             arm_return: 3.0,
             shoulder_draw: 9.0,
             fixed_fov: 42.0,
+            near_enough: 15.0,
             fallback: vec2(7.0, 11.0),
             look_height: 1.2,
             zone_slack: 0.6,
@@ -247,10 +250,13 @@ pub fn fixed(config: &CameraConfig, zone: Option<&FixedCameraZone>, feet: Vec3) 
         let gone = (vec3(feet.x - from.x, 0.0, feet.z - from.y)).dot(along) / along.length_squared().max(0.01);
         a.lerp(b, (0.5 + gone).clamp(0.0, 1.0))
     });
-    let rest = Shot::look(eye, eye + (z.rest - z.position), z.fov);
-    let want = Shot::look(eye, feet + z.look_offset, z.fov);
+    // Whoever is far off is drawn nearer, so that nobody fights as a speck in the distance; a closer
+    // picture has to turn further to keep them in it.
+    let near = if z.rail.is_some() { 1.0 } else { (config.near_enough / eye.distance(feet)).clamp(0.66, 1.0) };
+    let rest = Shot::look(eye, eye + (z.rest - z.position), z.fov * near);
+    let want = Shot::look(eye, feet + z.look_offset, z.fov * near);
     let off = rest.turn.angle_between(want.turn);
-    let most = z.turn.to_radians();
+    let most = (z.turn + (1.0 - near) * 70.0).to_radians();
     if off <= most { want } else { rest.blend(want, most / off) }
 }
 
@@ -391,7 +397,8 @@ mod tests {
         for x in [-10.0, -4.0, 0.0, 6.0, 10.0] {
             let s = fixed(&config, Some(&zone), vec3(x, 0.0, 0.0));
             assert!(s.eye.distance(zone.position) < 1e-4);
-            assert!(s.turn.angle_between(rest).to_degrees() < 15.0);
+            // Its own twelve degrees, and a little for how much nearer it draws.
+            assert!(s.turn.angle_between(rest).to_degrees() < 12.0 + 0.34 * 70.0 + 0.5);
         }
     }
 

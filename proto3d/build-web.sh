@@ -4,6 +4,8 @@ set -euo pipefail
 out=$(realpath -m "$1")
 cd "$(dirname "$0")"
 rustup target add wasm32-unknown-unknown
+# Four numbers at a time, which every phone browser has understood since 2021 (Safari since 2023).
+export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C link-arg=--allow-undefined -C target-feature=+simd128"
 cargo build --release --target wasm32-unknown-unknown
 v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
 tools=$(mktemp -d)
@@ -12,9 +14,9 @@ mkdir -p "$out/assets/models/painted"
 "$tools/wasm-bindgen" --target web --no-typescript --out-dir "$out" target/wasm32-unknown-unknown/release/hellrift3d.wasm
 # Only what every phone browser of the last few years understands.
 can="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue --enable-simd"
-# Smaller to download. The game runs without this step, so it may fail.
+# Quicker, and a little smaller to download. The game runs without this step, so it may fail.
 if (cd "$tools" && npm init -y >/dev/null && npm install --no-audit --no-fund --silent binaryen); then
-  if "$tools/node_modules/.bin/wasm-opt" -Os $can "$out/hellrift3d_bg.wasm" -o "$tools/small.wasm"; then
+  if "$tools/node_modules/.bin/wasm-opt" -O3 $can "$out/hellrift3d_bg.wasm" -o "$tools/small.wasm"; then
     mv "$tools/small.wasm" "$out/hellrift3d_bg.wasm"
   fi
 fi

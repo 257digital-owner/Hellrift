@@ -709,7 +709,7 @@ impl Battle {
         let lands = f.kind.nature().blow * LANDS;
         let mark = |at: Vec2, radius: f32, delay: f32| Mark { at, radius, age: 0.0, delay, harm: f.harm };
         f.blow = match f.kind {
-            Kind::Hag => if f.turn % 2 == 0 { Blow::BackCut } else { Blow::Cut },
+            Kind::Hag => if f.turn.is_multiple_of(2) { Blow::BackCut } else { Blow::Cut },
             Kind::Hexer => Blow::Cast,
             Kind::Maw => Blow::Bite,
             Kind::Brute => {
