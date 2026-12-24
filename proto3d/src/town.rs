@@ -74,7 +74,7 @@ impl Default for Town {
         solids.extend(BARRELS.map(|at| Solid::Round { at, radius: 0.36, high: 0.9 }));
         solids.extend(STANDING.map(|(_, at, _)| Solid::Round { at, radius: 0.45, high: 1.9 }));
         let ground = Ground { ring: outline(), solids };
-        let paths = Paths::new(&ground, 0.62);
+        let paths = Paths::new(&ground, 0.50);
         Self { ground, paths }
     }
 }

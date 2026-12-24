@@ -167,14 +167,17 @@ mod tests {
         let town = crate::town::Town::default();
         let g = &town.ground;
         let places = [vec2(10.0, -1.0), vec2(5.9, -7.4), vec2(0.0, -12.0), vec2(-10.5, 0.0), vec2(8.6, 6.0), vec2(-9.2, -5.6), vec2(0.0, 12.0), vec2(4.5, -2.6)];
-        for from in places.map(|p| g.slide(p, p, 0.62)) {
-            for to in places.map(|p| g.slide(p, p, 0.62)) {
-                let (mut at, mut n) = (from, 0);
-                while at.distance(to) > 0.9 {
-                    let next = town.paths.next(g, at, to, 0.62);
-                    at = g.slide(at, at + (next - at).normalize_or_zero() * 0.05, 0.62);
-                    n += 1;
-                    assert!(n < 1200, "from {from} to {to}: lost at {at}, heading for {next}");
+        // A hero, and the widest of the foes but the Warden.
+        for body in [0.42, 0.62] {
+            for from in places.map(|p| g.slide(p, p, body)) {
+                for to in places.map(|p| g.slide(p, p, body)) {
+                    let (mut at, mut n) = (from, 0);
+                    while at.distance(to) > 0.9 {
+                        let next = town.paths.next(g, at, to, body);
+                        at = g.slide(at, at + (next - at).normalize_or_zero() * 0.05, body);
+                        n += 1;
+                        assert!(n < 1200, "{body} wide, from {from} to {to}: lost at {at}, heading for {next}");
+                    }
                 }
             }
         }
