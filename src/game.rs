@@ -49,6 +49,8 @@ pub struct Game {
     /// Where the camera looks; it trails the hero and leans the way they run.
     pub cam: Vec2,
     pub eye: crate::camera::Eye,
+    /// The camera was just changed by hand, and the choice is to be saved.
+    pub camera_chosen: bool,
     /// A new floor waits for its surfaces to be loaded; nothing moves until then.
     pub floor_new: bool,
     /// How deep the monsters here are a match for: in a Rift, which Rift it is.
@@ -202,6 +204,7 @@ impl Game {
             quest: Quest::default(),
             cam: Vec2::ZERO,
             eye: Default::default(),
+            camera_chosen: false,
             floor_new: true,
             wave: 1,
             depth: 1,
@@ -499,6 +502,9 @@ impl Game {
         if self.player.guard.up {
             // Braced: slow on their feet.
             want *= 0.4;
+        }
+        if thumbs.pressed[touch::CAMERA] || is_key_pressed(KeyCode::V) {
+            self.toggle_camera();
         }
         if thumbs.pressed[touch::HOME] || is_key_pressed(KeyCode::T) {
             self.recall();

@@ -50,6 +50,7 @@ mod rng;
 mod save;
 mod scene;
 mod scenery;
+mod shots;
 mod skills;
 mod sound;
 mod stones;
@@ -449,6 +450,11 @@ async fn main() {
                                 },
                                 Game::resume,
                             ));
+                            if let Some(g) = &mut game {
+                                // The camera chosen last time.
+                                g.eye.set_wide(save.wide_camera);
+                                g.cut_camera();
+                            }
                         }
                         Choice::Erase(class) => {
                             save.erase(class);
@@ -571,6 +577,8 @@ async fn main() {
                     // The hero keeps level and gear: back to the same gate's Rift, or to town.
                     let place = g.place;
                     *g = Game::resume(&g.to_save());
+                    g.eye.set_wide(save.wide_camera);
+                    g.cut_camera();
                     if let story::Place::Rift(door) = place {
                         g.enter_rift(door);
                     }

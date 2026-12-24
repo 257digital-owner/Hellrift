@@ -55,6 +55,9 @@ pub struct Save {
     /// What is heard: 0 everything, 1 no music, 2 nothing.
     #[serde(default)]
     pub sound: u8,
+    /// The fixed, wide camera is in use, not the close one.
+    #[serde(default)]
+    pub wide_camera: bool,
 }
 
 impl Save {
@@ -155,7 +158,7 @@ mod tests {
             peril: Peril::Merciless,
             mark: None,
         };
-        let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1 };
+        let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1, wide_camera: true };
         let text = serde_json::to_string(&save).unwrap();
         assert_eq!(serde_json::from_str::<Save>(&text).unwrap(), save);
     }
