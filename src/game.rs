@@ -79,6 +79,10 @@ pub struct Game {
     pub sealed: bool,
     /// Counts down between cuts from thorns.
     pub thorn_cd: f32,
+    /// Seconds until the Guardian of a painted place begins its next rite.
+    pub rite: f32,
+    /// How often the Guardian of each painted place has fallen to this hero.
+    pub sites_won: [u32; 4],
     /// In the tavern, and how long the hero has stood in a doorway.
     pub inside: bool,
     pub at_door: f32,
@@ -228,6 +232,8 @@ impl Game {
             choosing_site: None,
             sealed: false,
             thorn_cd: 0.0,
+            rite: 0.0,
+            sites_won: [0; 4],
             inside: false,
             at_door: 0.0,
             near_folk: None,
@@ -303,6 +309,7 @@ impl Game {
         g.depth = hero.rift.max(1);
         g.story = hero.story.clone();
         g.peril = hero.peril;
+        g.sites_won = hero.sites;
         g.enter_reach(None);
         if let Some(mark) = &hero.mark {
             g.go_back(mark);
@@ -316,7 +323,7 @@ impl Game {
         Hero {
             class: p.class, level: p.level, xp: p.xp, gold: p.gold, rift: self.depth, kills: self.kills,
             gear: p.gear.clone(), bag: p.bag.clone(), look: p.look, attrs: p.attrs, perks: p.perks.clone(), boons: p.boons.clone(), story: self.story.clone(),
-            stones: p.stones, sockets: p.sockets, peril: self.peril, mark: self.mark(),
+            stones: p.stones, sockets: p.sockets, peril: self.peril, mark: self.mark(), sites: self.sites_won,
         }
     }
 

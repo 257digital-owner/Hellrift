@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::actors::Foe;
 use crate::zones::Zone;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -60,6 +61,26 @@ impl Site {
             Site::Forge => "Lava channels",
             Site::Temple => "Flooded floors slow you",
             Site::Ruins => "Bloodroot thorns cut",
+        }
+    }
+
+    /// What its Guardian is: a different one in each.
+    pub fn guardian(self) -> Foe {
+        match self {
+            Site::Cathedral => Foe::Valkyrie,
+            Site::Forge => Foe::Guardian,
+            Site::Temple => Foe::Maw,
+            Site::Ruins => Foe::Hag,
+        }
+    }
+
+    /// The painting of its ice, water or thorns, if it has any.
+    pub fn underfoot(self) -> Option<&'static [u8]> {
+        match self {
+            Site::Cathedral => Some(include_bytes!("../assets/maps/ground_ice.png")),
+            Site::Forge => None,
+            Site::Temple => Some(include_bytes!("../assets/maps/ground_shallows.png")),
+            Site::Ruins => Some(include_bytes!("../assets/maps/ground_thorns.png")),
         }
     }
 

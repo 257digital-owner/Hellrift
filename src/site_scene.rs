@@ -16,6 +16,8 @@ pub struct SiteArt {
     pub site: Site,
     circle: Texture2D,
     statue: Texture2D,
+    /// What its patches of floor look like.
+    ground: Option<Texture2D>,
 }
 
 fn soft(image: Image) -> Texture2D {
@@ -34,7 +36,7 @@ impl SiteArt {
             let d = vec2((i % w) as f32 / w as f32, (i / w) as f32 / h as f32) * 2.0 - Vec2::ONE;
             p[3] = (((1.0 - d.length()) / 0.16).clamp(0.0, 1.0) * 235.0) as u8;
         }
-        Self { site, circle: soft(floor), statue: soft(picture(statue)) }
+        Self { site, circle: soft(floor), statue: soft(picture(statue)), ground: site.underfoot().map(|g| soft(picture(g))) }
     }
 }
 
@@ -65,7 +67,7 @@ fn textured(texture: &Texture2D, p: [Vec2; 4], c: [Color; 4], uv: (f32, f32, f32
 pub fn card_rect(i: usize, sw: f32, sh: f32) -> Rect {
     let h = ((sh - 190.0) / 2.0).min((sw - 90.0) / 2.0 * 9.0 / 16.0);
     let w = h * 16.0 / 9.0;
-    let x = sw / 2.0 + if i % 2 == 0 { -w - 14.0 } else { 14.0 };
+    let x = sw / 2.0 + if i.is_multiple_of(2) { -w - 14.0 } else { 14.0 };
     let y = 104.0 + if i < 2 { 0.0 } else { h + 44.0 };
     Rect::new(x, y, w, h)
 }
@@ -95,36 +97,30 @@ impl Game {
             if !view.sees(q.mid, q.half.x.max(q.half.y) + 40.0) {
                 continue;
             }
-            let at = view.screen(q.mid);
-            let half = view.screen(q.mid + q.half) - at;
             let seed = |k: u32| art::unit(art::hash(n as i32, k as i32), 3);
-            match q.ground {
-                Ground::Ice => {
-                    draw_ellipse(at.x, at.y, half.x, half.y, 0.0, Color::new(0.55, 0.80, 1.0, 0.26));
-                    ring(at, half, 3.0, Color::new(0.85, 0.95, 1.0, 0.45));
-                    for k in 0..14 {
-                        let a = vec2(seed(k) - 0.5, seed(k + 20) - 0.5) * half * 1.3;
-                        let b = a + vec2(seed(k + 40) - 0.5, seed(k + 60) - 0.5) * half * 0.5;
-                        draw_line(at.x + a.x, at.y + a.y, at.x + b.x, at.y + b.y, 1.5, Color::new(0.93, 0.98, 1.0, 0.55));
-                    }
+            if let Some(t) = art.site.as_ref().filter(|a| a.site == site).and_then(|a| a.ground.as_ref()) {
+                // A little wider than what is felt, as its edge is ragged. In pieces, so the light falls right.
+                const N: usize = 4;
+                let half = q.half * 1.16;
+                let (fx, fy) = (n % 2 == 1, n % 3 == 1);
+                for k in 0..N * N {
+                    let (u, v, m) = ((k % N) as f32, (k / N) as f32, N as f32);
+                    let at = |x: f32, y: f32| q.mid + (vec2(x, y) / m * 2.0 - Vec2::ONE) * half;
+                    let w = [at(u, v), at(u + 1.0, v), at(u + 1.0, v + 1.0), at(u, v + 1.0)];
+                    let c = w.map(|p| lights.lit(WHITE, p));
+                    let uv = |i: f32, flip: bool| if flip { (1.0 - i / m, -1.0 / m) } else { (i / m, 1.0 / m) };
+                    let ((x, w1), (y, h1)) = (uv(u, fx), uv(v, fy));
+                    textured(t, w.map(|p| view.screen(p)), c, (x, y, w1, h1));
                 }
-                Ground::Shallows => {
-                    draw_ellipse(at.x, at.y, half.x, half.y, 0.0, Color::new(0.02, 0.42, 0.50, 0.34));
-                    for k in 0..6u32 {
-                        let t = (view.time * 0.35 + seed(k)).fract();
-                        let p = at + vec2(seed(k + 9) - 0.5, seed(k + 17) - 0.5) * half * 1.2;
-                        ring(p, vec2(1.0, SQUASH) * (8.0 + 46.0 * t), 1.6, Color::new(0.50, 1.0, 0.95, 0.45 * (1.0 - t)));
-                    }
-                }
-                Ground::Thorns => {
-                    draw_ellipse(at.x, at.y, half.x, half.y, 0.0, Color::new(0.30, 0.0, 0.04, 0.50));
-                    for k in 0..26 {
-                        let a = seed(k) * std::f32::consts::TAU;
-                        let p = at + vec2(a.cos(), a.sin()) * seed(k + 30).sqrt() * half * 0.9;
-                        let tip = p + vec2((seed(k + 60) - 0.5) * 22.0, -10.0 - 20.0 * seed(k + 90));
-                        draw_triangle(p - vec2(4.0, 0.0), p + vec2(4.0, 0.0), tip, Color::new(0.42, 0.03, 0.05, 1.0));
-                        draw_line(p.x, p.y, tip.x, tip.y, 1.2, Color::new(1.0, 0.22, 0.20, 0.8));
-                    }
+            }
+            if q.ground == Ground::Shallows {
+                art::layer();
+                let at = view.screen(q.mid);
+                let half = view.screen(q.mid + q.half) - at;
+                for k in 0..6u32 {
+                    let t = (view.time * 0.35 + seed(k)).fract();
+                    let p = at + vec2(seed(k + 9) - 0.5, seed(k + 17) - 0.5) * half * 1.2;
+                    ring(p, vec2(1.0, SQUASH) * (8.0 + 46.0 * t), 1.6, Color::new(0.50, 1.0, 0.95, 0.45 * (1.0 - t)));
                 }
             }
         }
@@ -199,6 +195,12 @@ impl Game {
             textured(&art.cards[i], [vec2(r.x, r.y), vec2(r.x + r.w, r.y), vec2(r.x + r.w, r.y + r.h), vec2(r.x, r.y + r.h)], [alpha(WHITE, k); 4], (0.0, 0.0, 1.0, 1.0));
             art::layer();
             centered_text(&format!("{}. {}", i + 1, site.title()), r.x + r.w / 2.0, r.y + r.h + 24.0, 20.0, alpha(WHITE, k));
+            let won = self.sites_won[i];
+            if won > 0 {
+                let words = if won == 1 { "CLEARED".to_owned() } else { format!("CLEARED x{won}") };
+                draw_rectangle(r.x, r.y, 24.0 + 11.0 * words.len() as f32, 30.0, Color::new(0.05, 0.03, 0.09, 0.85 * k));
+                crate::art::shadow_text(&words, r.x + 10.0, r.y + 21.0, 18.0, alpha(GOLD, k));
+            }
         }
         let r = close_rect(sw);
         draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.10, 0.07, 0.16, 0.95));

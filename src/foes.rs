@@ -11,6 +11,7 @@ use crate::dungeon::{View, SQUASH};
 use crate::enemy::Affix;
 use crate::fx::{burst, streak, Effect, FloatText, Shape};
 use crate::game::{Game, TAU};
+use crate::map::Ground;
 use crate::sound::Sfx;
 use crate::stones::Stone;
 use crate::zones::{theme, Liquid};
@@ -19,7 +20,7 @@ use crate::zones::{theme, Liquid};
 /// much of what a strong hero could deal, and one elite took a minute instead of 20 to 30 seconds.
 const BLOOD: f32 = 0.012;
 /// No single blow may take more than this share of the hero's life.
-const WORST_HIT: f32 = 0.18;
+pub const WORST_HIT: f32 = 0.18;
 const RED_HOT: Color = Color::new(1.0, 0.22, 0.10, 1.0);
 
 /// What a monster is in the middle of.
@@ -34,6 +35,7 @@ pub enum Mood {
 }
 
 /// A patch of floor about to be struck.
+#[derive(Default)]
 pub struct Danger {
     pub pos: Vec2,
     /// For a charge, where the lane ends.
@@ -44,6 +46,8 @@ pub struct Danger {
     pub damage: f32,
     /// Lightning falls here instead of a blow.
     pub bolt: bool,
+    /// A colour of its own, for the rites of the painted places.
+    pub tint: Option<Color>,
     /// Spat poison: it leaves a pool behind.
     pub venom: bool,
 }
@@ -104,7 +108,7 @@ impl Danger {
     /// Its edge once more, over every spell and flash, so that no glare can hide it.
     pub fn draw_edge(&self, view: &View) {
         let t = (self.age / self.delay).clamp(0.0, 1.0);
-        let c = if self.bolt { SKYBLUE } else if self.venom { LIME } else { Color::new(1.0, 0.16, 0.08, 1.0) };
+        let c = if let Some(c) = self.tint { c } else if self.bolt { SKYBLUE } else if self.venom { LIME } else { Color::new(1.0, 0.16, 0.08, 1.0) };
         let dark = Color::new(0.05, 0.0, 0.0, 0.75);
         let ways: Vec<Vec2> = match self.to {
             None => (0..=40).map(|i| {
@@ -127,7 +131,9 @@ impl Danger {
     pub fn draw(&self, view: &View) {
         let t = (self.age / self.delay).clamp(0.0, 1.0);
         let beat = 0.75 + 0.25 * (self.age * 16.0).sin();
-        let hot = if self.bolt {
+        let hot = if let Some(c) = self.tint {
+            c
+        } else if self.bolt {
             Color::new(0.35, 0.62, 1.0, 1.0)
         } else if self.venom {
             Color::new(0.45, 0.95, 0.12, 1.0)
@@ -141,7 +147,7 @@ impl Danger {
                 decal(GLOW, s, vec2(self.radius, self.radius) * 1.35, 0.0, alpha(hot, 0.45), 1.0, 0.0);
                 decal(RUNE, s, vec2(self.radius, self.radius), self.age * 0.9, alpha(hot, 0.35 + 0.45 * t), 1.0, 0.3 * t);
                 ring(s, Vec2::ZERO, r * t, alpha(hot, 0.12), alpha(hot, 0.42));
-                let rim = if self.bolt { SKYBLUE } else if self.venom { LIME } else { ORANGE };
+                let rim = if self.tint.is_some() { mix(hot, WHITE, 0.4) } else if self.bolt { SKYBLUE } else if self.venom { LIME } else { ORANGE };
                 ring(s, r * 0.965, r * 1.015, alpha(rim, 0.95 * beat), alpha(hot, 0.4));
             }
             Some(to) => {
@@ -155,7 +161,7 @@ impl Danger {
                 lane(self.pos, near, 0.26);
                 for k in [-1.0, 1.0] {
                     let (a, z) = (view.screen(self.pos + side * k), view.screen(to + side * k));
-                    draw_line(a.x, a.y, z.x, z.y, 3.0, alpha(ORANGE, 0.9 * beat));
+                    draw_line(a.x, a.y, z.x, z.y, 3.0, alpha(self.tint.unwrap_or(ORANGE), 0.9 * beat));
                 }
             }
         }
@@ -348,7 +354,7 @@ impl Game {
                     e.affix_cd = 2.6;
                     for k in 0..2 {
                         let pos = map.throw(ppos, ppos + pvel * (0.45 * k as f32));
-                        self.dangers.push(Danger { pos, to: None, radius: 68.0, age: 0.0, delay: 0.85 + 0.35 * k as f32, damage: (e.damage * 1.2).min(worst), bolt: true, venom: false });
+                        self.dangers.push(Danger { pos, to: None, radius: 68.0, age: 0.0, delay: 0.85 + 0.35 * k as f32, damage: (e.damage * 1.2).min(worst), bolt: true, tint: None, venom: false });
                     }
                 }
             }
@@ -373,7 +379,7 @@ impl Game {
                     e.mood = Mood::Wind(wind);
                     e.pattern = e.pattern.wrapping_add(1);
                     let blow = |pos: Vec2, radius: f32, delay: f32, k: f32| Danger {
-                        pos: map.throw(ppos, pos), to: None, radius, age: 0.0, delay, damage: (e.damage * k).min(worst), bolt: false, venom: false,
+                        pos: map.throw(ppos, pos), to: None, radius, age: 0.0, delay, damage: (e.damage * k).min(worst), bolt: false, tint: None, venom: false,
                     };
                     if e.boss {
                         match kind.attack(e.pattern) {
@@ -422,8 +428,14 @@ impl Game {
                 }
                 let way = (if e.step.distance(ppos) < 40.0 { ppos } else { e.step } - e.pos).normalize_or_zero();
                 let k = if e.slow > 0.0 { 0.45 } else { 1.0 };
+                // What is underfoot slows and slides them as it does the hero.
+                let (k, grip) = match map.ground(e.pos) {
+                    Some(Ground::Shallows) => (k * 0.78, 7.0),
+                    Some(Ground::Ice) => (k, 1.8),
+                    _ => (k, 7.0),
+                };
                 // Ease into a run instead of snapping to full speed.
-                e.vel += (way * e.speed * k - e.vel) * (dt * 7.0).min(1.0);
+                e.vel += (way * e.speed * k - e.vel) * (dt * grip).min(1.0);
                 e.pos = map.slide(e.pos + e.vel * dt, body);
             } else {
                 e.vel = Vec2::ZERO;
@@ -481,6 +493,17 @@ impl Game {
             }
             self.sfx.push(Sfx::Slam);
             self.feel.quake(7.0);
+            if let Some(c) = d.tint {
+                // A rite: the whole length of it goes up at once.
+                let end = d.to.unwrap_or(d.pos);
+                let n = (d.pos.distance(end) / (d.radius * 2.2)) as usize;
+                for k in 0..=n {
+                    let p = d.pos.lerp(end, k as f32 / n.max(1) as f32);
+                    self.effects.push(Effect::new(Shape::Slam { radius: d.radius }, p, c));
+                    burst(&mut self.particles, p, c, 9, 280.0);
+                }
+                continue;
+            }
             if d.to.is_none() {
                 self.effects.push(Effect::new(Shape::Slam { radius: d.radius }, d.pos, RED_HOT));
                 burst(&mut self.particles, d.pos, RED_HOT, 18, 260.0);
@@ -626,7 +649,7 @@ mod tests {
 
     #[test]
     fn a_lane_only_covers_its_own_length_and_width() {
-        let d = Danger { pos: vec2(0.0, 0.0), to: Some(vec2(100.0, 0.0)), radius: 10.0, age: 0.0, delay: 1.0, damage: 1.0, bolt: false, venom: false };
+        let d = Danger { pos: vec2(0.0, 0.0), to: Some(vec2(100.0, 0.0)), radius: 10.0, age: 0.0, delay: 1.0, damage: 1.0, bolt: false, tint: None, venom: false };
         assert!(d.covers(vec2(50.0, 9.0)) && d.covers(vec2(105.0, 0.0)));
         assert!(!d.covers(vec2(50.0, 11.0)) && !d.covers(vec2(115.0, 0.0)) && !d.covers(vec2(-11.0, 0.0)));
     }

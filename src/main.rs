@@ -47,6 +47,7 @@ mod props;
 mod realm;
 mod realm_ui;
 mod rift;
+mod rites;
 mod rig;
 mod rng;
 mod save;

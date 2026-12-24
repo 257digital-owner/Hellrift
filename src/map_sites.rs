@@ -99,6 +99,12 @@ impl Map {
 
     fn brazier(&mut self, pos: Vec2, rng: &mut Rng) {
         let kind = Scenery::Brazier;
+        // Far enough from every wall to walk round it: a corner cut off leaves less room than it seems.
+        let mid = self.rooms[self.room_at(pos)].mid;
+        let mut pos = pos;
+        while self.wall(pos) < kind.girth() + 62.0 && pos.distance(mid) > 100.0 {
+            pos += (mid - pos).normalize_or_zero() * 8.0;
+        }
         let zone = self.zone_at(pos);
         self.monuments.push(Monument { pos, kind, radius: kind.girth() });
         if let Some((high, color, radius, flame)) = kind.light(zone) {
@@ -112,8 +118,8 @@ impl Map {
         let (entry, circle, west, east, north) = (mid(self, ENTRY), mid(self, CIRCLE), mid(self, WEST), mid(self, EAST), mid(self, NORTH));
         self.start = entry + vec2(0.0, 144.0);
         self.arena = circle;
-        // The way on stands at the back of the circle; the Guardian waits before it.
-        self.gate = circle - vec2(0.0, 432.0);
+        // The way on stands at the edge of the circle, clear of the four ways in.
+        self.gate = circle - vec2(300.0, 312.0);
         self.shrines = vec![north + vec2(384.0, 120.0)];
         self.vaults = vec![north + vec2(-384.0, 120.0)];
         self.colossus = Some(north + vec2(0.0, 168.0));
@@ -163,6 +169,10 @@ impl Map {
                 // Against the side walls, out of the fighting.
                 let side = if rng.chance(0.5) { -1.0 } else { 1.0 };
                 let p = m + vec2(side * (half.x - rng.range(70.0, 110.0)), rng.range(-0.8, 0.8) * half.y);
+                // Nor in anybody's way through a door.
+                if self.passages.iter().any(|h| h.doors.0.distance(p) < 230.0 || h.doors.1.distance(p) < 230.0) {
+                    continue;
+                }
                 let kind = small[rng.below(small.len())];
                 if self.stand(p, kind) {
                     if let Some((high, color, radius, flame)) = kind.light(zone) {
@@ -246,10 +256,11 @@ mod tests {
             g.enter_reach(None);
             g.enter_rift(Door::Map(site));
             assert_eq!(g.place, Place::Rift(Door::Map(site)));
-            assert_eq!(g.enemies.iter().filter(|e| e.boss).count(), 1, "{site:?}");
+            g.quest.toll = g.quest.goal;
             assert!(g.enemies.iter().any(|e| e.elite && !e.boss), "{site:?}: no elite");
             g.site_hazards(0.016);
             assert!(!g.sealed, "{site:?}: shut at the way in");
+            assert_eq!(g.enemies.iter().filter(|e| e.boss).count(), 1, "{site:?}");
             g.player.pos = g.map.arena + vec2(0.0, 300.0);
             g.site_hazards(0.016);
             assert!(g.sealed, "{site:?}");
@@ -257,6 +268,7 @@ mod tests {
             g.site_hazards(0.016);
             assert!(g.player.pos.distance(g.map.arena) <= ARENA, "{site:?}: got out");
             g.enemies.retain(|e| !e.boss);
+            g.quest.open = Some(0.0);
             g.site_hazards(0.016);
             assert!(!g.sealed, "{site:?}");
         }

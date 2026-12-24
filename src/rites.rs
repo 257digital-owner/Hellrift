@@ -1,0 +1,178 @@
+//! The Guardians of the painted places: they sleep until enough of their halls lie empty, and each
+//! has a rite of its own that nobody else in the game performs.
+
+use macroquad::prelude::*;
+
+use crate::enemy::LONE;
+use crate::foes::{Danger, WORST_HIT};
+use crate::game::{Game, TAU};
+use crate::map::painted::ARENA;
+use crate::sites::Site;
+use crate::combat::turned;
+use crate::sound::Sfx;
+
+/// The share of the toll that wakes a Guardian.
+pub const WAKING: f32 = 0.6;
+/// Seconds from one rite to the next, and from one to the next once the Guardian is half dead.
+const REST: (f32, f32) = (9.0, 6.5);
+
+impl Site {
+    /// The colour of its rites.
+    fn hue(self) -> Color {
+        match self {
+            Site::Cathedral => Color::new(0.50, 0.82, 1.0, 1.0),
+            Site::Forge => Color::new(1.0, 0.48, 0.08, 1.0),
+            Site::Temple => Color::new(0.16, 0.92, 0.80, 1.0),
+            Site::Ruins => Color::new(1.0, 0.20, 0.38, 1.0),
+        }
+    }
+}
+
+impl Game {
+    /// How near a painted place's Guardian is to waking, 0 to 1, while it still sleeps.
+    pub fn waking(&self) -> Option<f32> {
+        self.map.site?;
+        let sleeps = self.quest.boss && self.quest.open.is_none() && !self.enemies.iter().any(|e| e.boss);
+        sleeps.then(|| (self.quest.share() / WAKING).min(1.0))
+    }
+
+    /// Brings the Guardian into its circle once enough of its halls have been cleared.
+    pub fn raise_warden(&mut self) {
+        let Some(site) = self.map.site else { return };
+        if self.waking().is_none_or(|k| k < 1.0) {
+            return;
+        }
+        let i = self.spawn_at(self.map.arena - vec2(0.0, 170.0), true, false, LONE);
+        let e = &mut self.enemies[i];
+        e.awake = false;
+        e.rest = vec2(0.0, 1.0);
+        e.name = Some(site.warden());
+        e.kind = site.guardian();
+        e.gait.solid = e.kind.modelled();
+        self.rite = REST.0 * 0.5;
+        // A breath before the fight.
+        self.player.potions = (self.player.potions + 1).min(5);
+        self.player.heal(35.0);
+        self.banner = format!("THE {} WAKES IN ITS CIRCLE", site.warden().to_uppercase());
+        self.banner_timer = 3.5;
+        self.sfx.push(Sfx::Roar);
+        self.feel.quake(9.0);
+    }
+
+    /// The rite of the place, every few seconds while the circle is shut.
+    pub fn rites(&mut self, dt: f32) {
+        let Some(site) = self.map.site.filter(|_| self.sealed) else { return };
+        let Some((at, harm, life)) = self.enemies.iter().find(|e| e.boss && e.hp > 0.0).map(|e| (e.pos, e.damage, e.hp / e.max_hp)) else { return };
+        self.rite -= dt;
+        if self.rite > 0.0 {
+            return;
+        }
+        self.rite = if life > 0.5 { REST.0 } else { REST.1 };
+        self.sfx.push(Sfx::Gate);
+        let (hero, middle) = (self.player.pos, self.map.arena);
+        let damage = (harm * 1.5).min(self.player.max_hp * WORST_HIT);
+        let a = self.rng.range(0.0, TAU);
+        let mark = |pos: Vec2, radius: f32, delay: f32| Danger { pos, radius, delay, damage, tint: Some(site.hue()), ..Default::default() };
+        let within = |p: Vec2| middle + (p - middle).clamp_length_max(ARENA - 70.0);
+        match site {
+            // Icicles, one after another: the first where the hero stands, the rest about them.
+            Site::Cathedral => {
+                self.dangers.push(mark(hero, 82.0, 1.0));
+                for k in 0..6 {
+                    let d = turned(vec2(self.rng.range(150.0, 250.0), 0.0), a + k as f32 * TAU / 6.0);
+                    self.dangers.push(mark(within(hero + d), 74.0, 1.15 + 0.14 * k as f32));
+                }
+            }
+            // The floor splits outward from the Guardian in five cracks.
+            Site::Forge => {
+                for k in 0..5 {
+                    let way = turned(vec2(1.0, 0.0), a + k as f32 * TAU / 5.0);
+                    let to = within(at + way * ARENA * 1.4);
+                    self.dangers.push(Danger { to: Some(to), ..mark(at, 42.0, 1.25) });
+                }
+            }
+            // Three waves cross the whole circle, one after another, with dry floor between them.
+            Site::Temple => {
+                let (way, side) = (turned(vec2(1.0, 0.0), a), turned(vec2(0.0, 1.0), a));
+                for k in 0..3 {
+                    let off = -230.0 + 230.0 * k as f32;
+                    let from = middle + side * off;
+                    self.dangers.push(Danger { to: Some(from + way * ARENA * 0.9), ..mark(from - way * ARENA * 0.9, 66.0, 1.15 + 0.45 * k as f32) });
+                }
+            }
+            // Roots close round the hero, but for one gap; then the middle goes.
+            Site::Ruins => {
+                for k in 0..7 {
+                    let d = turned(vec2(152.0, 0.0), a + k as f32 * TAU / 9.0);
+                    self.dangers.push(mark(within(hero + d), 60.0, 1.10));
+                }
+                self.dangers.push(mark(hero, 105.0, 1.9));
+            }
+        }
+    }
+
+    /// A painted place's Guardian has fallen. The first time, a second gem is left behind.
+    pub fn warden_fell(&mut self, pos: Vec2) {
+        let Some(site) = self.map.site else { return };
+        let won = &mut self.sites_won[site as usize];
+        *won += 1;
+        if *won == 1 {
+            self.drop_stone(pos + vec2(46.0, 0.0));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player::Class;
+    use crate::story::Door;
+
+    fn inside(site: Site) -> Game {
+        let mut g = Game::new(Class::Barbarian);
+        g.enter_reach(None);
+        g.enter_rift(Door::Map(site));
+        g
+    }
+
+    #[test]
+    fn the_guardian_sleeps_until_the_halls_are_cleared_and_can_be_walked_past() {
+        for site in Site::ALL {
+            let mut g = inside(site);
+            assert_eq!(g.waking(), Some(0.0), "{site:?}");
+            g.player.pos = g.map.arena;
+            g.site_hazards(0.016);
+            assert!(!g.sealed && !g.enemies.iter().any(|e| e.boss), "{site:?}: awake too soon");
+            g.quest.toll = g.quest.goal * (WAKING + 0.01);
+            g.site_hazards(0.016);
+            assert_eq!(g.enemies.iter().filter(|e| e.boss).count(), 1, "{site:?}");
+            assert_eq!(g.waking(), None);
+            g.site_hazards(0.016);
+            assert!(g.sealed, "{site:?}");
+        }
+    }
+
+    #[test]
+    fn every_rite_leaves_somewhere_to_stand_and_never_hits_too_hard() {
+        for site in Site::ALL {
+            let mut g = inside(site);
+            g.quest.toll = g.quest.goal;
+            g.raise_warden();
+            g.sealed = true;
+            for turn in 0..60 {
+                let a = turn as f32 * 0.7;
+                g.player.pos = g.map.arena + vec2(a.cos(), a.sin()) * (ARENA - 60.0) * (turn % 5) as f32 / 4.0;
+                g.dangers.clear();
+                g.rites(20.0);
+                assert!(g.dangers.len() >= 3, "{site:?}");
+                assert!(g.dangers.iter().all(|d| d.damage <= g.player.max_hp * WORST_HIT + 0.01 && d.delay >= 1.0), "{site:?}");
+                // Within a second at a hero's pace, there is floor that nothing strikes.
+                let safe = (0..720).any(|k| {
+                    let p = g.player.pos + turned(vec2(20.0 + (k / 36) as f32 * 10.0, 0.0), (k % 36) as f32 * TAU / 36.0);
+                    p.distance(g.map.arena) < ARENA - 30.0 && !g.dangers.iter().any(|d| d.covers(p))
+                });
+                assert!(safe, "{site:?} {turn}: nowhere to go");
+            }
+        }
+    }
+}

@@ -291,7 +291,7 @@ impl Game {
             }
             if e.is(Affix::Molten) {
                 let worst = self.player.max_hp * 0.18;
-                self.dangers.push(Danger { pos, to: None, radius: 120.0, age: 0.0, delay: 1.0, damage: (e.damage * 1.8).min(worst), bolt: false, venom: false });
+                self.dangers.push(Danger { pos, to: None, radius: 120.0, age: 0.0, delay: 1.0, damage: (e.damage * 1.8).min(worst), bolt: false, tint: None, venom: false });
             }
             if e.is(Affix::Teeming) {
                 let from = self.spawn_group(pos, 4, false, crate::enemy::LONE);
@@ -342,6 +342,7 @@ impl Game {
                 self.orbs.push(Orb { pos });
             }
             if boss {
+                self.warden_fell(pos);
                 self.feel.stop(0.3);
                 self.feel.quake(18.0);
                 self.effects.push(Effect::new(Shape::Slam { radius: 220.0 }, pos, MAGENTA));
