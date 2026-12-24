@@ -5,6 +5,11 @@ of mobile action RPGs: cooldown skills instead of mana,
 primary + 4 skills + Ultimate, potion charges, health orbs, rarity loot,
 elites/bosses, and escalating Rift waves. No Blizzard assets or names.
 
+## Cut scenes
+
+A new hero gets an opening; each painted level, the Crimson Warden and the ending have their own, once per hero.
+Tap (or Space) goes on; Skip (or Esc) leaves.
+
 ## Run
 ```sh
 cargo run --release

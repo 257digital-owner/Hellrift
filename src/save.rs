@@ -49,6 +49,9 @@ pub struct Hero {
     /// The level the Painted Gate leads to, counting from 0.
     #[serde(default)]
     pub painted: usize,
+    /// Which cut scenes have been shown.
+    #[serde(default)]
+    pub seen: u32,
 }
 
 /// At most one hero of each class.

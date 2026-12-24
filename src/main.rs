@@ -19,6 +19,7 @@ mod camera;
 mod checkpoint;
 mod guard;
 mod combat;
+mod cutscene;
 mod dungeon;
 mod enemy;
 mod dye;
@@ -226,6 +227,14 @@ fn loading_painting(hero: Option<Class>) -> Option<Texture2D> {
     }
 }
 
+/// The painting a shot of a cut scene looks over.
+fn cut_painting(art: cutscene::Art) -> &'static [u8] {
+    match art {
+        cutscene::Art::Place(site) => site.paintings()[0],
+        cutscene::Art::Company => include_bytes!("../web/loading.jpg"),
+    }
+}
+
 /// What was chosen on the class-select screen.
 enum Choice {
     Play(Class),
@@ -404,6 +413,8 @@ async fn main() {
     }
     let _ = painting;
     let mut game: Option<Game> = None;
+    // The cut scene being shown, over everything else.
+    let mut cut: Option<cutscene::Playing> = None;
     let mut kept = 0.0;
     let mut sure = None;
     let mut page = 0;
@@ -433,6 +444,18 @@ async fn main() {
             game.as_ref().is_some_and(|g| g.paused || g.bag_open || g.map_open || g.world_open || g.talk.is_some() || g.shop.is_some()),
             get_frame_time().min(0.1),
         );
+        if let Some(scene) = &mut cut {
+            let click = is_mouse_button_pressed(MouseButton::Left);
+            let leave = is_key_pressed(KeyCode::Escape) || click && cutscene::skip_button(screen_width()).contains(mouse_position().into());
+            let next = click || is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter);
+            if leave || !scene.step(get_frame_time().min(0.1), next) {
+                cut = None;
+            } else {
+                scene.draw(cut_painting);
+            }
+            next_frame().await;
+            continue;
+        }
         match &mut game {
             None if pilot.is_some() => {
                 let Some(p) = &mut pilot else { continue };
@@ -455,6 +478,9 @@ async fn main() {
                         Choice::Play(class) => {
                             sure = None;
                             backdrop.ready = false;
+                            if save.hero(class).is_none() {
+                                cut = Some(cutscene::Playing::new(cutscene::Cut::Opening(class)));
+                            }
                             game = Some(save.hero(class).map_or_else(
                                 || {
                                     // A new hero starts in front of the mirror.
@@ -635,6 +661,16 @@ async fn main() {
                     g.update(dt / steps);
                     // A press counts once, however many steps the frame takes.
                     g.thumbs.once();
+                }
+                // A test bot has no time for stories.
+                if let Some((wait, scene)) = &mut g.pending_cut {
+                    *wait -= dt;
+                    if pilot.is_some() {
+                        g.pending_cut = None;
+                    } else if *wait <= 0.0 {
+                        cut = Some(cutscene::Playing::new(*scene));
+                        g.pending_cut = None;
+                    }
                 }
                 let mut shake = 0;
                 for s in std::mem::take(&mut g.sfx) {
