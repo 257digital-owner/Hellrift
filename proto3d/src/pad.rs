@@ -52,7 +52,9 @@ pub fn read(
 ) {
     let size = vec2(window.width(), window.height()).max(Vec2::ONE);
     let k = size.y / HIGH;
-    scale.set_if_neq(UiScale(k));
+    if scale.0 != k {
+        scale.0 = k;
+    }
     let wide = size.x / k;
     let on_button = |p: Vec2| p.distance(vec2(wide - BUTTON.x, BUTTON.y)) < BUTTON_SIZE * 0.5 + 10.0;
 
