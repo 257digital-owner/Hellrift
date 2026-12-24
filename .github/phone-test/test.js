@@ -134,6 +134,12 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   await page.waitForURL(/3d\/\?gate=6/, { timeout: 20000 }).catch(() => {});
   console.log('MEASURE 3D button went to: ' + page.url());
   if (!page.url().includes('3d/?gate=6')) problems.push('the 3D button went to ' + page.url());
+  // Coming home from there: straight on with the hero, paid for what they did, and the gate a level on.
+  await page.evaluate(() => localStorage.setItem('hellrift-3d-done', 'Crusader 1 24 won;Crusader 2 9 left'));
+  await page.goto('http://127.0.0.1:8000/?home'); await page.waitForTimeout(17000); await shot(page, 'home-from-3d');
+  const home = await page.evaluate(() => { const h = JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader'); return { sites: h.sites, painted: h.painted, kept: localStorage.getItem('hellrift-3d-done') }; });
+  console.log('MEASURE home from 3D: ' + JSON.stringify(home));
+  if (!home.sites[0] || home.painted !== 1 || home.kept) problems.push('not paid for 3D: ' + JSON.stringify(home));
   // The playtest bot, every hero in turn; it must leave the saved heroes alone.
   let botDone = false;
   page.on('console', m => { if (m.text().startsWith('BOT ')) { console.log('MEASURE ' + m.text()); botDone = m.text().startsWith('BOT finished'); } });

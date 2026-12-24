@@ -2,8 +2,9 @@
 
 use bevy::{prelude::*, ui::UiScale};
 
-use crate::battle::{Battle, LAPSE, LIFE, Phase, ROLL as ROLLS, SKILLS, WAVES};
+use crate::battle::{Battle, LAPSE, Phase, ROLL as ROLLS, WAVES};
 use crate::hero::{Player, TALL};
+use crate::heroes::{Beat, HEROES};
 use crate::pad::{BLOCK, DRINK, FATAL, ROLL, SKILL, STRIKE, ULT, put, round, words};
 use crate::picture;
 
@@ -110,6 +111,8 @@ pub fn lay_out(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     ));
     // The round buttons, each with its picture.
     // Each with its place among the pictures.
+    let who = &HEROES[crate::heroes::chosen().who];
+    let main = if !who.melee { 18 } else if who.combo[2] == Beat::Spin { 17 } else { 0 };
     let buttons = [(STRIKE, 0), (ROLL, 1), (ULT, 2), (DRINK, 3), (BLOCK, 4), (SKILL[0], 5), (SKILL[1], 6), (SKILL[2], 7), (SKILL[3], 8), (FATAL, 9)];
     for (b, i) in buttons {
         let node = Node { right: px(b.x - b.z / 2.0), bottom: px(b.y - b.z / 2.0), overflow: Overflow::clip(), ..round(b.z) };
@@ -117,7 +120,13 @@ pub fn lay_out(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         if i == 2 || i == 9 {
             e.insert(Part::Rim(u8::from(i == 9)));
         }
-        let picture = ImageNode { image: icons.clone(), rect: Some(Rect::new(160.0 * i as f32, 0.0, 160.0 * (i + 1) as f32, 160.0)), ..default() };
+        // Each skill is shown by what it does.
+        let shown = match i {
+            0 => main,
+            5..=8 => who.skills[usize::from(i) - 5].3.icon(),
+            _ => usize::from(i),
+        };
+        let picture = ImageNode { image: icons.clone(), rect: Some(Rect::new(160.0 * shown as f32, 0.0, 160.0 * (shown + 1) as f32, 160.0)), ..default() };
         e.with_child((picture, Node { width: percent(100), height: percent(100), border_radius: BorderRadius::MAX, ..default() }));
         if i > 0 {
             // What is still to wait for lies over the picture as a dark lid.
@@ -170,7 +179,7 @@ pub fn show(
     let warden = battle.warden();
     for (part, text, node, color, back, rim, seen) in &mut parts {
         match (part, text, node) {
-            (Part::Life, _, Some(mut n)) => wide(&mut n, percent((battle.life / LIFE * 200.0).round() / 2.0)),
+            (Part::Life, _, Some(mut n)) => wide(&mut n, percent((battle.life / battle.most * 200.0).round() / 2.0)),
             (Part::BossLife, _, Some(mut n)) => wide(&mut n, percent(warden.map_or(0.0, |w| ((w.life / w.most).max(0.0) * 400.0).round() / 4.0))),
             (Part::Lid(i), _, Some(mut n)) => {
                 let a = &battle.arts;
@@ -180,7 +189,7 @@ pub fn show(
                     2 => 1.0 - a.ult / 100.0,
                     3 => a.potion / 8.0,
                     4 => 1.0 - a.guard_share(),
-                    5..=8 => a.cools[usize::from(*i) - 5] / SKILLS[usize::from(*i) - 5].1,
+                    5..=8 => a.cools[usize::from(*i) - 5] / battle.who.skills[usize::from(*i) - 5].1,
                     _ => 1.0 - a.charge / 100.0,
                 };
                 high(&mut n, percent((wait.clamp(0.0, 1.0) * 50.0).round() * 2.0));
@@ -194,7 +203,7 @@ pub fn show(
             }
             (Part::Blood, ..) => {
                 if let Some(mut back) = back {
-                    let faint = if battle.fighting() && battle.life < 30.0 { 0.10 + 0.04 * (time.elapsed_secs() * 5.0).sin() } else { 0.0 };
+                    let faint = if battle.fighting() && battle.life < battle.most * 0.3 { 0.10 + 0.04 * (time.elapsed_secs() * 5.0).sin() } else { 0.0 };
                     let lost = if battle.phase == Phase::Lost { 0.28 } else { 0.0 };
                     back.set_if_neq(BackgroundColor(Color::srgba(0.6, 0.0, 0.02, (news.hurt * 0.30).max(faint).max(lost))));
                 }
@@ -204,16 +213,18 @@ pub fn show(
                     seen.set_if_neq(if warden.is_some() && battle.phase == Phase::Fight { Visibility::Inherited } else { Visibility::Hidden });
                 }
             }
-            (Part::LifeWords, Some(mut t), _) => set(&mut t, &format!("{:.0} / {LIFE:.0}", battle.life.ceil())),
+            (Part::LifeWords, Some(mut t), _) => set(&mut t, &format!("{:.0} / {:.0}", battle.life.ceil(), battle.most)),
             (Part::Drinks, Some(mut t), _) => set(&mut t, &battle.drinks.to_string()),
             (Part::Task, Some(mut t), _) => {
                 let words = match battle.phase {
-                    Phase::Calm if pad.touched => "Tap the mace to open the Rift".to_owned(),
-                    Phase::Calm => "Press J or the mace to open the Rift".to_owned(),
+                    Phase::Calm if pad.touched => "Tap the big button to open the Rift".to_owned(),
+                    Phase::Calm => "Press J or the big button to open the Rift".to_owned(),
                     Phase::Fight if warden.is_none() => format!("Wave {} of {WAVES}     {} fallen", battle.wave, battle.kills),
                     Phase::Rest(left) => format!("The next wave in {:.0}", left.ceil()),
-                    Phase::Won if battle.ended > 1.6 => "Tap the mace to face a harder Rift".to_owned(),
-                    Phase::Lost if battle.ended > 1.6 => format!("Tap the mace to rise again at wave {}", battle.wave),
+                    Phase::Won if battle.ended > 1.6 && crate::gate::level().is_some_and(|n| n + 1 < crate::gate::GATES.len()) => "Tap the big button for the next level".to_owned(),
+                    Phase::Won if battle.ended > 1.6 && crate::gate::level().is_some() => "The Painted Gate is won. Tap the big button to go home".to_owned(),
+                    Phase::Won if battle.ended > 1.6 => "Tap the big button to face a harder Rift".to_owned(),
+                    Phase::Lost if battle.ended > 1.6 => format!("Tap the big button to rise again at wave {}", battle.wave),
                     _ => String::new(),
                 };
                 set(&mut t, &words);

@@ -118,13 +118,34 @@ async function shot(page, name) {
   // The Painted Gate's levels: each one's floor from the start, and two of their Guardians.
   const gate = await phone.newPage(); hear(gate);
   try {
-    for (const [n, play] of [[1, 0], [2, 5], [3, 0], [4, 0], [5, 5], [6, 5]]) {
-      await gate.goto(`http://127.0.0.1:8000/3d/?watch=1&sharp=0.6&gate=${n}` + (play ? `&play=${play}` : ''));
+    // Every hero somewhere, and every level both quiet and in the middle of its last fight.
+    const heroes = ['Barbarian', 'Wizard', 'Monk', 'Necromancer', 'DemonHunter', 'Crusader', 'Druid', 'Sorceress', 'Paladin', 'Hexer', 'Huntress', 'Assassin'];
+    for (const [i, hero] of heroes.entries()) {
+      const n = i % 6 + 1, play = i < 6 ? 0 : 5;
+      await gate.goto(`http://127.0.0.1:8000/3d/?watch=1&sharp=0.8&gate=${n}&hero=${hero}` + (play ? `&play=${play}` : ''));
       await gate.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 });
-      await gate.waitForTimeout(play ? 20000 : 5000); await shot(gate, '3d-gate' + n);
+      await gate.waitForTimeout(play ? 20000 : 5000); await shot(gate, `3d-gate${n}-${hero}`);
       const s = await gate.evaluate(() => JSON.parse(hrTrace[hrTrace.length - 1]));
-      check(`level ${n} opens in 3D`, play ? s.phase !== 'Calm' : s.phase === 'Calm');
+      check(`level ${n} opens in 3D for ${hero}`, play ? s.phase !== 'Calm' : s.phase === 'Calm');
+      if (!play) { await gate.touchscreen.tap(915 - 62, 56); await gate.waitForTimeout(4000); await shot(gate, `3d-gate${n}-wide`); }
     }
+    // The six of the old company in a fight.
+    for (const hero of heroes.slice(0, 6)) {
+      await gate.goto(`http://127.0.0.1:8000/3d/?watch=1&sharp=0.8&gate=${heroes.indexOf(hero) + 1}&hero=${hero}&play=2`);
+      await gate.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 });
+      await gate.waitForTimeout(14000); await shot(gate, `3d-fight-${hero}`);
+      const s = await gate.evaluate(() => JSON.parse(hrTrace[hrTrace.length - 1])); say(hero + ' fighting', s);
+      check(`the ${hero} fights`, s.phase !== 'Calm');
+    }
+    // A hero from the 2D game: what they do is written down for it, and the way on is the next level.
+    await gate.evaluate(() => { localStorage.setItem('hellrift-3d', 'Monk 1.200 1.100'); localStorage.removeItem('hellrift-3d-done'); });
+    await gate.goto('http://127.0.0.1:8000/3d/?watch=1&sharp=0.6&gate=2&keep=1&play=1');
+    await gate.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 });
+    await gate.waitForTimeout(40000);
+    const done = await gate.evaluate(() => localStorage.getItem('hellrift-3d-done')); say('written down', done);
+    check('what a hero does in 3D is written down', /^Monk 2 [1-9]\d* (left|won)$/.test(done || ''));
+    await gate.evaluate(() => hr3dNext()); await gate.waitForURL(/gate=3/, { timeout: 20000 }).catch(() => {});
+    check('one level leads to the next', gate.url().includes('gate=3'));
   } catch (e) { problems.push('a level in 3D: ' + e.message.slice(0, 200)); }
   await gate.close();
   // Two photographs as sharp as a phone shows them.

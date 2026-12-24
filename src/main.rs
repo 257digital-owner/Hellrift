@@ -60,6 +60,7 @@ mod scenery;
 mod shots;
 mod skills;
 mod sound;
+mod spoils;
 mod step;
 mod stones;
 mod story;
@@ -434,6 +435,17 @@ async fn main() {
     let mut pilot = pilot::Pilot::called(u64::from(rand::rand()) << 32 | u64::from(rand::rand()));
     let mut backdrop = Backdrop { map: map::Map::new(u64::from(rand::rand()), 1), ready: false };
     art.gpu.set(save.graphics);
+    // Back from the painted levels in 3D: straight on with that hero, and with what they won.
+    let visits = if pilot.is_none() { spoils::read(&phone::spoils()) } else { Vec::new() };
+    if let Some(hero) = visits.last().and_then(|v| save.hero(v.class)) {
+        let theirs: Vec<_> = visits.iter().filter(|v| v.class == hero.class).copied().collect();
+        let mut g = Game::resume(hero);
+        g.bring_back(&theirs);
+        g.eye.set_wide(save.wide_camera);
+        g.cut_camera();
+        save.put(g.to_save());
+        game = Some(g);
+    }
 
     loop {
         // Read every frame, menu included, so a finger is only "new" once.
@@ -603,9 +615,9 @@ async fn main() {
                         Some(Pause::Town) => g.go_to_town(),
                         Some(Pause::Gate3d) => {
                             // Saved first: coming back, the hero is still here.
-                            if let Some(level) = g.level_in_3d() {
+                            if let Some(site) = g.level_in_3d() {
                                 save.put(g.to_save());
-                                phone::gate3d(level);
+                                phone::gate3d(site.level() as u32 + 1, &g.for_3d());
                             }
                         }
                         None if is_key_pressed(KeyCode::P) => g.paused = false,
@@ -681,10 +693,16 @@ async fn main() {
                 // so a slow phone gets a rougher picture but not a slower game.
                 let dt = get_frame_time().min(pilot::LONGEST);
                 let steps = (dt * 30.0 - 0.01).ceil().max(1.0);
+                g.in_3d = phone::HAS_3D && pilot.is_none() && !phone::flat();
                 for _ in 0..steps as u32 {
                     g.update(dt / steps);
                     // A press counts once, however many steps the frame takes.
                     g.thumbs.once();
+                }
+                if let Some(site) = g.over_to.take() {
+                    // Their place in town is kept; coming back, they stand by the gate.
+                    save.put(g.to_save());
+                    phone::gate3d(site.level() as u32 + 1, &g.for_3d());
                 }
                 // A test bot has no time for stories.
                 if let Some((wait, scene)) = &mut g.pending_cut {

@@ -7,7 +7,9 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 const LAMPS: u32 = 9u;
 
 struct Paint {
-    // How strongly its own light shows, and in w what it is: 0 lit, 1 light itself, 2 shade, 3 sky.
+    // How strongly its own light shows, and in w what it is: 0 lit, 1 light itself, 2 shade, 3 sky,
+    // and from 4 on something that flows, as fast as it is over 4. The haze is in the fourth places of
+    // sky, moon and moon_from.
     glow: vec4<f32>,
     sky: vec4<f32>,
     moon: vec4<f32>,
@@ -62,15 +64,20 @@ fn shine(seen: vec3<f32>, out: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
-    let seen = textureSample(picture, picture_sampler, in.uv);
-@if(VERTEX_COLORS) {
-    if paint.glow.w > 2.5 {
-        return vec4<f32>(film(seen.rgb), 1.0);
+    var uv = in.uv;
+    if paint.glow.w > 3.5 {
+        let along = globals.time * (paint.glow.w - 4.0) * 0.12;
+        uv += vec2<f32>(sin(globals.time * 0.5 + uv.y * 5.0) * 0.012, along + sin(globals.time * 0.37 + uv.x * 4.0) * 0.012);
     }
-    if paint.glow.w > 1.5 {
+    let seen = textureSample(picture, picture_sampler, uv);
+@if(VERTEX_COLORS) {
+    if paint.glow.w > 2.5 && paint.glow.w < 3.5 {
+        return vec4<f32>(film(seen.rgb * paint.glow.rgb), 1.0);
+    }
+    if paint.glow.w > 1.5 && paint.glow.w < 2.5 {
         return vec4<f32>(0.0, 0.0, 0.008, seen.r * in.color.a);
     }
-    if paint.glow.w > 0.5 {
+    if paint.glow.w > 0.5 && paint.glow.w < 1.5 {
         // Nothing covers what is behind it: it is only added.
         return vec4<f32>(film(seen.rgb * in.color.rgb), 0.0);
     }
@@ -83,13 +90,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 @if(VERTEX_COLORS)
     let light = in.color.rgb * (1.0 + flicker * in.color.a);
 @if(VERTEX_COLORS)
-    let own = textureSample(glow_picture, glow_sampler, in.uv).rgb * paint.glow.rgb;
+    let own = textureSample(glow_picture, glow_sampler, uv).rgb * paint.glow.rgb;
 @if(!VERTEX_COLORS)
     let light = light_on(in.world_position.xyz, normalize(in.world_normal), to_eye / far, far);
 @if(!VERTEX_COLORS)
     let own = seen.rgb * paint.glow.rgb + shine(seen.rgb, normalize(in.world_normal), to_eye / far);
     let thick = far * 0.022;
     let clear = exp(-thick * thick);
-    let haze = vec3<f32>(0.0066, 0.0023, 0.0123);
+    let haze = vec3<f32>(paint.sky.w, paint.moon.w, paint.moon_from.w);
     return vec4<f32>(film(mix(haze, seen.rgb * light + own, clear)), 1.0);
 }

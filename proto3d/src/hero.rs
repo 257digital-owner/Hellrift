@@ -158,6 +158,11 @@ pub fn stride(time: Res<Time>, battle: Res<Battle>, player: Single<&Player>, mut
                 under: 0.0,
                 guard: if battle.arts.guard { 1.0 } else { 0.0 },
             };
+        } else if let Some(t) = foe.and_then(|m| battle.arts.thralls.iter().find(|t| t.id == m.0)) {
+            f.go(vec3(t.at.x, 0.0, t.at.y), t.yaw, 3.6, dt);
+            // It comes up out of the floor, and goes back into it.
+            let under = ((t.left - 19.5).max(0.0) * 2.0).max(1.0 - t.left.min(1.0));
+            f.act = Act { swing: t.swing, blow: crate::moves::Blow::Cut, under: under * TALL, ..default() };
         } else if let Some(foe) = foe.and_then(|m| battle.foes.iter().find(|f| f.id == m.0)) {
             f.go(vec3(foe.at.x, 0.0, foe.at.y), foe.yaw, 3.6, dt);
             let mut act = Act { reel: foe.reel, blow: foe.blow, ..default() };

@@ -18,6 +18,8 @@ pub struct Ground {
     /// What only the camera keeps out of: place, how wide and how tall. A standing ring is wider and
     /// taller than the room a body needs by it, and its stones must not fill the picture.
     pub veils: Vec<(Vec2, f32, f32)>,
+    /// There is no wall along the edge, only a drop, so the camera can go out over it.
+    pub open: bool,
 }
 
 /// The ground cut into small squares, and how much room there is at the middle of each.
@@ -118,6 +120,9 @@ impl Ground {
         }
         let mut gap = if inside { near } else { -near };
         if thin > 0.0 {
+            if self.open {
+                gap = f32::MAX;
+            }
             for &(at, radius, top) in &self.veils {
                 if top > high {
                     gap = gap.min(p.distance(at) - radius);

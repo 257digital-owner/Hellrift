@@ -11,10 +11,22 @@ mod page {
         fn hellrift_bot(which: u32) -> i32;
         fn hellrift_ease(level: i32) -> i32;
         fn hellrift_log(text: *const u8, len: u32);
-        fn hellrift_gate3d(level: u32);
+        fn hellrift_gate3d(level: u32, hero: *const u8, len: u32);
+        fn hellrift_flat() -> i32;
+        fn hellrift_spoils_len() -> u32;
+        fn hellrift_spoils(into: *mut u8, len: u32);
     }
-    pub fn gate3d(level: u32) {
-        unsafe { hellrift_gate3d(level) };
+    pub fn gate3d(level: u32, hero: &str) {
+        unsafe { hellrift_gate3d(level, hero.as_ptr(), hero.len() as u32) };
+    }
+    pub fn flat() -> bool {
+        unsafe { hellrift_flat() != 0 }
+    }
+    pub fn spoils() -> String {
+        let mut bytes = vec![0u8; unsafe { hellrift_spoils_len() } as usize];
+        // The page writes at most `len` bytes into a buffer of exactly that size, and forgets them.
+        unsafe { hellrift_spoils(bytes.as_mut_ptr(), bytes.len() as u32) };
+        String::from_utf8(bytes).unwrap_or_default()
     }
     pub fn bot(which: u32) -> i32 {
         unsafe { hellrift_bot(which) }
@@ -36,7 +48,13 @@ mod page {
 #[cfg(not(target_arch = "wasm32"))]
 mod page {
     pub fn buzz(_millis: u32) {}
-    pub fn gate3d(_level: u32) {}
+    pub fn gate3d(_level: u32, _hero: &str) {}
+    pub fn flat() -> bool {
+        true
+    }
+    pub fn spoils() -> String {
+        String::new()
+    }
     pub fn loading(_share: f32) {}
     /// Without a page there is no address: `HELLRIFT_BOT`, `_HERO` and `_SECS` stand in for it.
     pub fn bot(which: u32) -> i32 {
@@ -70,12 +88,22 @@ pub fn weight(sound: Sfx) -> u32 {
     }
 }
 
-/// Only the page has the 3D look at the painted levels beside it.
+/// Only the page has the painted levels in 3D beside it.
 pub const HAS_3D: bool = cfg!(target_arch = "wasm32");
 
-/// Leaves this page for the 3D look at a painted level, counted from 1.
-pub fn gate3d(level: u32) {
-    page::gate3d(level);
+/// Leaves this page for a painted level in 3D, counted from 1, with what it has to know of the hero.
+pub fn gate3d(level: u32, hero: &str) {
+    page::gate3d(level, hero);
+}
+
+/// Whether the painted levels are to be played here, from above: always where there is no 3D.
+pub fn flat() -> bool {
+    page::flat()
+}
+
+/// What has been done in 3D since this was last asked.
+pub fn spoils() -> String {
+    page::spoils()
 }
 
 /// A short shake of the phone.

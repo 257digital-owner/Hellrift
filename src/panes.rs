@@ -9,6 +9,7 @@ use crate::bag::{button, frame, plate, DIM, EDGE, LIT};
 use crate::evolve::{title, Attr, Perk, EVOLVE_AT};
 use crate::game::Game;
 use crate::hud::panel;
+use crate::sites::Site;
 use crate::sound::Sfx;
 use crate::stones::Peril;
 use crate::story::{Door, Place};
@@ -50,9 +51,9 @@ const FOOT: f32 = 62.0;
 
 impl Game {
     /// The painted level that can be seen in 3D from here, counted from 1.
-    pub fn level_in_3d(&self) -> Option<u32> {
+    pub fn level_in_3d(&self) -> Option<Site> {
         match self.place {
-            Place::Rift(Door::Map(site)) if crate::phone::HAS_3D => Some(site.level() as u32 + 1),
+            Place::Rift(Door::Map(site)) if crate::phone::HAS_3D => Some(site),
             _ => None,
         }
     }
@@ -192,7 +193,7 @@ impl Game {
         centered_text("PAUSED", sw / 2.0, sh / 2.0 - 158.0 - lift, 46.0, GOLD);
         let shake = if self.still { "VIBRATION: OFF" } else { "VIBRATION: ON" };
         let (graphics, peril) = (format!("GRAPHICS: {}", self.graphics), format!("PERIL: {}", self.peril.name()));
-        for (i, text) in ["RESUME", self.hear.label(), shake, &graphics, &peril, "SAVE GAME", "SAVE AND QUIT", "WORLD MAP", "RECALL TO TOWN", "PLAY THIS LEVEL IN 3D (EARLY)"].into_iter().take(count).enumerate() {
+        for (i, text) in ["RESUME", self.hear.label(), shake, &graphics, &peril, "SAVE GAME", "SAVE AND QUIT", "WORLD MAP", "RECALL TO TOWN", "PLAY THIS LEVEL IN 3D"].into_iter().take(count).enumerate() {
             button(pause_rect(i, lift), text, true);
         }
         let last = pause_rect(count - 1, lift);

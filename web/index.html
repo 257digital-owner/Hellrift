@@ -169,8 +169,23 @@
       };
       // ?bot=1 or ?bot=all plays the game by itself; &hero=sunfist or &hero=briarkin, and &secs=60 narrow it down.
       var ask = new URLSearchParams(location.search);
-      // The early 3D look at a painted level lives beside this page.
-      imports.env.hellrift_gate3d = function (level) { location.href = "3d/?gate=" + level; };
+      // The painted levels are played in 3D, on the page beside this one. It is told who is coming,
+      // and keeps a line for every visit, which is handed over here once.
+      var keep = function (k, v) { try { if (v === undefined) { return localStorage.getItem(k) || ""; } if (v === null) { localStorage.removeItem(k); } else { localStorage.setItem(k, v); } } catch (e) { } return ""; };
+      var spoils = new Uint8Array(0);
+      imports.env.hellrift_gate3d = function (level, at, len) {
+        keep("hellrift-3d", new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice()));
+        keep("hellrift-flat", null);
+        location.href = "3d/?gate=" + level;
+      };
+      imports.env.hellrift_flat = function () { return keep("hellrift-flat") ? 1 : 0; };
+      imports.env.hellrift_spoils_len = function () { spoils = new TextEncoder().encode(keep("hellrift-3d-done")); return spoils.length; };
+      imports.env.hellrift_spoils = function (at, len) {
+        new Uint8Array(wasm_memory.buffer, at, len).set(spoils.subarray(0, len));
+        keep("hellrift-3d-done", null);
+      };
+      // The browser may bring this page back as it was left, in the middle of the way through the gate.
+      addEventListener("pageshow", function (e) { if (e.persisted) { location.reload(); } });
       imports.env.hellrift_bot = function (which) {
         if (which === 0) { return { "1": 1, "all": 2 }[ask.get("bot")] || 0; }
         if (which === 1) {
@@ -215,7 +230,7 @@
         console.log(new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice()));
       };
       imports.env.hellrift_buzz = function (millis) {
-        if (navigator.vibrate) { try { navigator.vibrate(millis); } catch (e) { } }
+        if (navigator.vibrate && !(navigator.userActivation && !navigator.userActivation.hasBeenActive)) { try { navigator.vibrate(millis); } catch (e) { } }
       };
     } });
 

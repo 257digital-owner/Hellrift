@@ -18,11 +18,12 @@ if (cd "$tools" && npm init -y >/dev/null && npm install --no-audit --no-fund --
     mv "$tools/small.wasm" "$out/hellrift3d_bg.wasm"
   fi
 fi
-for who in paladin druid sorceress hag hexer riftbrute valkyrie furnace vharghul malachor; do
+for who in ravager stormcaller sunfist gravewright duskstalker aegisborn druid sorceress paladin hexer huntress assassin \
+  hag riftbrute valkyrie furnace vharghul malachor chain skeleton; do
   python3 tools/feet.py "models/hd/$who.glb" "$out/assets/models/hd/$who.glb"
 done
-# It hangs in the air and has no feet to give it.
-cp models/hd/maw.glb "$out/assets/models/hd/"
+# These hang in the air or go on many legs, and have no feet to give them.
+cp models/hd/maw.glb models/hd/broodmother.glb models/hd/priest.glb "$out/assets/models/hd/"
 mkdir -p "$out/sound"
 for what in $(sed -n 's/^ *var SOUNDS = "\(.*\)".*/\1/p' web/index.html); do cp "../assets/sound/$what.ogg" "$out/sound/"; done
 cp web/index.html "$out/"

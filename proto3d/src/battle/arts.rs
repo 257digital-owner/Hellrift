@@ -1,23 +1,30 @@
-//! What the hero can do besides the three-blow combo: the Dawnsworn's four skills, the Ultimate, the
-//! Fatal Blow and the block, with the 2D game's numbers (`src/skills.rs`, `fatal.rs`, `guard.rs`).
-//! Lengths are the 2D game's divided by 54 steps to the metre.
+//! What the heroes can do besides the three blows of their combo: the skills of all twelve, the
+//! Ultimate, the Fatal Blow and the block, with the 2D game's numbers (`src/skills.rs`, `fatal.rs`,
+//! `guard.rs`). Lengths are the 2D game's divided by its 54 steps to the metre.
 
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 
-use super::{Battle, Cue, Foe, Kind, LANDS, Mood, Orders, way, yaw_to};
+use super::{BODY_WIDE, Battle, Cue, Foe, Kind, LANDS, Mood, Orders, way, yaw_to};
+use crate::ground::Ground;
 use crate::hero::Player;
+use crate::heroes::{Kind as Does, STEPS, Skill};
 use crate::moves::Blow;
 
-/// The skills in the order of their buttons: name, seconds between uses, and share of a blow.
-pub const SKILLS: [(&str, f32, f32); 4] = [("Sunlit Aegis", 14.0, 0.0), ("Dawn Charge", 5.5, 1.8), ("Morning Stars", 8.0, 1.4), ("Zenith Hammer", 12.0, 3.8)];
-/// What the first blow of the combo does, which the rest are measured by.
-const BLOW: f32 = 26.0;
-const AEGIS: (f32, f32) = (20.0, 4.0);
-const CHARGE: (f32, f32, f32) = (5.0, 1.57, 0.18);
-const STARS: (usize, f32, f32) = (7, 10.4, 0.9);
-const HAMMER: (f32, f32, f32) = (3.0, 9.6, 0.75);
+/// How long a dash takes to cross its ground.
+const RUSH: f32 = 0.18;
+/// Shots in a ring, and in a fan: how fast, and for how long.
+const RING: (f32, f32) = (10.4, 0.9);
+const FAN: (f32, f32) = (13.0, 0.75);
+/// The heavy blow from above: how far off it finds its mark, and how long it takes.
+const SLAM: (f32, f32) = (9.6, 0.75);
+/// Seconds between the hits of whirls, storms and rays.
+const TICK: f32 = 0.25;
+/// Life, in hundredths, that a whirl drinks each time it cuts somebody.
+const DRINK: f32 = 1.2;
+/// What is raised: how fast it walks, how far it looks for prey, and how often it strikes.
+const THRALL: (f32, f32, f32) = (4.6, 8.9, 0.8);
 /// The Ultimate: how long, how often it pulses, how far, and how fast the meter can fill.
 const ULT_SECS: f32 = 6.0;
 const ULT_PULSE: (f32, f32, f32) = (1.0 / 3.0, 2.8, 0.7);
@@ -42,12 +49,57 @@ const COUNTER: (f32, f32) = (3.1, 2.5);
 /// Seconds between potions.
 pub const POTION: f32 = 8.0;
 
-/// A star on its way out from the hero.
+/// A shot on its way out from the hero.
 pub struct Bolt {
     pub at: Vec2,
     pub going: Vec2,
     left: f32,
     harm: f32,
+    pub big: f32,
+    /// Whom it has gone through already, if it is the kind that goes through.
+    through: Option<Vec<u32>>,
+}
+
+/// A circle of lasting harm: a whirl if it goes with the hero, a storm if not.
+pub struct Field {
+    pub at: Vec2,
+    pub radius: f32,
+    pub follows: bool,
+    pub left: f32,
+    tick: f32,
+    heal: f32,
+    mult: f32,
+}
+
+/// Lies in wait.
+pub struct Snare {
+    pub at: Vec2,
+    pub radius: f32,
+    /// Counts down before it can go off.
+    pub arming: f32,
+    left: f32,
+    mult: f32,
+}
+
+/// Raised to fight for the hero for a while.
+pub struct Thrall {
+    pub id: u32,
+    pub at: Vec2,
+    pub yaw: f32,
+    /// How far through a blow, 0 for none.
+    pub swing: f32,
+    rest: f32,
+    pub left: f32,
+    mult: f32,
+}
+
+/// A ray from the hero's hands.
+pub struct Ray {
+    pub yaw: f32,
+    pub long: f32,
+    pub left: f32,
+    tick: f32,
+    mult: f32,
 }
 
 #[derive(Default)]
@@ -77,11 +129,16 @@ pub struct Arts {
     /// A blow was turned back this moment, and is still to be paid out.
     pub countered: bool,
     pub bolts: Vec<Bolt>,
-    /// The hammer on its way down: seconds, and where.
-    hammer: Option<(f32, Vec2)>,
+    pub fields: Vec<Field>,
+    pub snares: Vec<Snare>,
+    pub thralls: Vec<Thrall>,
+    pub ray: Option<Ray>,
+    /// The heavy blow on its way down: seconds, where, how far round, and how hard.
+    hammer: Option<(f32, Vec2, f32, f32)>,
     fatal: Option<(f32, Vec2)>,
-    /// A rush over the ground: which way, how far is left, how fast, and who it has already struck.
-    pub rush: Option<(Vec2, f32, f32, Vec<u32>)>,
+    /// A rush over the ground: which way, how far is left, how fast, how wide and how hard, and who it
+    /// has already struck.
+    pub rush: Option<(Vec2, f32, f32, (f32, f32), Vec<u32>)>,
 }
 
 impl Arts {
@@ -202,7 +259,8 @@ impl Battle {
         a.hold(orders.block, self.roll <= 0.0 && (self.swing <= 0.0 || self.combo), dt);
         if a.guard {
             // Up goes the shield, and the blow is let be.
-            (self.swing, a.rush) = (0.0, None);
+            (self.swing, a.rush, a.ray) = (0.0, None, None);
+            a.fields.retain(|f| !f.follows);
         }
         if a.ult_left > 0.0 {
             a.ult_left = (a.ult_left - dt).max(0.0);
@@ -210,16 +268,17 @@ impl Battle {
             if a.pulse <= 0.0 {
                 a.pulse += ULT_PULSE.0;
                 self.cues.push(Cue::Pulse { at: here });
-                self.burst(here, ULT_PULSE.1, BLOW * ULT_PULSE.2, 1.5);
+                let harm = self.who.power() * ULT_PULSE.2;
+                self.burst(here, ULT_PULSE.1, harm, 1.5);
             }
         }
-        if let Some((left, at)) = self.arts.hammer {
-            self.arts.hammer = (left > dt).then_some((left - dt, at));
+        if let Some((left, at, radius, harm)) = self.arts.hammer {
+            self.arts.hammer = (left > dt).then_some((left - dt, at, radius, harm));
             if left <= dt {
-                self.cues.push(Cue::Slam { at, radius: HAMMER.0 * 0.8 });
+                self.cues.push(Cue::Slam { at, radius: radius * 0.8 });
                 self.sound("slam1", 0.8);
                 self.quake = self.quake.max(0.7);
-                self.burst(at, HAMMER.0, BLOW * SKILLS[3].2, 5.0);
+                self.burst(at, radius, harm, 5.0);
             }
         }
         if let Some((left, at)) = self.arts.fatal {
@@ -228,18 +287,8 @@ impl Battle {
                 self.land_fatal(at);
             }
         }
-        let mut bolts = std::mem::take(&mut self.arts.bolts);
-        bolts.retain_mut(|b| {
-            b.at += b.going * dt;
-            b.left -= dt;
-            let hit = (0..self.foes.len()).find(|&i| Self::open_to(&self.foes[i]) && self.foes[i].at.distance(b.at) < self.foes[i].body() + 0.25);
-            if let Some(i) = hit {
-                self.strike(i, b.harm, b.at - b.going.normalize_or_zero(), 2.0);
-                self.sound("hit2", 0.5);
-            }
-            hit.is_none() && b.left > 0.0
-        });
-        self.arts.bolts = bolts;
+        self.fly(dt);
+        self.linger(p, dt);
 
         if self.roll > 0.0 {
             self.arts.rush = None;
@@ -252,7 +301,7 @@ impl Battle {
             self.say("ULTIMATE!", 1.5);
             self.sound("ultimate", 0.8);
         }
-        if let Some(i) = orders.skill.filter(|&i| i < SKILLS.len() && self.arts.cools[i] <= 0.0) {
+        if let Some(i) = orders.skill.filter(|&i| i < 4 && self.arts.cools[i] <= 0.0) {
             self.cast(i, orders.way, p);
         }
         if orders.fatal && self.arts.charge >= 100.0 && !self.arts.guard {
@@ -260,47 +309,263 @@ impl Battle {
         }
     }
 
+    /// Moves the shots, and strikes whoever they reach.
+    fn fly(&mut self, dt: f32) {
+        let mut bolts = std::mem::take(&mut self.arts.bolts);
+        bolts.retain_mut(|b| {
+            b.at += b.going * dt;
+            b.left -= dt;
+            let wide = 0.25 * b.big.max(1.0);
+            let hit = (0..self.foes.len()).find(|&i| {
+                let f = &self.foes[i];
+                Self::open_to(f) && f.at.distance(b.at) < f.body() + wide && b.through.as_ref().is_none_or(|t| !t.contains(&f.id))
+            });
+            let Some(i) = hit else { return b.left > 0.0 };
+            let from = b.at - b.going.normalize_or_zero();
+            let id = self.foes[i].id;
+            self.strike(i, b.harm, from, 2.0 * b.big);
+            self.sound("hit2", 0.5);
+            if b.big > 1.5 {
+                // A great one bursts where it lands.
+                self.cues.push(Cue::Burst { at: b.at, radius: 1.2 });
+            }
+            match &mut b.through {
+                Some(t) => {
+                    t.push(id);
+                    b.left > 0.0
+                }
+                None => false,
+            }
+        });
+        // Whatever was let fly by the striking itself goes on as well.
+        bolts.append(&mut self.arts.bolts);
+        self.arts.bolts = bolts;
+    }
+
+    /// Lets one fly from the hero's hands.
+    pub(super) fn shoot(&mut self, from: Vec2, going: Vec2, left: f32, harm: f32, big: f32, through: bool) {
+        self.arts.bolts.push(Bolt { at: from + going.normalize_or_zero() * 0.5, going, left, harm, big, through: through.then(Vec::new) });
+    }
+
+    /// Whatever skills have left in the world: whirls and storms, rays and snares.
+    fn linger(&mut self, p: &Player, dt: f32) {
+        let (here, power) = (vec2(p.at.x, p.at.z), self.who.power());
+        let mut fields = std::mem::take(&mut self.arts.fields);
+        for f in &mut fields {
+            f.left -= dt;
+            f.tick -= dt;
+            if f.follows {
+                f.at = here;
+                // Round and round for as long as it lasts.
+                (self.form, self.form_secs, self.combo, self.landed) = (Blow::Spin, 0.42, false, true);
+                self.swing = (0.12 + ((f.left * 2.4).fract() - 1.0).abs() * 0.68).clamp(0.12, 0.8);
+            }
+            if f.tick <= 0.0 {
+                f.tick += TICK;
+                let mut struck = false;
+                for i in 0..self.foes.len() {
+                    if Self::open_to(&self.foes[i]) && self.foes[i].at.distance(f.at) < f.radius + self.foes[i].body() {
+                        struck = true;
+                        self.foes[i].slow = self.foes[i].slow.max(0.4);
+                        self.strike(i, power * f.mult, f.at, 0.4);
+                    }
+                }
+                if struck {
+                    self.sound("hit1", 0.35);
+                }
+                if f.follows {
+                    self.sound("swing3", 0.4);
+                }
+                if f.heal > 0.0 && here.distance(f.at) < f.radius && (struck || !f.follows) {
+                    self.life = (self.life + self.most * f.heal / 100.0).min(self.most);
+                }
+            }
+        }
+        fields.retain(|f| f.left > 0.0);
+        self.arts.fields = fields;
+
+        if let Some(mut r) = self.arts.ray.take() {
+            r.left -= dt;
+            r.tick -= dt;
+            r.yaw = p.yaw;
+            (self.form, self.form_secs, self.combo, self.landed, self.swing) = (Blow::Cast, 0.5, false, true, 0.45);
+            if r.tick <= 0.0 {
+                r.tick += TICK;
+                let d = way(r.yaw);
+                for i in 0..self.foes.len() {
+                    let on = (self.foes[i].at - here).dot(d).clamp(0.0, r.long);
+                    if Self::open_to(&self.foes[i]) && self.foes[i].at.distance(here + d * on) < self.foes[i].body() + 0.4 {
+                        self.strike(i, power * r.mult, here, 0.6);
+                    }
+                }
+                self.sound("bolt1", 0.4);
+            }
+            if r.left > 0.0 {
+                self.arts.ray = Some(r);
+            }
+        }
+
+        let mut snares = std::mem::take(&mut self.arts.snares);
+        snares.retain_mut(|t| {
+            t.arming = (t.arming - dt).max(0.0);
+            t.left -= dt;
+            if t.arming > 0.0 || !self.foes.iter().any(|f| Self::open_to(f) && f.at.distance(t.at) < f.body() + 0.48) {
+                return t.left > 0.0;
+            }
+            self.cues.push(Cue::Burst { at: t.at, radius: t.radius });
+            self.sound("crunch1", 0.7);
+            for f in self.foes.iter_mut().filter(|f| f.at.distance(t.at) < t.radius + f.body()) {
+                f.slow = f.slow.max(2.0);
+            }
+            self.burst(t.at, t.radius, power * t.mult, 4.0);
+            false
+        });
+        self.arts.snares = snares;
+    }
+
+    /// Those raised by the hero go for whoever is nearest. Called from `run`.
+    pub(super) fn thralls(&mut self, hero: Vec2, town: &crate::town::Town, dt: f32) {
+        let ground = &town.ground;
+        let power = self.who.power();
+        let mut all = std::mem::take(&mut self.arts.thralls);
+        for i in 0..all.len() {
+            let crowd = all.iter().enumerate().filter(|(j, t)| *j != i && t.at.distance(all[i].at) < 0.8).map(|(_, t)| (all[i].at - t.at).normalize_or(vec2(0.6, 0.8))).fold(Vec2::ZERO, |a, b| a + b);
+            let t = &mut all[i];
+            t.left -= dt;
+            t.rest = (t.rest - dt).max(0.0);
+            t.swing = if t.swing > 0.0 && t.swing < 1.0 { t.swing + dt / 0.5 } else { 0.0 };
+            let prey = (0..self.foes.len())
+                .filter(|&i| Self::open_to(&self.foes[i]) && self.foes[i].at.distance(hero) < THRALL.1)
+                .min_by(|&a, &b| self.foes[a].at.distance(t.at).total_cmp(&self.foes[b].at.distance(t.at)));
+            // With nothing to fight they keep near the hero.
+            let (goal, gap) = prey.map_or((hero, 1.6), |i| (self.foes[i].at, self.foes[i].body() + 1.0));
+            let to = goal - t.at;
+            if to.length() > gap && t.swing <= 0.0 {
+                let go = (town.paths.next(ground, t.at, goal, BODY_WIDE) - t.at).normalize_or_zero();
+                t.at = ground.slide(t.at, t.at + (go + crowd * 0.6) * THRALL.0 * dt, BODY_WIDE);
+                t.yaw = yaw_to(go);
+            } else if let (Some(i), true) = (prey, t.rest <= 0.0 && to.length() <= gap + 0.1) {
+                (t.rest, t.swing, t.yaw) = (THRALL.2, 0.001, yaw_to(to));
+                let from = t.at;
+                self.strike(i, power * t.mult, from, 0.8);
+                self.sound("hit3", 0.4);
+            }
+        }
+        for t in all.iter().filter(|t| t.left <= 0.0) {
+            self.cues.push(Cue::Burst { at: t.at, radius: 0.7 });
+        }
+        all.retain(|t| t.left > 0.0);
+        self.arts.thralls = all;
+    }
+
     fn cast(&mut self, i: usize, wanted: Vec2, p: &mut Player) {
         let here = vec2(p.at.x, p.at.z);
-        let (name, cooldown, mult) = SKILLS[i];
-        self.arts.cools[i] = cooldown;
+        let Skill(name, cooldown, mult, does) = &self.who.skills[i];
+        let (mult, does) = (*mult, *does);
+        let harm = self.who.power() * mult;
+        self.arts.cools[i] = *cooldown;
         self.arts.used += 1;
         self.arts.guard = false;
         self.cues.push(Cue::Named(name));
-        match i {
-            0 => {
-                let amount = (super::LIFE - self.life).min(AEGIS.0);
+        match does {
+            Does::Ward { heal, secs } => {
+                let amount = (self.most - self.life).min(self.most * heal / 100.0);
                 self.life += amount;
                 if amount > 0.0 {
                     self.cues.push(Cue::Healed { amount });
                 }
-                self.arts.ward = AEGIS.1;
+                self.arts.ward = secs;
                 self.gesture(Blow::Cast, 0.6);
                 self.cues.push(Cue::Ward { at: here });
                 self.sound("bless", 0.8);
             }
-            1 => {
-                self.face(p, wanted, 7.0);
-                self.arts.rush = Some((way(p.yaw), CHARGE.0, CHARGE.0 / CHARGE.2, Vec::new()));
+            Does::Dash { reach, width } => {
+                // Where the thumb points, which may be away from everybody; otherwise at the nearest.
+                if wanted == Vec2::ZERO {
+                    self.face(p, wanted, 7.0);
+                } else {
+                    p.yaw = yaw_to(wanted);
+                }
+                let reach = reach / STEPS;
+                self.arts.rush = Some((way(p.yaw), reach, reach / RUSH, (width / STEPS * 0.6, harm), Vec::new()));
                 self.gesture(Blow::Thrust, 0.45);
                 self.cues.push(Cue::Roll { at: here });
                 self.sound("dash1", 0.8);
             }
-            2 => {
+            Does::Volley { shots } => {
                 self.face(p, wanted, 7.0);
-                for k in 0..STARS.0 {
-                    let d = Vec2::from_angle(TAU * k as f32 / STARS.0 as f32).rotate(way(p.yaw));
-                    self.arts.bolts.push(Bolt { at: here + d * 0.5, going: d * STARS.1, left: STARS.2, harm: BLOW * mult });
+                for k in 0..shots {
+                    let d = Vec2::from_angle(TAU * k as f32 / shots as f32).rotate(way(p.yaw));
+                    self.shoot(here, d * RING.0, RING.1, harm, 1.0, true);
                 }
                 self.gesture(Blow::Spin, 0.6);
                 self.cues.push(Cue::Stars { at: here });
                 self.sound("volley1", 0.8);
             }
-            _ => {
-                let at = self.face(p, wanted, HAMMER.1).unwrap_or(here + way(p.yaw) * 2.5);
-                self.arts.hammer = Some((HAMMER.2 * LANDS, at));
-                self.gesture(Blow::Smash, HAMMER.2);
+            Does::Fan { shots, spread } => {
+                self.face(p, wanted, 10.0);
+                for k in 0..shots {
+                    let a = (k as f32 / (shots - 1).max(1) as f32 - 0.5) * spread;
+                    self.shoot(here, Vec2::from_angle(a).rotate(way(p.yaw)) * FAN.0, FAN.1, harm, 1.0, true);
+                }
+                self.gesture(Blow::Cast, 0.5);
+                self.sound("volley1", 0.8);
+            }
+            Does::Slam { radius } => {
+                let at = self.face(p, wanted, SLAM.0).unwrap_or(here + way(p.yaw) * 2.5);
+                self.arts.hammer = Some((SLAM.1 * LANDS, at, radius / STEPS, harm));
+                self.gesture(Blow::Smash, SLAM.1);
+                self.cues.push(Cue::Falling { at });
                 self.sound("heavy1", 0.8);
+            }
+            Does::Nova { radius, slow } => {
+                let radius = radius / STEPS;
+                for f in self.foes.iter_mut().filter(|f| f.at.distance(here) < radius + f.body()) {
+                    f.slow = f.slow.max(slow);
+                }
+                self.gesture(Blow::Cast, 0.6);
+                self.burst(here, radius, harm, 5.0);
+                self.cues.push(Cue::Burst { at: here, radius });
+                self.quake = self.quake.max(0.5);
+                self.sound("nova1", 0.8);
+            }
+            Does::Whirl { radius, secs } => {
+                self.arts.fields.push(Field { at: here, radius: radius / STEPS, follows: true, left: secs, tick: 0.0, heal: DRINK, mult });
+                self.sound("heavy1", 0.8);
+            }
+            Does::Storm { radius, secs, heal } => {
+                let mark = self.face(p, wanted, SLAM.0).unwrap_or(here + way(p.yaw) * 3.5);
+                // Healing ground belongs under the hero, a storm on the creatures.
+                let at = if heal > 0.0 { here } else { mark };
+                self.arts.fields.push(Field { at, radius: radius / STEPS, follows: false, left: secs, tick: 0.0, heal, mult });
+                self.gesture(Blow::Cast, 0.6);
+                self.sound(if heal > 0.0 { "holy1" } else { "nova1" }, 0.8);
+            }
+            Does::Summon { count, secs } => {
+                self.arts.thralls.clear();
+                for k in 0..count {
+                    self.ids += 1;
+                    let at = here + Vec2::from_angle(TAU * k as f32 / count as f32 + 0.5) * 1.15;
+                    self.arts.thralls.push(Thrall { id: self.ids, at, yaw: p.yaw, swing: 0.0, rest: 0.4 + 0.1 * k as f32, left: secs, mult });
+                    self.cues.push(Cue::Burst { at, radius: 0.7 });
+                }
+                self.gesture(Blow::Cast, 0.6);
+                self.sound("soul1", 0.8);
+            }
+            Does::Trap { count, radius } => {
+                self.face(p, wanted, 7.0);
+                for k in 0..count {
+                    let a = (k as f32 - (count as f32 - 1.0) / 2.0) * 0.8;
+                    let at = here + Vec2::from_angle(a).rotate(way(p.yaw)) * 1.76;
+                    self.arts.snares.push(Snare { at, radius: radius / STEPS, arming: 0.35, left: 14.0, mult });
+                }
+                self.gesture(Blow::BackCut, 0.5);
+                self.sound("dash2", 0.5);
+            }
+            Does::Beam { length, secs } => {
+                self.face(p, wanted, length / STEPS);
+                self.arts.ray = Some(Ray { yaw: p.yaw, long: length / STEPS, left: secs, tick: 0.0, mult });
+                self.sound("holy1", 0.8);
             }
         }
         self.arts.gain(6.0);
@@ -326,22 +591,23 @@ impl Battle {
         self.arts.charge = 0.0;
         p.yaw = yaw_to(at - here);
         self.gesture(Blow::Smash, FATAL_SECS);
+        (self.arts.ray, self.arts.fields) = (None, Vec::new());
         // Nothing breaks the strike off half way.
         self.arts.ward = self.arts.ward.max(FATAL_SECS);
         self.arts.fatal = Some((FATAL_SECS * LANDS, at));
         // Up to arm's length of it, however large it is.
-        let stride = (at.distance(here) - wide - 0.85).max(0.0);
+        let stride = if self.who.melee { (at.distance(here) - wide - 0.85).max(0.0) } else { 0.0 };
         if stride > 0.0 {
             // Those already struck by a rush are nobody: this one only carries the hero there.
             let all = self.foes.iter().map(|f| f.id).collect();
-            self.arts.rush = Some((way(p.yaw), stride, stride / (FATAL_SECS * LANDS), all));
+            self.arts.rush = Some((way(p.yaw), stride, stride / (FATAL_SECS * LANDS), (0.0, 0.0), all));
         }
         self.hold = self.hold.max(0.05);
         self.sound("ultimate", 0.6);
     }
 
     fn land_fatal(&mut self, at: Vec2) {
-        let boost = if self.arts.ult_left > 0.0 { 2.0 } else { 1.0 };
+        let blow = self.who.power() * self.might * if self.arts.ult_left > 0.0 { 2.0 } else { 1.0 };
         let (mut felled, before) = (0, self.arts.landed);
         for i in 0..self.foes.len() {
             let f = &self.foes[i];
@@ -354,7 +620,7 @@ impl Battle {
                 _ => 1.3,
             };
             // It always strikes true, which doubles it.
-            let amount = (f.most * share * 0.5).max(BLOW * boost * 3.0) * 2.0;
+            let amount = (f.most * share * 0.5).max(blow * 3.0) * 2.0;
             self.hurt(i, amount, at, 7.0, true);
             felled += u32::from(!self.foes[i].up());
         }
@@ -379,7 +645,8 @@ impl Battle {
             }
             f.rest = f.rest.max(if f.kind == Kind::Warden { 0.35 } else { 0.9 });
         }
-        self.burst(hero, COUNTER.0, BLOW * COUNTER.1, 6.0);
+        let harm = self.who.power() * COUNTER.1;
+        self.burst(hero, COUNTER.0, harm, 6.0);
         self.gesture(Blow::Smash, 0.6);
         self.cues.push(Cue::Counter { at: hero });
         self.say("COUNTER!", 1.1);
@@ -387,8 +654,8 @@ impl Battle {
     }
 
     /// Carries the hero along a rush, striking whoever is passed. Called from `walk`.
-    pub(super) fn rush(&mut self, p: &mut Player, ground: &crate::ground::Ground, wide: f32, dt: f32) {
-        let Some((dir, mut left, speed, mut struck)) = self.arts.rush.take() else { return };
+    pub(super) fn rush(&mut self, p: &mut Player, ground: &Ground, wide: f32, dt: f32) {
+        let Some((dir, mut left, speed, (broad, harm), mut struck)) = self.arts.rush.take() else { return };
         let mut travel = (speed * dt).min(left);
         left -= travel;
         while travel > 0.0 {
@@ -399,15 +666,15 @@ impl Battle {
             p.at = vec3(at.x, 0.0, at.y);
             for i in 0..self.foes.len() {
                 let f = &self.foes[i];
-                if Self::open_to(f) && !struck.contains(&f.id) && f.at.distance(at) < CHARGE.1 * 0.6 + f.body() {
+                if Self::open_to(f) && !struck.contains(&f.id) && f.at.distance(at) < broad + f.body() {
                     struck.push(f.id);
-                    self.strike(i, BLOW * SKILLS[1].2, at, 4.0);
+                    self.strike(i, harm, at, 4.0);
                     self.sound("hit3", 0.6);
                 }
             }
         }
         if left > 0.001 {
-            self.arts.rush = Some((dir, left, speed, struck));
+            self.arts.rush = Some((dir, left, speed, (broad, harm), struck));
         }
     }
 }
