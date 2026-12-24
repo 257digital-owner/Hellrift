@@ -67,7 +67,7 @@ fallen wakes in town.
 ## Skills
 | Class | Q | E | R | F |
 |---|---|---|---|---|
-| Barbarian | Iron Gale (whirl) | Boar Charge (dash) | Axe Wheel (volley) | Quake Blow (slam) |
+| Barbarian | Iron Gale (whirl that gives back life as it cuts) | Boar Charge (dash) | Axe Wheel (volley) | Quake Blow (slam) |
 | Wizard | Rime Ring (slowing burst) | Blink Step (dash) | Prism Ray (beam) | Sky Ember (slam) |
 | Monk | Gale Circle (burst) | Heron Rush (dash) | Dawn Ward (heal, half damage) | Lotus Crash (slam) |
 | Necromancer | Raise Bones (3 skeletons) | Shade Slip (dash) | Shard Ring (volley) | Rib Cage (storm) |
@@ -78,7 +78,7 @@ fallen wakes in town.
 | Dawn Paladin | Sunlit Aegis (heal, half damage) | Dawn Charge (dash) | Morning Stars (volley) | Zenith Hammer (slam) |
 | Mire Hexer | Bog Thralls (3 skeletons) | Mire Slip (dash) | Hex Burst (slowing burst) | Rot Cloud (storm) |
 | Javelin Huntress | Snare Spikes (3 traps) | Long Stride (dash) | Hawk Volley (cone) | Javelin Rain (storm) |
-| Veil Assassin | Trap Orbs (3 traps) | Veil Step (dash) | Blade Gyre (whirl) | Shadowfall (slam) |
+| Veil Assassin | Trap Orbs (3 traps) | Veil Step (dash) | Blade Gyre (whirl that gives back life as it cuts) | Shadowfall (slam) |
 
 They are data in `src/skills.rs`. Slams take a moment to come down.
 

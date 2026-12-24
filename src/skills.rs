@@ -160,6 +160,9 @@ pub fn skills(class: Class) -> &'static [SkillDef; 4] {
 
 /// Seconds between the hits of whirls, storms and beams.
 const TICK: f32 = 0.25;
+/// Life, in hundredths of all of it, that a whirl drinks each time it cuts somebody. Those who fight in
+/// the thick of it all have some way to stay there; for the ones who whirl, this is it.
+const DRINK: f32 = 1.2;
 
 pub struct Projectile {
     pub pos: Vec2,
@@ -330,7 +333,7 @@ impl Game {
             Kind::Whirl { radius, secs } => {
                 let radius = radius * area;
                 self.sfx.push(Sfx::Heavy);
-                self.works.fields.push(Field { pos: ppos, radius, follows: true, left: secs, tick: 0.0, heal: 0.0, mult: def.mult });
+                self.works.fields.push(Field { pos: ppos, radius, follows: true, left: secs, tick: 0.0, heal: DRINK, mult: def.mult });
             }
             Kind::Storm { radius, secs, heal } => {
                 let radius = radius * area;
@@ -458,7 +461,7 @@ impl Game {
                 if f.follows {
                     self.sfx.push(Sfx::Swing);
                 }
-                if f.heal > 0.0 && ppos.distance(f.pos) < f.radius {
+                if f.heal > 0.0 && ppos.distance(f.pos) < f.radius && (struck || !f.follows) {
                     self.player.heal(f.heal);
                 }
                 let (at, r) = (f.pos, f.radius);
@@ -771,6 +774,41 @@ impl Projectile {
                 stamp(SLASH, s - d * 22.0, vec2(30.0, 20.0), face + std::f32::consts::FRAC_PI_2, alpha(c, 0.6), 1.0, 0.6);
             }
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How much life a hero at half of it has after a whole whirl, with somebody to cut or nobody.
+    fn whirled(class: Class, company: bool) -> f32 {
+        let mut g = Game::new(class);
+        let slot = skills(class).iter().position(|s| matches!(s.kind, Kind::Whirl { .. })).unwrap();
+        g.enemies.clear();
+        if company {
+            let i = g.spawn_at(g.player.pos + vec2(60.0, 0.0), true, false, 0);
+            (g.enemies[i].hp, g.enemies[i].max_hp) = (1e9, 1e9);
+        }
+        g.player.hp = g.player.max_hp * 0.5;
+        let at = g.player.pos;
+        g.cast_skill(slot, at);
+        for _ in 0..200 {
+            g.update_works(1.0 / 60.0);
+            for e in g.enemies.iter_mut() {
+                e.pos = g.player.pos + vec2(60.0, 0.0);
+            }
+        }
+        g.player.hp / g.player.max_hp
+    }
+
+    #[test]
+    fn a_whirl_gives_back_life_only_while_it_cuts() {
+        for class in [Class::Barbarian, Class::Assassin] {
+            assert!((whirled(class, false) - 0.5).abs() < 1e-4);
+            let after = whirled(class, true);
+            assert!((0.60..0.64).contains(&after), "{after}");
         }
     }
 }
