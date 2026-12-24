@@ -403,11 +403,15 @@ mod tests {
             }
             let (mut last, going, _) = step(&mut app, held, Vec2::ZERO, false);
             for over in 0..2 {
-                let mut frames = 0;
+                let (mut frames, mut pace) = (0, 0.07f32);
                 loop {
                     let (now, way, _) = step(&mut app, held, Vec2::ZERO, frames == 0);
                     frames += 1;
-                    assert!(now.eye.distance(last.eye) < 0.75, "jumped {} at {frames}, {held}", now.eye.distance(last.eye));
+                    // The two may stand twenty metres apart, so it is quick in the middle, but it gets
+                    // there and stops there gently.
+                    let went = now.eye.distance(last.eye);
+                    assert!(went < 1.0 && (went - pace).abs() < 0.3, "jumped {went} after {pace} at {frames}, {held}");
+                    pace = went;
                     assert!(now.turn.angle_between(last.turn) < 0.16, "spun {} at {frames}, {held}", now.turn.angle_between(last.turn));
                     assert!((now.fov - last.fov).abs() < 0.01);
                     if held != Vec2::ZERO && way.length() > 1.0 {
@@ -455,7 +459,8 @@ mod tests {
                     assert!(gap > 0.1, "camera {gap} from a wall at {} with the player at {at}", s.eye);
                 } else if i > 60 {
                     let to = s.turn.inverse() * (at + Vec3::Y - s.eye);
-                    let (x, y) = ((to.x / -to.z) / 1.5, to.y / -to.z);
+                    // Sixteen to nine is the squarest screen a phone held sideways has.
+                    let (x, y) = ((to.x / -to.z) / 1.77, to.y / -to.z);
                     let edge = (s.fov / 2.0).tan();
                     assert!(to.z < 0.0 && x.abs() < edge && y.abs() < edge, "out of the picture at {at}: {x} {y} of {edge}");
                 }
