@@ -42,6 +42,7 @@ enum Figure {
     Altar(usize),
     Portal(usize),
     Colossus,
+    Mark(usize),
 }
 
 impl Game {
@@ -103,7 +104,7 @@ impl Game {
             return;
         }
         // Close to the mirror the camera comes down to look at the hero squarely.
-        let view = View::tilted(self.cam + self.feel.offset(), self.time, 1.0 - self.mirror.near);
+        let view = View::tilted(self.cam + self.feel.offset(), self.time, 1.0 - self.mirror.near, self.eye.scale());
         art::look(view.depth());
         let lights = self.lights(&view);
         let feet = view.screen(self.player.seen_at()) + vec2(0.0, 18.0);
@@ -179,6 +180,7 @@ impl Game {
             d.draw(view);
         }
         dungeon::walls(art, &self.map, view, lights);
+        dungeon::front_walls(art, &self.map, view, lights, self.player.pos.y, false);
 
         // Everything lying down, then everyone's shadow, then everyone.
         let mut stage = Stage::new(&art.gpu);
@@ -209,7 +211,7 @@ impl Game {
             f.draw(view);
         }
         self.draw_figures(art, view, lights);
-        dungeon::front_walls(art, &self.map, view, lights);
+        dungeon::front_walls(art, &self.map, view, lights, self.player.pos.y, true);
         self.draw_friend(art, view, lights);
 
         for (i, m) in self.map.monuments.iter().enumerate() {
@@ -501,6 +503,7 @@ impl Game {
         if let Some(at) = self.map.colossus.filter(|p| seen(*p, 700.0)) {
             order.push((at.y, Figure::Colossus));
         }
+        order.extend(self.map.marks.iter().enumerate().filter(|(_, p)| seen(**p, 320.0)).map(|(i, p)| (p.y, Figure::Mark(i))));
         order.push((player.pos.y, Figure::Hero));
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
 
@@ -564,6 +567,10 @@ impl Game {
                     let c = gate_color(door);
                     self.draw_portal(feet, self.story.open(door).then_some(9.0), c);
                     stage.furniture(cast, Scenery::Gate, feet, 0.98, mix(WHITE, c, 0.22), 1.0);
+                }
+                Figure::Mark(i) => {
+                    stage.flush();
+                    self.draw_mark(art, view, lights, i);
                 }
                 Figure::Colossus => {
                     stage.flush();

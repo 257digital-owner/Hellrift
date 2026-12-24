@@ -82,12 +82,19 @@ impl Eye {
     pub fn closeness(&self) -> f32 {
         crate::mirror::closeness() * self.zoom
     }
+    /// The scale the world is shown at, once the camera is further back than the picture is wide.
+    pub fn scale(&self) -> f32 {
+        self.closeness().min(1.0)
+    }
     /// Takes up a camera at once, without blending: for a hero just loaded.
     pub fn set_wide(&mut self, wide: bool) {
         self.wide = wide;
         self.mix = if wide { 1.0 } else { 0.0 };
     }
 }
+
+/// How closely the fight in a closed circle is shown: below 1, the world is drawn smaller than life.
+const BATTLE: f32 = 0.72;
 
 /// The screen's size. The tests have no window to ask, so they play on a phone's.
 fn screen() -> Vec2 {
@@ -140,6 +147,8 @@ impl Game {
             Some(i) => (zones[i].aim(p), zones[i].closeness),
             None => (p + CAMERA.open_shot, CAMERA.widest),
         };
+        // A Guardian's fight is taken in from as far back by either camera.
+        let closeness = if self.sealed { BATTLE } else { closeness };
         (at, closeness / crate::mirror::closeness())
     }
 
@@ -192,6 +201,14 @@ impl Game {
         lead.x = lead.x.clamp(-across, across);
         lead.y = lead.y.clamp(-0.13 * reach / SQUASH, 0.20 * reach / SQUASH);
 
+        // In a closed circle it is the two of them, hero and Guardian, that the picture is about, with
+        // room above for how tall it stands.
+        if let Some(e) = self.enemies.iter().find(|e| e.boss && self.sealed) {
+            let off = (e.pos - p.pos) * 0.36 - vec2(0.0, 0.07 * reach / SQUASH);
+            let (across, up, down) = (0.15 * screen().x / near, 0.20 * reach / SQUASH, 0.16 * reach / SQUASH);
+            lead = vec2(off.x.clamp(-across, across), off.y.clamp(-up, down));
+        }
+
         // Near a colossus the view rises and draws back to take it in.
         let awe = self.map.colossus.filter(|_| !self.sealed).map_or(0.0, |c| (1.0 - (c.distance(p.pos) - 280.0) / 300.0).clamp(0.0, 1.0));
         lead.y -= 0.17 * reach / SQUASH * awe;
@@ -200,18 +217,20 @@ impl Game {
         for e in self.enemies.iter().filter(|e| e.awake) {
             let far = e.pos.distance(p.pos);
             close += usize::from(far < 320.0);
-            guardian |= e.boss && far < 620.0;
+            // The great beasts of the painted levels need the room as well.
+            guardian |= (e.boss || e.radius >= 40.0) && far < 620.0;
         }
         let zoom = CAMERA.draw_in
             * if guardian {
-                0.98
+                // Room for the whole of it, and for what it throws.
+                0.66
             } else {
                 // Close in on a quiet walk, back as the crowd thickens.
                 1.34 - 0.24 * (close as f32 / 9.0).min(1.0)
             };
 
         // The closed circle is taken in from further back.
-        let zoom = if self.sealed { CAMERA.draw_in * 0.84 } else { zoom * (1.0 - 0.45 * awe) };
+        let zoom = if self.sealed { BATTLE / crate::mirror::closeness() } else { zoom * (1.0 - 0.45 * awe) };
         let held = rest(p.pos, self.eye.follow.1) + self.eye.lead;
         let lag = self.eye.follow.0 - held;
         // The swing ahead changes gently; the hero is followed closely, so they never drift.

@@ -144,7 +144,8 @@ impl Game {
         let (sw, sh) = (screen_width(), screen_height());
         let k = self.mirror.near;
         let k = k * k * (3.0 - 2.0 * k);
-        let near = self.eye.closeness();
+        // Further back than the picture is wide, the world itself is shown smaller: see `Eye::scale`.
+        let near = self.eye.closeness().max(1.0);
         let zoom = near + (2.55 - near) * k;
         // In play the camera draws in about the middle of the screen.
         let middle = vec2(sw, sh) / 2.0;

@@ -292,7 +292,7 @@ fn hero(class: Class, pose: &Pose) -> Who {
 }
 
 /// The solid models: champions in the order of their classes, then Guardians in the order of their kinds.
-pub static MODELS: [(&str, &[u8], Fight); 10] = [
+pub static MODELS: [(&str, &[u8], Fight); 16] = [
     ("druid", include_bytes!("../models/painted/druid.glb"), Fight::Strike),
     ("sorceress", include_bytes!("../models/painted/sorceress.glb"), Fight::Cast),
     ("paladin", include_bytes!("../models/painted/paladin.glb"), Fight::Strike),
@@ -303,12 +303,20 @@ pub static MODELS: [(&str, &[u8], Fight); 10] = [
     ("hag", include_bytes!("../models/painted/hag.glb"), Fight::Cast),
     ("maw", include_bytes!("../models/painted/maw.glb"), Fight::Bite),
     ("valkyrie", include_bytes!("../models/painted/valkyrie.glb"), Fight::Strike),
+    ("vharghul", include_bytes!("../models/painted/vharghul.glb"), Fight::Strike),
+    ("malachor", include_bytes!("../models/painted/malachor.glb"), Fight::Strike),
+    ("broodmother", include_bytes!("../models/painted/broodmother.glb"), Fight::Bite),
+    ("furnace", include_bytes!("../models/painted/furnace.glb"), Fight::Strike),
+    ("chain", include_bytes!("../models/painted/chain.glb"), Fight::Strike),
+    ("priest", include_bytes!("../models/painted/priest.glb"), Fight::Cast),
 ];
 /// How many classes there were before the champions, and which model a champion or a Guardian has.
 const ELDERS: usize = 6;
 fn champion(class: Class) -> Option<usize> {
     (class as usize).checked_sub(ELDERS)
 }
+/// How many of the models are always at hand. The rest are loaded for the levels they belong to.
+const RESIDENT: usize = 10;
 fn great(kind: Foe) -> Option<usize> {
     (kind as usize).checked_sub(Foe::RiftBrute as usize).map(|i| ELDERS + i)
 }
@@ -332,6 +340,8 @@ pub struct Cast {
     studio: Studio,
     /// Champions and Guardians, in the order of `MODELS`.
     solids: Vec<Solid>,
+    /// The great ones of the painted level being walked, where it has some of its own.
+    guests: [Option<Solid>; MODELS.len() - RESIDENT],
     /// The paintings the champions were made from, for the menus.
     champions: Option<Album>,
     /// Which heroes wear colours other than their painter's.
@@ -396,13 +406,15 @@ impl Cast {
     pub const PIECES: usize = 21;
 
     pub fn new() -> Self {
-        Self { studio: Studio::new(), solids: Vec::new(), champions: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, things: None, pets: None }
+        Self { studio: Studio::new(), solids: Vec::new(), guests: [const { None }; MODELS.len() - RESIDENT], champions: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, things: None, pets: None }
     }
 
     /// Loads one more picture, dressing each hero in the given look and form. Returns how many
     /// pieces are done.
     pub fn load(&mut self, looks: &[(Look, usize); HEROES]) -> usize {
-        const MODELLED: usize = 7 + MODELS.len();
+        const MODELLED: usize = 7 + RESIDENT;
+        const FOLK: usize = MODELLED + 1;
+        const THINGS: usize = FOLK + 1;
         match self.pieces {
             n @ 0..=6 => {
                 let look = looks[n.min(ELDERS - 1)].0;
@@ -423,10 +435,10 @@ impl Cast {
                     }
                 }
             }
-            18 => {
+            FOLK => {
                 self.folk.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/folk.jpg"), include_bytes!("../assets/sprites/folk.a.png"), include_bytes!("../assets/sprites/folk.idx"), 4));
             }
-            19 => {
+            THINGS => {
                 self.things.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/town.jpg"), include_bytes!("../assets/sprites/town.a.png"), include_bytes!("../assets/sprites/town.idx"), 6));
             }
             _ => {
@@ -440,6 +452,22 @@ impl Cast {
 
     fn size_up(&mut self, class: Class, look: &Look, form: usize) {
         self.bulk[class as usize] = look.bulk() * (1.0 + 0.045 * form as f32);
+    }
+
+    /// Sends for the great ones of a painted level, one at a time, and lets go of those of the last.
+    /// Returns whether that took any work.
+    pub fn invite(&mut self, site: Option<crate::sites::Site>) -> bool {
+        let wanted: Vec<usize> = site.iter().flat_map(|s| std::iter::once(s.guardian()).chain(s.beasts().iter().map(|b| b.1))).filter_map(great).collect();
+        for (i, guest) in (RESIDENT..).zip(&mut self.guests) {
+            if !wanted.contains(&i) {
+                *guest = None;
+            } else if guest.is_none() {
+                let (_, bytes, fight) = MODELS[i];
+                *guest = Some(Solid::new(bytes, fight));
+                return true;
+            }
+        }
+        false
     }
 
     /// Repaints a hero after a change of looks or form.
@@ -465,7 +493,7 @@ impl Cast {
         champion(class).and_then(|i| self.solids.get(i))
     }
     fn beast(&self, kind: Foe) -> Option<&Solid> {
-        great(kind).and_then(|i| self.solids.get(i))
+        great(kind).and_then(|i| if i < RESIDENT { self.solids.get(i) } else { self.guests[i - RESIDENT].as_ref() })
     }
 
     /// Poses everyone who will be drawn this frame, given their heights on the screen. This has
@@ -815,6 +843,14 @@ pub enum Foe {
     Hag,
     Maw,
     Valkyrie,
+    /// The Guardians of the last two painted levels.
+    Vharghul,
+    Malachor,
+    /// The great beasts of their halls.
+    Broodmother,
+    Furnace,
+    Chained,
+    Priest,
 }
 
 impl Foe {
@@ -857,6 +893,8 @@ impl Foe {
             Foe::Hag => "Rift Hag",
             Foe::Maw => "Rift Maw",
             Foe::Valkyrie => "Rift Valkyrie",
+            Foe::Vharghul => "Worldbreaker",
+            Foe::Malachor => "Prince of the Rift",
             _ => "Rift Guardian",
         }
     }
@@ -871,6 +909,8 @@ impl Foe {
             Foe::Hag => &[2, 0, 3, 0],
             Foe::Maw => &[3, 1, 2, 0],
             Foe::Valkyrie => &[1, 2, 1, 0],
+            Foe::Vharghul => &[0, 1, 0, 3],
+            Foe::Malachor => &[1, 3, 0, 2],
             _ => &[0, 1, 2, 3],
         };
         turn[pattern as usize % turn.len()]
@@ -889,6 +929,11 @@ impl Foe {
             Foe::Hag => radius * 5.0,
             Foe::Maw => radius * 4.4,
             Foe::Valkyrie => radius * 4.8,
+            Foe::Vharghul => radius * 4.2,
+            Foe::Malachor => radius * 4.6,
+            Foe::Broodmother => radius * 3.8,
+            Foe::Furnace | Foe::Chained => radius * 4.5,
+            Foe::Priest => radius * 4.8,
         }
     }
 }

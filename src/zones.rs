@@ -13,10 +13,15 @@ pub enum Zone {
     Shrine,
     /// The frozen cathedral.
     Frost,
+    /// The crater, split by the Rift.
+    Crater,
+    /// The throne of the Rift.
+    Throne,
 }
 
 /// Rifts grow from the first five.
-pub const ZONES: [Zone; 6] = [Zone::Hall, Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine, Zone::Frost];
+pub const ZONES: [Zone; 8] =
+    [Zone::Hall, Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine, Zone::Frost, Zone::Crater, Zone::Throne];
 
 /// What fills a region's pools.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -137,6 +142,31 @@ static FROST: Theme = Theme {
     mist: Color::new(0.62, 0.80, 1.00, 0.13),
 };
 
+static CRATER: Theme = Theme {
+    name: "THE BROKEN CRATER",
+    ambient: [0.40, 0.33, 0.33],
+    shade: [0.030, 0.018, 0.026],
+    flame: rgb(0.66, 0.30, 1.00),
+    light: [1.35, 0.92, 1.45],
+    stone: rgb(0.56, 0.47, 0.42),
+    liquid: Liquid::Lava,
+    pool: rgb(0.58, 0.20, 1.00),
+    mote: rgb(0.74, 0.44, 1.00),
+    mist: Color::new(0.52, 0.42, 0.50, 0.07),
+};
+static THRONE: Theme = Theme {
+    name: "THE RIFT THRONE",
+    ambient: [0.40, 0.29, 0.29],
+    shade: [0.050, 0.008, 0.008],
+    flame: rgb(1.00, 0.40, 0.10),
+    light: [1.80, 1.00, 0.52],
+    stone: rgb(0.42, 0.38, 0.40),
+    liquid: Liquid::Lava,
+    pool: rgb(1.00, 0.24, 0.06),
+    mote: rgb(1.00, 0.40, 0.16),
+    mist: Color::new(1.00, 0.26, 0.16, 0.05),
+};
+
 pub fn theme(z: Zone) -> &'static Theme {
     match z {
         Zone::Hall => &HALL,
@@ -145,11 +175,13 @@ pub fn theme(z: Zone) -> &'static Theme {
         Zone::Grotto => &GROTTO,
         Zone::Shrine => &SHRINE,
         Zone::Frost => &FROST,
+        Zone::Crater => &CRATER,
+        Zone::Throne => &THRONE,
     }
 }
 
 /// Mixes something from every theme by the given weights.
-pub fn blend(weights: [f32; 6], pick: impl Fn(&Theme) -> [f32; 3]) -> [f32; 3] {
+pub fn blend(weights: [f32; ZONES.len()], pick: impl Fn(&Theme) -> [f32; 3]) -> [f32; 3] {
     let mut out = [0.0f32; 3];
     for (z, k) in ZONES.into_iter().zip(weights) {
         if k > 0.0 {

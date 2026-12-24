@@ -89,6 +89,8 @@ pub struct Solid {
     crawls: bool,
     /// Its first two spare limbs are wings.
     winged: bool,
+    /// It stands on its spare limbs: six legs, and two hooks before them.
+    treads: bool,
     /// How freely each arm swings with the step: a shield or a staff is carried.
     swings: [f32; 2],
 }
@@ -214,7 +216,7 @@ impl Solid {
             }
         });
         let hip = if has(LEG[0]) { pivot[LEG[0]][1] } else { pivot[BODY][1] };
-        Self { parts, pivot, high: HIGH, hip, fight, tip, texture, crawls: !has(LEG[0]), winged: has(LEG[0]) && has(CRAWL), swings }
+        Self { parts, pivot, high: HIGH, hip, fight, tip, texture, crawls: !has(LEG[0]), winged: has(LEG[0]) && has(CRAWL), treads: !has(LEG[0]) && has(CRAWL + 7), swings }
     }
 
     /// The painting in a model's file.
@@ -256,7 +258,7 @@ impl Solid {
         // foot down, stands tall and swings the arms low; a run leans in, kicks the heels up,
         // pumps bent arms and leaves the floor between strides.
         if run > 0.0 {
-            let stride = Stride::new(run, true);
+            let stride = Stride::new(if pose.run > 1.0 { pose.run * awake } else { run }, true);
             let gallop = stride.gallop;
             let mix = |walking: f32, running: f32| walking + (running - walking) * gallop;
             let k = (run * 4.0).min(1.0);
@@ -305,7 +307,22 @@ impl Solid {
                 turn[CRAWL + i][2] += k * 0.10 * beat;
             }
         }
-        if crawls {
+        if self.treads {
+            // Three feet down and three in the air, by turns.
+            for i in 0..6 {
+                let k = if i % 2 == 0 { 1.0 } else { -1.0 };
+                let a = w + if (i / 2 + i) % 2 == 0 { 0.0 } else { PI };
+                turn[CRAWL + 2 + i][1] -= k * 0.34 * a.sin() * run;
+                turn[CRAWL + 2 + i][2] += k * (0.30 * a.cos().max(0.0) * run + 0.015 * rest * (t * 1.6 + i as f32).sin());
+            }
+            for (i, k) in [(0, 1.0), (1, -1.0)] {
+                turn[CRAWL + i][0] -= 0.10 + 0.10 * (t * 2.1 + k).sin();
+                turn[CRAWL + i][2] += k * 0.06 * (t * 1.7).sin();
+            }
+            turn[TAIL][1] = 0.05 * (t * 1.3).sin() + 0.07 * run * w.sin();
+            turn[TAIL][0] += 0.04 * (t * 1.9).sin();
+            lift += 0.02 * run * (w * 2.0).cos();
+        } else if crawls {
             // It hangs in the air: arms curling, shards circling it.
             for i in 0..6 {
                 let a = t * 1.5 + i as f32 * 1.35;
@@ -733,7 +750,7 @@ mod tests {
     fn limbs_move_in_depth() {
         for (name, bytes, fight) in MODELS {
             let s = Solid::shaped(Glb::read(bytes).expect("a model"), fight, None);
-            if fight == Fight::Bite || name == "hag" {
+            if s.crawls || name == "hag" {
                 continue; // no legs, or none that show
             }
             let foot = |walk: f32, side: usize| {

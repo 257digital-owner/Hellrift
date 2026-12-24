@@ -18,6 +18,8 @@ pub struct SiteArt {
     painting: Texture2D,
     /// What its patches of floor look like.
     ground: Option<Texture2D>,
+    /// What stands along its walls.
+    mark: Option<Texture2D>,
 }
 
 fn soft(image: Image) -> Texture2D {
@@ -36,7 +38,7 @@ impl SiteArt {
             let d = vec2((i % w) as f32 / w as f32, (i / w) as f32 / h as f32) * 2.0 - Vec2::ONE;
             p[3] = (((1.0 - d.length()) / 0.16).clamp(0.0, 1.0) * 235.0) as u8;
         }
-        Self { site, circle: soft(floor), statue: soft(picture(statue)), painting: soft(picture(whole)), ground: site.underfoot().map(|g| soft(picture(g))) }
+        Self { site, circle: soft(floor), statue: soft(picture(statue)), painting: soft(picture(whole)), ground: site.underfoot().map(|g| soft(picture(g))), mark: site.mark().map(|m| soft(picture(m.0))) }
     }
 }
 
@@ -121,6 +123,24 @@ impl Game {
         }
     }
 
+    /// The crystals or the portal at one of the place's marks.
+    pub fn draw_mark(&self, art: &Art, view: &View, lights: &Lights, i: usize) {
+        let Some((site, (_, wide, glows))) = self.map.site.and_then(|s| Some((s, s.mark()?))) else { return };
+        let Some(t) = art.site.as_ref().filter(|a| a.site == site).and_then(|a| a.mark.as_ref()) else { return };
+        let at = self.map.marks[i];
+        let feet = view.screen(at);
+        let w = wide * view.depth().size(feet.y);
+        let h = w * t.height() / t.width();
+        let beat = 0.86 + 0.14 * (view.time * 1.7 + i as f32 * 2.1).sin();
+        let lit = lights.lit(WHITE, at);
+        let c = Color::new(lit.r.max(0.85) * beat, lit.g.max(0.85) * beat, lit.b.max(0.85) * beat, 1.0);
+        let (l, top) = (feet.x - w / 2.0, feet.y - h + 14.0);
+        // Every other one is turned over, so that no two neighbours are alike.
+        let (u, across) = if i.is_multiple_of(2) { (0.0, 1.0) } else { (1.0, -1.0) };
+        textured(t, [vec2(l, top), vec2(l + w, top), vec2(l + w, top + h), vec2(l, top + h)], [c; 4], (u, 0.0, across, 1.0));
+        glow(vec2(feet.x, top + h * 0.55), w * 0.55, h * 0.55, Color::new(glows.r * 0.5, glows.g * 0.5, glows.b * 0.5, 0.30 * beat));
+    }
+
     /// The great statue of the north place, with its foot at `map.colossus`.
     pub fn draw_colossus(&self, art: &Art, view: &View, lights: &Lights) {
         let (Some(site), Some(at)) = (self.map.site, self.map.colossus) else { return };
@@ -158,7 +178,7 @@ impl Game {
     pub fn place_name(&self, room: usize) -> Option<&'static str> {
         let site = self.map.site?;
         let [entry, west, east, north] = site.places();
-        [(0, entry), (1, "The Guardian's Circle"), (2, west), (3, east), (NORTH, north)]
+        [(0, entry), (1, site.circle()), (2, west), (3, east), (NORTH, north)]
             .into_iter()
             .find(|p| p.0 == room)
             .map(|p| p.1)

@@ -1,4 +1,4 @@
-//! The four painted places, laid out from their plans: the way in to the south, the Guardian's
+//! The painted places, laid out from their plans: the way in to the south, the Guardian's
 //! circle in the middle, a place to fight on each side, the treasure to the north, and a walk
 //! round the outside so the circle can be left for last.
 
@@ -144,21 +144,29 @@ impl Map {
         let tall = match site {
             Site::Cathedral => Scenery::Column,
             Site::Forge => Scenery::Boiler,
-            Site::Temple => Scenery::Column,
-            Site::Ruins => Scenery::Obelisk,
+            Site::Temple | Site::Crater => Scenery::Column,
+            Site::Ruins | Site::Throne => Scenery::Obelisk,
         };
         let small: &[Scenery] = match site {
             Site::Cathedral => &[Scenery::Statue, Scenery::Sarcophagus, Scenery::Crystals, Scenery::Crystals, Scenery::Candles],
             Site::Forge => &[Scenery::Anvil, Scenery::Crucible, Scenery::Rack, Scenery::Crucible],
             Site::Temple => &[Scenery::Tomb, Scenery::Sarcophagus, Scenery::Bones, Scenery::Font, Scenery::Lamp],
             Site::Ruins => &[Scenery::Crystals, Scenery::Crystals, Scenery::Fern, Scenery::Statue, Scenery::Skulls],
+            Site::Crater => &[Scenery::Crystals, Scenery::Crystals, Scenery::Crystals, Scenery::Bones, Scenery::Skulls],
+            Site::Throne => &[Scenery::Crystals, Scenery::Crystals, Scenery::Statue, Scenery::Candelabra, Scenery::Candles],
         };
         for i in [WEST, EAST] {
             let (m, half) = (self.rooms[i].mid, self.rooms[i].half);
             for x in [-216.0, 216.0] {
-                for y in [-1.0, 1.0] {
-                    self.stand(m + vec2(x, y * (half.y - 96.0)), tall);
+                if let Some((_, _, color)) = site.mark() {
+                    // Against the wall, too close to it for anyone to walk behind.
+                    let pos = m + vec2(x, 26.0 - half.y);
+                    self.marks.push(pos);
+                    self.lamps.push(Lamp { pos: pos + vec2(0.0, 40.0), hook: pos, high: 90.0, color, radius: 380.0, flame: 0.0, salt: rng.below(1000) as u32 });
+                } else {
+                    self.stand(m + vec2(x, 96.0 - half.y), tall);
                 }
+                self.stand(m + vec2(x, half.y - 96.0), tall);
             }
         }
         for i in [ENTRY, WEST, EAST, NORTH] {
@@ -197,7 +205,7 @@ impl Map {
                     self.patches.push(patch(m, vec2(300.0, 190.0), Ground::Shallows));
                 }
             }
-            Site::Ruins => {
+            Site::Ruins | Site::Crater | Site::Throne => {
                 for m in [west, east] {
                     for d in [vec2(-260.0, 150.0), vec2(250.0, -140.0), vec2(40.0, 210.0)] {
                         self.patches.push(patch(m + d, vec2(80.0, 56.0), Ground::Thorns));

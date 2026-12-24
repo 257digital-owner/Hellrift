@@ -18,6 +18,9 @@ pub struct View {
     pub time: f32,
     /// How quickly things grow smaller with distance up the screen, for each pixel.
     pub tilt: f32,
+    /// How much smaller than life the world is shown, for a camera further back than the picture is
+    /// wide: 1 or below.
+    pub scale: f32,
 }
 
 /// How much smaller the floor is at the top edge of the shown picture than in its middle.
@@ -25,12 +28,12 @@ const DEPTH: f32 = 0.44;
 
 impl View {
     pub fn new(cam: Vec2, time: f32) -> Self {
-        Self::tilted(cam, time, 1.0)
+        Self::tilted(cam, time, 1.0, 1.0)
     }
-    /// A view leaning back by a share of the usual, 0 to 1.
-    pub fn tilted(cam: Vec2, time: f32, share: f32) -> Self {
+    /// A view leaning back by a share of the usual, 0 to 1, of a world shown at a scale.
+    pub fn tilted(cam: Vec2, time: f32, share: f32, scale: f32) -> Self {
         let tilt = DEPTH * share * 2.0 * crate::mirror::closeness() / screen_height();
-        let mut v = Self { cam, min: cam, max: cam, time, tilt };
+        let mut v = Self { cam, min: cam, max: cam, time, tilt, scale };
         let (sw, sh) = (screen_width(), screen_height());
         let (far, near) = (v.world(vec2(sw, 0.0)), v.world(vec2(sw, sh)));
         let half = far.x.max(near.x) - cam.x;
@@ -42,18 +45,18 @@ impl View {
         p.x > self.min.x - pad && p.x < self.max.x + pad && p.y > self.min.y - pad && p.y < self.max.y + pad
     }
     pub fn screen(&self, p: Vec2) -> Vec2 {
-        let d = p - self.cam;
+        let d = (p - self.cam) * self.scale;
         let y = d.y * SQUASH;
         vec2(screen_width() / 2.0, screen_height() / 2.0) + vec2(d.x, y) / (1.0 - y * self.tilt).max(0.3)
     }
     pub fn world(&self, s: Vec2) -> Vec2 {
         let d = s - vec2(screen_width() / 2.0, screen_height() / 2.0);
         let y = d.y / (1.0 + d.y * self.tilt).max(0.3);
-        self.cam + vec2(d.x * (1.0 - y * self.tilt), y / SQUASH)
+        self.cam + vec2(d.x * (1.0 - y * self.tilt), y / SQUASH) / self.scale
     }
     /// The eye, as the brushes and shaders need it.
     pub fn depth(&self) -> Depth {
-        Depth { mid: vec2(screen_width() / 2.0, screen_height() / 2.0), tilt: self.tilt }
+        Depth { mid: vec2(screen_width() / 2.0, screen_height() / 2.0), tilt: self.tilt, scale: self.scale }
     }
     /// The place on the screen `h` above a point of the floor.
     pub fn above(&self, p: Vec2, h: f32) -> Vec2 {
@@ -188,12 +191,12 @@ fn cutout(x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
 /// One batch per region, so each painted sheet is bound once per layer.
 struct Layers<'a> {
     art: &'a Art,
-    batch: [Option<Batch>; 6],
+    batch: [Option<Batch>; crate::zones::ZONES.len()],
 }
 
 impl<'a> Layers<'a> {
     fn new(art: &'a Art) -> Self {
-        Self { art, batch: [const { None }; 6] }
+        Self { art, batch: [const { None }; crate::zones::ZONES.len()] }
     }
     fn on(&mut self, zone: Zone) -> &mut Batch {
         self.batch[zone as usize].get_or_insert_with(|| Batch::new(Ink::Ground, self.art.surface(zone)))
@@ -348,12 +351,14 @@ fn reflect(layers: &mut Layers, view: &View, e: &Edge) {
         Zone::Forge => 0.10,
         Zone::Grotto => 0.0,
         Zone::Frost => 0.42,
+        Zone::Crater => 0.10,
+        Zone::Throne => 0.36,
     };
     // Painted lights that fall through onto the floor: place, half width, top and bottom on the wall painting.
     let panes: &[(f32, f32, f32, f32)] = match e.zone {
         Zone::Hall => &[(48.0, 25.0, 45.0, 196.0), (240.0, 25.0, 45.0, 196.0), (432.0, 25.0, 45.0, 196.0), (624.0, 25.0, 45.0, 196.0)],
         Zone::Forge => &[(48.0, 27.0, 90.0, 213.0), (432.0, 27.0, 90.0, 213.0)],
-        Zone::Shrine => &[(240.0, 19.0, 55.0, 199.0)],
+        Zone::Shrine | Zone::Throne => &[(240.0, 19.0, 55.0, 199.0)],
         _ => &[],
     };
     let b = layers.on(e.zone);
@@ -423,10 +428,11 @@ pub fn walls(art: &Art, map: &Map, view: &View, lights: &Lights) {
     }
 }
 
-/// Low walls between the hero and the camera: drawn after the figures they stand before.
-pub fn front_walls(art: &Art, map: &Map, view: &View, lights: &Lights) {
+/// Low walls seen from outside. Those beyond the hero are drawn before the figures, which stand before
+/// them however tall they are; those between the hero and the camera, `near`, are drawn after.
+pub fn front_walls(art: &Art, map: &Map, view: &View, lights: &Lights, hero: f32, near: bool) {
     let mut layers = Layers::new(art);
-    for e in map.edges.iter().filter(|e| view.sees((e.a + e.b) * 0.5, 700.0) && in_front(e)) {
+    for e in map.edges.iter().filter(|e| view.sees((e.a + e.b) * 0.5, 700.0) && in_front(e) && ((e.a.y + e.b.y) * 0.5 > hero) == near) {
         let (sa, sb) = (view.above(e.out.0, e.high.0), view.above(e.out.1, e.high.1));
         let way = (e.b - e.a).normalize_or_zero();
         // The outside of the wall, sinking into the dark.
@@ -434,7 +440,7 @@ pub fn front_walls(art: &Art, map: &Map, view: &View, lights: &Lights) {
         for (t0, t1, u0, u1) in spans(e) {
             let (p, q) = (sa.lerp(sb, t0), sa.lerp(sb, t1));
             // The top of the wall painting, seen from outside.
-            let down = vec2(0.0, 84.0);
+            let down = vec2(0.0, 84.0 * view.scale);
             let c = [top, top, end, end];
             let uv = (u0, 0.002, u1 - u0, 0.108);
             let w = [e.a, e.b, e.b, e.a];
@@ -583,8 +589,8 @@ pub fn atmosphere(map: &Map, view: &View) {
         let near = 0.55 + r(1) * 0.9;
         let zone = map.zone_at(view.cam);
         let rise = match zone {
-            Zone::Forge => 42.0,
-            Zone::Shrine => 16.0,
+            Zone::Forge | Zone::Throne => 42.0,
+            Zone::Shrine | Zone::Crater => 16.0,
             Zone::Grotto => 9.0,
             Zone::Frost => -74.0,
             _ => 6.0,
@@ -600,10 +606,10 @@ pub fn atmosphere(map: &Map, view: &View) {
                 let down = (r(5) * 1100.0 - view.cam.y * near * SQUASH + t * 46.0 * (0.6 + r(6))).rem_euclid(h + 60.0) - 30.0;
                 stamp(LEAF, vec2(x, down), vec2(s, s) * 1.6, t * (r(3) - 0.5) * 3.0 + r(4) * 6.0, Color::new(0.95, 0.16, 0.26, 0.75), 0.25, 0.0);
             }
-            Zone::Forge | Zone::Shrine => stamp(EMBER, vec2(x, y), vec2(s, s), 0.0, c, 1.0, 1.0),
+            Zone::Forge | Zone::Shrine | Zone::Throne => stamp(EMBER, vec2(x, y), vec2(s, s), 0.0, c, 1.0, 1.0),
             Zone::Grotto if i % 4 == 0 => stamp(LEAF, vec2(x, y), vec2(s, s) * 1.7, t * (r(3) - 0.5) * 2.0 + r(4) * 6.0, alpha(Color::new(0.50, 0.80, 0.24, 1.0), 0.55), 0.2, 0.0),
             Zone::Crypt if i % 5 == 0 => stamp(BUBBLE, vec2(x, y), vec2(s, s) * 1.5, 0.0, alpha(c, k * 0.5), 1.0, 0.0),
-            Zone::Hall if i % 6 == 0 => stamp(WISP, vec2(x, y), vec2(s, s) * 3.0, t * 0.6 + r(4) * 6.0, alpha(c, k * 0.5), 1.0, 0.4),
+            Zone::Hall | Zone::Crater if i % 6 == 0 => stamp(WISP, vec2(x, y), vec2(s, s) * 3.0, t * 0.6 + r(4) * 6.0, alpha(c, k * 0.5), 1.0, 0.4),
             _ => stamp(EMBER, vec2(x, y), vec2(s, s), 0.0, alpha(c, k * 0.7), 1.0, 0.4),
         }
     }

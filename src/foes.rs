@@ -34,6 +34,9 @@ pub enum Mood {
     Rush { left: f32, dir: Vec2, speed: f32, hit: bool },
 }
 
+/// The light in the cracks that hammers and chains leave.
+const SLAG: Color = Color::new(1.0, 0.45, 0.10, 1.0);
+
 /// A patch of floor about to be struck.
 #[derive(Default)]
 pub struct Danger {
@@ -212,7 +215,8 @@ impl Game {
             if e.fall(dt) {
                 self.effects.push(Effect::new(Shape::Smoke { size: 40.0 }, e.pos, Color::new(0.55, 0.50, 0.48, 0.6)));
             }
-            let body = e.radius * 0.7;
+            // The greatest are let through where they would be wedged.
+            let body = (e.radius * 0.7).min(40.0);
             let shoved = e.knockback.length();
             if shoved > 4.0 {
                 let to = e.pos + e.knockback * dt;
@@ -299,6 +303,16 @@ impl Game {
                         }
                         // It spits and pounces by turns; the spit is already on its way.
                         Foe::Spider if !e.boss && e.pattern % 2 == 1 => e.mood = Mood::Rush { left: 0.40, dir, speed: 500.0, hit: false },
+                        // A pounce from much further off than her young can manage.
+                        Foe::Broodmother if !e.boss && e.pattern % 2 == 1 => e.mood = Mood::Rush { left: 0.42, dir, speed: 600.0, hit: false },
+                        Foe::Priest if !e.boss => {
+                            // Five candle flames, slow enough to walk between.
+                            for side in [-0.56, -0.28, 0.0, 0.28, 0.56] {
+                                let d = turned(dir, side);
+                                self.shots.push(Shot { pos: e.pos + d * 34.0, vel: d * 225.0, life: 2.4, damage: e.damage * 0.8 * bite, venom: false });
+                            }
+                            self.sfx.push(Sfx::Bolt);
+                        }
                         Foe::Goatman if !e.boss => {
                             // Down the lane it marked on the floor.
                             e.mood = Mood::Rush { left: 0.32, dir: e.aim, speed: 640.0, hit: false };
@@ -367,6 +381,10 @@ impl Game {
                     Foe::Cultist => (60.0..430.0).contains(&dist).then_some((0.70, 3.0)),
                     Foe::Skeleton if !e.elite => None,
                     Foe::Thief => None,
+                    Foe::Broodmother => (90.0..330.0).contains(&dist).then_some((0.60, 3.6)),
+                    Foe::Priest => (60.0..430.0).contains(&dist).then_some((0.80, 3.2)),
+                    Foe::Furnace => (dist < 230.0).then_some((0.95, 4.2)),
+                    Foe::Chained => (dist < 330.0).then_some((0.90, 4.2)),
                     // Brutes and the great skeletons bring their weight down.
                     Foe::Brute | Foe::RiftBrute | Foe::Skeleton => (dist < 170.0).then_some((0.95, 4.2)),
                     _ => None,
@@ -391,7 +409,8 @@ impl Game {
                             1 => {
                                 e.aim = dir;
                                 let to = map.throw(e.pos, e.pos + dir * 520.0);
-                                self.dangers.push(Danger { to: Some(to), pos: e.pos, ..blow(e.pos, 62.0, wind + 0.12, 2.4) });
+                                // As wide as whoever comes down it.
+                                self.dangers.push(Danger { to: Some(to), pos: e.pos, ..blow(e.pos, 62.0f32.max(e.radius * 0.95), wind + 0.12, 2.4) });
                             }
                             _ => {}
                         }
@@ -402,6 +421,23 @@ impl Game {
                         self.dangers.push(Danger { to: Some(to), pos: e.pos, ..blow(e.pos, 26.0, wind, 0.0) });
                     } else if kind == Foe::Spider && e.pattern % 2 == 0 {
                         self.dangers.push(Danger { venom: true, ..blow(ppos + pvel * 0.3, 60.0, 0.85, 0.8) });
+                    } else if kind == Foe::Broodmother && e.pattern % 2 == 0 {
+                        // Three gouts at once: where the hero is going, and to either side.
+                        let side = dir.perp() * 130.0;
+                        for (off, late) in [(Vec2::ZERO, 0.0), (side, 0.18), (-side, 0.36)] {
+                            self.dangers.push(Danger { venom: true, ..blow(ppos + pvel * 0.3 + off, 62.0, 0.95 + late, 0.8) });
+                        }
+                    } else if kind == Foe::Furnace {
+                        // The hammer comes down, and by turns the floor splits beyond it.
+                        self.dangers.push(blow(e.pos + dir * dist.min(110.0), 115.0, wind, 1.7));
+                        if e.pattern % 2 == 0 {
+                            let to = map.throw(e.pos, e.pos + dir * 460.0);
+                            self.dangers.push(Danger { to: Some(to), pos: e.pos, tint: Some(SLAG), ..blow(e.pos, 40.0, wind + 0.45, 1.2) });
+                        }
+                    } else if kind == Foe::Chained {
+                        // The ball goes out along its chain.
+                        let to = map.throw(e.pos, e.pos + dir * 370.0);
+                        self.dangers.push(Danger { to: Some(to), pos: e.pos, tint: Some(SLAG), ..blow(e.pos, 54.0, wind, 1.7) });
                     } else if kind.brute() || kind == Foe::Skeleton {
                         self.dangers.push(blow(e.pos + dir * dist.min(80.0), 105.0, wind, 1.7));
                     }
@@ -409,7 +445,7 @@ impl Game {
                 }
             }
             // A cultist holds its ground at a distance it likes, while it can see the hero.
-            let stands_off = !e.boss && kind == Foe::Cultist && (150.0..300.0).contains(&dist) && map.sight(e.pos, ppos);
+            let stands_off = !e.boss && matches!(kind, Foe::Cultist | Foe::Priest) && (150.0..300.0).contains(&dist) && map.sight(e.pos, ppos);
             if stands_off {
                 e.vel = Vec2::ZERO;
             } else if dist > e.radius + 22.0 {
@@ -610,10 +646,11 @@ impl Game {
     }
 
     /// Starts a dodge: a quick roll that nothing can hit.
-    pub fn dodge(&mut self, want: Vec2) {
+    /// Whether the hero is off.
+    pub fn dodge(&mut self, want: Vec2) -> bool {
         use crate::evolve::Perk;
         if self.player.roll > 0.0 || self.player.roll_cd > 0.0 {
-            return;
+            return false;
         }
         // A blow already on its way lands as they go.
         if let Some(blow) = self.pending.take() {
@@ -633,6 +670,7 @@ impl Game {
         for i in 0..8 {
             self.puff(at + turned(back, (i as f32 - 3.5) * 0.35) * 14.0, back * 60.0);
         }
+        true
     }
 
     /// A little dust off the floor.

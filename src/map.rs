@@ -291,6 +291,8 @@ pub struct Map {
     pub arena: Vec2,
     /// Where the great statue stands.
     pub colossus: Option<Vec2>,
+    /// Where the crystals or the portals of a painted place stand, against its walls.
+    pub marks: Vec<Vec2>,
 }
 
 /// Steps to a goal from every path-finding cell.
@@ -389,7 +391,7 @@ impl Map {
             solid: wall.clone(), water: vec![-FAR; wall.len()], wall,
             slabs: Vec::new(), cols, nav, open: Vec::new(), links: Vec::new(), seen: vec![false; nav.0 * nav.1], sketch: 0,
             open_world: false, boards: false, portals: Vec::new(), folk: Vec::new(), who: Vec::new(), things: Vec::new(), altars: Vec::new(), stones: Vec::new(), thrones: Vec::new(),
-            site: None, patches: Vec::new(), arena: Vec2::ZERO, colossus: None,
+            site: None, patches: Vec::new(), arena: Vec2::ZERO, colossus: None, marks: Vec::new(),
         };
         Some((map, loops, rows))
     }
@@ -544,8 +546,8 @@ impl Map {
         near
     }
     /// How much each region colours a place, in `ZONES` order; adds up to one.
-    pub fn weights(&self, p: Vec2) -> [f32; 6] {
-        let mut w = [0.0f32; 6];
+    pub fn weights(&self, p: Vec2) -> [f32; ZONES.len()] {
+        let mut w = [0.0f32; ZONES.len()];
         for r in &self.rooms {
             // A room a long way off adds nothing that could be seen.
             let out = (p - r.mid).abs() - r.half;
@@ -554,7 +556,7 @@ impl Map {
             }
         }
         let sum = w.iter().sum::<f32>();
-        if sum > 1e-9 { w.map(|k| k / sum) } else { [1.0 / 6.0; 6] }
+        if sum > 1e-9 { w.map(|k| k / sum) } else { [1.0 / ZONES.len() as f32; ZONES.len()] }
     }
     pub fn slab(&self, x: i32, y: i32) -> Option<Slab> {
         if x < 0 || y < 0 || x as usize >= self.cols {
@@ -990,7 +992,8 @@ impl Map {
             Zone::Forge => Scenery::Boiler,
             Zone::Grotto => Scenery::Stalagmite,
             Zone::Shrine => Scenery::Obelisk,
-            Zone::Frost => Scenery::Column,
+            Zone::Frost | Zone::Crater => Scenery::Column,
+            Zone::Throne => Scenery::Obelisk,
         };
         if role == Role::Arena || form == Form::Round {
             let n = if role == Role::Arena { 10 } else { 6 };
@@ -1022,7 +1025,7 @@ impl Map {
             Zone::Crypt => &[Scenery::Tomb, Scenery::Sarcophagus, Scenery::Bones, Scenery::Skulls, Scenery::Lamp, Scenery::Tomb],
             Zone::Forge => &[Scenery::Anvil, Scenery::Crucible, Scenery::Rack, Scenery::Brazier, Scenery::Crucible],
             Zone::Grotto => &[Scenery::Mushrooms, Scenery::Crystals, Scenery::Fern, Scenery::Fern, Scenery::Mushrooms, Scenery::Stalagmite, Scenery::Crystals],
-            Zone::Frost => &[Scenery::Crystals, Scenery::Statue, Scenery::Candles],
+            Zone::Frost | Zone::Crater | Zone::Throne => &[Scenery::Crystals, Scenery::Statue, Scenery::Candles],
             Zone::Shrine => &[Scenery::Font, Scenery::Candles, Scenery::Statue, Scenery::Skulls, Scenery::Candles, Scenery::Brazier],
         };
         let want = (area / 26000.0) as usize + 3;
@@ -1336,8 +1339,9 @@ fn wall_lights(zone: Zone) -> &'static [(f32, f32, [f32; 3], f32, f32)] {
         Zone::Crypt => &[(144.0, 60.0, [0.15, 1.25, 1.15], 330.0, 0.0), (384.0, 118.0, [0.35, 1.30, 1.30], 370.0, 0.9), (528.0, 90.0, [0.25, 0.95, 1.20], 280.0, 0.0), (672.0, 118.0, [0.35, 1.30, 1.30], 370.0, 0.9)],
         Zone::Forge => &[(48.0, 60.0, [1.95, 0.85, 0.22], 370.0, 0.0), (240.0, 80.0, [2.05, 0.75, 0.15], 390.0, 0.0), (432.0, 60.0, [1.95, 0.85, 0.22], 370.0, 0.0), (624.0, 80.0, [2.05, 0.75, 0.15], 390.0, 0.0)],
         Zone::Grotto => &[(112.0, 50.0, [0.25, 1.10, 1.45], 340.0, 0.0), (300.0, 50.0, [0.45, 1.45, 0.70], 320.0, 0.0), (496.0, 50.0, [0.25, 1.10, 1.45], 340.0, 0.0), (679.0, 50.0, [0.45, 1.45, 0.70], 320.0, 0.0)],
+        Zone::Crater => &[(144.0, 60.0, [0.80, 0.34, 1.45], 270.0, 0.0), (384.0, 118.0, [1.35, 0.92, 1.45], 370.0, 0.9), (528.0, 90.0, [0.60, 0.30, 1.20], 220.0, 0.0), (672.0, 118.0, [1.35, 0.92, 1.45], 370.0, 0.9)],
         Zone::Frost => &[(144.0, 60.0, [0.45, 0.85, 1.60], 340.0, 0.0), (384.0, 118.0, [0.70, 1.05, 1.60], 380.0, 0.9), (528.0, 90.0, [0.35, 0.75, 1.50], 290.0, 0.0), (672.0, 118.0, [0.70, 1.05, 1.60], 380.0, 0.9)],
-        Zone::Shrine => &[(48.0, 60.0, [1.60, 0.80, 0.36], 330.0, 0.0), (240.0, 90.0, [1.75, 0.22, 0.32], 350.0, 0.0), (480.0, 118.0, [1.70, 0.60, 0.30], 370.0, 0.9), (624.0, 60.0, [1.55, 0.18, 0.28], 320.0, 0.0)],
+        Zone::Shrine | Zone::Throne => &[(48.0, 60.0, [1.60, 0.80, 0.36], 330.0, 0.0), (240.0, 90.0, [1.75, 0.22, 0.32], 350.0, 0.0), (480.0, 118.0, [1.70, 0.60, 0.30], 370.0, 0.9), (624.0, 60.0, [1.55, 0.18, 0.28], 320.0, 0.0)],
     }
 }
 

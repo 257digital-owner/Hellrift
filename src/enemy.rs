@@ -131,6 +131,8 @@ fn haunts(zone: Zone) -> [(Foe, f32); 4] {
         Zone::Grotto => [0.14, 0.50, 0.08, 0.14],
         Zone::Shrine => [0.20, 0.10, 0.34, 0.16],
         Zone::Frost => [0.05, 0.14, 0.24, 0.10],
+        Zone::Crater => [0.12, 0.36, 0.14, 0.18],
+        Zone::Throne => [0.30, 0.04, 0.24, 0.24],
     };
     [(Foe::Imp, imp), (Foe::Spider, spider), (Foe::Cultist, cultist), (Foe::Goatman, goat)]
 }
@@ -144,6 +146,8 @@ fn stain(zone: Zone) -> Color {
         Zone::Grotto => Color::new(0.80, 1.0, 0.70, 1.0),
         Zone::Shrine => Color::new(1.0, 0.70, 0.72, 1.0),
         Zone::Frost => Color::new(0.74, 0.88, 1.0, 1.0),
+        Zone::Crater => Color::new(0.88, 0.76, 1.0, 1.0),
+        Zone::Throne => Color::new(1.0, 0.70, 0.62, 1.0),
     }
 }
 
@@ -178,7 +182,7 @@ impl Game {
         let (more_life, more_harm) = self.peril.foes();
         let (tough, strong) = (tough * more_life, strong * more_harm);
         let (hp, dmg, mut speed, radius) = if boss {
-            (BOSS_HP * tough, 12.5 * strong, 95.0, 46.0)
+            (BOSS_HP * tough, 12.5 * strong, 95.0, 58.0)
         } else if elite {
             (ELITE_HP * tough, 9.2 * strong, 125.0, 28.0)
         } else {

@@ -139,6 +139,8 @@ pub struct Game {
     pub map_open: bool,
     /// The map of the world is unrolled, and the land it shows while the hero is not out in it.
     pub world_open: bool,
+    /// Seconds for which a roll that was asked for is still wanted.
+    pub roll_asked: f32,
     pub far_land: Option<Box<Map>>,
     /// Life bars drain slowly behind the real ones.
     pub ghost_hp: f32,
@@ -192,6 +194,8 @@ pub struct Game {
 
 /// Monsters are drawn a little larger than their hit circle.
 pub const FOE_SCALE: f32 = 1.15;
+/// How long before it is ready a roll may be asked for.
+const ROLL_KEPT: f32 = 0.30;
 /// How large the hero is drawn.
 pub const HERO_SIZE: f32 = 1.28;
 
@@ -275,6 +279,7 @@ impl Game {
             mark: None,
             map_open: false,
             world_open: false,
+            roll_asked: 0.0,
             far_land: None,
             ghost_hp: 1.0,
             ghost_boss: 1.0,
@@ -475,9 +480,9 @@ impl Game {
         // On a touch screen the "mouse" is just the last finger down, so it is ignored.
         let thumbs = self.thumbs;
         let mouse = vec2(mouse_position().0, mouse_position().1);
-        let lens = 1.0 / self.eye.closeness();
+        let lens = 1.0 / self.eye.closeness().max(1.0);
         let middle = vec2(screen_width(), screen_height()) / 2.0;
-        let mouse_world = View::new(self.cam, 0.0).world(middle + (mouse - middle) * lens);
+        let mouse_world = View::tilted(self.cam, 0.0, 1.0, self.eye.scale()).world(middle + (mouse - middle) * lens);
 
         // ---- movement: WASD overrides click-to-move
         let def = class_def(self.player.class);
@@ -520,7 +525,14 @@ impl Game {
             self.player.facing = want.normalize();
         }
         if thumbs.pressed[touch::DODGE] || is_key_pressed(KeyCode::LeftShift) || is_key_pressed(KeyCode::C) {
-            self.dodge(want);
+            self.roll_asked = ROLL_KEPT;
+        }
+        if self.roll_asked > 0.0 {
+            // Asked for a moment too soon, it comes as soon as it can.
+            self.roll_asked -= dt;
+            if self.dodge(want) {
+                self.roll_asked = 0.0;
+            }
         }
         let block = thumbs.guard || is_key_down(KeyCode::G);
         let free = self.player.roll <= 0.0;
@@ -583,7 +595,8 @@ impl Game {
             .enemies
             .iter()
             .enumerate()
-            .map(|(i, e)| (e.pos.distance(self.player.pos), i))
+            // Giants are as near as their edge is.
+            .map(|(i, e)| (e.pos.distance(self.player.pos) - (e.radius - 28.0).max(0.0), i))
             .filter(|(d, _)| *d < def.range + 120.0)
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
