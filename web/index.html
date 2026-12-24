@@ -37,6 +37,13 @@
     #bar { position: absolute; left: 32.9%; width: 35%; top: 92.75%; height: 1.55%; }
     #fill { width: 0; height: 100%; border-radius: 99px; background: linear-gradient(#ffe9a8, #ff8a1e 55%, #b83a06); box-shadow: 0 0 10px 2px rgba(255,140,30,.65); }
     #words { position: absolute; left: 0; right: 0; top: 87.6%; text-align: center; color: #f3dfc0; font: 600 min(2.2vw, 3.9vh)/1 Georgia, serif; text-shadow: 0 2px 4px #000, 0 0 8px #000; }
+    /* The painting draws slowly closer while one waits, the bar with it. */
+    #art { animation: closer 14s ease-out forwards; }
+    @keyframes closer { from { transform: translate(-50%, -50%) scale(1); } to { transform: translate(-50%, -50%) scale(1.07); } }
+    .ember { position: absolute; bottom: -8px; width: 5px; height: 5px; border-radius: 50%; background: #ffb347; box-shadow: 0 0 8px 3px rgba(255,120,30,.75); animation: rise linear infinite; }
+    @keyframes rise { 0% { transform: translate(0, 0); opacity: 0; } 12% { opacity: .9; } 100% { transform: translate(6vw, -75vh); opacity: 0; } }
+    /* The story so far, a line at a time, under the bar. */
+    #tale { position: absolute; left: 0; right: 0; bottom: 1.2vh; z-index: 1; text-align: center; color: #e9d2a8; font: italic 600 min(2.1vw, 3.7vh)/1.2 Georgia, serif; text-shadow: 0 2px 4px #000, 0 0 10px #000; transition: opacity .5s; }
     @media (orientation: portrait) and (pointer: coarse) {
       #turn { display: flex; }
     }
@@ -47,7 +54,35 @@
   <div id="loading">
     <div class="wide"></div>
     <div id="art"><div id="words">Loading...</div><div id="bar"><div id="fill"></div></div></div>
+    <div id="tale"></div>
   </div>
+  <script>
+    (function () {
+      var screen_ = document.getElementById("loading"), tale = document.getElementById("tale");
+      for (var i = 0; i < 18; i++) {
+        var e = document.createElement("span");
+        e.className = "ember";
+        e.style.left = (i * 61 % 100) + "%";
+        e.style.animationDuration = (4 + i % 5) + "s";
+        e.style.animationDelay = -(i * 0.83) + "s";
+        screen_.appendChild(e);
+      }
+      var lines = [
+        "The winter the Rift opened, the lamps were all the town had left.",
+        "So they named it Lastlight.",
+        "Four seals in four lands can close the door.",
+        "The Crimson Warden held it alone for twenty years.",
+        "Now something on the other side has learned his name."
+      ];
+      var n = 0;
+      tale.textContent = lines[0];
+      var turn = setInterval(function () {
+        if (screen_.style.display === "none") { clearInterval(turn); return; }
+        tale.style.opacity = 0;
+        setTimeout(function () { n = (n + 1) % lines.length; tale.textContent = lines[n]; tale.style.opacity = 1; }, 500);
+      }, 3200);
+    })();
+  </script>
   <script>
     // The loading painting of the hero played last (the game moves them to the end of the save).
     // A newcomer, or a browser that keeps nothing, sees the whole company.
@@ -132,7 +167,7 @@
       imports.env.hellrift_loading = function (share) {
         hrProgress(0.7 + 0.3 * share, "Preparing the Reach...");
       };
-      // ?bot=1 or ?bot=all plays the game by itself; &hero=monk or &hero=druid, and &secs=60 narrow it down.
+      // ?bot=1 or ?bot=all plays the game by itself; &hero=sunfist or &hero=briarkin, and &secs=60 narrow it down.
       var ask = new URLSearchParams(location.search);
       imports.env.hellrift_bot = function (which) {
         if (which === 0) { return { "1": 1, "all": 2 }[ask.get("bot")] || 0; }
@@ -142,6 +177,10 @@
             "thorndruid", "embersorceress", "dawnpaladin", "mirehexer", "javelinhuntress", "veilassassin"];
           var short = ["druid", "sorceress", "paladin", "hexer", "huntress", "assassin"];
           var hero = (ask.get("hero") || "").toLowerCase().replace(/[^a-z]/g, "");
+          // The names the classes go by now; the old words still work in a saved link.
+          var now = ["ravager", "stormcaller", "sunfist", "gravewright", "duskstalker", "aegisborn",
+            "briarkin", "pyrewitch", "dawnsworn", "bogweaver", "longspear", "veilblade"];
+          if (now.indexOf(hero) >= 0) { return now.indexOf(hero); }
           var later = short.indexOf(hero);
           return later < 0 ? names.indexOf(hero) : 6 + later;
         }

@@ -301,7 +301,7 @@ pub fn wings(kind: usize, m: &Marks, own: Color, tint: Color, t: f32, front: boo
             continue;
         }
         // A point on the wing: how far out, how high and how far back, in units.
-        let at = |a: f32, b: f32, d: f32| m.back + (left * (a * side) + up * b + behind * (d + a * 0.22)) * u;
+        let at = |a: f32, b: f32, d: f32| m.back + (left * (a * side) + up * b + behind * (d + a * 0.62)) * u;
         let root = at(0.07, 0.06, 0.0);
         // The arm of the wing rises and falls.
         let fan = |i: usize, n: usize, long: f32, from: f32, to: f32| {

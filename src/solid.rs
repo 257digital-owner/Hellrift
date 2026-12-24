@@ -271,14 +271,14 @@ impl Solid {
                 // The arm goes back as its own leg comes forward, a moment behind the hips.
                 let sin = (w - 0.22 + PI * s as f32).sin();
                 let swung = self.swings[s];
-                turn[ARM[s]][0] += (sin * mix(0.34, 0.62) + mix(0.0, 0.12)) * k * swung;
-                turn[FORE[s]][0] -= (mix(0.10, 0.80) - mix(0.14, 0.26) * sin) * k * swung;
+                turn[ARM[s]][0] += (sin * mix(0.28, 0.44) + mix(0.0, 0.10)) * k * swung;
+                turn[FORE[s]][0] -= (mix(0.10, 0.58) - mix(0.10, 0.18) * sin) * k * swung;
                 turn[ARM[s]][2] += if s == 0 { 0.06 } else { -0.06 } * gallop;
             }
             stance.sink += stride.sink(since) * k;
             turn[BODY][1] += mix(0.10, 0.17) * w.sin() * k;
-            turn[CHEST][1] -= mix(0.20, 0.36) * (w - 0.12).sin() * k;
-            turn[HEAD][1] += mix(0.10, 0.19) * (w - 0.12).sin() * k;
+            turn[CHEST][1] -= mix(0.13, 0.22) * (w - 0.12).sin() * k;
+            turn[HEAD][1] += mix(0.07, 0.12) * (w - 0.12).sin() * k;
             // The chest gives a little as each foot takes the weight.
             let beat = (2.0 * TAU * (since - 0.10)).cos();
             turn[CHEST][0] += (mix(0.05, 0.20) + mix(0.012, 0.045) * beat) * k;
@@ -535,7 +535,7 @@ impl Solid {
                 // Everything gathered overhead and hurled.
                 Blow::Great => {
                     for (s, k) in [(0, 1.0), (1, -1.0)] {
-                        turn[ARM[s]][0] -= go(2.90, 1.25);
+                        turn[ARM[s]][0] -= go(2.20, 1.20);
                         turn[FORE[s]][0] -= go(0.90, 0.05);
                         turn[ARM[s]][2] -= k * go(0.30, 0.05);
                     }
@@ -571,13 +571,13 @@ impl Solid {
                 // Both arms, from over the head to the ground.
                 Blow::Smash | Blow::Fan | Blow::Great => {
                     for (a, side) in [(0, 1.0), (1, -1.0)] {
-                        turn[ARM[a]][0] -= go(3.00, 0.70);
+                        turn[ARM[a]][0] -= go(2.30, 0.70);
                         turn[FORE[a]][0] -= go(1.20, 0.05);
                         turn[ARM[a]][2] -= side * go(0.10, 0.22);
                     }
-                    turn[CHEST][0] += go(-0.48, 0.74);
+                    turn[CHEST][0] += go(-0.30, 0.55);
                     turn[HEAD][0] += go(0.15, -0.35);
-                    *lift += go(0.10, 0.0);
+                    *lift += go(0.03, 0.0);
                     step(0, 1.25);
                 }
                 // All the way round with the arms out, and a leg with them from the empty-handed.
@@ -585,15 +585,15 @@ impl Solid {
                     let round = ((t - 0.16) / 0.60).clamp(0.0, 1.0);
                     root[1] += TAU * round;
                     for (a, side) in [(0, 1.0), (1, -1.0)] {
-                        turn[ARM[a]][2] += side * 1.35 * on;
+                        turn[ARM[a]][2] += side * 1.00 * on;
                         turn[FORE[a]][0] -= 0.20 * on;
                     }
                     turn[CHEST][0] += 0.14 * on;
                     if self.tip.iter().all(Option::is_none) {
                         stance.loose[1] = on;
-                        turn[LEG[1]][0] -= 1.50 * on;
-                        turn[LEG[1]][2] -= 0.35 * on;
-                        turn[BODY][0] -= 0.28 * on;
+                        turn[LEG[1]][0] -= 0.55 * on;
+                        turn[LEG[1]][2] -= 0.12 * on;
+                        turn[BODY][0] -= 0.10 * on;
                         stance.sink += 0.04 * on;
                     } else {
                         step(0, 0.5);
@@ -608,7 +608,7 @@ impl Solid {
                     turn[HELD[s]][0] += if self.tip.iter().any(Option::is_some) { 1.45 * on } else { 0.0 };
                     turn[ARM[0]][0] -= go(1.10, -0.35);
                     turn[FORE[0]][0] -= go(1.10, 1.40);
-                    turn[CHEST][1] += lead(0.85, -0.55);
+                    turn[CHEST][1] += lead(0.55, -0.40);
                     turn[BODY][1] += lead(0.25, -0.25);
                     turn[CHEST][0] += go(-0.06, 0.30);
                     turn[HEAD][1] -= go(0.60, -0.40);
@@ -626,16 +626,16 @@ impl Solid {
                         turn[FORE[s]][0] -= go(1.35, 0.10);
                         turn[ARM[s]][2] += k * go(-0.75, 0.95);
                         turn[ARM[o]][0] += go(0.45, -0.35);
-                        turn[CHEST][1] -= k * lead(-0.95, 0.90);
+                        turn[CHEST][1] -= k * lead(-0.62, 0.60);
                         turn[BODY][1] -= k * lead(-0.28, 0.30);
                         turn[CHEST][0] += go(0.30, -0.12);
                         turn[HEAD][1] += k * go(-0.65, 0.65);
                     } else {
-                        turn[ARM[s]][0] -= go(2.55, 0.75);
+                        turn[ARM[s]][0] -= go(2.00, 0.75);
                         turn[FORE[s]][0] -= go(1.35, 0.05);
                         turn[ARM[s]][2] += k * go(0.65, -0.65);
                         turn[ARM[o]][0] += go(-0.45, 0.65);
-                        turn[CHEST][1] += k * lead(-0.95, 0.95);
+                        turn[CHEST][1] += k * lead(-0.62, 0.65);
                         turn[BODY][1] += k * lead(-0.28, 0.32);
                         turn[CHEST][0] += go(-0.14, 0.38);
                         turn[HEAD][1] -= k * go(-0.65, 0.68);

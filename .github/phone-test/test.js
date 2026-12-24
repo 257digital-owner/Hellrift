@@ -64,7 +64,8 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   await page.waitForTimeout(9000); await shot(page, 'fight');
   await tap(sw - 240, 36); await shot(page, 'pause'); await tap(sw / 2 - 133, sh / 2 + 76, 900); await saved('save-button');
   await tap(sw / 2 + 133, sh / 2 + 76, 2500);       // save and quit
-  await card(0); await shot(page, 'mirror');       // brand new Barbarian
+  await card(0); await shot(page, 'cutscene');     // a brand new hero: the opening plays first
+  await tap(sw - 70, 35, 1500); await shot(page, 'mirror'); // skip it
   await tap(476, 560, 3500);
   await shot(page, 'begun');
   await page.route('**/*.wasm', late);
@@ -140,7 +141,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   await page.goto('http://127.0.0.1:8000/?bot=1&hero=assassin&secs=5');
   const who = await begun;
   console.log(`MEASURE named hero: ${who}`);
-  if (!who.includes('hero=Veil Assassin ')) problems.push(`hero=assassin gave: ${who}`);
+  if (!who.includes('hero=Veilblade ')) problems.push(`hero=assassin gave: ${who}`);
   // Every hero's loading painting, on a page whose game never arrives, so the screen stays up.
   const look = async (context, save) => {
     const p = await context.newPage();

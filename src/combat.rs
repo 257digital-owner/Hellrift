@@ -218,8 +218,8 @@ impl Game {
         };
         self.effects.push(Effect::new(shape, ppos, self.player.trail_color()));
         match blow {
-            Blow::Smash => self.player.leap(self.player.swing_len * 0.55, 26.0),
-            Blow::Spin => self.player.leap(self.player.swing_len, 34.0),
+            Blow::Smash => self.player.leap(self.player.swing_len * 0.55, 14.0),
+            Blow::Spin => self.player.leap(self.player.swing_len, 10.0),
             _ => {}
         }
         burst(&mut self.particles, ppos + aim * 55.0, self.player.color(), if finisher { 16 } else { 5 }, 220.0);
@@ -432,5 +432,63 @@ impl Game {
             self.feel.quake(3.0);
             self.sfx.push(Sfx::Smash);
         }
+    }
+}
+
+/// How wide the hero is when bodies meet, and how wide one of the townsfolk.
+const HERO_BODY: f32 = 16.0;
+const FOLK_BODY: f32 = 22.0;
+
+/// The way out from the middle of somebody; to the south from dead centre.
+fn apart(off: Vec2) -> Vec2 {
+    if off.length_squared() > 1e-6 { off.normalize_or_zero() } else { vec2(0.0, 1.0) }
+}
+
+impl Game {
+    /// Nobody is walked through. Townsfolk stand firm. A monster and the hero shoulder each other
+    /// apart, the lighter giving more, so that a pack can be pushed through but not passed through.
+    pub fn bump(&mut self, dt: f32) {
+        // A roll goes past.
+        if self.dead || self.player.roll > 0.0 {
+            return;
+        }
+        let mut at = self.player.pos;
+        for &folk in &self.map.folk {
+            let (off, least) = (at - folk, HERO_BODY + FOLK_BODY);
+            if off.length() < least {
+                at = folk + apart(off) * least;
+            }
+        }
+        // Only as fast as a shoulder would go, so that nobody is flung by a crowd.
+        let most = 420.0 * dt;
+        for e in self.enemies.iter_mut().filter(|e| e.hp > 0.0 && e.air <= 0.0) {
+            let (off, least) = (at - e.pos, HERO_BODY + e.radius * 0.8);
+            let into = least - off.length();
+            if into <= 0.0 {
+                continue;
+            }
+            let way = apart(off);
+            let yields = if e.boss { 0.0 } else if e.elite { 0.35 } else { 0.65 };
+            at += way * (into * (1.0 - yields)).min(most);
+            if yields > 0.0 {
+                e.pos = self.map.slide(e.pos - way * (into * yields).min(most), e.radius * 0.7);
+            }
+        }
+        self.player.pos = self.map.slide(at, 18.0);
+    }
+}
+
+
+#[cfg(test)]
+mod bump_tests {
+    use super::*;
+
+    #[test]
+    fn nobody_walks_through_the_townsfolk() {
+        let mut g = Game::new(Class::Paladin);
+        let Some(&folk) = g.map.folk.first() else { return };
+        g.player.pos = folk + vec2(4.0, 0.0);
+        g.bump(1.0 / 60.0);
+        assert!(g.player.pos.distance(folk) >= HERO_BODY + FOLK_BODY - 3.0);
     }
 }

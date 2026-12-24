@@ -5,6 +5,11 @@ of mobile action RPGs: cooldown skills instead of mana,
 primary + 4 skills + Ultimate, potion charges, health orbs, rarity loot,
 elites/bosses, and escalating Rift waves. No Blizzard assets or names.
 
+## Cut scenes
+
+A new hero gets an opening; each painted level, the Crimson Warden and the ending have their own, once per hero.
+Tap (or Space) goes on; Skip (or Esc) leaves.
+
 ## Run
 ```sh
 cargo run --release
@@ -67,18 +72,18 @@ fallen wakes in town.
 ## Skills
 | Class | Q | E | R | F |
 |---|---|---|---|---|
-| Barbarian | Iron Gale (whirl that gives back life as it cuts) | Boar Charge (dash) | Axe Wheel (volley) | Quake Blow (slam) |
-| Wizard | Rime Ring (slowing burst) | Blink Step (dash) | Prism Ray (beam) | Sky Ember (slam) |
-| Monk | Gale Circle (burst) | Heron Rush (dash) | Dawn Ward (heal, half damage) | Lotus Crash (slam) |
-| Necromancer | Raise Bones (3 skeletons) | Shade Slip (dash) | Shard Ring (volley) | Rib Cage (storm) |
-| Demon Hunter | Jaw Traps (3 traps) | Shadow Hop (dash) | Bolt Fan (cone) | Night Barrage (storm) |
-| Crusader | Holy Ground (damage and healing) | Lancer Rush (dash) | Judging Mauls (volley) | Heaven Blade (slam) |
-| Thorn Druid | Briar Ring (slowing burst) | Stag Rush (dash) | Old Grove (damage and healing) | Root Quake (slam) |
-| Ember Sorceress | Cinder Spray (cone) | Ember Step (dash) | Furnace Breath (beam) | Falling Sun (slam) |
-| Dawn Paladin | Sunlit Aegis (heal, half damage) | Dawn Charge (dash) | Morning Stars (volley) | Zenith Hammer (slam) |
-| Mire Hexer | Bog Thralls (3 skeletons) | Mire Slip (dash) | Hex Burst (slowing burst) | Rot Cloud (storm) |
-| Javelin Huntress | Snare Spikes (3 traps) | Long Stride (dash) | Hawk Volley (cone) | Javelin Rain (storm) |
-| Veil Assassin | Trap Orbs (3 traps) | Veil Step (dash) | Blade Gyre (whirl that gives back life as it cuts) | Shadowfall (slam) |
+| Ravager | Iron Gale (whirl that gives back life as it cuts) | Boar Charge (dash) | Axe Wheel (volley) | Quake Blow (slam) |
+| Stormcaller | Rime Ring (slowing burst) | Blink Step (dash) | Prism Ray (beam) | Sky Ember (slam) |
+| Sunfist | Gale Circle (burst) | Heron Rush (dash) | Dawn Ward (heal, half damage) | Lotus Crash (slam) |
+| Gravewright | Raise Bones (3 skeletons) | Shade Slip (dash) | Shard Ring (volley) | Rib Cage (storm) |
+| Duskstalker | Jaw Traps (3 traps) | Shadow Hop (dash) | Bolt Fan (cone) | Night Barrage (storm) |
+| Aegisborn | Holy Ground (damage and healing) | Lancer Rush (dash) | Judging Mauls (volley) | Heaven Blade (slam) |
+| Briarkin | Briar Ring (slowing burst) | Stag Rush (dash) | Old Grove (damage and healing) | Root Quake (slam) |
+| Pyrewitch | Cinder Spray (cone) | Ember Step (dash) | Furnace Breath (beam) | Falling Sun (slam) |
+| Dawnsworn | Sunlit Aegis (heal, half damage) | Dawn Charge (dash) | Morning Stars (volley) | Zenith Hammer (slam) |
+| Bogweaver | Bog Thralls (3 skeletons) | Mire Slip (dash) | Hex Burst (slowing burst) | Rot Cloud (storm) |
+| Longspear | Snare Spikes (3 traps) | Long Stride (dash) | Hawk Volley (cone) | Javelin Rain (storm) |
+| Veilblade | Trap Orbs (3 traps) | Veil Step (dash) | Blade Gyre (whirl that gives back life as it cuts) | Shadowfall (slam) |
 
 They are data in `src/skills.rs`. Slams take a moment to come down.
 
@@ -86,18 +91,18 @@ Each class has its own three-blow combo:
 
 | Class | First | Second | Finisher |
 |---|---|---|---|
-| Barbarian | Cut | Back cut | Overhead smash |
-| Wizard | Bolt | Twin bolts | Great orb that bursts |
-| Monk | Straight punch | Back cut | Spinning strike, all round |
-| Necromancer | Shard | Twin shards | Fan of three |
-| Demon Hunter | Bolt | Twin bolts | Fan of three |
-| Crusader | Flail cut | Shield thrust | Overhead smash |
-| Thorn Druid | Staff cut | Back cut | Overhead smash |
-| Ember Sorceress | Bolt | Twin bolts | Great orb that bursts |
-| Dawn Paladin | Mace cut | Thrust | Overhead smash |
-| Mire Hexer | Shard | Twin shards | Great orb that bursts |
-| Javelin Huntress | Javelin | Twin javelins | Fan of three |
-| Veil Assassin | Cut | Back cut | Spinning strike, all round |
+| Ravager | Cut | Back cut | Overhead smash |
+| Stormcaller | Bolt | Twin bolts | Great orb that bursts |
+| Sunfist | Straight punch | Back cut | Spinning strike, all round |
+| Gravewright | Shard | Twin shards | Fan of three |
+| Duskstalker | Bolt | Twin bolts | Fan of three |
+| Aegisborn | Flail cut | Shield thrust | Overhead smash |
+| Briarkin | Staff cut | Back cut | Overhead smash |
+| Pyrewitch | Bolt | Twin bolts | Great orb that bursts |
+| Dawnsworn | Mace cut | Thrust | Overhead smash |
+| Bogweaver | Shard | Twin shards | Great orb that bursts |
+| Longspear | Javelin | Twin javelins | Fan of three |
+| Veilblade | Cut | Back cut | Spinning strike, all round |
 
 Slams, Gale Circle, the melee finishers and the Wizard's great orb throw lesser monsters into the air, where they
 cannot act and take 20% more damage. The combos and the look of each attack are in `src/blows.rs`.

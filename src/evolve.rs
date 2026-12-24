@@ -60,18 +60,18 @@ impl Perk {
 /// What the hero is called at each stage.
 pub fn title(class: Class, form: usize) -> &'static str {
     let names = match class {
-        Class::Barbarian => ["Barbarian", "Warbreaker", "Hornlord", "Avatar of Ruin"],
-        Class::Wizard => ["Wizard", "Spellwright", "Starcaller", "Avatar of Storms"],
-        Class::Monk => ["Monk", "Dawnfist", "Halo Sage", "Avatar of the Sun"],
-        Class::Necromancer => ["Necromancer", "Gravecaller", "Bone Sovereign", "Avatar of the Grave"],
-        Class::DemonHunter => ["Demon Hunter", "Nightstalker", "Ravenwing", "Avatar of Dusk"],
-        Class::Druid => ["Thorn Druid", "Briarwarden", "Stagheart", "Avatar of the Wild"],
-        Class::Sorceress => ["Ember Sorceress", "Flamecaller", "Pyre Queen", "Avatar of Embers"],
-        Class::Paladin => ["Dawn Paladin", "Sunsworn", "Radiant Shield", "Avatar of Morning"],
-        Class::Hexer => ["Mire Hexer", "Bogspeaker", "Rot Prophet", "Avatar of the Mire"],
-        Class::Huntress => ["Javelin Huntress", "Hawkeye", "Spear Matron", "Avatar of the Hunt"],
-        Class::Assassin => ["Veil Assassin", "Nightblade", "Silent Hand", "Avatar of the Veil"],
-        Class::Crusader => ["Crusader", "Oathkeeper", "Winged Champion", "Avatar of Dawn"],
+        Class::Barbarian => ["Ravager", "Warbreaker", "Hornlord", "Avatar of Ruin"],
+        Class::Wizard => ["Stormcaller", "Spellwright", "Starcaller", "Avatar of Storms"],
+        Class::Monk => ["Sunfist", "Dawnfist", "Halo Sage", "Avatar of the Sun"],
+        Class::Necromancer => ["Gravewright", "Gravecaller", "Bone Sovereign", "Avatar of the Grave"],
+        Class::DemonHunter => ["Duskstalker", "Nightstalker", "Ravenwing", "Avatar of Dusk"],
+        Class::Druid => ["Briarkin", "Briarwarden", "Stagheart", "Avatar of the Wild"],
+        Class::Sorceress => ["Pyrewitch", "Flamecaller", "Pyre Queen", "Avatar of Embers"],
+        Class::Paladin => ["Dawnsworn", "Daybringer", "Radiant Shield", "Avatar of Morning"],
+        Class::Hexer => ["Bogweaver", "Bogspeaker", "Rot Prophet", "Avatar of the Mire"],
+        Class::Huntress => ["Longspear", "Hawkeye", "Spear Matron", "Avatar of the Hunt"],
+        Class::Assassin => ["Veilblade", "Nightblade", "Silent Hand", "Avatar of the Veil"],
+        Class::Crusader => ["Aegisborn", "Oathkeeper", "Winged Champion", "Avatar of Dawn"],
     };
     names[form.min(3)]
 }

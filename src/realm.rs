@@ -3,6 +3,7 @@
 
 use macroquad::prelude::*;
 
+use crate::cutscene::Cut;
 use crate::actors::Foe;
 use crate::art::{mix, GOLD};
 use crate::boons::Blessing;
@@ -113,6 +114,11 @@ impl Game {
             Door::Throne => self.tier(Zone::Hall) + 4,
         };
         self.enter_floor();
+        match door {
+            Door::Map(site) => self.cut_to(0.0, Cut::Gate(site)),
+            Door::Throne => self.cut_to(0.0, Cut::Throne),
+            _ => {}
+        }
         if door == Door::Throne {
             if let Some(boss) = self.enemies.iter_mut().find(|e| e.boss) {
                 boss.name = Some(Who::Warden.name());
@@ -125,6 +131,14 @@ impl Game {
             if self.story.now().goal == Goal::Delve(Door::Throne) {
                 self.pending_talk = Some((1.2, WARDEN_GREETS));
             }
+        }
+    }
+
+    /// Asks for a cut scene, if this hero has not seen it.
+    fn cut_to(&mut self, wait: f32, cut: Cut) {
+        if self.seen & cut.bit() == 0 {
+            self.seen |= cut.bit();
+            self.pending_cut = Some((wait, cut));
         }
     }
 
@@ -189,6 +203,9 @@ impl Game {
 
     /// Ends the chapter, pays for it and, after a breath, says what came of it.
     pub fn finish_chapter(&mut self) {
+        if self.story.now().goal == Goal::Delve(Door::Throne) {
+            self.cut_to(1.5, Cut::Ending);
+        }
         let lines = self.story.advance();
         if !lines.is_empty() {
             self.pending_talk = Some((1.8, lines));

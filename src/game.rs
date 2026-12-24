@@ -72,6 +72,10 @@ pub struct Game {
     pub talk: Option<Talk>,
     /// Words waiting for a quiet moment.
     pub pending_talk: Option<(f32, &'static [Line])>,
+    /// The cut scene about to be shown, and how soon.
+    pub pending_cut: Option<(f32, crate::cutscene::Cut)>,
+    /// Which cut scenes this hero has seen.
+    pub seen: u32,
     pub shop: Option<Shop>,
     /// The level the Painted Gate leads to, counting from 0.
     pub painted: usize,
@@ -237,6 +241,8 @@ impl Game {
             land: Zone::Hall,
             talk: None,
             pending_talk: None,
+            pending_cut: None,
+            seen: 0,
             shop: None,
             painted: 0,
             returned: false,
@@ -337,7 +343,7 @@ impl Game {
         Hero {
             class: p.class, level: p.level, xp: p.xp, gold: p.gold, rift: self.depth, kills: self.kills,
             gear: p.gear.clone(), bag: p.bag.clone(), look: p.look, attrs: p.attrs, perks: p.perks.clone(), boons: p.boons.clone(), story: self.story.clone(),
-            stones: p.stones, sockets: p.sockets, peril: self.peril, mark: self.mark(), sites: self.sites_won.clone(), painted: self.painted, wardrobe: p.wardrobe,
+            stones: p.stones, sockets: p.sockets, peril: self.peril, mark: self.mark(), sites: self.sites_won.clone(), painted: self.painted, wardrobe: p.wardrobe, seen: self.seen,
         }
     }
 
@@ -568,6 +574,7 @@ impl Game {
             self.player.vel = v + (goal - v) * (dt * grip).min(1.0);
         }
         self.player.pos = self.map.slide(self.player.pos + self.player.vel * dt, 18.0);
+        self.bump(dt);
         self.site_hazards(dt);
         let pace = self.player.vel.length();
         self.player.moving = pace > 28.0 && self.player.pos != before;

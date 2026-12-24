@@ -40,7 +40,7 @@ pub struct CameraConfig {
 pub const CAMERA: CameraConfig = CameraConfig {
     left: 0.12,
     low: 0.12,
-    draw_in: 1.10,
+    draw_in: 0.97,
     blend: 0.75,
     settle: 3.5,
     widest: 1.02,
