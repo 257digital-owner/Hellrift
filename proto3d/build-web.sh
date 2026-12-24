@@ -10,9 +10,11 @@ tools=$(mktemp -d)
 curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$v/wasm-bindgen-$v-x86_64-unknown-linux-musl.tar.gz" | tar xz -C "$tools" --strip-components=1
 mkdir -p "$out/assets/models/painted"
 "$tools/wasm-bindgen" --target web --no-typescript --out-dir "$out" target/wasm32-unknown-unknown/release/hellrift3d.wasm
+# Only what every phone browser of the last few years understands.
+can="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue --enable-simd"
 # Smaller to download. The game runs without this step, so it may fail.
 if (cd "$tools" && npm init -y >/dev/null && npm install --no-audit --no-fund --silent binaryen); then
-  if "$tools/node_modules/.bin/wasm-opt" -Os -all "$out/hellrift3d_bg.wasm" -o "$tools/small.wasm"; then
+  if "$tools/node_modules/.bin/wasm-opt" -Os $can "$out/hellrift3d_bg.wasm" -o "$tools/small.wasm"; then
     mv "$tools/small.wasm" "$out/hellrift3d_bg.wasm"
   fi
 fi

@@ -119,7 +119,7 @@ pub fn walk(pad: Res<Pad>, time: Res<Time>, cameras: Res<Cameras>, town: Res<Tow
 
 /// Puts the played figure where the player is, and keeps its legs in step with the ground it covers.
 pub fn stride(time: Res<Time>, player: Single<&Player>, mut figure: Single<&mut Figure, With<Played>>) {
-    let dt = time.delta_secs().min(0.05).max(0.0001);
+    let dt = time.delta_secs().clamp(0.0001, 0.05);
     let (f, p) = (&mut **figure, &**player);
     let gone = p.at - f.at;
     f.at = p.at;

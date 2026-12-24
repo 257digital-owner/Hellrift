@@ -19,7 +19,9 @@ async function shot(page, name) {
   // Drawn small, because this machine has no graphics chip.
   await page.goto('http://127.0.0.1:8000/3d/?watch=1&sharp=0.6');
   try { await page.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 }); }
-  catch (e) { problems.push('never became ready'); }
+  catch (e) {
+    console.log('PROBLEM never became ready: ' + await page.evaluate(() => document.getElementById('words').textContent) + ' ' + JSON.stringify([...said])); process.exit(1);
+  }
   console.log('MEASURE ready note: ' + await page.evaluate(() => document.getElementById('note').textContent + ' | ' + document.getElementById('words').textContent));
   await page.waitForTimeout(4000);
   const last = () => page.evaluate(() => JSON.parse(hrTrace[hrTrace.length - 1] || 'null'));
