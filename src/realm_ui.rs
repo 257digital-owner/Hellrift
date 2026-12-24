@@ -19,6 +19,7 @@ pub fn gate_color(door: Door) -> Color {
         Door::Deep => Color::new(0.78, 0.42, 1.0, 1.0),
         Door::Furnace => Color::new(1.0, 0.55, 0.14, 1.0),
         Door::Throne => Color::new(1.0, 0.18, 0.24, 1.0),
+        Door::Maps | Door::Map(_) => Color::new(0.35, 0.95, 0.85, 1.0),
     }
 }
 
@@ -215,6 +216,7 @@ impl Game {
                 Door::Deep => format!("The Deep Gate - Rift {}", self.depth),
                 Door::Furnace => "The Furnace Gate".to_owned(),
                 Door::Throne => "The Sealed Gate".to_owned(),
+                Door::Maps | Door::Map(_) => "The Painted Gate".to_owned(),
             };
             let c = gate_color(door);
             centered_text(&name, at.x, at.y, 21.0, if open { mix(c, WHITE, 0.45) } else { DIM });

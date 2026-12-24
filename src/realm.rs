@@ -57,7 +57,7 @@ impl Game {
             Zone::Hall | Zone::Crypt => 1,
             Zone::Grotto => 2,
             Zone::Forge => 3,
-            Zone::Shrine => 4,
+            Zone::Shrine | Zone::Frost => 4,
         };
         base + self.depth.saturating_sub(3)
     }
@@ -76,6 +76,7 @@ impl Game {
         self.clear_floor();
         self.map.recall(self.story.found);
         self.props = self.map.clutter(&mut self.rng);
+        let from = from.map(|d| if matches!(d, Door::Map(_)) { Door::Maps } else { d });
         let gate = from.and_then(|d| self.map.portals.iter().find(|p| p.1 == d));
         let at = gate.map_or(self.map.start, |p| p.0 + vec2(0.0, 180.0));
         self.set_down(at);
@@ -99,6 +100,7 @@ impl Game {
         self.inside = false;
         self.wave = match door {
             Door::Deep => self.depth,
+            Door::Maps | Door::Map(_) => self.depth.max(1),
             Door::Furnace => self.tier(Zone::Forge),
             Door::Throne => self.tier(Zone::Hall) + 4,
         };
@@ -541,6 +543,12 @@ impl Game {
                 self.banner = "THE GATE IS SEALED - FOR NOW".to_owned();
                 self.banner_timer = 2.5;
             }
+        } else if door == Door::Maps {
+            // Offered once for each visit to the gate.
+            if self.at_gate >= GATE_HOLD && self.at_gate - dt < GATE_HOLD {
+                self.choosing_site = Some(0.0);
+                self.sfx.push(Sfx::Quest);
+            }
         } else if self.at_gate >= GATE_HOLD {
             self.diving = Some(door);
             self.quest.depart = Some(LEAVE);
@@ -597,6 +605,8 @@ impl Game {
             Place::Rift(Door::Deep) => format!("RIFT {}", self.wave),
             Place::Rift(Door::Furnace) => "THE FURNACE DEEP".to_owned(),
             Place::Rift(Door::Throne) => "THE WARDEN'S THRONE".to_owned(),
+            Place::Rift(Door::Map(site)) => site.title().to_uppercase(),
+            Place::Rift(Door::Maps) => "THE PAINTED DEEPS".to_owned(),
         }
     }
 }

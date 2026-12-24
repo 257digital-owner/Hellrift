@@ -192,6 +192,10 @@ impl Game {
         lead.x = lead.x.clamp(-across, across);
         lead.y = lead.y.clamp(-0.13 * reach / SQUASH, 0.20 * reach / SQUASH);
 
+        // Near a colossus the view rises and draws back to take it in.
+        let awe = self.map.colossus.filter(|_| !self.sealed).map_or(0.0, |c| (1.0 - (c.distance(p.pos) - 280.0) / 300.0).clamp(0.0, 1.0));
+        lead.y -= 0.17 * reach / SQUASH * awe;
+
         let (mut close, mut guardian) = (0usize, false);
         for e in self.enemies.iter().filter(|e| e.awake) {
             let far = e.pos.distance(p.pos);
@@ -206,6 +210,8 @@ impl Game {
                 1.34 - 0.24 * (close as f32 / 9.0).min(1.0)
             };
 
+        // The closed circle is taken in from further back.
+        let zoom = if self.sealed { CAMERA.draw_in * 0.84 } else { zoom * (1.0 - 0.45 * awe) };
         let held = rest(p.pos, self.eye.follow.1) + self.eye.lead;
         let lag = self.eye.follow.0 - held;
         // The swing ahead changes gently; the hero is followed closely, so they never drift.

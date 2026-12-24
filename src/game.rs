@@ -2,6 +2,7 @@
 
 use macroquad::prelude::*;
 
+use crate::map::Ground;
 use crate::adorn::Trail;
 use crate::art::GOLD;
 use crate::bag::Pick;
@@ -72,6 +73,12 @@ pub struct Game {
     /// Words waiting for a quiet moment.
     pub pending_talk: Option<(f32, &'static [Line])>,
     pub shop: Option<Shop>,
+    /// The four painted places are on offer; seconds they have been on screen.
+    pub choosing_site: Option<f32>,
+    /// The Guardian's circle has closed behind the hero.
+    pub sealed: bool,
+    /// Counts down between cuts from thorns.
+    pub thorn_cd: f32,
     /// In the tavern, and how long the hero has stood in a doorway.
     pub inside: bool,
     pub at_door: f32,
@@ -218,6 +225,9 @@ impl Game {
             talk: None,
             pending_talk: None,
             shop: None,
+            choosing_site: None,
+            sealed: false,
+            thorn_cd: 0.0,
             inside: false,
             at_door: 0.0,
             near_folk: None,
@@ -370,7 +380,7 @@ impl Game {
 
     /// Whether somebody is speaking or selling, so that everything waits.
     pub fn counter_open(&self) -> bool {
-        self.talk.is_some() || self.shop.is_some()
+        self.talk.is_some() || self.shop.is_some() || self.choosing_site.is_some()
     }
 
     /// Casts a skill, or remembers it if it is about to be ready.
@@ -406,6 +416,10 @@ impl Game {
             if let Some(s) = &mut self.shop {
                 s.age += dt;
             }
+            return;
+        }
+        if let Some(age) = &mut self.choosing_site {
+            *age += dt;
             return;
         }
         if self.quest.choosing() {
@@ -522,11 +536,15 @@ impl Game {
         } else {
             // Quick to start, quicker to stop: weighty, but never sluggish.
             let grip = if want == Vec2::ZERO { 18.0 } else { 13.0 };
-            let goal = want * speed;
+            let underfoot = self.map.ground(self.player.pos);
+            let goal = want * speed * if underfoot == Some(Ground::Shallows) { 0.78 } else { 1.0 };
+            // Ice gives little to push against, going or stopping.
+            let grip = if underfoot == Some(Ground::Ice) { 2.2 } else { grip };
             let v = self.player.vel;
             self.player.vel = v + (goal - v) * (dt * grip).min(1.0);
         }
         self.player.pos = self.map.slide(self.player.pos + self.player.vel * dt, 18.0);
+        self.site_hazards(dt);
         let pace = self.player.vel.length();
         self.player.moving = pace > 28.0 && self.player.pos != before;
         // The hero looks where they strike, and otherwise where they are going.
