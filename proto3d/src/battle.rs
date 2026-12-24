@@ -1,0 +1,875 @@
+//! The fight for the square: five waves out of the Rift, the last with its Warden. Nothing here knows
+//! about pictures or sounds: it says what happened as a list of cues, and `show.rs` shows them. So the
+//! whole fight can be played through by a test in a moment.
+
+use bevy::prelude::*;
+
+use crate::camera::{heading, short};
+use crate::ground::Ground;
+use crate::hero::{BODY_WIDE, Player, SPEED};
+use crate::moves::Blow;
+
+pub const LIFE: f32 = 100.0;
+/// No single blow takes more than this share of the hero's life.
+pub const WORST: f32 = 0.18;
+/// How far through its showing a blow lands.
+pub const LANDS: f32 = 0.31;
+/// How long a roll lasts, how fast it goes, and how long until the next.
+pub const ROLL: f32 = 0.44;
+const ROLL_SPEED: f32 = 8.2;
+const ROLL_REST: f32 = 0.75;
+/// How long the fallen lie there before the Rift has them back.
+pub const LIE: f32 = 2.6;
+pub const WAVES: usize = 5;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Hag,
+    Hexer,
+    Brute,
+    Maw,
+    Warden,
+}
+
+pub struct Nature {
+    pub model: &'static str,
+    pub name: &'static str,
+    /// How large it stands beside the hero.
+    pub size: f32,
+    life: f32,
+    speed: f32,
+    body: f32,
+    reach: f32,
+    harm: f32,
+    /// Seconds a blow takes, all of it, and the rest after one.
+    blow: f32,
+    rest: f32,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 5] = [Kind::Hag, Kind::Hexer, Kind::Brute, Kind::Maw, Kind::Warden];
+
+    pub fn nature(self) -> Nature {
+        let n = |model, name, size, life, speed, body, reach, harm, blow, rest| Nature { model, name, size, life, speed, body, reach, harm, blow, rest };
+        match self {
+            Kind::Hag => n("hag", "Grave Hag", 0.98, 95.0, 3.3, 0.40, 1.55, 8.0, 1.45, 1.1),
+            Kind::Hexer => n("hexer", "Rift Hexer", 1.0, 75.0, 2.5, 0.40, 8.5, 9.0, 1.5, 1.9),
+            Kind::Brute => n("riftbrute", "Rift Brute", 1.32, 460.0, 2.2, 0.62, 2.4, 16.0, 3.0, 1.5),
+            Kind::Maw => n("maw", "Shard Maw", 0.95, 240.0, 3.0, 0.60, 1.9, 11.0, 2.0, 1.3),
+            Kind::Warden => n("valkyrie", "THE RIFT WARDEN", 1.5, 3300.0, 3.0, 0.70, 2.7, 15.0, 2.2, 1.0),
+        }
+    }
+}
+
+/// Who comes in each wave, and how many stand at once.
+fn wave(n: usize) -> (&'static [Kind], usize) {
+    use Kind::*;
+    match n {
+        1 => (&[Hag, Hag, Hexer, Hag], 3),
+        2 => (&[Hag, Hexer, Hag, Hexer, Hag, Hag], 4),
+        3 => (&[Brute, Hag, Hexer, Hag, Hexer], 4),
+        4 => (&[Maw, Hexer, Maw, Hag, Hag, Brute], 4),
+        _ => (&[Warden], 1),
+    }
+}
+
+/// Where the Rift lets them through: before both gates, and at the mouth of each road.
+const DOORS: [Vec2; 6] = [vec2(-6.4, -3.6), vec2(6.9, 4.0), vec2(0.0, -7.4), vec2(-10.4, 0.0), vec2(10.4, 0.6), vec2(0.0, 7.4)];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Mood {
+    /// Coming up out of the floor.
+    Rising(f32),
+    Hunting,
+    /// In the middle of a blow, and whether it has landed.
+    Striking(f32, bool),
+    /// Rushing along a line, for so long.
+    Charging(f32, bool),
+    Fallen(f32),
+}
+
+pub struct Foe {
+    pub id: u32,
+    pub kind: Kind,
+    pub at: Vec2,
+    pub yaw: f32,
+    pub life: f32,
+    pub most: f32,
+    pub mood: Mood,
+    pub blow: Blow,
+    /// 1 when just struck, falling to 0.
+    pub reel: f32,
+    harm: f32,
+    push: Vec2,
+    rest: f32,
+    turn: usize,
+    called: bool,
+}
+
+impl Foe {
+    pub fn up(&self) -> bool {
+        !matches!(self.mood, Mood::Fallen(_))
+    }
+    pub fn body(&self) -> f32 {
+        self.kind.nature().body
+    }
+}
+
+/// Fire on its way through the air.
+pub struct Shot {
+    pub at: Vec2,
+    pub going: Vec2,
+    pub left: f32,
+    harm: f32,
+}
+
+/// A stretch of floor about to be struck.
+pub struct Mark {
+    pub at: Vec2,
+    pub radius: f32,
+    pub age: f32,
+    pub delay: f32,
+    harm: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Phase {
+    /// Nothing has begun: the town is quiet.
+    Calm,
+    Fight,
+    /// Between two waves.
+    Rest(f32),
+    Won,
+    Lost,
+}
+
+/// Something that happened, for the eye and the ear.
+pub enum Cue {
+    Swing { at: Vec2, yaw: f32, step: usize },
+    Hit { at: Vec2, high: f32, amount: f32, great: bool },
+    Hurt { amount: f32 },
+    Healed { amount: f32 },
+    Slam { at: Vec2, radius: f32 },
+    Dawn { at: Vec2 },
+    Cast { at: Vec2 },
+    Rise { at: Vec2, great: bool },
+    Fall { at: Vec2, kind: Kind },
+    Roll { at: Vec2 },
+    Say(String, f32),
+    Sound(&'static str, f32),
+}
+
+/// What the player wants done.
+#[derive(Clone, Copy, Default)]
+pub struct Orders {
+    pub way: Vec2,
+    pub strike: bool,
+    pub struck_now: bool,
+    pub roll: bool,
+    pub dawn: bool,
+    pub drink: bool,
+}
+
+#[derive(Resource)]
+pub struct Battle {
+    pub phase: Phase,
+    pub wave: usize,
+    /// Times the Warden has fallen: each makes the next fight harder.
+    pub depth: u32,
+    pub foes: Vec<Foe>,
+    pub shots: Vec<Shot>,
+    pub marks: Vec<Mark>,
+    pub cues: Vec<Cue>,
+    pub life: f32,
+    pub drinks: u32,
+    /// The Dawn, 0 to 1.
+    pub dawn: f32,
+    /// How far through a blow the hero is, and which of the three it is.
+    pub swing: f32,
+    pub step: usize,
+    landed: bool,
+    since: f32,
+    pub roll: f32,
+    pub roll_rest: f32,
+    roll_way: Vec2,
+    pub reel: f32,
+    /// Seconds since the fight was won or lost.
+    pub ended: f32,
+    /// How hard the picture shakes.
+    pub quake: f32,
+    /// For a moment after a heavy blow everything stands still.
+    hold: f32,
+    pub clock: f32,
+    pub kills: u32,
+    to_come: Vec<Kind>,
+    next: f32,
+    ids: u32,
+    seed: u64,
+}
+
+impl Default for Battle {
+    fn default() -> Self {
+        Self {
+            phase: Phase::Calm, wave: 0, depth: 0, foes: Vec::new(), shots: Vec::new(), marks: Vec::new(), cues: Vec::new(),
+            life: LIFE, drinks: 3, dawn: 0.0, swing: 0.0, step: 0, landed: false, since: 9.0, roll: 0.0, roll_rest: 0.0,
+            roll_way: Vec2::Y, reel: 0.0, ended: 0.0, quake: 0.0, hold: 0.0, clock: 0.0, kills: 0, to_come: Vec::new(), next: 0.0, ids: 0,
+            seed: 0x5EED_1234_ABCD_0001,
+        }
+    }
+}
+
+fn way(yaw: f32) -> Vec2 {
+    let h = heading(yaw);
+    vec2(h.x, h.z)
+}
+
+fn yaw_to(v: Vec2) -> f32 {
+    v.x.atan2(v.y)
+}
+
+/// Seconds each blow of the combo takes, what it does, how far it reaches and how wide.
+const COMBO: [(Blow, f32, f32, f32, f32); 3] = [
+    (Blow::Cut, 0.50, 26.0, 2.5, 0.10),
+    (Blow::Thrust, 0.50, 28.0, 2.9, 0.45),
+    (Blow::Smash, 0.70, 50.0, 2.7, 0.0),
+];
+
+impl Battle {
+    /// The same fight with other luck.
+    #[cfg(test)]
+    fn seeded(seed: u64) -> Self {
+        Self { seed: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1, ..default() }
+    }
+
+    fn luck(&mut self) -> f32 {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 7;
+        self.seed ^= self.seed << 17;
+        (self.seed >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    pub fn fighting(&self) -> bool {
+        matches!(self.phase, Phase::Fight | Phase::Rest(_))
+    }
+
+    /// The blow the hero is in the middle of.
+    pub fn blow(&self) -> Blow {
+        COMBO[self.step].0
+    }
+
+    pub fn warden(&self) -> Option<&Foe> {
+        self.foes.iter().find(|f| f.kind == Kind::Warden && f.up())
+    }
+
+    fn say(&mut self, words: impl Into<String>, secs: f32) {
+        self.cues.push(Cue::Say(words.into(), secs));
+    }
+    fn sound(&mut self, name: &'static str, loud: f32) {
+        self.cues.push(Cue::Sound(name, loud));
+    }
+
+    /// Opens the Rift, or takes the fight up again where it was lost.
+    pub fn begin(&mut self, from: usize) {
+        self.foes.clear();
+        self.shots.clear();
+        self.marks.clear();
+        (self.life, self.drinks, self.ended, self.dawn) = (LIFE, 3, 0.0, self.dawn.max(0.3));
+        (self.swing, self.roll, self.reel) = (0.0, 0.0, 0.0);
+        if from <= 1 {
+            (self.clock, self.kills) = (0.0, 0);
+        }
+        self.open(from.max(1));
+    }
+
+    fn open(&mut self, n: usize) {
+        self.wave = n;
+        self.phase = Phase::Fight;
+        self.to_come = wave(n).0.iter().rev().copied().collect();
+        self.next = 0.8;
+        if n == WAVES {
+            self.say("THE RIFT WARDEN COMES", 3.0);
+            self.sound("roar1", 0.9);
+        } else {
+            self.say(format!("WAVE {n} OF {WAVES}"), 2.2);
+            self.sound("gate", 0.8);
+        }
+    }
+
+    pub fn call(&mut self, kind: Kind, at: Vec2) {
+        let n = kind.nature();
+        let k = 1.0 + 0.40 * self.depth as f32;
+        self.ids += 1;
+        let great = kind == Kind::Warden;
+        self.foes.push(Foe {
+            id: self.ids, kind, at, yaw: yaw_to(-at), life: n.life * k, most: n.life * k, mood: Mood::Rising(0.0), blow: Blow::Cut, reel: 0.0,
+            harm: (n.harm * (1.0 + 0.15 * self.depth as f32)).min(LIFE * WORST), push: Vec2::ZERO, rest: 0.4, turn: 0, called: false,
+        });
+        self.cues.push(Cue::Rise { at, great });
+        self.sound(if great { "roar2" } else { "soul1" }, 0.7);
+    }
+
+    /// Lets in whoever is still to come, and sees whether the wave is over.
+    fn herald(&mut self, dt: f32, hero: Vec2) {
+        match self.phase {
+            Phase::Rest(left) => {
+                self.life = (self.life + 5.0 * dt).min(LIFE);
+                self.phase = Phase::Rest(left - dt);
+                if left <= dt {
+                    self.open(self.wave + 1);
+                }
+            }
+            Phase::Fight => {
+                self.next -= dt;
+                let up = self.foes.iter().filter(|f| f.up()).count();
+                if self.next <= 0.0 && up < wave(self.wave).1 && !self.to_come.is_empty() {
+                    let kind = self.to_come.pop().unwrap_or(Kind::Hag);
+                    // Not on top of the hero, nor all through one door.
+                    let k = (self.luck() * DOORS.len() as f32) as usize;
+                    let free = |b: &Self, d: Vec2| d.distance(hero) > 4.5 && b.foes.iter().all(|f| f.at.distance(d) > 1.5);
+                    let door = (0..DOORS.len()).map(|i| DOORS[(k + i) % DOORS.len()]).find(|d| free(self, *d)).unwrap_or(DOORS[k % DOORS.len()]);
+                    let door = if kind == Kind::Warden { DOORS[if hero.x < 0.0 { 1 } else { 0 }] } else { door };
+                    self.call(kind, door);
+                    self.next = 1.3;
+                } else if up == 0 && self.to_come.is_empty() {
+                    self.shots.clear();
+                    self.marks.clear();
+                    if self.wave >= WAVES {
+                        self.phase = Phase::Won;
+                        let secs = self.clock as u32;
+                        self.say(format!("LASTLIGHT STANDS    {}:{:02}", secs / 60, secs % 60), 9.0);
+                        self.sound("bless", 0.9);
+                    } else {
+                        self.phase = Phase::Rest(3.5);
+                        self.drinks = (self.drinks + 1).min(5);
+                        self.say("THE RIFT DRAWS BREATH", 2.0);
+                        self.sound("level", 0.7);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Hurts the hero, unless mid-roll.
+    fn wound(&mut self, amount: f32) {
+        if self.roll > 0.0 || !self.fighting() || self.life <= 0.0 {
+            return;
+        }
+        let amount = amount.min(LIFE * WORST);
+        self.life -= amount;
+        self.reel = 1.0;
+        self.quake = self.quake.max(0.6);
+        self.cues.push(Cue::Hurt { amount });
+        self.sound("hurt1", 0.7);
+        if self.life <= 0.0 {
+            self.life = 0.0;
+            self.phase = Phase::Lost;
+            self.swing = 0.0;
+            self.say("YOU HAVE FALLEN", 9.0);
+            self.sound("fallen", 0.9);
+        }
+    }
+
+    fn strike(&mut self, i: usize, amount: f32, from: Vec2, shove: f32) {
+        let great = self.luck() < 0.18;
+        let amount = amount * if great { 1.8 } else { 1.0 } * (0.92 + 0.16 * self.luck());
+        let f = &mut self.foes[i];
+        let n = f.kind.nature();
+        let heavy = matches!(f.kind, Kind::Brute | Kind::Warden);
+        f.life -= amount;
+        f.reel = 1.0;
+        f.push += (f.at - from).normalize_or_zero() * shove / if heavy { 7.0 } else { 1.0 };
+        // A hard blow breaks off what a lesser one was about to do.
+        if !heavy && f.kind != Kind::Maw && matches!(f.mood, Mood::Striking(_, false)) {
+            f.mood = Mood::Hunting;
+            f.rest = f.rest.max(0.45);
+        }
+        let (at, kind, dead) = (f.at, f.kind, f.life <= 0.0);
+        if dead {
+            f.mood = Mood::Fallen(0.0);
+        }
+        self.cues.push(Cue::Hit { at, high: 1.25 * n.size, amount, great });
+        self.dawn = (self.dawn + 0.028).min(1.0);
+        self.quake = self.quake.max(if great { 0.35 } else { 0.18 });
+        self.hold = self.hold.max(if great || dead { 0.06 } else { 0.03 });
+        if dead {
+            self.kills += 1;
+            self.cues.push(Cue::Fall { at, kind });
+            self.sound(match kind { Kind::Hag => "cult2", Kind::Hexer => "cult1", Kind::Maw => "bug1", Kind::Brute => "brute1", Kind::Warden => "roar1" }, 0.8);
+            if kind == Kind::Warden {
+                self.quake = 1.6;
+                self.hold = 0.35;
+                // Whoever it called goes with it.
+                for f in self.foes.iter_mut().filter(|f| f.up()) {
+                    f.life = 0.0;
+                    f.mood = Mood::Fallen(0.0);
+                }
+            }
+        }
+    }
+
+    /// Everything the hero does besides walking. Call it before `walk`.
+    pub fn act(&mut self, orders: &Orders, p: &mut Player, dt: f32) {
+        self.since += dt;
+        self.roll_rest = (self.roll_rest - dt).max(0.0);
+        self.reel = (self.reel - dt * 3.5).max(0.0);
+        self.quake = (self.quake - dt * (1.2 + self.quake * 3.0)).max(0.0);
+        if orders.struck_now {
+            match self.phase {
+                Phase::Calm => self.begin(self.wave.max(1)),
+                Phase::Won if self.ended > 1.6 => {
+                    self.depth += 1;
+                    self.begin(1);
+                }
+                Phase::Lost if self.ended > 1.6 => self.begin(self.wave),
+                _ => {}
+            }
+        }
+        if matches!(self.phase, Phase::Won | Phase::Lost) {
+            self.ended += dt;
+        }
+        if self.phase == Phase::Lost {
+            return;
+        }
+        let here = vec2(p.at.x, p.at.z);
+        if orders.roll && self.roll <= 0.0 && self.roll_rest <= 0.0 {
+            (self.roll, self.roll_rest) = (ROLL, ROLL + ROLL_REST);
+            self.roll_way = if orders.way == Vec2::ZERO { way(p.yaw) } else { orders.way.normalize() };
+            p.yaw = yaw_to(self.roll_way);
+            self.swing = 0.0;
+            self.cues.push(Cue::Roll { at: here });
+            self.sound("dash1", 0.6);
+        }
+        self.roll = (self.roll - dt).max(0.0);
+        if orders.drink && self.drinks > 0 && self.life < LIFE {
+            self.drinks -= 1;
+            let amount = (LIFE - self.life).min(45.0);
+            self.life += amount;
+            self.cues.push(Cue::Healed { amount });
+            self.sound("potion", 0.8);
+        }
+        if orders.dawn && self.dawn >= 1.0 && self.roll <= 0.0 {
+            // The Dawn: light bursts from the hero and throws everything back.
+            self.dawn = 0.0;
+            self.quake = 1.0;
+            self.cues.push(Cue::Dawn { at: here });
+            self.sound("holy1", 0.9);
+            self.sound("ultimate", 0.7);
+            for i in 0..self.foes.len() {
+                if self.foes[i].up() && self.foes[i].at.distance(here) < 5.5 {
+                    self.strike(i, 130.0, here, 9.0);
+                }
+            }
+            self.shots.clear();
+        }
+        // The next blow begins as the last one ends, if it is still being asked for.
+        if (orders.strike || orders.struck_now) && self.swing <= 0.0 && self.roll <= 0.0 {
+            self.step = if self.since < 0.55 { (self.step + 1) % 3 } else { 0 };
+            self.swing = 0.001;
+            self.landed = false;
+            // Towards whoever is nearest, if anyone is near enough to be meant.
+            if let Some(f) = self.nearest(here, 4.2) {
+                p.yaw = yaw_to(self.foes[f].at - here);
+            } else if orders.way != Vec2::ZERO {
+                p.yaw = yaw_to(orders.way);
+            }
+            self.cues.push(Cue::Swing { at: here, yaw: p.yaw, step: self.step });
+            self.sound(["swing1", "swing2", "heavy1"][self.step], 0.6);
+        }
+        if self.swing > 0.0 {
+            let (blow, secs, harm, reach, narrow) = COMBO[self.step];
+            self.swing += dt / secs;
+            if self.swing >= LANDS && !self.landed {
+                self.landed = true;
+                let ahead = way(p.yaw);
+                let hit: Vec<usize> = (0..self.foes.len())
+                    .filter(|&i| {
+                        let f = &self.foes[i];
+                        let to = f.at - here;
+                        f.up() && !matches!(f.mood, Mood::Rising(t) if t < 0.4)
+                            && (to.length() < f.body() + 0.7 || to.length() < reach + f.body() && to.normalize_or_zero().dot(ahead) > narrow)
+                    })
+                    .collect();
+                for &i in &hit {
+                    self.strike(i, harm, here, if blow == Blow::Smash { 5.0 } else { 2.2 });
+                }
+                if !hit.is_empty() {
+                    self.sound(if blow == Blow::Smash { "crunch1" } else { "hit1" }, 0.75);
+                }
+                if blow == Blow::Smash {
+                    let at = here + ahead * 1.6;
+                    self.cues.push(Cue::Slam { at, radius: 1.3 });
+                    self.sound("slam1", 0.55);
+                }
+            }
+            if self.swing >= 1.0 {
+                (self.swing, self.since) = (0.0, 0.0);
+            }
+        }
+    }
+
+    /// Moves the hero over the ground, however they are getting along.
+    pub fn walk(&mut self, p: &mut Player, want: Vec2, ground: &Ground, dt: f32) {
+        let dt = if self.hold > 0.0 { dt * 0.15 } else { dt };
+        let mut want = want * SPEED;
+        if self.phase == Phase::Lost {
+            want = Vec2::ZERO;
+        } else if self.swing > 0.0 {
+            want *= if self.swing < 0.55 { 0.22 } else { 0.55 };
+        }
+        // Quick to start, quicker to stop.
+        let grip = if want == Vec2::ZERO { 18.0 } else { 13.0 };
+        p.going += (vec3(want.x, 0.0, want.y) - p.going) * (dt * grip).min(1.0);
+        if self.roll > 0.0 {
+            let k = 0.55 + 0.75 * self.roll / ROLL;
+            p.going = vec3(self.roll_way.x, 0.0, self.roll_way.y) * ROLL_SPEED * k;
+        }
+        let was = vec2(p.at.x, p.at.z);
+        let mut to = was + vec2(p.going.x, p.going.z) * dt;
+        if self.swing > 0.05 && self.swing < 0.34 {
+            // The step into a blow, which stops short of whoever it is meant for.
+            let far = self.nearest(was, 4.2).map_or(0.0, |f| self.foes[f].at.distance(was) - self.foes[f].body() - 1.1);
+            to += way(p.yaw) * far.clamp(0.0, 1.0) * dt * 5.0;
+        }
+        // Nobody walks through anybody, but a roll goes past.
+        if self.roll <= 0.0 {
+            for f in self.foes.iter().filter(|f| f.up() && !matches!(f.mood, Mood::Rising(_))) {
+                let (off, least) = (to - f.at, f.body() + BODY_WIDE - 0.1);
+                if off.length() < least {
+                    to = f.at + off.normalize_or(Vec2::Y) * least;
+                }
+            }
+        }
+        let at = ground.slide(was, to, BODY_WIDE);
+        p.at = vec3(at.x, 0.0, at.y);
+        if want != Vec2::ZERO && self.swing <= 0.0 && self.roll <= 0.0 {
+            let off = short(yaw_to(want) - p.yaw);
+            p.yaw = short(p.yaw + off * (1.0 - (-dt * 12.0).exp()));
+        }
+    }
+
+    pub fn nearest(&self, at: Vec2, within: f32) -> Option<usize> {
+        (0..self.foes.len())
+            .filter(|&i| self.foes[i].up() && self.foes[i].at.distance(at) - self.foes[i].body() < within)
+            .min_by(|&a, &b| self.foes[a].at.distance(at).total_cmp(&self.foes[b].at.distance(at)))
+    }
+
+    /// Everybody else, and everything in the air.
+    pub fn run(&mut self, hero: Vec2, ground: &Ground, dt: f32) {
+        self.hold -= dt;
+        let dt = if self.hold > 0.0 { dt * 0.15 } else { dt };
+        if self.fighting() {
+            self.clock += dt;
+        }
+        self.herald(dt, hero);
+        let alive = self.life > 0.0;
+        let mut foes = std::mem::take(&mut self.foes);
+        for i in 0..foes.len() {
+            // Room for one another.
+            let mut apart = Vec2::ZERO;
+            for (j, o) in foes.iter().enumerate() {
+                let off = foes[i].at - o.at;
+                let least = foes[i].body() + o.body() + 0.15;
+                if i != j && o.up() && off.length() < least {
+                    apart += off.normalize_or(vec2(0.6, 0.8)) * (least - off.length());
+                }
+            }
+            let f = &mut foes[i];
+            let n = f.kind.nature();
+            f.reel = (f.reel - dt * 4.0).max(0.0);
+            f.rest = (f.rest - dt).max(0.0);
+            let was = f.at;
+            f.at = ground.slide(was, was + f.push * dt, f.body());
+            f.push *= (1.0 - dt * 7.0).max(0.0);
+            let to = hero - f.at;
+            let (far, dir) = (to.length(), to.normalize_or_zero());
+            let face = |f: &mut Foe, quick: f32| {
+                let off = short(yaw_to(dir) - f.yaw);
+                f.yaw = short(f.yaw + off * (1.0 - (-dt * quick).exp()));
+            };
+            match f.mood {
+                Mood::Rising(t) => {
+                    face(f, 6.0);
+                    let slow = if f.kind == Kind::Warden { 1.8 } else { 0.9 };
+                    f.mood = if t >= 1.0 { Mood::Hunting } else { Mood::Rising(t + dt / slow) };
+                }
+                Mood::Fallen(t) => f.mood = Mood::Fallen(t + dt),
+                Mood::Hunting => {
+                    face(f, 7.0);
+                    let reach = n.reach + BODY_WIDE;
+                    // A hexer keeps its distance; the rest come on.
+                    let go = if !alive {
+                        Vec2::ZERO
+                    } else if f.kind == Kind::Hexer && far < 4.0 {
+                        -dir
+                    } else if far > if f.kind == Kind::Hexer { 7.0 } else { reach * 0.8 } {
+                        // Round the house rather than into it.
+                        let clear = ground.reach(vec3(f.at.x, 0.8, f.at.y), vec3(hero.x, 0.8, hero.y), 0.3) >= 1.0;
+                        if clear { dir } else { (vec2(1.5, -0.5) - f.at).normalize_or_zero() }
+                    } else if f.kind == Kind::Hexer {
+                        dir.perp() * if f.id % 2 == 0 { 0.45 } else { -0.45 }
+                    } else {
+                        Vec2::ZERO
+                    };
+                    let step = go * n.speed * (1.0 - 0.7 * f.reel) + apart * 5.0;
+                    f.at = ground.slide(f.at, f.at + step * dt, f.body());
+                    let great = f.kind == Kind::Warden;
+                    if alive && f.rest <= 0.0 && far < if great { 9.0 } else { reach } {
+                        self.wind_up(f, hero, far, reach);
+                    }
+                }
+                Mood::Striking(t, landed) => {
+                    if t < LANDS * 0.7 {
+                        face(f, 5.0);
+                    }
+                    let quick = if f.kind == Kind::Warden && f.life < f.most * 0.5 { 1.25 } else { 1.0 };
+                    let t2 = t + dt / n.blow * quick;
+                    let now = t2 >= LANDS && !landed;
+                    if now {
+                        self.land(f, hero, far);
+                    }
+                    f.mood = if t2 >= 1.0 { Mood::Hunting } else { Mood::Striking(t2, landed || now) };
+                    if t2 >= 1.0 {
+                        f.rest = n.rest;
+                    }
+                }
+                Mood::Charging(left, hit) => {
+                    let ahead = way(f.yaw);
+                    f.at = ground.slide(f.at, f.at + ahead * 11.0 * dt, f.body());
+                    let hits = !hit && far < 1.5;
+                    if hits {
+                        self.wound(f.harm);
+                    }
+                    f.mood = if left <= dt { Mood::Hunting } else { Mood::Charging(left - dt, hit || hits) };
+                    f.rest = n.rest + 0.5;
+                }
+            }
+            if f.kind == Kind::Warden && f.life < f.most * 0.5 && !f.called && f.up() {
+                f.called = true;
+                self.say("THE WARDEN CALLS FOR AID", 2.2);
+                self.sound("roar1", 0.8);
+                self.to_come = vec![Kind::Hag, Kind::Hag];
+            }
+        }
+        foes.retain(|f| !matches!(f.mood, Mood::Fallen(t) if t > LIE));
+        // Those called while the others moved.
+        foes.append(&mut self.foes);
+        self.foes = foes;
+        if self.wave == WAVES && self.phase == Phase::Fight && self.next <= 0.0 && self.warden().is_some() {
+            if let Some(kind) = self.to_come.pop() {
+                self.call(kind, DOORS[if self.to_come.is_empty() { 3 } else { 4 }]);
+            }
+        }
+
+        let mut hurt = 0.0f32;
+        self.shots.retain_mut(|s| {
+            s.at += s.going * dt;
+            s.left -= dt;
+            let hit = s.at.distance(hero) < 0.55;
+            if hit {
+                hurt = hurt.max(s.harm);
+            }
+            // A roll goes through the fire.
+            s.left > 0.0 && !hit && ground.clear(s.at, 1.0) > 0.05
+        });
+        let mut slams = Vec::new();
+        self.marks.retain_mut(|m| {
+            m.age += dt;
+            if m.age < m.delay {
+                return true;
+            }
+            if m.at.distance(hero) < m.radius + 0.2 {
+                hurt = hurt.max(m.harm);
+            }
+            slams.push((m.at, m.radius));
+            false
+        });
+        for (at, radius) in slams {
+            self.cues.push(Cue::Slam { at, radius });
+            self.sound("slam2", 0.7);
+            self.quake = self.quake.max(0.5);
+        }
+        // What lands in the same instant counts as one blow.
+        if hurt > 0.0 {
+            self.wound(hurt);
+        }
+    }
+
+    /// Begins whatever a foe does next, and marks the floor if it is heavy.
+    fn wind_up(&mut self, f: &mut Foe, hero: Vec2, far: f32, reach: f32) {
+        f.turn += 1;
+        let lands = f.kind.nature().blow * LANDS;
+        let mark = |at: Vec2, radius: f32, delay: f32| Mark { at, radius, age: 0.0, delay, harm: f.harm };
+        f.blow = match f.kind {
+            Kind::Hag => if f.turn % 2 == 0 { Blow::BackCut } else { Blow::Cut },
+            Kind::Hexer => Blow::Cast,
+            Kind::Maw => Blow::Bite,
+            Kind::Brute => {
+                self.marks.push(mark(f.at + (hero - f.at).clamp_length_max(1.9), 1.7, lands));
+                Blow::Smash
+            }
+            Kind::Warden => match f.turn % 5 {
+                // Far off, it throws or charges; close by, it uses the spear.
+                1 | 3 if far < reach => if f.turn % 5 == 1 { Blow::Cut } else { Blow::Thrust },
+                0 => {
+                    // Three blows out of the sky, following the hero.
+                    for k in 0..3 {
+                        let off = vec2((self.luck() - 0.5) * 2.6, (self.luck() - 0.5) * 2.6) * k as f32 * 0.7;
+                        self.marks.push(mark(hero + off, 1.55, lands + 0.35 * k as f32));
+                    }
+                    Blow::Smash
+                }
+                2 => Blow::Cast,
+                _ if far > 3.0 => Blow::Charge,
+                _ => Blow::Cut,
+            },
+        };
+        f.mood = Mood::Striking(0.0, false);
+        let near = f.kind == Kind::Warden || f.kind == Kind::Brute;
+        self.sound(if near { "heavy2" } else if f.kind == Kind::Hexer { "orb1" } else { "claw1" }, 0.35);
+    }
+
+    /// The moment a foe's blow lands.
+    fn land(&mut self, f: &mut Foe, hero: Vec2, far: f32) {
+        let ahead = way(f.yaw);
+        match f.blow {
+            Blow::Cast => {
+                let n = if f.kind == Kind::Warden { 5 } else { 1 };
+                for k in 0..n {
+                    let d = Vec2::from_angle((k as f32 - (n - 1) as f32 / 2.0) * 0.30).rotate((hero - f.at).normalize_or(ahead));
+                    self.shots.push(Shot { at: f.at + d * (f.body() + 0.3), going: d * if n > 1 { 6.2 } else { 6.8 }, left: 2.2, harm: f.harm });
+                }
+                self.cues.push(Cue::Cast { at: f.at + ahead * 0.5 });
+                self.sound("bolt1", 0.5);
+            }
+            // The marks on the floor do the harm.
+            Blow::Smash => {}
+            Blow::Charge => {
+                f.yaw = yaw_to(hero - f.at);
+                f.mood = Mood::Charging(0.55, false);
+                self.sound("dash2", 0.8);
+            }
+            _ => {
+                if far < f.kind.nature().reach + BODY_WIDE + 0.25 && (hero - f.at).normalize_or_zero().dot(ahead) > 0.35 {
+                    self.wound(f.harm);
+                }
+            }
+        }
+    }
+
+    /// Plays by itself: for the tests, and for the page when it is asked to.
+    pub fn pilot(&self, p: &Player) -> Orders {
+        let here = vec2(p.at.x, p.at.z);
+        let mut o = Orders { drink: self.life < 42.0, ..default() };
+        o.struck_now = matches!(self.phase, Phase::Calm | Phase::Lost);
+        let Some(i) = self.nearest(here, 99.0) else { return o };
+        let f = &self.foes[i];
+        let to = f.at - here;
+        let near = to.length() < f.body() + 1.9;
+        if !near {
+            o.way = to.normalize_or_zero();
+        }
+        o.strike = near;
+        o.dawn = self.dawn >= 1.0 && to.length() < 4.5;
+        let danger = self.marks.iter().find(|m| m.at.distance(here) < m.radius + 0.3 && m.delay - m.age < 0.32).map(|m| m.at)
+            .or_else(|| self.shots.iter().find(|s| s.at.distance(here) < 1.5 && (here - s.at).dot(s.going) > 0.0).map(|s| s.at + s.going.perp()));
+        if let Some(from) = danger {
+            o.roll = true;
+            o.way = (here - from).normalize_or(to.perp().normalize_or(Vec2::X));
+        }
+        o
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::town::Town;
+
+    /// Plays a whole fight at sixty frames a second. Gives how it ended, its length, and the Warden's.
+    fn play(seed: u64, orders: impl Fn(&Battle, &Player, u32) -> Orders) -> (Phase, f32, f32, f32) {
+        let ground = Town::default().ground;
+        let mut b = Battle::seeded(seed);
+        let mut p = Player { at: vec3(0.0, 0.0, 3.4), yaw: std::f32::consts::PI, going: Vec3::ZERO };
+        let (dt, mut warden, mut worst) = (1.0 / 60.0, 0.0, 0.0f32);
+        for n in 0..60 * 60 * 12 {
+            let before = b.life;
+            let o = orders(&b, &p, n);
+            b.act(&o, &mut p, dt);
+            b.walk(&mut p, o.way, &ground, dt);
+            let here = vec2(p.at.x, p.at.z);
+            b.run(here, &ground, dt);
+            worst = worst.max(before - b.life);
+            assert!(ground.clear(here, 0.3) > BODY_WIDE - 0.06, "the hero is in a wall at {here}");
+            for f in &b.foes {
+                assert!(f.at.is_finite() && ground.clear(f.at, 0.3) > 0.1, "{:?} is in a wall at {}", f.kind, f.at);
+            }
+            warden += if b.warden().is_some() { dt } else { 0.0 };
+            b.cues.clear();
+            if matches!(b.phase, Phase::Won | Phase::Lost) {
+                break;
+            }
+        }
+        (b.phase, b.clock, warden, worst)
+    }
+
+    #[test]
+    fn a_careful_hero_wins_and_the_warden_takes_about_a_minute() {
+        let (mut won, mut long, mut time) = (0, 0.0, 0.0);
+        for seed in 1..=20 {
+            let (end, clock, warden, worst) = play(seed, |b, p, _| b.pilot(p));
+            println!("seed {seed}: {end:?} after {clock:.0} s, warden {warden:.0} s, worst blow {worst:.1}");
+            assert!(worst <= LIFE * WORST + 0.01);
+            if end == Phase::Won {
+                (won, long, time) = (won + 1, long + warden, time + clock);
+            }
+        }
+        let n = won as f32;
+        println!("won {won} of 20, in {:.0} s, warden {:.0} s", time / n, long / n);
+        assert!(won >= 12, "too hard: {won} of 20");
+        assert!((45.0..=95.0).contains(&(long / n)), "the Warden took {}", long / n);
+    }
+
+    #[test]
+    fn someone_who_only_stands_there_falls() {
+        let (end, ..) = play(3, |_, _, n| Orders { struck_now: n == 0, ..default() });
+        assert_eq!(end, Phase::Lost);
+    }
+
+    #[test]
+    fn nothing_begins_until_it_is_asked_for_and_a_fall_can_be_undone() {
+        let ground = Town::default().ground;
+        let mut b = Battle::default();
+        let mut p = Player { at: vec3(0.0, 0.0, 3.4), yaw: 0.0, going: Vec3::ZERO };
+        for _ in 0..600 {
+            b.act(&Orders::default(), &mut p, 0.016);
+            b.run(vec2(0.0, 3.4), &ground, 0.016);
+        }
+        assert!(b.phase == Phase::Calm && b.foes.is_empty());
+        b.begin(3);
+        b.wound(17.0);
+        b.life = 1.0;
+        b.wound(17.0);
+        assert_eq!(b.phase, Phase::Lost);
+        for _ in 0..200 {
+            b.act(&Orders::default(), &mut p, 0.016);
+        }
+        b.act(&Orders { struck_now: true, ..default() }, &mut p, 0.016);
+        assert!(b.phase == Phase::Fight && b.wave == 3 && b.life == LIFE);
+    }
+
+    #[test]
+    fn a_roll_goes_through_blows_and_the_dawn_throws_everyone_back() {
+        let mut b = Battle::default();
+        let mut p = Player { at: Vec3::ZERO, yaw: 0.0, going: Vec3::ZERO };
+        b.begin(1);
+        b.act(&Orders { roll: true, ..default() }, &mut p, 0.016);
+        b.wound(10.0);
+        assert_eq!(b.life, LIFE);
+        b.roll = 0.0;
+        b.call(Kind::Brute, vec2(0.0, 2.0));
+        b.dawn = 1.0;
+        b.act(&Orders { dawn: true, ..default() }, &mut p, 0.016);
+        assert!(b.foes[0].life < b.foes[0].most && b.foes[0].push.y > 0.5 && b.dawn < 0.1);
+    }
+}

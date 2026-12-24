@@ -5,12 +5,13 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 
+use crate::battle::{Battle, Phase};
 use crate::hero::Player;
 use crate::pad::Pad;
 use crate::town::Town;
 
 /// Every number worth tuning about the cameras. Lengths in metres, angles in degrees.
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub struct CameraConfig {
     /// Over the shoulder: from the player to the camera, to the right, up and behind.
     pub offset: Vec3,
@@ -36,6 +37,13 @@ pub struct CameraConfig {
     pub zone_slack: f32,
     /// Seconds to go from one camera, or one shot, to the other.
     pub blend: f32,
+}
+
+impl CameraConfig {
+    /// In a fight the close camera stands further back and higher, so that more can be seen coming.
+    fn in_a_fight(&self, k: f32) -> Self {
+        Self { offset: self.offset + vec3(0.10, 0.62, 1.55) * k, target: self.target + vec3(0.10, -0.12, 0.0) * k, shoulder_fov: self.shoulder_fov + 5.0 * k, ..self.clone() }
+    }
 }
 
 impl Default for CameraConfig {
@@ -167,12 +175,14 @@ pub struct Cameras {
     shift: f32,
     pub basis: Basis,
     pub shown: Shot,
+    /// How far the close camera has drawn back for a fight, 0 to 1.
+    wide: f32,
 }
 
 impl Default for Cameras {
     fn default() -> Self {
         let shown = Shot { eye: Vec3::ZERO, turn: Quat::IDENTITY, fov: 0.85 };
-        Self { mode: CameraMode::OverShoulder, mix: 0.0, yaw: PI, pitch: 0.06, arm: Vec2::ONE, zone: None, last: None, shift: 1.0, basis: Basis { yaw: PI, held: None }, shown }
+        Self { mode: CameraMode::OverShoulder, mix: 0.0, yaw: PI, pitch: 0.06, arm: Vec2::ONE, zone: None, last: None, shift: 1.0, basis: Basis { yaw: PI, held: None }, shown, wide: 0.0 }
     }
 }
 
@@ -249,18 +259,33 @@ pub fn drive(
     pad: Res<Pad>,
     config: Res<CameraConfig>,
     town: Res<Town>,
+    battle: Res<Battle>,
     zones: Query<(Entity, &FixedCameraZone)>,
     player: Single<&Player>,
     mut cameras: ResMut<Cameras>,
     camera: Single<(&mut Transform, &mut Projection), With<Camera3d>>,
 ) {
     let (dt, feet, c) = (time.delta_secs(), player.at, &mut *cameras);
+    let goal = if battle.phase == Phase::Calm { 0.0 } else { 1.0 };
+    c.wide += (goal - c.wide) * (1.0 - (-dt * 1.6).exp());
+    let config = config.in_a_fight(c.wide);
 
     // Only the camera over the shoulder can be turned.
     if c.mode == CameraMode::OverShoulder {
         let k = (config.look_speed * 100.0).to_radians();
         c.yaw = short(c.yaw - pad.look.x * k);
         c.pitch = (c.pitch + pad.look.y * k).clamp(config.pitch.0.to_radians(), config.pitch.1.to_radians());
+        // One thumb is busy striking: the camera comes round by itself to whoever is being fought,
+        // but only when they are leaving the picture.
+        let here = vec2(feet.x, feet.z);
+        if battle.fighting() && pad.look == Vec2::ZERO
+            && let Some(f) = battle.nearest(here, 7.0)
+        {
+            let to = battle.foes[f].at - here;
+            let off = short(to.x.atan2(to.y) - c.yaw);
+            let beyond = (off.abs() - 0.42).max(0.0) * off.signum();
+            c.yaw = short(c.yaw + beyond * (1.0 - (-dt * 2.4).exp()));
+        }
     }
     let (pivot, eye, at) = shoulder(&config, feet, c.yaw, c.pitch);
     let spine = feet.with_y(pivot.y);
@@ -307,7 +332,10 @@ pub fn drive(
     c.shown = close.blend(wide, ease(c.mix));
 
     let (mut place, mut lens) = camera.into_inner();
-    (place.translation, place.rotation) = (c.shown.eye, c.shown.turn);
+    // Heavy blows shake the picture, not the camera's own idea of where it is.
+    let t = time.elapsed_secs();
+    let shake = vec3((t * 71.0).sin(), (t * 83.0 + 1.0).sin(), 0.0) * battle.quake.min(1.6) * 0.045;
+    (place.translation, place.rotation) = (c.shown.eye + c.shown.turn * shake, c.shown.turn);
     if let Projection::Perspective(p) = &mut *lens {
         p.fov = c.shown.fov;
     }
@@ -376,6 +404,7 @@ mod tests {
             .init_resource::<Cameras>()
             .init_resource::<Town>()
             .init_resource::<Pad>()
+            .init_resource::<Battle>()
             .add_systems(Update, (toggle, basis, crate::hero::walk, drive).chain());
         let world = app.world_mut();
         world.spawn((Camera3d::default(), Transform::default(), Projection::from(PerspectiveProjection::default())));

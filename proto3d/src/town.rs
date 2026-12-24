@@ -13,6 +13,7 @@ use crate::camera::FixedCameraZone;
 use crate::ground::{Ground, Solid};
 use crate::hero::{Figure, Played, Player};
 use crate::picture;
+use crate::show::{Glows, Hue, Piece};
 
 /// Half the square, what is cut off its corners, half the width of a road, and how long a road is.
 const HALF: Vec2 = vec2(11.56, 8.0);
@@ -26,6 +27,7 @@ const REPEAT: f32 = 14.22;
 const HOUSE: (Vec2, Vec2) = (vec2(5.95, -5.2), vec2(2.0, 1.45));
 const BRAZIERS: [Vec2; 5] = [vec2(-4.6, -6.6), vec2(-8.6, 2.6), vec2(8.6, 2.6), vec2(-4.6, 6.6), vec2(4.6, 6.6)];
 const GATES: [(Vec2, bool); 2] = [(vec2(-7.9, -4.9), true), (vec2(8.5, 5.2), false)];
+const BARRELS: [Vec2; 3] = [vec2(3.35, -5.7), vec2(9.0, -5.0), vec2(-9.3, -2.9)];
 const CRATES: [(Vec2, f32, f32); 3] = [(vec2(8.55, -4.2), 0.36, 0.3), (vec2(8.35, -3.35), 0.30, 0.9), (vec2(3.55, -6.6), 0.36, 0.1)];
 
 #[derive(Resource)]
@@ -33,8 +35,18 @@ pub struct Town {
     pub ground: Ground,
 }
 
+/// A light that flickers.
 #[derive(Component)]
 pub struct Flame(f32);
+/// A tongue of fire: which of them it is, how large, and how quickly it burns.
+#[derive(Component)]
+pub struct Tongue(f32, f32, f32);
+/// Smoke and sparks over the chimney and the fires: where from, how high, how large.
+#[derive(Component)]
+pub struct Wisp { from: Vec3, salt: f32, high: f32, size: f32 }
+/// The walls on the near side, which the wide camera looks through.
+#[derive(Component)]
+pub struct Near;
 #[derive(Component)]
 pub struct Spin(f32);
 /// Always turned to the camera.
@@ -58,6 +70,7 @@ impl Default for Town {
         solids.extend(BRAZIERS.map(|at| Solid::Round { at, radius: 0.30, high: 1.3 }));
         solids.extend(GATES.map(|(at, _)| Solid::Round { at, radius: 1.25, high: 2.9 }));
         solids.extend(CRATES.map(|(at, r, _)| Solid::Round { at, radius: r * 1.2, high: r * 2.0 }));
+        solids.extend(BARRELS.map(|at| Solid::Round { at, radius: 0.36, high: 0.9 }));
         solids.extend(STANDING.map(|(_, at, _)| Solid::Round { at, radius: 0.45, high: 1.9 }));
         Self { ground: Ground { ring: outline(), solids } }
     }
@@ -68,7 +81,7 @@ const STANDING: [(&str, Vec2, f32); 2] = [("druid", vec2(-4.3, -1.2), 0.9), ("so
 
 /// A mesh put together from flat pieces.
 #[derive(Default)]
-struct Shape {
+pub struct Shape {
     at: Vec<Vec3>,
     out: Vec<Vec3>,
     uv: Vec<Vec2>,
@@ -77,7 +90,7 @@ struct Shape {
 
 impl Shape {
     /// Four corners, anticlockwise as seen from the front.
-    fn quad(&mut self, corners: [Vec3; 4], uv: [Vec2; 4]) {
+    pub fn quad(&mut self, corners: [Vec3; 4], uv: [Vec2; 4]) {
         let n = self.at.len() as u32;
         let out = (corners[1] - corners[0]).cross(corners[2] - corners[0]).normalize_or(Vec3::Y);
         self.at.extend(corners);
@@ -92,6 +105,11 @@ impl Shape {
     }
     /// A box without a bottom, its picture as large everywhere as `size` says.
     fn block(&mut self, mid: Vec3, half: Vec3, size: f32) {
+        self.turned(mid, half, size, Quat::IDENTITY);
+    }
+    /// The same, turned about its middle.
+    fn turned(&mut self, mid: Vec3, half: Vec3, size: f32, turn: Quat) {
+        let from = self.at.len();
         for (out, right) in [(Vec3::Z, Vec3::X), (Vec3::NEG_Z, Vec3::NEG_X), (Vec3::X, Vec3::NEG_Z), (Vec3::NEG_X, Vec3::Z)] {
             let (r, o) = (right * half.dot(right.abs()), out * half.dot(out.abs()));
             let up = Vec3::Y * half.y;
@@ -102,8 +120,15 @@ impl Shape {
         let (x, y, z) = (Vec3::X * half.x, Vec3::Y * half.y, Vec3::Z * half.z);
         let (w, h) = (half.x * 2.0 / size, half.z * 2.0 / size);
         self.quad([mid - x + y + z, mid + x + y + z, mid + x + y - z, mid - x + y - z], [vec2(0.0, h), vec2(w, h), vec2(w, 0.0), Vec2::ZERO]);
+        if turn != Quat::IDENTITY {
+            // Tipped over, its underside can be seen as well.
+            self.quad([mid - x - y - z, mid + x - y - z, mid + x - y + z, mid - x - y + z], [vec2(0.0, h), vec2(w, h), vec2(w, 0.0), Vec2::ZERO]);
+            for (at, out) in self.at[from..].iter_mut().zip(&mut self.out[from..]) {
+                (*at, *out) = (mid + turn * (*at - mid), turn * *out);
+            }
+        }
     }
-    fn mesh(self, bumps: bool) -> Mesh {
+    pub fn mesh(self, bumps: bool) -> Mesh {
         let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.at.iter().map(|v| v.to_array()).collect::<Vec<_>>())
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.out.iter().map(|v| v.to_array()).collect::<Vec<_>>())
@@ -113,16 +138,73 @@ impl Shape {
     }
 }
 
-/// The walls all the way round, facing in. From outside there is nothing to see, so the fixed
-/// camera can stand beyond a wall and look over it.
-fn walls() -> Shape {
+/// Whether the wall from `a` to `b` is one the wide camera has to look over.
+fn near(a: Vec2, b: Vec2) -> bool {
+    let way = (b - a).normalize_or_zero();
+    // Clockwise as seen from above, so the inside is to the right of the way along it.
+    let inside = vec2(-way.y, way.x);
+    inside.y < -0.3 || (a.y + b.y) / 2.0 > 4.4
+}
+
+/// The walls all the way round, facing in: those on the near side, or the others.
+fn walls(side: bool) -> Shape {
     let (ring, mut s, mut u) = (outline(), Shape::default(), 0.0);
     for (i, &a) in ring.iter().enumerate() {
         let b = ring[(i + 1) % ring.len()];
         let to = u + a.distance(b) / REPEAT;
         let p = |v: Vec2, high: f32| vec3(v.x, high, v.y);
-        s.quad([p(a, 0.0), p(b, 0.0), p(b, WALL), p(a, WALL)], [vec2(u, 0.998), vec2(to, 0.998), vec2(to, 0.004), vec2(u, 0.004)]);
+        if near(a, b) == side {
+            s.quad([p(a, 0.0), p(b, 0.0), p(b, WALL), p(a, WALL)], [vec2(u, 0.998), vec2(to, 0.998), vec2(to, 0.004), vec2(u, 0.004)]);
+        }
         u = to;
+    }
+    s
+}
+
+/// The stonework that stands out from the walls: a foot, pillars between the windows, a coping and
+/// battlements. This is what catches the light and gives the walls their thickness.
+fn stonework(side: bool) -> Shape {
+    const BAY: f32 = REPEAT / 4.0;
+    let (ring, mut s, mut gone) = (outline(), Shape::default(), 0.0);
+    for (i, &a) in ring.iter().enumerate() {
+        let b = ring[(i + 1) % ring.len()];
+        let long = a.distance(b);
+        let from = gone;
+        gone += long;
+        if near(a, b) != side {
+            continue;
+        }
+        let way = (b - a) / long;
+        let inside = vec2(-way.y, way.x);
+        let turn = Quat::from_rotation_y((-way.y).atan2(way.x));
+        let mut put = |along: f32, out: f32, high: f32, half: Vec3| {
+            let p = a + way * along + inside * out;
+            s.turned(vec3(p.x, high, p.y), half, REPEAT * 0.5, turn);
+        };
+        let mid = long / 2.0;
+        put(mid, 0.02, 0.17, vec3(mid, 0.17, 0.13));
+        put(mid, -0.05, WALL + 0.02, vec3(mid + 0.1, 0.13, 0.26));
+        put(mid, -0.12, WALL + 0.21, vec3(mid + 0.1, 0.07, 0.17));
+        // Pillars where the painting has them, and one at every corner.
+        let first = ((from - BAY * 0.75) / BAY).ceil() * BAY + BAY * 0.75 - from;
+        let mut spots = vec![0.0];
+        let mut at = first;
+        while at < long {
+            if at > 0.8 && at < long - 0.8 {
+                spots.push(at);
+            }
+            at += BAY;
+        }
+        for at in spots {
+            put(at, 0.05, WALL / 2.0, vec3(0.17, WALL / 2.0, 0.15));
+            put(at, 0.07, 0.24, vec3(0.25, 0.24, 0.22));
+            put(at, 0.07, WALL - 0.24, vec3(0.24, 0.12, 0.21));
+            put(at, -0.05, WALL + 0.42, vec3(0.22, 0.30, 0.22));
+        }
+        let n = (long / 1.18).floor().max(1.0);
+        for k in 0..n as usize {
+            put((k as f32 + 0.5) * long / n, -0.12, WALL + 0.44, vec3(0.30, 0.18, 0.13));
+        }
     }
     s
 }
@@ -147,7 +229,7 @@ fn heavens() -> Shape {
 }
 
 /// A soft round light, drawn rather than read from a file.
-fn halo() -> Image {
+pub fn halo() -> Image {
     const N: usize = 64;
     let mut data = Vec::with_capacity(N * N * 4);
     for y in 0..N {
@@ -168,6 +250,7 @@ pub fn build(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     files: Res<AssetServer>,
+    glows: Res<Glows>,
 ) {
     let mut paint = |bytes: &[u8]| images.add(picture::read(bytes, true));
     let (floor, wall, planks) = (paint(include_bytes!("../art/floor.jpg")), paint(include_bytes!("../art/wall.jpg")), paint(include_bytes!("../art/planks.jpg")));
@@ -187,7 +270,7 @@ pub fn build(
     let dark_wood = materials.add(StandardMaterial { base_color: Color::srgb(0.42, 0.34, 0.36), base_color_texture: Some(planks.clone()), perceptual_roughness: 0.9, reflectance: 0.2, ..default() });
     let tiles = materials.add(StandardMaterial { base_color: Color::srgb(0.78, 0.22, 0.20), base_color_texture: Some(planks), perceptual_roughness: 0.8, ..default() });
     let iron = materials.add(StandardMaterial { base_color: Color::srgb(0.16, 0.14, 0.19), perceptual_roughness: 0.5, metallic: 0.6, ..default() });
-    let rock = materials.add(StandardMaterial { base_color: Color::srgb(0.46, 0.40, 0.58), ..stone });
+    let rock = materials.add(StandardMaterial { base_color: Color::srgb(0.88, 0.80, 0.98), base_color_texture: Some(bare.clone()), ..stone });
     let shine = |c: LinearRgba| StandardMaterial { base_color: Color::BLACK, emissive: c, ..default() };
 
     // The floor: the square in three pieces and the four roads.
@@ -207,7 +290,16 @@ pub fn build(
     let mut s = Shape::default();
     s.floor(rect(Vec2::splat(-60.0), Vec2::splat(60.0)), -0.05);
     commands.spawn((Mesh3d(meshes.add(s.mesh(false))), MeshMaterial3d(outside), NotShadowCaster));
-    commands.spawn((Mesh3d(meshes.add(walls().mesh(true))), MeshMaterial3d(wall), NotShadowCaster));
+    for side in [false, true] {
+        let mut e = commands.spawn((Mesh3d(meshes.add(walls(side).mesh(true))), MeshMaterial3d(wall.clone()), NotShadowCaster));
+        if side {
+            e.insert(Near);
+        }
+        let mut e = commands.spawn((Mesh3d(meshes.add(stonework(side).mesh(false))), MeshMaterial3d(rock.clone()), NotShadowCaster));
+        if side {
+            e.insert(Near);
+        }
+    }
 
     // The great circle in the middle and a carpet along each road.
     let r = 2.67;
@@ -240,12 +332,34 @@ pub fn build(
     let mut s = Shape::default();
     s.block(vec3(0.0, high / 2.0, 0.0), vec3(half.x, high / 2.0, half.y), 2.6);
     house(&mut commands, meshes.add(s.mesh(false)), &wood);
+    // A foot of stone, a chimney, and a step before the door.
+    let mut s = Shape::default();
+    s.block(vec3(0.0, 0.24, 0.0), vec3(half.x + 0.10, 0.24, half.y + 0.10), 5.0);
+    s.block(vec3(-1.25, 3.2, -0.55), vec3(0.30, 1.5, 0.30), 5.0);
+    s.block(vec3(-1.25, 4.74, -0.55), vec3(0.38, 0.09, 0.38), 5.0);
+    s.block(vec3(0.0, 0.07, half.y + 0.42), vec3(0.75, 0.07, 0.32), 5.0);
+    house(&mut commands, meshes.add(s.mesh(false)), &rock);
     let mut s = Shape::default();
     for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
         s.block(vec3(x * half.x, high / 2.0, z * half.y), vec3(0.11, high / 2.0, 0.11), 2.0);
     }
     s.block(vec3(0.0, high - 0.08, half.y), vec3(half.x, 0.10, 0.09), 2.0);
     s.block(vec3(0.0, 1.0, half.y + 0.02), vec3(0.46, 1.0, 0.05), 1.1);
+    // The frame of the door, a sill and a lintel for each window, and braces across the corners.
+    for x in [-1.0, 1.0] {
+        s.block(vec3(x * 0.54, 1.06, half.y + 0.05), vec3(0.08, 1.06, 0.09), 1.6);
+        for y in [0.94, 1.86] {
+            s.block(vec3(x * 1.25, y, half.y + 0.05), vec3(0.42, 0.05, 0.09), 1.6);
+        }
+        for k in [-0.40, 0.40] {
+            s.block(vec3(x * 1.25 + k, 1.40, half.y + 0.04), vec3(0.04, 0.45, 0.07), 1.6);
+        }
+        s.turned(vec3(x * (half.x - 0.24), 2.1, half.y + 0.03), vec3(0.05, 0.42, 0.05), 1.6, Quat::from_rotation_z(x * -0.72));
+    }
+    s.block(vec3(0.0, 2.16, half.y + 0.07), vec3(0.70, 0.08, 0.12), 1.6);
+    // The sign on its bracket.
+    s.block(vec3(half.x + 0.42, 2.25, half.y - 0.05), vec3(0.42, 0.04, 0.04), 1.6);
+    s.block(vec3(half.x + 0.50, 1.88, half.y - 0.05), vec3(0.26, 0.20, 0.03), 0.9);
     house(&mut commands, meshes.add(s.mesh(false)), &dark_wood);
     let (over, ridge) = (vec2(half.x + 0.35, half.y + 0.45), high + 1.7);
     let (l, r) = (vec3(-over.x, ridge, 0.0), vec3(over.x, ridge, 0.0));
@@ -257,7 +371,26 @@ pub fn build(
     // The undersides, which can be seen from the ground.
     s.quad([l, r, eave(1.0, 1.0), eave(-1.0, 1.0)], uv);
     s.quad([r, l, eave(-1.0, -1.0), eave(1.0, -1.0)], uv);
+    // Courses of shingles, each a little proud of the one below it, and beams along the edges.
+    let slope = (ridge - (high - 0.12)).atan2(over.y);
+    for side in [-1.0, 1.0] {
+        let turn = Quat::from_rotation_x(side * slope);
+        for k in 0..9 {
+            let t = (k as f32 + 0.5) / 9.0;
+            let mid = vec3(0.0, high - 0.12 + (ridge - high + 0.12) * t, side * over.y * (1.0 - t));
+            s.turned(mid + turn * Vec3::Y * (0.05 + 0.02 * (k % 2) as f32), vec3(over.x, 0.035, over.y / 9.0 * 0.66 / slope.cos()), 1.9, turn * Quat::from_rotation_x(side * 0.10));
+        }
+    }
     house(&mut commands, meshes.add(s.mesh(false)), &tiles);
+    let mut s = Shape::default();
+    s.block(vec3(0.0, ridge + 0.07, 0.0), vec3(over.x + 0.04, 0.08, 0.10), 1.6);
+    for side in [-1.0, 1.0] {
+        for x in [-1.0, 1.0] {
+            let long = over.y.hypot(ridge - high + 0.12) / 2.0;
+            s.turned(vec3(x * (over.x + 0.02), (ridge + high - 0.12) / 2.0, side * over.y / 2.0), vec3(0.05, 0.09, long + 0.06), 1.6, Quat::from_rotation_x(side * slope));
+        }
+    }
+    house(&mut commands, meshes.add(s.mesh(false)), &dark_wood);
     let mut s = Shape::default();
     for x in [-1.0, 1.0] {
         let (e, top) = (x * half.x, vec3(x * half.x, ridge - 0.12, 0.0));
@@ -287,6 +420,28 @@ pub fn build(
         let mut s = Shape::default();
         s.block(vec3(0.0, r, 0.0), Vec3::splat(r), 1.1);
         commands.spawn((Mesh3d(meshes.add(s.mesh(false))), MeshMaterial3d(wood.clone()), Transform::from_xyz(p.x, 0.0, p.y).with_rotation(Quat::from_rotation_y(turn))));
+        // Battens round its edges.
+        let mut s = Shape::default();
+        for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            s.block(vec3(x * r, r, z * r), vec3(0.035, r + 0.01, 0.035), 1.1);
+        }
+        for y in [0.04, r * 2.0 - 0.03] {
+            for q in 0..4 {
+                let turn = Quat::from_rotation_y(q as f32 * std::f32::consts::FRAC_PI_2);
+                s.turned(turn * vec3(0.0, 0.0, r) + Vec3::Y * y, vec3(r, 0.035, 0.03), 1.1, turn);
+            }
+        }
+        commands.spawn((Mesh3d(meshes.add(s.mesh(false))), MeshMaterial3d(dark_wood.clone()), Transform::from_xyz(p.x, 0.0, p.y).with_rotation(Quat::from_rotation_y(turn))));
+    }
+    let staves = meshes.add(Cylinder::new(0.30, 0.86));
+    let girth = meshes.add(Cylinder::new(0.345, 0.30));
+    let band = meshes.add(Torus::new(0.325, 0.365));
+    for p in BARRELS {
+        commands.spawn((Mesh3d(staves.clone()), MeshMaterial3d(wood.clone()), Transform::from_xyz(p.x, 0.43, p.y)));
+        commands.spawn((Mesh3d(girth.clone()), MeshMaterial3d(wood.clone()), Transform::from_xyz(p.x, 0.43, p.y)));
+        for y in [0.24, 0.62] {
+            commands.spawn((Mesh3d(band.clone()), MeshMaterial3d(iron.clone()), Transform::from_xyz(p.x, y, p.y)));
+        }
     }
 
     // Braziers.
@@ -294,24 +449,36 @@ pub fn build(
     let foot = meshes.add(Cylinder::new(0.26, 0.10));
     let bowl = meshes.add(ConicalFrustum { radius_top: 0.36, radius_bottom: 0.13, height: 0.30 });
     let coals = meshes.add(Cylinder::new(0.30, 0.03));
-    let tongue = meshes.add(Cone::new(0.5, 1.0));
     let ember = materials.add(shine(LinearRgba::rgb(9.0, 2.2, 0.3)));
-    let fire = [(0.42, 0.62, LinearRgba::rgb(2.6, 0.55, 0.05)), (0.26, 0.46, LinearRgba::rgb(4.0, 1.9, 0.28))].map(|(w, h, c)| (w, h, materials.add(shine(c))));
     for (i, p) in BRAZIERS.into_iter().enumerate() {
         let put = |high: f32| Transform::from_xyz(p.x, high, p.y);
         commands.spawn((Mesh3d(stand.clone()), MeshMaterial3d(iron.clone()), put(0.48)));
         commands.spawn((Mesh3d(foot.clone()), MeshMaterial3d(iron.clone()), put(0.05)));
         commands.spawn((Mesh3d(bowl.clone()), MeshMaterial3d(iron.clone()), put(1.08)));
         commands.spawn((Mesh3d(coals.clone()), MeshMaterial3d(ember.clone()), put(1.22), NotShadowCaster));
-        for (w, h, m) in &fire {
-            commands.spawn((Mesh3d(tongue.clone()), MeshMaterial3d(m.clone()), put(1.22 + h / 2.0).with_scale(vec3(*w, *h, *w)), Flame(i as f32 * 2.1 + w), NotShadowCaster));
+        // Three legs, and fire in the bowl: painted tongues that change as they burn, and sparks.
+        for k in 0..3 {
+            let turn = Quat::from_rotation_y(k as f32 * 2.094 + 0.5);
+            let mut leg = Shape::default();
+            leg.turned(vec3(0.0, 0.42, 0.20), vec3(0.028, 0.46, 0.028), 1.0, Quat::from_rotation_x(-0.42));
+            commands.spawn((Mesh3d(meshes.add(leg.mesh(false))), MeshMaterial3d(iron.clone()), put(0.0).with_rotation(turn)));
+        }
+        for (k, (hue, size)) in [(Hue::Red, 0.92), (Hue::Fire, 0.80), (Hue::Fire, 0.62), (Hue::Gold, 0.44)].into_iter().enumerate() {
+            let salt = i as f32 * 5.3 + k as f32 * 3.7;
+            let off = vec3((salt * 2.1).sin(), 0.0, (salt * 1.3).cos()) * 0.07;
+            let place = put(1.14).with_scale(vec3(size, size * 0.72, size));
+            commands.spawn((Mesh3d(glows.flames[0].clone()), MeshMaterial3d(glows.paint(hue, 0.8)), Transform { translation: place.translation + off, ..place }, Tongue(salt, size, 13.0 + k as f32 * 2.0), NotShadowCaster));
+        }
+        for k in 0..4 {
+            let salt = i as f32 * 1.7 + k as f32 * 0.27;
+            commands.spawn((Mesh3d(glows.card(Piece::Glow)), MeshMaterial3d(glows.paint(Hue::Fire, 1.0)), put(1.4), Wisp { from: vec3(p.x, 1.35, p.y), salt, high: 1.9, size: 0.07 }, NotShadowCaster));
         }
         commands.spawn((Mesh3d(card.clone()), MeshMaterial3d(warm.clone()), put(1.5).with_scale(Vec3::splat(2.6)), Halo, NotShadowCaster));
         commands.spawn((PointLight { color: Color::srgb(1.0, 0.55, 0.24), intensity: 330_000.0, range: 10.0, ..default() }, put(1.9), Flame(i as f32)));
     }
 
     // Two standing rings: the deep gate, awake, and the sealed one.
-    let hoop = meshes.add(Torus::new(1.12, 1.46));
+    let hoop = meshes.add(Torus::new(1.22, 1.38));
     let disc = meshes.add(Circle::new(1.18));
     for (p, awake) in GATES {
         let c = if awake { Color::srgb(0.85, 0.45, 1.0) } else { Color::srgb(0.50, 0.10, 0.12) };
@@ -321,7 +488,18 @@ pub fn build(
         s.block(vec3(0.0, 0.12, 0.0), vec3(1.5, 0.12, 0.55), REPEAT);
         s.block(vec3(0.0, 0.30, 0.0), vec3(0.9, 0.08, 0.36), REPEAT);
         commands.spawn((Mesh3d(meshes.add(s.mesh(false))), MeshMaterial3d(rock.clone()), Transform::from_xyz(p.x, 0.0, p.y).with_rotation(facing)));
-        commands.spawn((Mesh3d(hoop.clone()), MeshMaterial3d(rock.clone()), Transform::from_translation(mid).with_rotation(facing * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))));
+        // Cut stones in a ring, every other one standing proud, with light in the joints between them.
+        let mut s = Shape::default();
+        const STONES: usize = 18;
+        for k in 0..STONES {
+            let a = (k as f32 + 0.5) * std::f32::consts::TAU / STONES as f32;
+            let turn = Quat::from_rotation_z(a);
+            let big = if k % 3 == 0 { 0.06 } else { 0.0 };
+            s.turned(turn * Vec3::X * (1.32 + big * 0.5), vec3(0.19 + big, 0.205, 0.20 + big), REPEAT * 0.4, turn);
+        }
+        commands.spawn((Mesh3d(meshes.add(s.mesh(false))), MeshMaterial3d(rock.clone()), Transform::from_translation(mid).with_rotation(facing)));
+        let glow = materials.add(shine(c.to_linear() * if awake { 3.0 } else { 0.8 }));
+        commands.spawn((Mesh3d(hoop.clone()), MeshMaterial3d(glow), Transform::from_translation(mid).with_rotation(facing * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)), NotShadowCaster));
         for (tex, k, spin) in [(&halo, 0.9, 0.0), (&circle_glow, 1.0, if awake { 0.35 } else { 0.0 })] {
             let m = materials.add(StandardMaterial {
                 base_color: c.darker(1.0 - k), base_color_texture: Some(tex.clone()), unlit: true, alpha_mode: AlphaMode::Add, cull_mode: None::<Face>, ..default()
@@ -334,12 +512,19 @@ pub fn build(
 
     // Moonlight, which throws the one real shadow, and the glow of the sky.
     commands.insert_resource(DirectionalLightShadowMap { size: 2048 });
-    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.72, 0.62, 1.0), brightness: 1_050.0, ..default() });
+    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.72, 0.62, 1.0), brightness: 720.0, ..default() });
     commands.spawn((
-        DirectionalLight { color: Color::srgb(0.74, 0.76, 1.0), illuminance: 5_200.0, shadow_maps_enabled: true, ..default() },
+        DirectionalLight { color: Color::srgb(0.74, 0.76, 1.0), illuminance: 8_200.0, shadow_maps_enabled: true, ..default() },
         CascadeShadowConfigBuilder { num_cascades: 1, maximum_distance: 30.0, ..default() }.build(),
         Transform::from_xyz(-5.0, 9.0, 6.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+    // Violet light from behind and above, which draws an edge round everybody. (A phone's browser is
+    // allowed only one light like the moon, so this one is a lamp.)
+    commands.spawn((PointLight { color: Color::srgb(0.66, 0.40, 1.0), intensity: 1_500_000.0, range: 26.0, ..default() }, Transform::from_xyz(1.0, 7.5, -10.5)));
+    for k in 0..5 {
+        let from = at + vec3(-1.25, 4.9, -0.55);
+        commands.spawn((Mesh3d(glows.card(Piece::Smoke)), MeshMaterial3d(glows.paint(Hue::Dust, 0.8)), Transform::from_translation(from), Wisp { from, salt: k as f32 * 0.2, high: 2.6, size: -1.5 }, NotShadowCaster));
+    }
 
     // The Paladin, and two others to look at.
     let model = |name: &str| WorldAssetRoot(files.load(GltfAssetLabel::Scene(0).from_asset(format!("models/painted/{name}.glb"))));
@@ -398,28 +583,52 @@ pub fn shots() -> [FixedCameraZone; 3] {
 /// Fires flicker, gates turn, and soft lights face whoever is looking.
 pub fn liven(
     time: Res<Time>,
+    glows: Res<Glows>,
+    town: Res<Town>,
     camera: Single<&Transform, With<Camera3d>>,
-    mut flames: Query<(&Flame, Option<&mut PointLight>, &mut Transform), (Without<Camera3d>, Without<Halo>, Without<Spin>)>,
+    mut flames: Query<(&Flame, &mut PointLight)>,
+    mut tongues: Query<(&Tongue, &mut Transform, &mut Mesh3d), (Without<Camera3d>, Without<Halo>, Without<Spin>)>,
+    mut wisps: Query<(&Wisp, &mut Transform), (Without<Camera3d>, Without<Halo>, Without<Spin>, Without<Tongue>)>,
     mut halos: Query<&mut Transform, (With<Halo>, Without<Camera3d>, Without<Spin>)>,
     mut spins: Query<(&Spin, &mut Transform), Without<Camera3d>>,
+    mut walls: Query<&mut Visibility, With<Near>>,
 ) {
     let t = time.elapsed_secs();
-    for (f, light, mut place) in &mut flames {
+    for (f, mut light) in &mut flames {
         let k = 0.5 + 0.22 * (t * 9.0 + f.0 * 7.0).sin() + 0.16 * (t * 15.7 + f.0 * 3.0).sin() + 0.12 * (t * 4.1 + f.0).sin();
-        if let Some(mut light) = light {
-            light.intensity = 250_000.0 + 120_000.0 * k;
-        } else {
-            let tall = place.scale.x * (1.25 + 0.75 * k);
-            place.scale.y = tall;
-            place.translation.y = 1.22 + tall / 2.0;
-            place.rotation = Quat::from_rotation_z(0.16 * (t * 6.3 + f.0 * 5.0).sin());
+        light.intensity = 270_000.0 + 150_000.0 * k;
+    }
+    // Fire stands upright and only turns to face the camera.
+    let ahead = camera.rotation * Vec3::Z;
+    let upright = Quat::from_rotation_y(ahead.x.atan2(ahead.z));
+    for (tongue, mut place, mut mesh) in &mut tongues {
+        let now = &glows.flames[(t * tongue.2 + tongue.0) as usize % glows.flames.len()];
+        if mesh.0 != *now {
+            mesh.0 = now.clone();
         }
+        place.rotation = upright;
+        place.scale.y = tongue.1 * (0.72 + 0.10 * (t * 7.0 + tongue.0).sin());
+    }
+    for (w, mut place) in &mut wisps {
+        let k = (t * if w.size > 0.0 { 0.55 } else { 0.16 } + w.salt).fract();
+        let sway = vec3((t * 1.3 + w.salt * 20.0).sin(), 0.0, (t * 1.1 + w.salt * 31.0).cos()) * 0.22 * k;
+        place.translation = w.from + sway + Vec3::Y * w.high * k;
+        place.rotation = camera.rotation;
+        // Sparks shrink as they rise; smoke spreads.
+        let size = if w.size > 0.0 { w.size * (1.0 - k) } else { -w.size * (0.3 + 0.7 * k) * (1.0 - k).sqrt() };
+        place.scale = Vec3::splat(size.max(0.001));
     }
     for mut place in &mut halos {
         place.rotation = camera.rotation;
     }
     for (spin, mut place) in &mut spins {
         place.rotate_local_z(spin.0 * time.delta_secs());
+    }
+    // From beyond the near walls the wide camera has to see in.
+    let eye = camera.translation;
+    let outside = eye.z > 3.0 && town.ground.gap(vec2(eye.x, eye.z), 90.0, 0.0) < 0.0;
+    for mut seen in &mut walls {
+        *seen = if outside { Visibility::Hidden } else { Visibility::Inherited };
     }
 }
 
@@ -457,7 +666,10 @@ mod tests {
 
     #[test]
     fn walls_face_the_middle_and_floors_face_up() {
-        let w = walls();
+        let (mut w, other) = (walls(false), walls(true));
+        assert_eq!(w.at.len() + other.at.len(), outline().len() * 4);
+        w.at.extend(other.at);
+        w.out.extend(other.out);
         for (at, out) in w.at.chunks(4).zip(w.out.chunks(4)) {
             let mid = (at[0] + at[1]) / 2.0 + out[0] * 0.2;
             assert!(Town::default().ground.clear(vec2(mid.x, mid.z), 9.0) > 0.0, "{mid}");
@@ -467,6 +679,10 @@ mod tests {
         s.block(Vec3::ZERO, Vec3::ONE, 1.0);
         assert!(s.out[0].y > 0.99);
         assert!(s.at.iter().zip(&s.out).skip(4).all(|(p, n)| p.dot(*n) > 0.9));
+        // A turned block faces outwards all round as well.
+        let mut s = Shape::default();
+        s.turned(Vec3::ONE, Vec3::splat(0.5), 1.0, Quat::from_rotation_y(0.7) * Quat::from_rotation_x(0.4));
+        assert!(s.at.iter().zip(&s.out).all(|(p, n)| (*p - Vec3::ONE).dot(*n) > 0.4));
         // At the very top and bottom its pieces come to a point and face no way at all.
         assert!(heavens().at.iter().zip(&heavens().out).filter(|(p, _)| p.y.abs() < 80.0).all(|(p, n)| p.dot(*n) < 0.0));
     }

@@ -89,6 +89,25 @@ async function shot(page, name) {
     check('it plays inside another page', s.fixed); await shot(arcade, '3d-arcade');
   } catch (e) { problems.push('inside another page: ' + e.message.slice(0, 200)); }
   await arcade.close();
+  // The fight: begun with a thumb, then played by the game itself.
+  const fight = await phone.newPage(); hear(fight);
+  try {
+    await fight.goto('http://127.0.0.1:8000/3d/?watch=1&sharp=0.6');
+    await fight.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 });
+    await fight.waitForTimeout(2000);
+    const now = () => fight.evaluate(() => JSON.parse(hrTrace[hrTrace.length - 1]));
+    check('the town is quiet at first', (await now()).phase === 'Calm');
+    await fight.touchscreen.tap(915 - 80, 412 - 82); await fight.waitForTimeout(9000);
+    let s = await now(); say('after tapping the mace', s);
+    check('tapping the mace opens the Rift', s.phase === 'Fight' && s.wave === 1 && s.foes > 0); await shot(fight, '3d-wave1');
+    for (const w of [1, 5]) {
+      await fight.goto('http://127.0.0.1:8000/3d/?watch=1&sharp=0.6&play=' + w);
+      await fight.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 });
+      await fight.waitForTimeout(45000); s = await now(); say('played by itself from wave ' + w, s); await shot(fight, '3d-play' + w);
+      check('it fights by itself from wave ' + w, s.phase !== 'Calm' && (s.kills > 0 || (s.warden >= 0 && s.warden < 1)));
+    }
+  } catch (e) { problems.push('the fight: ' + e.message.slice(0, 200)); }
+  await fight.close();
   // Two photographs as sharp as a phone shows them.
   const fine = await phone.newPage(); hear(fine);
   await fine.goto('http://127.0.0.1:8000/3d/?watch=1&sharp=1.5');

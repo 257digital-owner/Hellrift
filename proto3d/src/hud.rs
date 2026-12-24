@@ -1,0 +1,246 @@
+//! Everything written or drawn on the screen for the fight: life, buttons, banners and numbers.
+
+use bevy::{prelude::*, ui::UiScale};
+
+use crate::battle::{Battle, LIFE, Phase, ROLL as ROLLS, WAVES};
+use crate::hero::{Player, TALL};
+use crate::pad::{DAWN, DRINK, ROLL, STRIKE, round, words};
+use crate::picture;
+
+const GOLD: Color = Color::srgb(0.95, 0.76, 0.36);
+const NIGHT: Color = Color::srgba(0.05, 0.03, 0.09, 0.82);
+/// How long a number floats.
+const FLOATS: f32 = 0.85;
+
+struct Number {
+    at: Vec3,
+    words: String,
+    color: Color,
+    great: bool,
+    age: f32,
+}
+
+/// What is to be told, collected as it happens.
+#[derive(Resource, Default)]
+pub struct News {
+    banner: String,
+    left: f32,
+    numbers: Vec<Number>,
+    on_hero: Vec<(String, Color)>,
+    /// 1 when the hero has just been hurt, falling to 0.
+    pub hurt: f32,
+}
+
+impl News {
+    pub fn say(&mut self, words: String, secs: f32) {
+        (self.banner, self.left) = (words, secs);
+    }
+    pub fn number(&mut self, at: Vec3, words: String, color: Color, great: bool) {
+        if self.numbers.len() >= NUMBERS {
+            self.numbers.remove(0);
+        }
+        self.numbers.push(Number { at, words, color, great, age: 0.0 });
+    }
+    pub fn number_on_hero(&mut self, words: String, color: Color) {
+        self.on_hero.push((words, color));
+    }
+}
+
+const NUMBERS: usize = 12;
+const BARS: usize = 7;
+
+#[derive(Component)]
+pub enum Part {
+    Life,
+    LifeWords,
+    Banner,
+    Task,
+    Boss,
+    BossLife,
+    BossName,
+    Dawn,
+    DawnRim,
+    Roll,
+    Drinks,
+    Blood,
+}
+#[derive(Component)]
+pub struct Float(usize);
+#[derive(Component)]
+pub struct Bar(usize);
+#[derive(Component)]
+pub struct BarLife(usize);
+
+fn strip(left: Val, top: f32, wide: f32, high: f32) -> Node {
+    Node { position_type: PositionType::Absolute, left, top: px(top), width: px(wide), height: px(high), border: UiRect::all(px(1.5)), ..default() }
+}
+
+/// A line of words across the middle of the screen.
+fn line(top: f32) -> Node {
+    Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(top), justify_content: JustifyContent::Center, ..default() }
+}
+
+pub fn lay_out(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    let icons = images.add(picture::read(include_bytes!("../art/icons.jpg"), true));
+    let fill = |c: Color| (Node { width: percent(100), height: percent(100), ..default() }, BackgroundColor(c));
+    // The hurt flash, under everything else.
+    commands.spawn((Part::Blood, Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() }, BackgroundColor(Color::srgba(0.7, 0.0, 0.0, 0.0)), GlobalZIndex(-1)));
+    commands.spawn((strip(px(16), 16.0, 210.0, 18.0), BorderColor::all(GOLD), BackgroundColor(NIGHT), children![(fill(Color::srgb(0.78, 0.10, 0.12)), Part::Life)]));
+    commands.spawn((Part::LifeWords, Text::new(""), words(14.0), TextColor(Color::WHITE), TextShadow::default(), Node { position_type: PositionType::Absolute, left: px(22), top: px(16), ..default() }));
+    commands.spawn((line(12.0), children![(Part::Task, Text::new(""), words(17.0), TextColor(GOLD), TextShadow::default())]));
+    commands.spawn((line(116.0), children![(Part::Banner, Text::new(""), words(34.0), TextColor(GOLD), TextShadow::default())]));
+    commands.spawn((
+        Part::Boss,
+        Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(3), ..line(10.0) },
+        Visibility::Hidden,
+        children![
+            (Part::BossName, Text::new("THE RIFT WARDEN"), words(18.0), TextColor(GOLD), TextShadow::default()),
+            (Node { width: px(330), height: px(13), border: UiRect::all(px(1.5)), ..default() }, BorderColor::all(GOLD), BackgroundColor(NIGHT), children![(fill(Color::srgb(0.72, 0.16, 0.86)), Part::BossLife)]),
+        ],
+    ));
+    // The round buttons, each with its picture.
+    for (i, (b, part)) in [(STRIKE, None), (ROLL, Some(Part::Roll)), (DAWN, Some(Part::Dawn)), (DRINK, None)].into_iter().enumerate() {
+        let node = Node { right: px(b.x - b.z / 2.0), bottom: px(b.y - b.z / 2.0), overflow: Overflow::clip(), ..round(b.z) };
+        let mut e = commands.spawn((node, BorderColor::all(GOLD), BackgroundColor(NIGHT)));
+        if i == 2 {
+            e.insert(Part::DawnRim);
+        }
+        let picture = ImageNode { image: icons.clone(), rect: Some(Rect::new(160.0 * i as f32, 0.0, 160.0 * (i + 1) as f32, 160.0)), ..default() };
+        e.with_child((picture, Node { width: percent(100), height: percent(100), border_radius: BorderRadius::MAX, ..default() }));
+        if let Some(part) = part {
+            // What is still to wait for lies over the picture as a dark lid.
+            e.with_child((part, Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(0), height: percent(0), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.03, 0.72))));
+        }
+        if i == 3 {
+            let at = Node { position_type: PositionType::Absolute, right: px(b.x - b.z / 2.0 - 2.0), bottom: px(b.y + b.z / 2.0 - 18.0), ..default() };
+            commands.spawn((Part::Drinks, at, Text::new("3"), words(17.0), TextColor(Color::WHITE), TextShadow::default()));
+        }
+    }
+    for i in 0..BARS {
+        let bar = Node { position_type: PositionType::Absolute, width: px(54), height: px(6), border: UiRect::all(px(1)), ..default() };
+        commands.spawn((Bar(i), bar, BorderColor::all(Color::srgba(0.0, 0.0, 0.0, 0.9)), BackgroundColor(NIGHT), Visibility::Hidden, children![(fill(Color::srgb(0.90, 0.24, 0.14)), BarLife(i))]));
+    }
+    for i in 0..NUMBERS {
+        commands.spawn((Float(i), Text::new(""), words(20.0), TextColor(Color::WHITE), TextShadow::default(), Node { position_type: PositionType::Absolute, ..default() }, Visibility::Hidden));
+    }
+}
+
+fn set(text: &mut Text, words: &str) {
+    if text.0 != words {
+        words.clone_into(&mut text.0);
+    }
+}
+
+pub fn show(
+    battle: Res<Battle>,
+    pad: Res<crate::pad::Pad>,
+    time: Res<Time>,
+    mut news: ResMut<News>,
+    mut parts: Query<(&Part, Option<&mut Text>, Option<&mut Node>, Option<&mut TextColor>, Option<&mut BackgroundColor>, Option<&mut BorderColor>, Option<&mut Visibility>)>,
+) {
+    let dt = time.delta_secs();
+    news.left = (news.left - dt).max(0.0);
+    news.hurt = (news.hurt - dt * 2.4).max(0.0);
+    let warden = battle.warden();
+    for (part, text, node, color, back, rim, seen) in &mut parts {
+        match (part, text, node) {
+            (Part::Life, _, Some(mut n)) => n.width = percent(battle.life / LIFE * 100.0),
+            (Part::BossLife, _, Some(mut n)) => n.width = percent(warden.map_or(0.0, |w| (w.life / w.most).max(0.0) * 100.0)),
+            (Part::Roll, _, Some(mut n)) => n.height = percent((battle.roll_rest / (ROLLS + 0.75) * 100.0).clamp(0.0, 100.0)),
+            (Part::Dawn, _, Some(mut n)) => n.height = percent((1.0 - battle.dawn) * 100.0),
+            (Part::DawnRim, ..) => {
+                if let Some(mut rim) = rim {
+                    let k = if battle.dawn >= 1.0 { 0.6 + 0.4 * (time.elapsed_secs() * 6.0).sin() } else { 0.0 };
+                    *rim = BorderColor::all(GOLD.mix(&Color::WHITE, k));
+                }
+            }
+            (Part::Blood, ..) => {
+                if let Some(mut back) = back {
+                    let faint = if battle.fighting() && battle.life < 30.0 { 0.10 + 0.04 * (time.elapsed_secs() * 5.0).sin() } else { 0.0 };
+                    let lost = if battle.phase == Phase::Lost { 0.28 } else { 0.0 };
+                    back.0 = Color::srgba(0.6, 0.0, 0.02, (news.hurt * 0.30).max(faint).max(lost));
+                }
+            }
+            (Part::Boss, ..) => {
+                if let Some(mut seen) = seen {
+                    *seen = if warden.is_some() { Visibility::Inherited } else { Visibility::Hidden };
+                }
+            }
+            (Part::LifeWords, Some(mut t), _) => set(&mut t, &format!("{:.0} / {LIFE:.0}", battle.life.ceil())),
+            (Part::Drinks, Some(mut t), _) => set(&mut t, &battle.drinks.to_string()),
+            (Part::Task, Some(mut t), _) => {
+                let words = match battle.phase {
+                    Phase::Calm if pad.touched => "Tap the mace to open the Rift".to_owned(),
+                    Phase::Calm => "Press J or the mace to open the Rift".to_owned(),
+                    Phase::Fight if warden.is_none() => format!("Wave {} of {WAVES}     {} fallen", battle.wave, battle.kills),
+                    Phase::Rest(left) => format!("The next wave in {:.0}", left.ceil()),
+                    Phase::Won if battle.ended > 1.6 => "Tap the mace to face a harder Rift".to_owned(),
+                    Phase::Lost if battle.ended > 1.6 => format!("Tap the mace to rise again at wave {}", battle.wave),
+                    _ => String::new(),
+                };
+                set(&mut t, &words);
+            }
+            (Part::Banner, Some(mut t), _) => {
+                set(&mut t, if news.left > 0.0 { &news.banner } else { "" });
+                if let Some(mut c) = color {
+                    c.0 = GOLD.with_alpha((news.left * 2.0).min(1.0));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Bars over the heads of the hurt, and numbers that float off them.
+pub fn float(
+    battle: Res<Battle>,
+    time: Res<Time>,
+    scale: Res<UiScale>,
+    player: Single<&Player>,
+    camera: Single<(&Camera, &Transform)>,
+    mut news: ResMut<News>,
+    mut bars: Query<(&Bar, &mut Node, &mut Visibility), (Without<Float>, Without<BarLife>)>,
+    mut fills: Query<(&BarLife, &mut Node), (Without<Float>, Without<Bar>)>,
+    mut floats: Query<(&Float, &mut Text, &mut TextColor, &mut TextFont, &mut Node, &mut Visibility), Without<Bar>>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    let (camera, eye) = *camera;
+    let eye = GlobalTransform::from(*eye);
+    let place = |at: Vec3| camera.world_to_viewport(&eye, at).ok().map(|p| p / scale.0.max(0.01));
+    let head = player.at + Vec3::Y * (TALL + 0.1);
+    for (words, color) in std::mem::take(&mut news.on_hero) {
+        news.number(head, words, color, false);
+    }
+    news.numbers.retain_mut(|n| {
+        n.age += dt;
+        n.at.y += dt * 1.1;
+        n.age < FLOATS
+    });
+    let hurt: Vec<_> = battle.foes.iter().filter(|f| f.up() && f.life < f.most && f.kind != crate::battle::Kind::Warden).take(BARS).collect();
+    for (bar, mut node, mut seen) in &mut bars {
+        let at = hurt.get(bar.0).and_then(|f| place(vec3(f.at.x, (TALL + 0.28) * f.kind.nature().size, f.at.y)));
+        *seen = if at.is_some() { Visibility::Inherited } else { Visibility::Hidden };
+        if let Some(p) = at {
+            (node.left, node.top) = (px(p.x - 27.0), px(p.y));
+        }
+    }
+    for (bar, mut node) in &mut fills {
+        if let Some(f) = hurt.get(bar.0) {
+            node.width = percent((f.life / f.most * 100.0).max(0.0));
+        }
+    }
+    for (slot, mut text, mut color, mut font, mut node, mut seen) in &mut floats {
+        let n = news.numbers.get(slot.0);
+        let at = n.and_then(|n| place(n.at));
+        *seen = if at.is_some() { Visibility::Inherited } else { Visibility::Hidden };
+        if let (Some(n), Some(p)) = (n, at) {
+            set(&mut text, &n.words);
+            color.0 = n.color.with_alpha(((FLOATS - n.age) * 3.0).min(1.0));
+            let size = FontSize::Px(if n.great { 28.0 } else { 20.0 });
+            if font.font_size != size {
+                font.font_size = size;
+            }
+            (node.left, node.top) = (px(p.x - 6.0 * n.words.len() as f32), px(p.y - 14.0));
+        }
+    }
+}
