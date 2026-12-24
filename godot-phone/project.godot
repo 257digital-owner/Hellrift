@@ -1,0 +1,32 @@
+; Hellrift for Godot on a phone. Godot 4.3 or newer.
+config_version=5
+
+[application]
+
+config/name="Hellrift Godot"
+config/description="Twelve heroes and six levels of Hellrift, to walk about in and build on."
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+config/icon="res://icon.png"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=576
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=4
+
+[gui]
+
+theme/custom_font="res://CrimsonText-SemiBold.ttf"
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true

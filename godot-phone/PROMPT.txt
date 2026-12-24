@@ -1,0 +1,15 @@
+This is a Godot 4 project for a phone, with twelve heroes and six levels from HELLRIFT, a game by
+257digital Games. I want to build on it.
+
+- main.gd runs everything: menu, camera, touch controls, waves. All of it is built in code; main.tscn
+  has one node.
+- figure.gd (class Figure) loads a .glb and turns its joints. The models have no animation clips. The
+  joints: body, chest, head, arm_l/r, forearm_l/r, held_l/r (the weapon hands), leg_l/r, shin_l/r,
+  cape, skirt. Forward is a negative turn about x.
+- level.gd (class Level) loads levels/NAME.glb and levels.json. slide(from, to) keeps somebody on the
+  ground; room(p) says how much room there is. There is no physics.
+- The full game is in Rust: https://github.com/257digital-owner/Hellrift . Its rules for the twelve
+  heroes' skills are in proto3d/src/heroes.rs and proto3d/src/battle/arts.rs, if I ask for them here.
+
+Keep it running on a phone in the GL Compatibility renderer, keep the touch controls, change one thing
+at a time, and tell me what you tested and what you did not. Use no names or art of other games.
