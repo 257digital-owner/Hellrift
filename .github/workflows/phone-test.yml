@@ -2,6 +2,7 @@ name: Phone test
 on:
   push:
     branches: ['claude/**']
+    paths-ignore: ['proto3d/**', '.github/workflows/3d-prototype.yml', '.github/phone-test/3d.js', '.github/workflows/phone-test.yml']
 
 permissions:
   contents: read
