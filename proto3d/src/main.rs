@@ -20,6 +20,7 @@ use bevy::{
     core_pipeline::tonemapping::Tonemapping,
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     light::cluster::ClusterConfig,
+    pbr::PbrPlugin,
     prelude::*,
     time::{TimeSystems, TimeUpdateStrategy},
     window::WindowResizeConstraints,
@@ -44,6 +45,8 @@ fn main() {
         .add_plugins(
             DefaultPlugins
                 .set(WindowPlugin { primary_window: Some(window), ..default() })
+                // Everything is painted straight onto the picture, so nothing need be made ready for lamps.
+                .set(PbrPlugin { prepass_enabled: false, add_default_deferred_lighting_plugin: false, ..default() })
                 .set(AssetPlugin { file_path: folder.into(), meta_check: AssetMetaCheck::Never, ..default() }),
         )
         .add_plugins((FrameTimeDiagnosticsPlugin::default(), painted::PaintedPlugin))
