@@ -3,6 +3,7 @@
 
 use macroquad::prelude::*;
 
+use crate::boons::Blessing;
 use crate::game::Game;
 use crate::player::{class_def, Class, CLASSES};
 use crate::sites::Site;
@@ -18,9 +19,12 @@ pub struct Visit {
     pub won: bool,
     /// They would rather play it here.
     pub flat: bool,
+    /// A blessing was called down there, and is no longer carried.
+    pub spent: Option<Blessing>,
 }
 
-/// Reads what the page kept: `Class level kills won|left|flat`, one after another with `;` between.
+/// Reads what the page kept: `Class level kills won|left|flat`, or `Class level blessing spent`, one
+/// after another with `;` between.
 /// Anything else is passed over.
 pub fn read(text: &str) -> Vec<Visit> {
     text.split(';')
@@ -33,21 +37,24 @@ pub fn read(text: &str) -> Vec<Visit> {
             // Nobody fells more than this in one go.
             let kills = words.next()?.parse::<u32>().ok()?.min(300);
             let how = words.next()?;
-            Some(Visit { class, site, kills, won: how == "won", flat: how == "flat" })
+            let spent = if how == "spent" { Some(*Blessing::ALL.get(kills as usize)?) } else { None };
+            Some(Visit { class, site, kills: if spent.is_some() { 0 } else { kills }, won: how == "won", flat: how == "flat", spent })
         })
         .take(40)
         .collect()
 }
 
 impl Game {
-    /// What the 3D game has to know of a hero: `Class might vigour`, both beside a hero of the same
-    /// level who has nothing. It draws them in a little, so that no level there plays itself.
+    /// What the 3D game has to know of a hero: `Class might vigour blessings`, the first two beside a
+    /// hero of the same level who has nothing. It draws them in a little, so that no level there plays
+    /// itself. The blessings are a figure for each one carried.
     pub fn for_3d(&self) -> String {
         let p = &self.player;
         let (def, over) = (class_def(p.class), p.level as f32 - 1.0);
         let might = p.damage() / (def.damage * (1.0 + over * 0.12));
         let vigour = p.max_hp / (def.hp + over * 14.0);
-        format!("{:?} {:.3} {:.3}", p.class, might.max(0.0).sqrt(), vigour.max(0.0).sqrt())
+        let held: String = p.held.iter().map(|b| char::from(b'0' + *b as u8)).collect();
+        format!("{:?} {:.3} {:.3} {}", p.class, might.max(0.0).sqrt(), vigour.max(0.0).sqrt(), if held.is_empty() { "-" } else { &held })
     }
 
     /// Pays a hero for what they did in 3D, as it would have been paid for here, and stands them
@@ -58,6 +65,9 @@ impl Game {
         let (mut xp, mut gold, mut won) = (0.0, 0u32, 0);
         let here = self.wave;
         for v in visits {
+            if let Some(i) = v.spent.and_then(|b| self.player.held.iter().position(|h| *h == b)) {
+                self.player.held.remove(i);
+            }
             self.wave = self.depth.max(1) + v.site.level() as u32;
             let (depth, pay) = (1.0 + 0.22 * (self.wave as f32 - 1.0), self.peril.pay());
             // There are fewer of them there than here, and each takes more felling.
@@ -120,9 +130,11 @@ mod tests {
     fn what_the_page_kept_is_read_and_nonsense_is_not() {
         let v = read("Monk 2 31 won;Monk 3 9 left;;Monk 9 1 won;Nobody 1 1 won;Monk 1;Wizard 6 99999 flat");
         assert_eq!(v.len(), 3);
-        assert_eq!(v[0], Visit { class: Class::Monk, site: Site::Forge, kills: 31, won: true, flat: false });
+        assert_eq!(v[0], Visit { class: Class::Monk, site: Site::Forge, kills: 31, won: true, flat: false, spent: None });
         assert!(!v[1].won && v[2].flat && v[2].kills == 300 && v[2].class == Class::Wizard);
         assert!(read("").is_empty());
+        let v = read("Monk 2 4 spent;Monk 2 7 spent;Monk 2 3 left");
+        assert!(v.len() == 2 && v[0].spent == Some(Blessing::Storms) && v[0].kills == 0 && v[1].spent.is_none());
     }
 
     #[test]
@@ -136,6 +148,11 @@ mod tests {
         assert_eq!(g.loot.iter().filter(|l| l.item.rarity == crate::loot::Rarity::Legendary).count(), 2);
         assert_eq!(g.place, Place::Reach);
         assert!(!g.bring_back(&[]));
+        // What was called down there is gone here.
+        g.player.held = vec![Blessing::Wrath, Blessing::Stone];
+        assert!(g.for_3d().ends_with(" 02"));
+        g.bring_back(&read("Monk 3 2 spent;Monk 3 4 left"));
+        assert!(g.player.held == [Blessing::Wrath] && g.for_3d().ends_with(" 0"));
         // Rather here than there.
         assert!(g.bring_back(&read("Monk 3 0 flat")));
         assert_eq!(g.place, Place::Rift(Door::Map(Site::Temple)));
@@ -182,7 +199,7 @@ mod tests {
             let text = g.for_3d();
             let words: Vec<&str> = text.split(' ').collect();
             assert_eq!(words[0], format!("{class:?}"));
-            assert!(words[1..].iter().all(|w| (0.95..1.3).contains(&w.parse::<f32>().unwrap())), "{text}");
+            assert!(words[1..3].iter().all(|w| (0.95..1.3).contains(&w.parse::<f32>().unwrap())), "{text}");
         }
     }
 }

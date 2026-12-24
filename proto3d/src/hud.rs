@@ -5,7 +5,7 @@ use bevy::{prelude::*, ui::UiScale};
 use crate::battle::{Battle, LAPSE, Phase, ROLL as ROLLS, WAVES};
 use crate::hero::{Player, TALL};
 use crate::heroes::{Beat, HEROES};
-use crate::pad::{BLOCK, DRINK, FATAL, ROLL, SKILL, STRIKE, ULT, put, round, words};
+use crate::pad::{BLESS, BLOCK, DRINK, FATAL, ROLL, SKILL, STRIKE, ULT, put, round, words};
 use crate::picture;
 
 const GOLD: Color = Color::srgb(0.95, 0.76, 0.36);
@@ -75,6 +75,13 @@ pub enum Part {
     Drinks,
     Blood,
 }
+/// The button of the blessing that is next, its picture, and how many are left.
+#[derive(Component)]
+pub struct Kept;
+#[derive(Component)]
+pub struct KeptPicture;
+#[derive(Component)]
+pub struct KeptWords;
 #[derive(Component)]
 pub struct Float(usize);
 #[derive(Component)]
@@ -137,6 +144,14 @@ pub fn lay_out(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
             commands.spawn((Part::Drinks, at, Text::new("3"), words(17.0), TextColor(Color::WHITE), TextShadow::default()));
         }
     }
+    let corner = |b: Vec3| Node { right: px(b.x - b.z / 2.0), bottom: px(b.y - b.z / 2.0), overflow: Overflow::clip(), ..round(b.z) };
+    commands.spawn((Kept, corner(BLESS), BorderColor::all(GOLD), BackgroundColor(NIGHT), Visibility::Hidden)).with_child((
+        KeptPicture,
+        ImageNode { image: icons.clone(), rect: Some(blessing_at(0)), ..default() },
+        Node { width: percent(100), height: percent(100), border_radius: BorderRadius::MAX, ..default() },
+    ));
+    let at = Node { position_type: PositionType::Absolute, right: px(BLESS.x - BLESS.z / 2.0 - 2.0), bottom: px(BLESS.y + BLESS.z / 2.0 - 18.0), ..default() };
+    commands.spawn((KeptWords, at, Text::new(""), words(17.0), TextColor(Color::WHITE), TextShadow::default()));
     commands.spawn((line(292.0), children![(Part::Called, Text::new(""), words(16.0), TextColor(Color::WHITE), TextShadow::default())]));
     commands.spawn((Part::Chain, Text::new(""), words(19.0), TextColor(GOLD), TextShadow::default(), Node { position_type: PositionType::Absolute, left: px(16), top: px(86), ..default() }));
     for i in 0..BARS {
@@ -147,6 +162,34 @@ pub fn lay_out(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     for i in 0..NUMBERS {
         commands.spawn((Float(i), Text::new(""), words(20.0), TextColor(Color::WHITE), TextShadow::default(), Node { position_type: PositionType::Absolute, ..default() }, Visibility::Hidden));
     }
+}
+
+/// The picture of a blessing, after the nineteen others.
+fn blessing_at(b: usize) -> Rect {
+    let x = 160.0 * (19 + b) as f32;
+    Rect::new(x, 0.0, x + 160.0, 160.0)
+}
+
+/// Shows the blessing that is next, for as long as there is one.
+pub fn blessing(
+    battle: Res<Battle>,
+    time: Res<Time>,
+    mut button: Single<(&mut Visibility, &mut BorderColor), With<Kept>>,
+    mut picture: Single<&mut ImageNode, With<KeptPicture>>,
+    mut count: Single<&mut Text, With<KeptWords>>,
+) {
+    let next = battle.held.first();
+    button.0.set_if_neq(if next.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    let k = if battle.fighting() { 0.35 + 0.35 * (time.elapsed_secs() * 3.0).sin() } else { 0.0 };
+    button.1.set_if_neq(BorderColor::all(GOLD.mix(&Color::WHITE, k)));
+    if let Some(b) = next {
+        let rect = Some(blessing_at(*b as usize));
+        if picture.rect != rect {
+            picture.rect = rect;
+        }
+    }
+    let words = if battle.held.is_empty() { String::new() } else { battle.held.len().to_string() };
+    set(&mut count, &words);
 }
 
 fn wide(node: &mut Mut<Node>, to: Val) {

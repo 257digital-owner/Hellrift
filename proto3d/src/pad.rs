@@ -25,6 +25,8 @@ pub const BLOCK: Vec3 = vec3(244.0, 106.0, 54.0);
 pub const ULT: Vec3 = vec3(232.0, 176.0, 58.0);
 pub const DRINK: Vec3 = vec3(48.0, 248.0, 50.0);
 pub const FATAL: Vec3 = vec3(320.0, 44.0, 60.0);
+/// The blessing that was kept, over the Fatal Blow.
+pub const BLESS: Vec3 = vec3(314.0, 114.0, 56.0);
 /// The four skills, in an arc round the strike button.
 pub const SKILL: [Vec3; 4] = [vec3(182.0, 44.0, 58.0), vec3(170.0, 112.0, 58.0), vec3(118.0, 166.0, 58.0), vec3(48.0, 180.0, 58.0)];
 
@@ -46,6 +48,7 @@ pub struct Pad {
     /// The block is being held.
     pub block: bool,
     pub drink: bool,
+    pub bless: bool,
     /// The finger on the block button.
     shield: Option<u64>,
     /// Which way to go over the ground, when it is not the stick that says so.
@@ -99,6 +102,7 @@ pub fn read(
     pad.ult = keys.just_pressed(KeyCode::Space);
     pad.drink = keys.just_pressed(KeyCode::KeyH);
     pad.fatal = keys.just_pressed(KeyCode::KeyX);
+    pad.bless = keys.just_pressed(KeyCode::KeyB);
     pad.skill = [KeyCode::KeyQ, KeyCode::KeyE, KeyCode::KeyR, KeyCode::KeyF].iter().position(|&k| keys.just_pressed(k));
     let down = fingers(&touches, k);
     let still = |id: u64| down.iter().any(|f| f.id == id);
@@ -112,6 +116,8 @@ pub fn read(
             pad.ult = true;
         } else if on(FATAL, f.at, wide) {
             pad.fatal = true;
+        } else if on(BLESS, f.at, wide) {
+            pad.bless = true;
         } else if on(BLOCK, f.at, wide) {
             pad.shield = Some(f.id);
         } else if let Some(i) = SKILL.iter().position(|&b| on(b, f.at, wide)) {
@@ -305,7 +311,7 @@ pub fn show(
         // A filmed game runs to the camera's clock, so its frame rate would mean nothing.
         let mut line = if crate::web::filmed() { String::new() } else { format!("{:.0} fps  {}", rate(&store), crate::web::cost()) };
         if battle.phase == Phase::Calm {
-            line += if pad.touched { "\nLeft thumb walks, right thumb looks round" } else { "\nWASD walk   J strike   Q E R F skills   Space ultimate   X fatal   G block   C roll   H potion" };
+            line += if pad.touched { "\nLeft thumb walks, right thumb looks round" } else { "\nWASD walk   J strike   Q E R F skills   Space ultimate   X fatal   G block   C roll   H potion   B blessing" };
         }
         for mut t in &mut rates {
             if t.0 != line {

@@ -49,6 +49,9 @@ mod page {
         /// Guardian is among them.
         #[wasm_bindgen(js_name = hr3dDone)]
         pub fn done(kills: u32, won: bool);
+        /// A blessing that came along has been spent, by its place in the 2D game's list.
+        #[wasm_bindgen(js_name = hr3dSpent)]
+        pub fn spent(which: u32);
         /// On to the next level, or back to the 2D game after the last.
         #[wasm_bindgen(js_name = hr3dNext)]
         pub fn next();
@@ -89,6 +92,7 @@ mod page {
         String::new()
     }
     pub fn done(_: u32, _: bool) {}
+    pub fn spent(_: u32) {}
     pub fn next() {}
 }
 

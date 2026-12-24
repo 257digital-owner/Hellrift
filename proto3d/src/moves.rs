@@ -45,6 +45,12 @@ pub struct Act {
     pub under: f32,
     /// How far up the shield is, 0 to 1.
     pub guard: f32,
+    /// How far off the floor it is, in metres, and whether it was thrown there: 0 to 1.
+    pub air: f32,
+    pub tossed: f32,
+    /// How badly it is reeling, and which way it leans just now.
+    pub daze: f32,
+    pub sway: f32,
 }
 
 /// What a fight adds to a pose.
@@ -82,13 +88,38 @@ pub fn posture(a: &Act, run: f32, twin: bool) -> Posture {
     }
     if a.reel > 0.0 && a.fallen <= 0.0 {
         let k = a.reel;
-        p.root.x -= 0.20 * k;
-        p.turn[HEAD].x -= 0.28 * k;
+        p.root.x -= 0.26 * k;
+        p.turn[HEAD].x -= 0.36 * k;
         p.turn[ARM[0]].z += 0.35 * k;
         p.turn[ARM[1]].z -= 0.35 * k;
         p.feet[1].ahead -= 0.10 * k;
         p.sink += 0.025 * k;
         p.drive -= 0.030 * k;
+    }
+    if a.daze > 0.0 && a.fallen <= 0.0 && a.tossed <= 0.0 {
+        // Bent over, arms hanging, not sure where the floor is.
+        let k = a.daze;
+        p.turn[CHEST] += vec3(0.42, 0.0, 0.14 * a.sway) * k;
+        p.turn[HEAD] += vec3(0.38, 0.25 * a.sway, 0.0) * k;
+        p.root.z += 0.09 * a.sway * k;
+        for (s, side) in [(0, 1.0), (1, -1.0)] {
+            p.turn[ARM[s]] += vec3(0.30 + 0.10 * a.sway * side, 0.0, side * 0.12) * k;
+            p.turn[FORE[s]].x -= 0.25 * k;
+            p.feet[s].ahead += side * 0.05 * k;
+        }
+        p.sink += 0.045 * k;
+    }
+    if a.tossed > 0.0 && a.fallen <= 0.0 {
+        // Off its feet: thrown back, everything flying.
+        let k = a.tossed;
+        p.root.x -= 0.85 * k;
+        p.loose = [k; 2];
+        p.turn[HEAD].x -= 0.35 * k;
+        for (s, side) in [(0, 1.0), (1, -1.0)] {
+            p.turn[ARM[s]] += vec3(-0.9, 0.0, side * 1.1) * k;
+            p.turn[LEG[s]].x -= if s == 0 { 0.95 } else { 0.45 } * k;
+            p.turn[SHIN[s]].x += if s == 0 { 0.9 } else { 0.5 } * k;
+        }
     }
     if a.fallen > 0.0 {
         // Over backwards, limbs loose.

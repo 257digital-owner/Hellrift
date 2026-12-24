@@ -85,7 +85,7 @@ pub struct Glows {
 
 /// The most pieces that are drawn at once.
 const PIECES: usize = 620;
-const SHADES: usize = 24;
+const SHADES: usize = 44;
 
 /// A mesh of so many loose pieces, all of them nowhere yet.
 fn blank(pieces: usize) -> Mesh {
@@ -311,8 +311,42 @@ pub fn gather(
             s.put(piece(Piece::Star), &place.with_rotation(camera.rotation * Quat::from_rotation_z(t * 7.0 + k as f32)), color(Hue::White, 0.7 * fade));
         }
     }
+    // Life left behind, and the stars round the heads of the dazed.
+    for o in &battle.orbs {
+        let fade = ((12.0 - o.age) * 0.7).min(1.0) * (o.age * 4.0).min(1.0);
+        let core = Transform::from_xyz(o.at.x, 0.38 + 0.07 * (t * 3.0 + o.at.x).sin(), o.at.y).with_rotation(camera.rotation).with_scale(Vec3::splat(0.75));
+        s.put(piece(Piece::Glow), &core, color(Hue::Red, fade));
+        s.put(piece(Piece::Star), &core.with_scale(Vec3::splat(0.34)), color(Hue::White, 0.9 * fade));
+    }
+    for f in battle.foes.iter().filter(|f| f.dazed()) {
+        let size = f.kind.nature().size;
+        for k in 0..3 {
+            let a = t * 5.0 + k as f32 * TAU / 3.0;
+            let at = vec3(f.at.x + a.cos() * 0.36 * size, (TALL + 0.02) * size, f.at.y + a.sin() * 0.36 * size);
+            s.put(piece(Piece::Star), &Transform::from_translation(at).with_rotation(camera.rotation).with_scale(Vec3::splat(0.34)), color(Hue::Gold, 0.9));
+        }
+    }
     {
         let at = vec2(player.at.x, player.at.z);
+        for (n, b) in crate::battle::Boon::ALL.into_iter().filter(|b| battle.has(*b)).enumerate() {
+            // It gutters before it goes out.
+            let left = battle.blessed[b as usize];
+            let k = if left < 4.0 { 0.45 + 0.55 * (left * 7.0).sin().abs() } else { 1.0 };
+            let flat = Transform::from_xyz(at.x, 0.05, at.y).with_rotation(FLAT * Quat::from_rotation_z(if n % 2 == 0 { t } else { -t })).with_scale(Vec3::splat(2.0 + 0.45 * n as f32));
+            s.put(piece(Piece::Rune), &flat, color(b.hue(), 0.55 * k));
+            for i in 0..3 {
+                let a = t * 2.4 + i as f32 * TAU / 3.0 + n as f32 * 0.7;
+                let p = vec3(at.x + a.cos() * 0.72, 0.85 + 0.30 * n as f32 + 0.12 * (t * 2.0 + i as f32).sin(), at.y + a.sin() * 0.72);
+                let place = Transform::from_translation(p).with_rotation(camera.rotation).with_scale(Vec3::splat(0.42));
+                s.put(piece(Piece::Glow), &place, color(b.hue(), 0.8 * k));
+                s.put(piece(Piece::Star), &place.with_scale(Vec3::splat(0.22)), color(Hue::White, 0.8 * k));
+            }
+        }
+        if battle.sure > 0.0 {
+            // The next blow is a sure one, and the hero's hands show it.
+            let place = Transform::from_xyz(at.x, 1.15, at.y).with_rotation(camera.rotation).with_scale(Vec3::splat(1.5 + 0.2 * (t * 14.0).sin()));
+            s.put(piece(Piece::Glow), &place, color(Hue::White, 0.30));
+        }
         if battle.arts.ward > 0.0 || battle.arts.ult_left > 0.0 {
             let power = if battle.arts.ult_left > 0.0 { 1.0 } else { 0.7 };
             let place = Transform::from_xyz(at.x, 0.05, at.y).with_rotation(FLAT * Quat::from_rotation_z(-t * 2.0)).with_scale(Vec3::splat(2.3));
@@ -340,6 +374,16 @@ pub fn gather(
         s.put(piece(Piece::Glow), &foot, vec4(0.0, 0.0, 0.0, 0.85));
         let long = Transform::from_xyz(f.at.x + 0.48 * here, 0.022, f.at.z - 0.58 * here).with_rotation(away).with_scale(vec3(1.0, 2.5, 1.0) * here);
         s.put(piece(Piece::Glow), &long, vec4(0.0, 0.0, 0.0, 0.80 * (1.0 - f.act.fallen)));
+    }
+    // Where somebody fell the floor stays dark for a while.
+    for (n, (at, size, age)) in battle.stains.iter().enumerate() {
+        let k = (age * 5.0).min(1.0) * ((14.0 - age) * 0.5).clamp(0.0, 1.0);
+        for i in 0..2 {
+            let a = n as f32 * 2.3 + i as f32 * 1.9;
+            let off = Vec2::from_angle(a) * 0.28 * i as f32;
+            let place = Transform::from_xyz(at.x + off.x, 0.016 + 0.001 * n as f32, at.y + off.y).with_rotation(FLAT * Quat::from_rotation_z(a)).with_scale(Vec3::splat(size * (1.35 - 0.45 * i as f32) * (0.6 + 0.4 * k)));
+            s.put(piece(Piece::Smoke), &place, vec4(0.085, 0.004, 0.006, 0.92 * k));
+        }
     }
     let _ = meshes.insert(&glows.shade, s.mesh());
 }
@@ -415,15 +459,80 @@ pub fn cues(
                     }
                 }
             }
-            Cue::Hit { at, high, amount, great } => {
+            Cue::Hit { at, from: whence, high, amount, great, heavy } => {
                 let from = up(at, high);
+                let along = (at - whence).normalize_or(Vec2::Y);
+                let along = vec3(along.x, 0.0, along.y);
                 put(Piece::Star as usize, from, Mote { spin: 3.0, ..mote(Hue::White, 0.16, if great { (2.0, 0.4) } else { (1.2, 0.3) }) });
-                for _ in 0..if great { 12 } else { 6 } {
+                put(Piece::Glow as usize, from, mote(own, 0.13, (1.7, 1.1)));
+                // The cut itself: a streak across whoever was struck, never twice at the same slant.
+                let across = Quat::from_rotation_arc(Vec3::Z, (Vec3::Y.cross(along) + Vec3::Y * (luck() * 1.6 - 0.8)).normalize());
+                for (hue, k) in [(own, 1.25), (Hue::White, 0.7)] {
+                    put(LANCE, from - along * 0.1, Mote { lies: Some(across), going: across * Vec3::Z * 1.5, ..mote(hue, if great { 0.20 } else { 0.14 }, (1.3 * k, if heavy { 2.5 } else { 1.8 } * k)) });
+                }
+                if heavy {
+                    put(Piece::Ring as usize, from, mote(Hue::White, 0.24, (0.5, 2.6)));
+                    put(Piece::Blast as usize, from, mote(own, 0.20, (0.9, 1.9)));
+                }
+                for _ in 0..if great || heavy { 12 } else { 6 } {
+                    // Away from the blow, more or less.
                     let a = luck() * TAU;
-                    let going = vec3(a.cos(), 0.4 + luck() * 1.5, a.sin()) * (1.6 + 2.6 * luck());
+                    let going = (along * 1.1 + vec3(a.cos() * 0.8, 0.3 + luck() * 1.3, a.sin() * 0.8)) * (1.6 + 2.8 * luck());
                     put(Piece::Glow as usize, from, Mote { going, fall: 9.0, drag: 1.0, ..mote(if luck() < 0.6 { Hue::Fire } else { Hue::Red }, 0.35 + 0.3 * luck(), (0.17, 0.02)) });
                 }
                 news.number(from + Vec3::Y * 0.5, format!("{amount:.0}"), if great { Color::srgb(1.0, 0.84, 0.28) } else { Color::WHITE }, great);
+            }
+            Cue::Word { at, high, words } => {
+                let color = match words {
+                    "PERFECT!" => Color::srgb(0.50, 0.86, 1.0),
+                    "CRUSHED!" => Color::srgb(1.0, 0.55, 0.20),
+                    _ => Color::srgb(1.0, 0.82, 0.30),
+                };
+                news.number(up(at, high), words.to_owned(), color, true);
+            }
+            Cue::Glint { at, high, heavy } => {
+                let (hue, size) = if heavy { (Hue::Red, 1.7) } else { (Hue::White, 0.85) };
+                put(Piece::Star as usize, up(at, high), Mote { spin: 7.0, ..mote(hue, if heavy { 0.42 } else { 0.26 }, (0.1, size)) });
+                if heavy {
+                    put(Piece::Glow as usize, up(at, high), mote(Hue::Red, 0.42, (0.3, 1.5)));
+                }
+            }
+            Cue::Bolt { at } => {
+                let down = Quat::from_rotation_x(FRAC_PI_2);
+                for (hue, k) in [(Hue::Blue, 1.0), (Hue::White, 0.55)] {
+                    put(LANCE, up(at, 2.6), Mote { lies: Some(down), ..mote(hue, 0.20, (5.6 * k + 1.6, 5.0 * k + 1.6)) });
+                }
+                put(Piece::Star as usize, up(at, 0.9), Mote { spin: 9.0, ..mote(Hue::White, 0.18, (1.8, 0.6)) });
+                put(Piece::Ring as usize, up(at, 0.06), Mote { lies: Some(FLAT), ..mote(Hue::Blue, 0.30, (0.6, 2.6)) });
+                for _ in 0..5 {
+                    let a = luck() * TAU;
+                    put(Piece::Glow as usize, up(at, 0.4), Mote { going: vec3(a.cos(), 1.2, a.sin()) * 2.6, fall: 9.0, ..mote(Hue::Blue, 0.35, (0.2, 0.02)) });
+                }
+                crate::web::sound("bolt1", 0.35);
+            }
+            Cue::Bless { at, boon } => {
+                // Light comes down in a pillar, opens over the floor, and goes up again in stars.
+                let hue = boon.hue();
+                let down = Quat::from_rotation_x(FRAC_PI_2);
+                for (h, k, life) in [(hue, 1.0, 0.95), (Hue::White, 0.5, 0.60), (hue, 1.5, 0.45)] {
+                    put(LANCE, up(at, 3.4), Mote { lies: Some(down), ..mote(h, life, (4.0 * k + 2.0, 7.5 * k + 2.0)) });
+                }
+                for (piece, h, life, size) in [(Piece::Rune, hue, 1.4, (1.0, 5.2)), (Piece::Rays, hue, 1.0, (1.5, 7.0)), (Piece::Ring, Hue::White, 0.6, (0.8, 8.4)), (Piece::Ring, hue, 0.9, (0.4, 6.4))] {
+                    put(piece as usize, up(at, 0.05), Mote { lies: Some(FLAT), spin: 1.2, ..mote(h, life, size) });
+                }
+                put(Piece::Blast as usize, up(at, 1.2), mote(hue, 0.35, (0.8, 3.4)));
+                for k in 0..26 {
+                    let a = k as f32 * 0.72;
+                    let d = vec3(a.cos(), 0.0, a.sin());
+                    put(Piece::Star as usize, up(at, 0.2) + d * 0.9, Mote { age: -0.022 * k as f32, going: d.cross(Vec3::Y) * 1.6 + Vec3::Y * (2.2 + 1.4 * luck()), ..mote(if k % 3 == 0 { Hue::White } else { hue }, 0.9, (0.42, 0.04)) });
+                }
+            }
+            Cue::Thud { at } => {
+                for _ in 0..5 {
+                    let a = luck() * TAU;
+                    put(Piece::Smoke as usize, up(at, 0.15), Mote { going: vec3(a.cos(), 0.35, a.sin()) * 1.7, drag: 2.4, ..mote(Hue::Dust, 0.6, (0.4, 1.2)) });
+                }
+                crate::web::sound("slam1", 0.25);
             }
             Cue::Hurt { amount } => {
                 news.hurt = 1.0;
@@ -601,13 +710,13 @@ pub fn fight(
         o
     } else {
         let way = cameras.basis.way(pad.stick);
-        crate::battle::Orders { way: vec2(way.x, way.z), strike: pad.strike, struck_now: pad.struck_now, roll: pad.roll, ult: pad.ult, skill: pad.skill, fatal: pad.fatal, block: pad.block, drink: pad.drink }
+        crate::battle::Orders { way: vec2(way.x, way.z), strike: pad.strike, struck_now: pad.struck_now, roll: pad.roll, ult: pad.ult, skill: pad.skill, fatal: pad.fatal, block: pad.block, drink: pad.drink, bless: pad.bless }
     };
     battle.act(&orders, &mut player, dt);
     let here = vec2(player.at.x, player.at.z);
     battle.run(here, &town, dt);
     // The other game pays for what is done here: it is told each time somebody falls.
-    let done = (battle.kills, battle.phase == Phase::Won);
+    let done = (battle.paid, battle.phase == Phase::Won);
     if *told != done {
         *told = done;
         crate::web::done(done.0, done.1);

@@ -216,15 +216,28 @@ pub struct Chosen {
     pub who: usize,
     pub might: f32,
     pub vigour: f32,
+    /// The blessings that came along, by their places in the 2D game's list.
+    held: [u8; crate::battle::CARRY],
 }
 
-/// Reads what the 2D game left with the page: `class might vigour`.
+impl Chosen {
+    pub fn held(&self) -> Vec<crate::battle::Boon> {
+        self.held.iter().filter_map(|&b| crate::battle::Boon::ALL.get(b as usize).copied()).collect()
+    }
+}
+
+/// Reads what the 2D game left with the page: `class might vigour blessings`, the last a figure for each.
 fn read(text: &str) -> Chosen {
     let mut words = text.split_whitespace();
     let who = words.next().and_then(|c| HEROES.iter().position(|h| h.class == c)).unwrap_or(DAWNSWORN);
     let mut share = |most: f32| words.next().and_then(|w| w.parse().ok()).filter(|v: &f32| v.is_finite()).unwrap_or(1.0f32).clamp(1.0, most);
     // Gear helps, but a level is still to be fought for.
-    Chosen { who, might: share(1.5), vigour: share(1.4) }
+    let (might, vigour) = (share(1.5), share(1.4));
+    let mut held = [9; crate::battle::CARRY];
+    for (to, c) in held.iter_mut().zip(words.next().unwrap_or("").bytes().filter(u8::is_ascii_digit)) {
+        *to = c - b'0';
+    }
+    Chosen { who, might, vigour, held }
 }
 
 pub fn chosen() -> Chosen {
@@ -243,6 +256,8 @@ mod tests {
         let c = read("");
         assert!(HEROES[c.who].name == "Dawnsworn" && c.might == 1.0);
         assert!(read("Nobody x NaN").vigour == 1.0);
+        use crate::battle::Boon;
+        assert!(read("Monk 1 1 0427").held() == [Boon::Wrath, Boon::Storms, Boon::Stone] && read("Monk 1 1 -").held().is_empty());
         for (i, h) in HEROES.iter().enumerate() {
             assert!(HEROES.iter().skip(i + 1).all(|o| o.class != h.class && o.model != h.model));
             assert!(h.combo.iter().all(|b| h.melee != matches!(b, Shot | Twin | Spread | Great)));
