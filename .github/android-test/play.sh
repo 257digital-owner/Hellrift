@@ -11,6 +11,7 @@ free -m | head -2
 say installing
 LIMIT=240 adb install -r /tmp/Hellrift.apk || exit 1
 adb logcat -c
+adb shell settings put secure immersive_mode_confirmations confirmed
 say starting
 adb shell am start -n games.digital257.hellrift/.Play
 # A computer without a graphics chip takes a while.
@@ -20,6 +21,7 @@ for i in $(seq 1 40); do
   adb shell pidof games.digital257.hellrift >/dev/null || adb shell pidof games.digital257.hellrift >/dev/null || { echo "MEASURE android the app is gone"; adb logcat -d | tail -80; exit 1; }
   adb logcat -d -s Hellrift | grep -q "panicked\|RuntimeError" && { adb logcat -d -s Hellrift | tail -40; exit 1; }
   [ "$i" = 3 ] && shot loading
+  [ $((i % 4)) = 0 ] && adb logcat -d -s Hellrift | tail -3
   [ "$i" = 12 ] && shot after-72s
 done
 size=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); short=${size%x*}; long=${size#*x}
