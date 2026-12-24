@@ -213,7 +213,8 @@ impl Shape {
                 }
                 let (dye, shines) = dyes.peek().map_or((Vec3::ONE, false), |d| (d.1, d.2));
                 if shines {
-                    return dye.extend(0.6).to_array();
+                    // What is bright is fire, and flickers; a faint light is steady.
+                    return dye.extend(if dye.max_element() > 0.7 { 0.6 } else { 0.0 }).to_array();
                 }
                 let (at, out) = (self.at[i], self.out[i]);
                 let light = lights.on(at, out, moonlit(at, lights.moon_from), open(at, out, ground));
@@ -415,8 +416,9 @@ pub fn build(
     let mut s = s.split(0.5);
     s.dye(Color::WHITE);
     // The dark ground outside, which only the fixed camera sees.
+    // No fire reaches it, so it has a little light of its own instead of lying there black.
     s.floor(rect(Vec2::splat(-60.0), Vec2::splat(60.0)), -0.05);
-    s.dye(Color::srgb(0.16, 0.13, 0.20));
+    s.shine(vec3(0.34, 0.24, 0.55));
     put(&mut commands, s, lit(&floor));
     for side in [false, true] {
         let e = put(&mut commands, walls(side).split(0.5), lights.material(Some(wall.clone()), Some((wall_glow.clone(), 2.6)), Kind::Lit));
