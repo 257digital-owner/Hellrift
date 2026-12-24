@@ -9,6 +9,9 @@
 //! Run: cargo run --release
 //! Controls are in README.md. Architecture notes for Claude are in CLAUDE.md.
 
+// On Windows the game opens without a black console window behind it.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod actors;
 mod adorn;
 mod art;
