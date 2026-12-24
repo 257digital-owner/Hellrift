@@ -39,7 +39,7 @@ func _light(d: Dictionary) -> void:
 	var tint := Color(d.sky[0], d.sky[1], d.sky[2])
 	var air := Environment.new()
 	air.background_mode = Environment.BG_COLOR
-	air.background_color = Color(d.haze[0] * 2.2, d.haze[1] * 2.2, d.haze[2] * 2.2).linear_to_srgb()
+	air.background_color = Color(d.haze[0], d.haze[1], d.haze[2]).linear_to_srgb()
 	air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	air.ambient_light_color = tint.linear_to_srgb()
 	air.ambient_light_energy = 0.75

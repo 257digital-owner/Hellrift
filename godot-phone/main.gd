@@ -110,8 +110,8 @@ func _process(delta: float) -> void:
 		# Turning slowly, to be looked at.
 		hero.yaw += delta * 0.6
 		hero.tick(delta)
-		_eye.position = Vector3(0.0, 1.35, 6.9)
-		_eye.look_at(Vector3(0.0, 1.0, 3.4))
+		_eye.position = Vector3(0.0, 1.25, 7.9)
+		_eye.look_at(Vector3(0.0, 0.45, 3.4))
 		return
 	var walk := _stick + Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	for k in [[KEY_A, Vector2.LEFT], [KEY_D, Vector2.RIGHT], [KEY_W, Vector2.UP], [KEY_S, Vector2.DOWN]]:
@@ -278,7 +278,11 @@ func _row(name_: Label, back: Callable, on: Callable) -> HBoxContainer:
 func _build_screens() -> void:
 	_ui = CanvasLayer.new()
 	add_child(_ui)
+	# The lettering is set here and not in the project, which would want it before it is imported.
+	var letters := Theme.new()
+	letters.default_font = load("res://CrimsonText-SemiBold.ttf")
 	_menu = Control.new()
+	_menu.theme = letters
 	_menu.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_ui.add_child(_menu)
 	var top := _label(64, GOLD)
@@ -303,6 +307,7 @@ func _build_screens() -> void:
 	low.add_child(last)
 
 	_hud = Control.new()
+	_hud.theme = letters
 	_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud.hide()

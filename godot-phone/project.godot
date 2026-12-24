@@ -17,10 +17,6 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
 
-[gui]
-
-theme/custom_font="res://CrimsonText-SemiBold.ttf"
-
 [input_devices]
 
 pointing/emulate_touch_from_mouse=true
