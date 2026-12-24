@@ -18,7 +18,9 @@ if (cd "$tools" && npm init -y >/dev/null && npm install --no-audit --no-fund --
     mv "$tools/small.wasm" "$out/hellrift3d_bg.wasm"
   fi
 fi
-cp ../models/painted/{paladin,druid,sorceress}.glb "$out/assets/models/painted/"
+for who in paladin druid sorceress; do
+  python3 tools/feet.py "../models/painted/$who.glb" "$out/assets/models/painted/$who.glb"
+done
 cp web/index.html "$out/"
 sed -i "s/var BYTES = 0/var BYTES = $(stat -c %s "$out/hellrift3d_bg.wasm")/" "$out/index.html"
 gzip -9 -k -c "$out/hellrift3d_bg.wasm" | wc -c | sed 's/^/MEASURE 3d wasm gzipped bytes: /'

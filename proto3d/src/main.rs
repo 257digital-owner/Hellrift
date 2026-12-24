@@ -6,6 +6,7 @@ mod ground;
 mod hero;
 mod pad;
 mod picture;
+mod step;
 mod town;
 mod web;
 
