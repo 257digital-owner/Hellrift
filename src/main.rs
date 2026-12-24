@@ -94,8 +94,8 @@ fn window_conf() -> macroquad::conf::Conf {
     macroquad::conf::Conf {
         miniquad_conf: Conf {
             window_title: "HELLRIFT".to_owned(),
-            window_width: 1280,
-            window_height: 720,
+            window_width: 1600,
+            window_height: 900,
             high_dpi: true,
             fullscreen: arcade(),
             sample_count: 4, // smooths the edges of the shapes
@@ -627,7 +627,7 @@ async fn main() {
                             phone::buzz(if save.still { 0 } else { 30 });
                         }
                         Some(Pause::Graphics) => {
-                            save.graphics = (save.graphics + 1) % 4;
+                            save.graphics = match save.graphics { 0 => 4, 4 => 1, 1 => 2, 2 => 3, _ => 0 };
                             art.gpu.set(save.graphics);
                             save.write();
                         }
