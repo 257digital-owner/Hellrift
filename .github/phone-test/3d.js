@@ -88,6 +88,15 @@ async function shot(page, name) {
     const s = await frame.evaluate(() => JSON.parse(hrTrace[hrTrace.length - 1]));
     check('it plays inside another page', s.fixed); await shot(arcade, '3d-arcade');
   } catch (e) { problems.push('inside another page: ' + e.message.slice(0, 200)); }
+  await arcade.close();
+  // Two photographs as sharp as a phone shows them.
+  const fine = await phone.newPage(); hear(fine);
+  await fine.goto('http://127.0.0.1:8000/3d/?watch=1&sharp=1.5');
+  try {
+    await fine.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 });
+    await fine.waitForTimeout(6000); await shot(fine, '3d-fine-close');
+    await fine.touchscreen.tap(915 - 62, 56); await fine.waitForTimeout(9000); await shot(fine, '3d-fine-fixed');
+  } catch (e) { problems.push('sharp: ' + e.message.slice(0, 200)); }
   for (const [t, n] of said) console.log(`SAID ${n}x ${t}`);
   for (const p of problems) console.log('PROBLEM ' + p);
   console.log(`PROBLEMS ${problems.length}`);

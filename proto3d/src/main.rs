@@ -15,6 +15,7 @@ use bevy::{
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     pbr::{DistanceFog, FogFalloff},
     prelude::*,
+    window::WindowResizeConstraints,
 };
 
 use camera::{CameraConfig, CameraMode, Cameras, FixedCameraZone, heading};
@@ -25,6 +26,8 @@ fn main() {
         title: "Hellrift 3D prototype".into(),
         canvas: Some("#game".into()),
         fit_canvas_to_parent: true,
+        // The page may count the picture as very small and show it larger.
+        resize_constraints: WindowResizeConstraints { min_width: 16.0, min_height: 16.0, ..default() },
         ..default()
     };
     // On the web the models lie beside the page; from a checkout they are the 2D game's own.

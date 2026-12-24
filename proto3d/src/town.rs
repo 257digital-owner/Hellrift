@@ -11,7 +11,7 @@ use bevy::{
 
 use crate::camera::FixedCameraZone;
 use crate::ground::{Ground, Solid};
-use crate::hero::{BODY_WIDE, Figure, Played, Player};
+use crate::hero::{Figure, Played, Player};
 use crate::picture;
 
 /// Half the square, what is cut off its corners, half the width of a road, and how long a road is.
@@ -267,7 +267,7 @@ pub fn build(
             s.quad([m - w - h, m + w - h, m + w + h, m - w + h], [Vec2::Y, Vec2::ONE, Vec2::X, Vec2::ZERO]);
         }
     }
-    let m = materials.add(shine(LinearRgba::rgb(5.0, 2.5, 0.75)));
+    let m = materials.add(shine(LinearRgba::rgb(1.9, 0.85, 0.22)));
     house(&mut commands, meshes.add(s.mesh(false)), &m);
     let glare = |c: Color| StandardMaterial { base_color: c, base_color_texture: Some(halo.clone()), unlit: true, fog_enabled: false, alpha_mode: AlphaMode::Add, ..default() };
     let warm = materials.add(glare(Color::srgb(0.95, 0.45, 0.14)));
@@ -290,7 +290,7 @@ pub fn build(
     let coals = meshes.add(Cylinder::new(0.30, 0.03));
     let tongue = meshes.add(Cone::new(0.5, 1.0));
     let ember = materials.add(shine(LinearRgba::rgb(9.0, 2.2, 0.3)));
-    let fire = [(0.42, 0.62, LinearRgba::rgb(5.0, 1.1, 0.10)), (0.26, 0.46, LinearRgba::rgb(9.0, 4.2, 0.6))].map(|(w, h, c)| (w, h, materials.add(shine(c))));
+    let fire = [(0.42, 0.62, LinearRgba::rgb(2.6, 0.55, 0.05)), (0.26, 0.46, LinearRgba::rgb(4.0, 1.9, 0.28))].map(|(w, h, c)| (w, h, materials.add(shine(c))));
     for (i, p) in BRAZIERS.into_iter().enumerate() {
         let put = |high: f32| Transform::from_xyz(p.x, high, p.y);
         commands.spawn((Mesh3d(stand.clone()), MeshMaterial3d(iron.clone()), put(0.48)));
@@ -328,9 +328,9 @@ pub fn build(
 
     // Moonlight, which throws the one real shadow, and the glow of the sky.
     commands.insert_resource(DirectionalLightShadowMap { size: 2048 });
-    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.72, 0.62, 1.0), brightness: 420.0, ..default() });
+    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.72, 0.62, 1.0), brightness: 1_050.0, ..default() });
     commands.spawn((
-        DirectionalLight { color: Color::srgb(0.74, 0.76, 1.0), illuminance: 3_200.0, shadow_maps_enabled: true, ..default() },
+        DirectionalLight { color: Color::srgb(0.74, 0.76, 1.0), illuminance: 5_200.0, shadow_maps_enabled: true, ..default() },
         CascadeShadowConfigBuilder { num_cascades: 1, maximum_distance: 30.0, ..default() }.build(),
         Transform::from_xyz(-5.0, 9.0, 6.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
@@ -420,6 +420,7 @@ pub fn liven(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hero::BODY_WIDE;
 
     /// Every way out of the middle: along each road to its end, and up against everything.
     #[test]

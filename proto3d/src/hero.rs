@@ -87,6 +87,11 @@ pub fn string_up(
             && let Some(mut m) = materials.get_mut(skin.id())
         {
             m.reflectance = 0.25;
+            // The shading is in the paint already, so some of it shows whatever the light.
+            if m.emissive == LinearRgba::BLACK {
+                m.emissive = LinearRgba::rgb(0.34, 0.33, 0.38);
+                m.emissive_texture = m.base_color_texture.clone();
+            }
             if let Some(painting) = &m.base_color_texture {
                 paintings.push(painting.id());
             }
