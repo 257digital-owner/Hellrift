@@ -108,7 +108,7 @@ impl Game {
         self.altar_fight = None;
         self.diving = None;
         self.at_gate = 0.0;
-        self.choosing_site = None;
+        self.returned = false;
         self.sealed = false;
     }
 
@@ -299,6 +299,15 @@ impl Game {
                     self.wave += 1;
                     self.enter_floor();
                 }
+                // One painted place leads on to the next, and the last of them home.
+                Place::Rift(Door::Map(site)) => match site.next() {
+                    Some(next) => self.enter_rift(Door::Map(next)),
+                    None => {
+                        self.enter_reach(Some(Door::Map(site)));
+                        self.banner = "EVERY PAINTED LEVEL IS CLEARED".to_owned();
+                        self.banner_timer = 4.0;
+                    }
+                },
                 Place::Rift(door) => self.enter_reach(Some(door)),
                 Place::Reach => {}
             }

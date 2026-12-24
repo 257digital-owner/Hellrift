@@ -1,4 +1,6 @@
-//! The four painted places below Lastlight: what each is called, what it wears and its paintings.
+//! The painted places below Lastlight: what each is called, what it wears and its paintings.
+//! They are played in the order of `Site::ALL`, one leading to the next. To add a level, add it to
+//! the list and answer for it in each `match` here and in `map_sites.rs` and `rites.rs`.
 
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +16,16 @@ pub enum Site {
 }
 
 impl Site {
-    pub const ALL: [Site; 4] = [Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins];
+    pub const ALL: &'static [Site] = &[Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins];
+
+    /// Which level it is, counting from 0.
+    pub fn level(self) -> usize {
+        Self::ALL.iter().position(|&s| s == self).unwrap_or(0)
+    }
+    /// The level its gate leads on to, if it is not the last.
+    pub fn next(self) -> Option<Site> {
+        Self::ALL.get(self.level() + 1).copied()
+    }
 
     pub fn title(self) -> &'static str {
         match self {

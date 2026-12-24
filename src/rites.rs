@@ -114,7 +114,12 @@ impl Game {
     /// A painted place's Guardian has fallen. The first time, a second gem is left behind.
     pub fn warden_fell(&mut self, pos: Vec2) {
         let Some(site) = self.map.site else { return };
-        let won = &mut self.sites_won[site as usize];
+        // The gate in town now leads to the next level, or after the last to the first again.
+        self.painted = site.next().map_or(0, Site::level);
+        if self.sites_won.len() < Site::ALL.len() {
+            self.sites_won.resize(Site::ALL.len(), 0);
+        }
+        let won = &mut self.sites_won[site.level()];
         *won += 1;
         if *won == 1 {
             self.drop_stone(pos + vec2(46.0, 0.0));
@@ -137,7 +142,7 @@ mod tests {
 
     #[test]
     fn the_guardian_sleeps_until_the_halls_are_cleared_and_can_be_walked_past() {
-        for site in Site::ALL {
+        for &site in Site::ALL {
             let mut g = inside(site);
             assert_eq!(g.waking(), Some(0.0), "{site:?}");
             g.player.pos = g.map.arena;
@@ -153,8 +158,32 @@ mod tests {
     }
 
     #[test]
+    fn the_painted_gate_begins_at_the_first_level_and_each_leads_to_the_next() {
+        use crate::story::Place;
+        let mut g = Game::new(Class::Barbarian);
+        g.enter_reach(None);
+        let mut waves = Vec::new();
+        for &site in Site::ALL {
+            if site.level() == 0 {
+                assert_eq!(g.next_site(), site, "a new hero begins at the first");
+                g.enter_rift(Door::Map(g.next_site()));
+            }
+            assert_eq!(g.place, Place::Rift(Door::Map(site)));
+            waves.push(g.wave);
+            g.warden_fell(g.map.arena);
+            // Whoever goes home now finds the gate leading on.
+            assert_eq!(g.next_site(), site.next().unwrap_or(Site::ALL[0]));
+            g.quest.depart = Some(0.1);
+            g.departing(0.2);
+        }
+        assert_eq!(g.place, Place::Reach, "the last leads home");
+        assert_eq!(g.sites_won, vec![1; Site::ALL.len()]);
+        assert!(waves.windows(2).all(|w| w[1] == w[0] + 1), "{waves:?}");
+    }
+
+    #[test]
     fn every_rite_leaves_somewhere_to_stand_and_never_hits_too_hard() {
-        for site in Site::ALL {
+        for &site in Site::ALL {
             let mut g = inside(site);
             g.quest.toll = g.quest.goal;
             g.raise_warden();

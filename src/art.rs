@@ -20,7 +20,6 @@ pub struct Art {
     tiles: [Option<Texture2D>; 6],
     /// The floor circle and colossus of a painted place, while one is being walked.
     pub site: Option<crate::site_scene::SiteArt>,
-    pub cards: [Texture2D; 4],
     /// The plank floor of the tavern.
     pub boards: Texture2D,
     pub chart: Option<Chart>,
@@ -144,7 +143,7 @@ impl Art {
         let i = picture(include_bytes!("../assets/ui/icons.png"));
         let icons = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
         icons.set_filter(FilterMode::Linear);
-        Self { cast: Cast::new(), gpu, tiles: [const { None }; 6], site: None, cards: crate::site_scene::cards(), boards: boards(), chart: None, icons }
+        Self { cast: Cast::new(), gpu, tiles: [const { None }; 6], site: None, boards: boards(), chart: None, icons }
     }
 
     /// The picture of one of a class's attacks: 0 to 2 for the combo, 3 to 6 for the skills.

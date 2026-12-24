@@ -73,8 +73,10 @@ pub struct Game {
     /// Words waiting for a quiet moment.
     pub pending_talk: Option<(f32, &'static [Line])>,
     pub shop: Option<Shop>,
-    /// The four painted places are on offer; seconds they have been on screen.
-    pub choosing_site: Option<f32>,
+    /// The level the Painted Gate leads to, counting from 0.
+    pub painted: usize,
+    /// The hero was put back where they left off, so nothing is introduced.
+    pub returned: bool,
     /// The Guardian's circle has closed behind the hero.
     pub sealed: bool,
     /// Counts down between cuts from thorns.
@@ -82,7 +84,7 @@ pub struct Game {
     /// Seconds until the Guardian of a painted place begins its next rite.
     pub rite: f32,
     /// How often the Guardian of each painted place has fallen to this hero.
-    pub sites_won: [u32; 4],
+    pub sites_won: Vec<u32>,
     /// In the tavern, and how long the hero has stood in a doorway.
     pub inside: bool,
     pub at_door: f32,
@@ -229,11 +231,12 @@ impl Game {
             talk: None,
             pending_talk: None,
             shop: None,
-            choosing_site: None,
+            painted: 0,
+            returned: false,
             sealed: false,
             thorn_cd: 0.0,
             rite: 0.0,
-            sites_won: [0; 4],
+            sites_won: Vec::new(),
             inside: false,
             at_door: 0.0,
             near_folk: None,
@@ -309,7 +312,8 @@ impl Game {
         g.depth = hero.rift.max(1);
         g.story = hero.story.clone();
         g.peril = hero.peril;
-        g.sites_won = hero.sites;
+        g.sites_won.clone_from(&hero.sites);
+        g.painted = hero.painted;
         g.enter_reach(None);
         if let Some(mark) = &hero.mark {
             g.go_back(mark);
@@ -323,7 +327,7 @@ impl Game {
         Hero {
             class: p.class, level: p.level, xp: p.xp, gold: p.gold, rift: self.depth, kills: self.kills,
             gear: p.gear.clone(), bag: p.bag.clone(), look: p.look, attrs: p.attrs, perks: p.perks.clone(), boons: p.boons.clone(), story: self.story.clone(),
-            stones: p.stones, sockets: p.sockets, peril: self.peril, mark: self.mark(), sites: self.sites_won,
+            stones: p.stones, sockets: p.sockets, peril: self.peril, mark: self.mark(), sites: self.sites_won.clone(), painted: self.painted,
         }
     }
 
@@ -387,7 +391,7 @@ impl Game {
 
     /// Whether somebody is speaking or selling, so that everything waits.
     pub fn counter_open(&self) -> bool {
-        self.talk.is_some() || self.shop.is_some() || self.choosing_site.is_some()
+        self.talk.is_some() || self.shop.is_some()
     }
 
     /// Casts a skill, or remembers it if it is about to be ready.
@@ -423,10 +427,6 @@ impl Game {
             if let Some(s) = &mut self.shop {
                 s.age += dt;
             }
-            return;
-        }
-        if let Some(age) = &mut self.choosing_site {
-            *age += dt;
             return;
         }
         if self.quest.choosing() {

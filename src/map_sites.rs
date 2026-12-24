@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn every_part_of_each_painted_place_can_be_walked_to() {
-        for site in Site::ALL {
+        for &site in Site::ALL {
             for seed in 0..12u64 {
                 let map = Map::site(site, seed * 977 + 5);
                 assert!(map.joined(), "{site:?} {seed}: something is cut off");
@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn the_circle_shuts_on_the_hero_until_the_guardian_falls() {
-        for site in Site::ALL {
+        for &site in Site::ALL {
             let mut g = Game::new(Class::Barbarian);
             g.enter_reach(None);
             g.enter_rift(Door::Map(site));

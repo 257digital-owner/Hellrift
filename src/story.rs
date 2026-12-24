@@ -14,7 +14,7 @@ pub enum Door {
     Furnace,
     /// Where the Crimson Warden waits.
     Throne,
-    /// The gate in town that offers the four painted places.
+    /// The gate in town that leads to the painted places, one after another.
     Maps,
     /// One of those places.
     Map(Site),
