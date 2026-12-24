@@ -38,9 +38,9 @@ impl Site {
     pub fn places(self) -> [&'static str; 4] {
         match self {
             Site::Cathedral => ["Frozen River of Souls", "Cathedral Nave", "Crypt of Chains", "Statue Court"],
-            Site::Forge => ["Ashfall Gate", "Chained Anvil Hall", "Ember Prison", "Vault of Embers"],
+            Site::Forge => ["Gates of Ash", "Chained Anvil Hall", "Ember Prison", "Vault of Embers"],
             Site::Temple => ["Drowned Stair", "Chapel of Tides", "Sunken Crypts", "Sealed Sanctum"],
-            Site::Ruins => ["Shattered Descent", "Rift Shrine", "Elven Ruins", "Crystal Hollow"],
+            Site::Ruins => ["Shattered Descent", "Elven Ruins", "Rift Shrine", "Crystal Hollow"],
         }
     }
 
