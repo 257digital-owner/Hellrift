@@ -39,7 +39,7 @@ fn main() {
         ..default()
     };
     // On the web the models lie beside the page; from a checkout they are the 2D game's own.
-    let folder = if cfg!(target_arch = "wasm32") { "assets" } else { ".." };
+    let folder = if cfg!(target_arch = "wasm32") { "assets" } else { "." };
     App::new()
         .add_plugins(
             DefaultPlugins

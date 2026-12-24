@@ -38,8 +38,26 @@ fn light_on(at: vec3<f32>, out: vec3<f32>, to_eye: vec3<f32>, far: f32) -> vec3<
         let edge = max(1.0 - d2 * d2 * paint.lamp_at[i].w, 0.0);
         sum += paint.lamp_light[i].rgb * (max(dot(out, to) * inverseSqrt(d2), 0.0) * edge * edge / d2);
     }
-    // A soft light from where one is looking, so that nobody fights in the dark.
-    return sum + vec3<f32>(1.25, 1.0, 0.76) * (max(dot(out, to_eye), 0.0) * saturate(1.5 - far * 0.13));
+    // A warm light over the left shoulder of whoever is looking, so that nobody fights in the dark and
+    // every form has a lit side and a shaded one; a little from the eye itself fills the shade.
+    let near = saturate(1.5 - far * 0.13);
+    let key = max((dot(out, key_from(to_eye)) + 0.25) / 1.25, 0.0);
+    sum += vec3<f32>(1.35, 1.08, 0.80) * (key * key * near) + vec3<f32>(0.34, 0.30, 0.34) * (max(dot(out, to_eye), 0.0) * near);
+    // Less light reaches what is down near the floor.
+    return sum * mix(0.62, 1.05, saturate(at.y / 1.5));
+}
+
+fn key_from(to_eye: vec3<f32>) -> vec3<f32> {
+    return normalize(to_eye - view.world_from_view[0].xyz * 0.85 + view.world_from_view[1].xyz * 0.75);
+}
+
+// What glances off: a violet edge that lifts a figure off the wall behind it, and the gleam of metal,
+// which is brighter where the paint is.
+fn shine(seen: vec3<f32>, out: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32> {
+    let edge = 1.0 - saturate(dot(out, to_eye));
+    let half_way = normalize(key_from(to_eye) + to_eye);
+    let gleam = pow(saturate(dot(out, half_way)), 28.0) * dot(seen, seen);
+    return vec3<f32>(0.20, 0.11, 0.42) * (edge * edge * edge) + vec3<f32>(1.0, 0.86, 0.62) * (gleam * 0.55);
 }
 
 @fragment
@@ -69,7 +87,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 @if(!VERTEX_COLORS)
     let light = light_on(in.world_position.xyz, normalize(in.world_normal), to_eye / far, far);
 @if(!VERTEX_COLORS)
-    let own = seen.rgb * paint.glow.rgb;
+    let own = seen.rgb * paint.glow.rgb + shine(seen.rgb, normalize(in.world_normal), to_eye / far);
     let thick = far * 0.022;
     let clear = exp(-thick * thick);
     let haze = vec3<f32>(0.0066, 0.0023, 0.0123);

@@ -230,7 +230,7 @@ pub fn prepare(
         shapes,
         light,
         shade,
-        figures: Kind::ALL.map(|k| files.load(GltfAssetLabel::Scene(0).from_asset(format!("models/painted/{}.glb", k.nature().model)))).to_vec(),
+        figures: Kind::ALL.map(|k| files.load(GltfAssetLabel::Scene(0).from_asset(format!("models/hd/{}.glb", k.nature().model)))).to_vec(),
     });
 }
 

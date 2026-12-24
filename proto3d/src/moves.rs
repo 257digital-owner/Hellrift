@@ -154,13 +154,13 @@ fn blow(a: &Act, run: f32, twin: bool, p: &mut Posture) {
         }
         Blow::Smash => {
             for (s, side) in [(0, 1.0), (1, -1.0)] {
-                turn[ARM[s]].x -= go(3.00, 0.70);
+                turn[ARM[s]].x -= go(2.30, 0.70);
                 turn[FORE[s]].x -= go(1.20, 0.05);
                 turn[ARM[s]].z -= side * go(0.10, 0.22);
             }
-            turn[CHEST].x += go(-0.48, 0.74);
+            turn[CHEST].x += go(-0.30, 0.55);
             turn[HEAD].x += go(0.15, -0.35);
-            *lift += go(0.10, 0.0);
+            *lift += go(0.03, 0.0);
             step(0, 1.25);
         }
         Blow::Thrust | Blow::Charge => {
@@ -169,7 +169,7 @@ fn blow(a: &Act, run: f32, twin: bool, p: &mut Posture) {
             turn[HELD[1]].x += 1.45 * on;
             turn[ARM[0]].x -= go(1.10, -0.35);
             turn[FORE[0]].x -= go(1.10, 1.40);
-            turn[CHEST] += vec3(go(-0.06, 0.30), lead(0.85, -0.55), 0.0);
+            turn[CHEST] += vec3(go(-0.06, 0.30), lead(0.55, -0.40), 0.0);
             turn[BODY].y += lead(0.25, -0.25);
             turn[HEAD].y -= go(0.60, -0.40);
             step(0, 1.30);
@@ -180,18 +180,18 @@ fn blow(a: &Act, run: f32, twin: bool, p: &mut Posture) {
             turn[FORE[1]].x -= go(1.35, 0.10);
             turn[ARM[1]].z -= go(-0.75, 0.95);
             turn[ARM[0]].x += go(0.45, -0.35);
-            turn[CHEST] += vec3(go(0.30, -0.12), lead(-0.95, 0.90), 0.0);
+            turn[CHEST] += vec3(go(0.30, -0.12), lead(-0.62, 0.60), 0.0);
             turn[BODY].y += lead(-0.28, 0.30);
             turn[HEAD].y -= go(-0.65, 0.65);
             step(0, 1.0);
         }
         Blow::Cut | Blow::BackCut => {
             let (s, o, k) = if a.blow == Blow::BackCut { (0, 1, 1.0) } else { (1, 0, -1.0) };
-            turn[ARM[s]].x -= go(2.55, 0.75);
+            turn[ARM[s]].x -= go(2.00, 0.75);
             turn[FORE[s]].x -= go(1.35, 0.05);
             turn[ARM[s]].z += k * go(0.65, -0.65);
             turn[ARM[o]].x += go(-0.45, 0.65);
-            turn[CHEST] += vec3(go(-0.14, 0.38), k * lead(-0.95, 0.95), 0.0);
+            turn[CHEST] += vec3(go(-0.14, 0.38), k * lead(-0.62, 0.65), 0.0);
             turn[BODY].y += k * lead(-0.28, 0.32);
             turn[HEAD].y -= k * go(-0.65, 0.68);
             step(o, 1.0);

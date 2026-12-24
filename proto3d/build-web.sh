@@ -8,7 +8,7 @@ cargo build --release --target wasm32-unknown-unknown
 v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
 tools=$(mktemp -d)
 curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$v/wasm-bindgen-$v-x86_64-unknown-linux-musl.tar.gz" | tar xz -C "$tools" --strip-components=1
-mkdir -p "$out/assets/models/painted"
+mkdir -p "$out/assets/models/hd"
 "$tools/wasm-bindgen" --target web --no-typescript --out-dir "$out" target/wasm32-unknown-unknown/release/hellrift3d.wasm
 # Only what every phone browser of the last few years understands.
 can="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue --enable-simd"
@@ -19,10 +19,10 @@ if (cd "$tools" && npm init -y >/dev/null && npm install --no-audit --no-fund --
   fi
 fi
 for who in paladin druid sorceress hag hexer riftbrute valkyrie; do
-  python3 tools/feet.py "../models/painted/$who.glb" "$out/assets/models/painted/$who.glb"
+  python3 tools/feet.py "models/hd/$who.glb" "$out/assets/models/hd/$who.glb"
 done
 # It hangs in the air and has no feet to give it.
-cp ../models/painted/maw.glb "$out/assets/models/painted/"
+cp models/hd/maw.glb "$out/assets/models/hd/"
 mkdir -p "$out/sound"
 for what in $(sed -n 's/^ *var SOUNDS = "\(.*\)".*/\1/p' web/index.html); do cp "../assets/sound/$what.ogg" "$out/sound/"; done
 cp web/index.html "$out/"

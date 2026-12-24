@@ -14,6 +14,11 @@
     #bar { width: min(300px, 60vw); height: 8px; margin-bottom: 9px; border: 1px solid #8a5a2a; background: #120a10; }
     #fill { width: 0; height: 100%; background: linear-gradient(90deg, #a4320c, #ffb347); }
     #note { position: fixed; left: 14px; bottom: 8px; font-size: 11px; color: rgba(255,255,255,.6); pointer-events: none; }
+    #story { display: none; position: fixed; inset: 0; z-index: 2; flex-direction: column; align-items: center; justify-content: center; gap: 2.5vh; padding: 0 8vw; text-align: center; background: radial-gradient(ellipse at 50% 60%, rgba(30,10,40,.72), rgba(6,3,10,.94)); transition: opacity .6s; }
+    #story h1 { margin: 0; font-size: min(9vw, 15vh); letter-spacing: .12em; color: #ffc766; text-shadow: 0 0 18px #b4420c, 0 3px 4px #000; }
+    #story p { margin: 0; max-width: 40em; font-size: min(2.4vw, 4.4vh); line-height: 1.45; color: #e9d2a8; }
+    #story b { font-size: min(2.6vw, 4.8vh); color: #fff; animation: beat 1.6s ease-in-out infinite; }
+    @keyframes beat { 50% { opacity: .35; } }
     #turn { display: none; position: fixed; inset: 0; background: #0a0510; font-size: 20px; align-items: center; justify-content: center; text-align: center; }
     @media (orientation: portrait) and (pointer: coarse) { #turn { display: flex; } }
   </style>
@@ -22,6 +27,12 @@
   <div id="stage"><canvas id="game"></canvas></div>
   <div id="note"></div>
   <div id="loading"><div id="words">Loading...</div><div id="bar"><div id="fill"></div></div></div>
+  <div id="story">
+    <h1>HELLRIFT</h1>
+    <p>The winter the Rift opened, the lamps were all the town had left, so they named it Lastlight. For twenty years the Crimson Warden held the door alone. Now something on the other side has learned his name.</p>
+    <p>Walk out into the square. When you are ready, open the Rift and hold it.</p>
+    <b>Tap to begin</b>
+  </div>
   <div id="turn">Turn your phone sideways to play</div>
   <script>
     var ask = new URLSearchParams(location.search), stage = document.getElementById("stage");
@@ -90,6 +101,15 @@
       screen_.style.opacity = 0;
       setTimeout(function () { screen_.style.display = "none"; }, 450);
       window.hrReady = true;
+      // The tale is told once, to a person; a test goes straight in.
+      if (!ask.has("watch") && !ask.has("film") && !ask.has("play")) {
+        var story = document.getElementById("story");
+        story.style.display = "flex";
+        story.addEventListener("click", function () {
+          story.style.opacity = 0;
+          setTimeout(function () { story.style.display = "none"; }, 650);
+        });
+      }
       note();
       setTimeout(ease, 1500);
     }
