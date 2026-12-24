@@ -72,8 +72,39 @@
       note();
       setTimeout(ease, 1500);
     }
+    // Where every finger (or the held mouse) is on the page, in shares of the page's height. Read
+    // here, because the engine's own figures depend on how much smaller the picture is drawn.
+    var fingers = new Map(), gone = [];
+    function place(e, fresh) {
+      var f = fingers.get(e.pointerId) || { fresh: fresh };
+      f.x = e.clientX / innerHeight; f.y = e.clientY / innerHeight;
+      fingers.set(e.pointerId, f);
+    }
+    addEventListener("pointerdown", function (e) { place(e, true); }, true);
+    addEventListener("pointermove", function (e) { if (fingers.has(e.pointerId)) { place(e, false); } }, true);
+    function lift(e) {
+      var f = fingers.get(e.pointerId);
+      // A tap can be over before the game has looked: it is told of it once all the same.
+      if (f && f.fresh) { gone.push([e.pointerId, f]); }
+      fingers.delete(e.pointerId);
+    }
+    addEventListener("pointerup", lift, true);
+    addEventListener("pointercancel", lift, true);
+    addEventListener("blur", function () { fingers.clear(); });
+    function hr3dFingers() {
+      var out = gone.concat(Array.from(fingers)).map(function (p) {
+        var line = [p[0], p[1].x, p[1].y, p[1].fresh ? 1 : 0].join(" ");
+        p[1].fresh = false;
+        return line;
+      });
+      gone = [];
+      return out.join(";");
+    }
+    // A test filming the game moves its clock on one picture at a time.
+    var owed = 0;
+    function hr3dFilmed() { return ask.has("film"); }
+    function hr3dStep() { if (owed > 0) { owed--; return true; } return false; }
     var hrTrace = [];
-    function hr3dShrink() { return sharp / density; }
     function hr3dWatched() { return ask.has("watch"); }
     function hr3dTrace(line) { hrTrace.push(line); if (hrTrace.length > 6000) { hrTrace.splice(0, 2000); } }
 

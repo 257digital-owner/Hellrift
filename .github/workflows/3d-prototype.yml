@@ -2,7 +2,7 @@ name: 3D prototype
 on:
   push:
     branches: ['claude/**']
-    paths: ['proto3d/**', '.github/workflows/3d-prototype.yml', '.github/phone-test/3d.js']
+    paths: ['proto3d/**', '.github/workflows/3d-prototype.yml', '.github/phone-test/3d.js', '.github/phone-test/film.js']
 
 concurrency:
   group: 3d-${{ github.ref }}
@@ -67,8 +67,15 @@ jobs:
           key: 3d-web-${{ github.sha }}
       - name: Play it as a phone
         run: |
-          mkdir -p /tmp/pt && cp .github/phone-test/3d.js /tmp/pt/
+          mkdir -p /tmp/pt && cp .github/phone-test/3d.js .github/phone-test/film.js /tmp/pt/
           (cd /tmp/pt && npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1)
           (cd site && python3 -m http.server 8000 --bind 127.0.0.1 >/tmp/http.log 2>&1 &)
           sleep 1
           node /tmp/pt/3d.js
+      - name: Film it
+        if: always()
+        run: |
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          curl -sf -o /dev/null http://127.0.0.1:8000/3d/ || (cd site && python3 -m http.server 8000 --bind 127.0.0.1 >/tmp/http.log 2>&1 &)
+          sleep 1
+          node /tmp/pt/film.js

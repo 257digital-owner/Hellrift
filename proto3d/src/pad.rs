@@ -57,30 +57,30 @@ pub fn read(
         scale.0 = k;
     }
     let wide = size.x / k;
-    // Fingers are reported where they are on the page, not on the smaller picture; the mouse is not.
-    let finger = |t: &Touch| t.position() * crate::web::shrink() / k;
     let on_button = |p: Vec2| p.distance(vec2(wide - BUTTON.x, BUTTON.y)) < BUTTON_SIZE * 0.5 + 10.0;
 
     pad.toggled = keys.just_pressed(KeyCode::KeyV);
     pad.look = Vec2::ZERO;
-    for t in touches.iter_just_pressed() {
-        pad.touched = true;
-        let p = finger(t);
-        if on_button(p) {
+    let down = fingers(&touches, k);
+    let still = |id: u64| down.iter().any(|f| f.id == id);
+    for f in down.iter().filter(|f| f.new) {
+        pad.touched |= !f.mouse;
+        if on_button(f.at) {
             pad.toggled = true;
-        } else if p.x < wide * 0.45 {
-            if pad.thumb.is_none_or(|(id, _)| touches.get_pressed(id).is_none()) {
-                pad.thumb = Some((t.id(), p));
+        } else if f.at.x < wide * 0.45 {
+            if pad.thumb.is_none_or(|(id, _)| !still(id) || id == f.id) {
+                pad.thumb = Some((f.id, f.at));
             }
-        } else if pad.eye.is_none_or(|(id, _)| touches.get_pressed(id).is_none()) {
-            pad.eye = Some((t.id(), p));
+        } else if pad.eye.is_none_or(|(id, _)| !still(id) || id == f.id) {
+            pad.eye = Some((f.id, f.at));
         }
     }
+    let at = |id: u64| down.iter().find(|f| f.id == id).map(|f| f.at);
     pad.stick = Vec2::ZERO;
     if let Some((id, from)) = pad.thumb {
-        match touches.get_pressed(id) {
-            Some(t) => {
-                let pull = (finger(t) - from) / REACH;
+        match at(id) {
+            Some(now) => {
+                let pull = (now - from) / REACH;
                 // A little play in the middle.
                 if pull.length() > 0.12 {
                     pad.stick = (pull * vec2(1.0, -1.0)).clamp_length_max(1.0);
@@ -90,11 +90,11 @@ pub fn read(
         }
     }
     if let Some((id, was)) = pad.eye {
-        match touches.get_pressed(id) {
-            Some(t) => {
+        match at(id) {
+            Some(now) => {
                 // Not the engine's own difference, which stays as it was while a finger rests.
-                pad.look = (finger(t) - was) / HIGH;
-                pad.eye = Some((id, finger(t)));
+                pad.look = (now - was) / HIGH;
+                pad.eye = Some((id, now));
             }
             None => pad.eye = None,
         }
@@ -109,15 +109,50 @@ pub fn read(
     if walk != Vec2::ZERO {
         pad.stick = walk.normalize();
     }
-    if let Some(p) = window.cursor_position()
-        && mouse.just_pressed(MouseButton::Left)
-        && on_button(p / k)
-    {
-        pad.toggled = true;
+    // On the web the page reports the mouse along with the fingers.
+    if cfg!(not(target_arch = "wasm32")) {
+        if let Some(p) = window.cursor_position()
+            && mouse.just_pressed(MouseButton::Left)
+            && on_button(p / k)
+        {
+            pad.toggled = true;
+        }
+        if mouse.any_pressed([MouseButton::Left, MouseButton::Right]) {
+            pad.look += moved.delta / size.y;
+        }
     }
-    if mouse.any_pressed([MouseButton::Left, MouseButton::Right]) {
-        pad.look += moved.delta / size.y;
+}
+
+/// A finger on the screen, where the screen is 412 high.
+struct Finger {
+    id: u64,
+    at: Vec2,
+    new: bool,
+    mouse: bool,
+}
+
+/// The fingers that are down, or came and went since last asked.
+fn fingers(touches: &Touches, k: f32) -> Vec<Finger> {
+    if cfg!(target_arch = "wasm32") {
+        return crate::web::fingers().split(';').filter_map(from_page).collect();
     }
+    let new: Vec<u64> = touches.iter_just_pressed().map(Touch::id).collect();
+    touches
+        .iter()
+        .chain(touches.iter_just_released().filter(|t| new.contains(&t.id())))
+        .map(|t| Finger { id: t.id(), at: t.position() / k, new: new.contains(&t.id()), mouse: false })
+        .collect()
+}
+
+/// One finger as the page writes it: `id x y new`, x and y in shares of the page's height.
+fn from_page(line: &str) -> Option<Finger> {
+    let mut words = line.split(' ');
+    let id = words.next()?.parse().ok()?;
+    let x: f32 = words.next()?.parse().ok()?;
+    let y: f32 = words.next()?.parse().ok()?;
+    let new = words.next()? == "1";
+    // A browser numbers the mouse 1 and fingers from 2 up.
+    Some(Finger { id, at: vec2(x, y) * HIGH, new, mouse: id == 1 })
 }
 
 pub fn lay_out(mut commands: Commands) {
@@ -187,11 +222,24 @@ pub fn show(
         let fps = rate(&store);
         let how = if pad.touched { "left thumb: walk   right thumb: look round" } else { "WASD: walk   hold mouse: look round   V: camera" };
         for mut t in &mut rates {
-            t.0 = format!("Hellrift 3D prototype   {fps:.0} fps\n{how}");
+            // A filmed game runs to the camera's clock, so its frame rate would mean nothing.
+            t.0 = if crate::web::filmed() { format!("Hellrift 3D prototype\n{how}") } else { format!("Hellrift 3D prototype   {fps:.0} fps\n{how}") };
         }
     }
 }
 
 pub fn rate(store: &DiagnosticsStore) -> f64 {
     store.get(&FrameTimeDiagnosticsPlugin::FPS).and_then(|d| d.smoothed()).unwrap_or(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_finger_from_the_page_is_read() {
+        let f = from_page("7 2 0.5 1").unwrap();
+        assert!(f.id == 7 && f.new && !f.mouse && f.at.distance(vec2(824.0, 206.0)) < 0.01);
+        assert!(from_page("").is_none());
+    }
 }

@@ -9,9 +9,15 @@ mod page {
         /// Everything is there: take the loading screen away.
         #[wasm_bindgen(js_name = hr3dReady)]
         pub fn ready();
-        /// How much smaller the picture is drawn than it is shown.
-        #[wasm_bindgen(js_name = hr3dShrink)]
-        pub fn shrink() -> f32;
+        /// The fingers on the page: `id x y new`, one after another with `;` between.
+        #[wasm_bindgen(js_name = hr3dFingers)]
+        pub fn fingers() -> String;
+        /// Whether the game is being filmed, a picture at a time.
+        #[wasm_bindgen(js_name = hr3dFilmed)]
+        pub fn filmed() -> bool;
+        /// Whether the film is waiting for the next picture.
+        #[wasm_bindgen(js_name = hr3dStep)]
+        pub fn step() -> bool;
         /// Whether a test is watching.
         #[wasm_bindgen(js_name = hr3dWatched)]
         pub fn watched() -> bool;
@@ -24,8 +30,14 @@ mod page {
 #[cfg(not(target_arch = "wasm32"))]
 mod page {
     pub fn ready() {}
-    pub fn shrink() -> f32 {
-        1.0
+    pub fn fingers() -> String {
+        String::new()
+    }
+    pub fn filmed() -> bool {
+        false
+    }
+    pub fn step() -> bool {
+        false
     }
     pub fn watched() -> bool {
         false

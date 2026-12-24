@@ -15,8 +15,10 @@ use bevy::{
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     pbr::{DistanceFog, FogFalloff},
     prelude::*,
+    time::{TimeSystems, TimeUpdateStrategy},
     window::WindowResizeConstraints,
 };
+use std::time::Duration;
 
 use camera::{CameraConfig, CameraMode, Cameras, FixedCameraZone, heading};
 use hero::{Figure, Player, Rig};
@@ -45,12 +47,20 @@ fn main() {
         .init_resource::<town::Town>()
         .init_resource::<pad::Pad>()
         .add_observer(hero::string_up)
+        .add_systems(First, film.before(TimeSystems))
         .add_systems(Startup, (town::build, pad::lay_out, open_eye))
         .add_systems(
             Update,
             (pad::read, camera::toggle, camera::basis, hero::walk, hero::stride, camera::drive, hero::animate, town::liven, pad::show, report).chain(),
         )
         .run();
+}
+
+/// When the game is being filmed its clock stands still, except for one step each time it is asked.
+fn film(mut clock: ResMut<TimeUpdateStrategy>, mut filmed: Local<Option<bool>>) {
+    if *filmed.get_or_insert_with(web::filmed) {
+        *clock = TimeUpdateStrategy::ManualDuration(if web::step() { Duration::from_millis(50) } else { Duration::ZERO });
+    }
 }
 
 /// The one camera.
