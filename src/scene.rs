@@ -541,7 +541,10 @@ impl Game {
                     stage.hand = lights.lit(WHITE, p);
                     let t = zones::theme(self.map.zone_at(p + vec2(0.0, 60.0))).stone;
                     let tint = mix(WHITE, t, 0.55);
-                    stage.furniture(cast, Scenery::Archway, view.screen(p) + vec2(0.0, 8.0), 0.96, tint, 1.0);
+                    // One standing in front of the hero is seen through, so that it never hides the fight.
+                    let gap = p - player.pos;
+                    let over = (gap.y / 20.0).min((300.0 - gap.y) / 60.0).min((190.0 - gap.x.abs()) / 50.0).clamp(0.0, 1.0);
+                    stage.furniture(cast, Scenery::Archway, view.screen(p) + vec2(0.0, 8.0), 0.96, tint, 1.0 - 0.65 * over);
                 }
                 Figure::Gate => {
                     stage.hand = lights.lit(WHITE, self.map.gate);

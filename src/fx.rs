@@ -60,8 +60,8 @@ impl FloatText {
         let fresh = |t: &&FloatText| t.life > new.life - 0.22 && (t.pos.x - new.pos.x).abs() < 40.0 && (t.pos.y - new.pos.y).abs() < 46.0;
         let near = texts.iter().rev().take(24).filter(fresh).count();
         // More than a few in one place become one sum.
-        if near >= 3 {
-            let same = |t: &&mut FloatText| t.color == new.color && (t.pos - new.pos).length() < 90.0 && t.text.parse::<i32>().is_ok();
+        if near >= 2 {
+            let same = |t: &&mut FloatText| t.color == new.color && (t.pos - new.pos).length() < 130.0 && t.text.parse::<i32>().is_ok();
             if let (Some(t), Ok(n)) = (texts.iter_mut().rev().take(24).find(same), new.text.parse::<i32>()) {
                 t.text = (t.text.parse::<i32>().unwrap_or(0).saturating_add(n)).to_string();
                 t.life = new.life;
