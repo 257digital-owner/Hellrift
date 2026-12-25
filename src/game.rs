@@ -192,6 +192,8 @@ pub struct Game {
     pub fallen: f32,
     /// Touch input for this frame; stays empty when playing with a keyboard.
     pub thumbs: Thumbs,
+    /// True from the second step of a slow frame on, when its key presses have been acted on already.
+    pub again: bool,
     // Visuals only; nothing below affects play.
     pub gibs: Vec<Gib>,
     pub corpses: Vec<Corpse>,
@@ -324,6 +326,7 @@ impl Game {
             sfx: Vec::new(),
             fallen: 0.0,
             thumbs: Thumbs::default(),
+            again: false,
             gibs: Vec::new(),
             corpses: Vec::new(),
             effects: Vec::new(),
@@ -433,6 +436,11 @@ impl Game {
         } else {
             self.cast_skill(slot, at);
         }
+    }
+
+    /// Whether a key was pressed, counted once however many steps the frame takes.
+    fn struck(&self, key: KeyCode) -> bool {
+        !self.again && is_key_pressed(key)
     }
 
     pub fn update(&mut self, dt: f32) {
@@ -547,7 +555,7 @@ impl Game {
         if want != Vec2::ZERO {
             self.player.facing = want.normalize();
         }
-        if thumbs.pressed[touch::DODGE] || is_key_pressed(KeyCode::LeftShift) || is_key_pressed(KeyCode::C) {
+        if thumbs.pressed[touch::DODGE] || self.struck(KeyCode::LeftShift) || self.struck(KeyCode::C) {
             self.roll_asked = ROLL_KEPT;
         }
         if self.roll_asked > 0.0 {
@@ -564,10 +572,10 @@ impl Game {
             // Braced: slow on their feet.
             want *= 0.4;
         }
-        if thumbs.pressed[touch::CAMERA] || is_key_pressed(KeyCode::V) {
+        if thumbs.pressed[touch::CAMERA] || self.struck(KeyCode::V) {
             self.toggle_camera();
         }
-        if thumbs.pressed[touch::HOME] || is_key_pressed(KeyCode::T) {
+        if thumbs.pressed[touch::HOME] || self.struck(KeyCode::T) {
             self.recall();
         }
         if self.player.roll > 0.0 {
@@ -645,10 +653,10 @@ impl Game {
         self.tick_recall(busy, dt);
 
         // ---- skills / ultimate / potion
-        if is_key_pressed(KeyCode::Q) { self.try_skill(0, mouse_world); }
-        if is_key_pressed(KeyCode::E) { self.try_skill(1, mouse_world); }
-        if is_key_pressed(KeyCode::R) { self.try_skill(2, mouse_world); }
-        if is_key_pressed(KeyCode::F) { self.try_skill(3, mouse_world); }
+        if self.struck(KeyCode::Q) { self.try_skill(0, mouse_world); }
+        if self.struck(KeyCode::E) { self.try_skill(1, mouse_world); }
+        if self.struck(KeyCode::R) { self.try_skill(2, mouse_world); }
+        if self.struck(KeyCode::F) { self.try_skill(3, mouse_world); }
         for slot in 0..4 {
             if thumbs.pressed[slot + 1] {
                 let at = self.thumb_target(slot);
@@ -667,12 +675,12 @@ impl Game {
                 self.queued = Some((slot, left - dt, aimed));
             }
         }
-        if is_key_pressed(KeyCode::X) || thumbs.pressed[touch::FATAL] {
+        if self.struck(KeyCode::X) || thumbs.pressed[touch::FATAL] {
             self.fatal_blow();
         }
         self.update_blessings(dt);
         self.regrow(dt);
-        if (is_key_pressed(KeyCode::Space) || thumbs.pressed[touch::ULT]) && self.player.ult >= 100.0 {
+        if (self.struck(KeyCode::Space) || thumbs.pressed[touch::ULT]) && self.player.ult >= 100.0 {
             self.player.ult = 0.0;
             self.player.ult_timer = self.player.ult_secs();
             self.sfx.push(Sfx::Ultimate);
@@ -694,7 +702,7 @@ impl Game {
                 }
             }
         }
-        if (is_key_pressed(KeyCode::H) || thumbs.pressed[touch::POTION])
+        if (self.struck(KeyCode::H) || thumbs.pressed[touch::POTION])
             && self.player.potions > 0
             && self.player.potion_cd <= 0.0
             && self.player.hp < self.player.max_hp

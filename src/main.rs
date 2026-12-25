@@ -742,7 +742,8 @@ async fn main() {
                 let dt = get_frame_time().min(pilot::LONGEST);
                 let steps = (dt * 30.0 - 0.01).ceil().max(1.0);
                 g.in_3d = phone::HAS_3D && pilot.is_none() && !phone::flat();
-                for _ in 0..steps as u32 {
+                for step in 0..steps as u32 {
+                    g.again = step > 0;
                     g.update(dt / steps);
                     // A press counts once, however many steps the frame takes.
                     g.thumbs.once();
