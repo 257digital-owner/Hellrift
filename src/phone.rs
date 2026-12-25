@@ -7,7 +7,7 @@ mod page {
     // Provided by web/index.html.
     extern "C" {
         fn hellrift_buzz(millis: u32);
-        fn hellrift_film(which: u32);
+        fn hellrift_film(which: u32, words: *const u8, len: u32);
         fn hellrift_filming() -> i32;
         fn hellrift_loading(share: f32);
         fn hellrift_bot(which: u32) -> i32;
@@ -18,8 +18,8 @@ mod page {
         fn hellrift_spoils_len() -> u32;
         fn hellrift_spoils(into: *mut u8, len: u32);
     }
-    pub fn film(which: u32) {
-        unsafe { hellrift_film(which) };
+    pub fn film(which: u32, words: &str) {
+        unsafe { hellrift_film(which, words.as_ptr(), words.len() as u32) };
     }
     pub fn filming() -> bool {
         unsafe { hellrift_filming() != 0 }
@@ -56,7 +56,7 @@ mod page {
 #[cfg(not(target_arch = "wasm32"))]
 mod page {
     pub fn buzz(_millis: u32) {}
-    pub fn film(_which: u32) {}
+    pub fn film(_which: u32, _words: &str) {}
     pub fn filming() -> bool {
         false
     }
@@ -103,10 +103,13 @@ pub fn weight(sound: Sfx) -> u32 {
 /// Only the page has the painted levels in 3D beside it.
 pub const HAS_3D: bool = cfg!(target_arch = "wasm32");
 
-/// Plays the film of joining a side over the game: 0 the Oathkeepers, 1 the Occulti Opus Dei.
 /// Only the page can show films.
-pub fn film(which: u32) {
-    page::film(which);
+pub const HAS_FILMS: bool = cfg!(target_arch = "wasm32");
+
+/// Plays a film over the game, with `words` written under it: 0 joining the Oathkeepers, 1 joining
+/// the Occulti Opus Dei, 2 Maera Vane at Pilgrim's Gate.
+pub fn film(which: u32, words: &str) {
+    page::film(which, words);
 }
 
 /// Whether a film is still on the screen.

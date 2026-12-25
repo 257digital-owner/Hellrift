@@ -206,16 +206,19 @@
         keep("hellrift-flat", null);
         location.href = "3d/?gate=" + level;
       };
-      // The films of joining a side, over the whole screen. The game holds still while one is on.
+      // Films, over the whole screen. The game holds still while one is on.
       var film = null;
       imports.env.hellrift_filming = function () { return film ? 1 : 0; };
-      imports.env.hellrift_film = function (which) {
+      imports.env.hellrift_film = function (which, at, len) {
         if (film) { return; }
         var box = document.createElement("div"), video = document.createElement("video"), skip = document.createElement("button");
         box.style.cssText = "position:fixed;inset:0;z-index:50;background:#000;touch-action:none";
         video.style.cssText = "width:100%;height:100%;object-fit:contain";
         video.playsInline = true;
-        video.src = "video/joining_" + (which ? "occulti_opus_dei" : "oathkeepers") + "_gated_lodge.mp4";
+        video.src = "video/" + ["joining_oathkeepers_gated_lodge", "joining_occulti_opus_dei_gated_lodge", "pilgrims_gate_maera"][which] + ".mp4";
+        var words = document.createElement("div");
+        words.textContent = new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice());
+        words.style.cssText = "position:absolute;left:8%;right:8%;bottom:10px;text-align:center;font:17px serif;color:#eed79e;text-shadow:0 0 4px #000,0 0 8px #000;pointer-events:none";
         skip.textContent = "SKIP";
         skip.style.cssText = "position:absolute;top:12px;right:12px;padding:12px 22px;font:16px serif;color:#eed79e;background:rgba(0,0,0,.7);border:1px solid #8a6a2c;border-radius:6px";
         var seen = -1, watch = setInterval(function () {
@@ -235,6 +238,7 @@
         // Where a phone will not start sound by itself, it plays silently until tapped.
         video.onclick = function () { video.muted = false; video.play(); };
         box.appendChild(video);
+        box.appendChild(words);
         box.appendChild(skip);
         document.body.appendChild(box);
         film = box;

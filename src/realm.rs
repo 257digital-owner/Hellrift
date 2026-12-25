@@ -280,8 +280,15 @@ impl Game {
         // The first time they meet, the keeper of Pilgrim's Gate names the hero and opens it.
         let greeting = Cut::Pilgrim(self.player.look.name());
         if who == Who::Maera && self.seen & greeting.bit() == 0 {
-            self.cut_to(0.0, greeting);
-            self.sfx.push(Sfx::Gate);
+            if crate::phone::HAS_FILMS {
+                // She says it herself; the words under the film carry the hero's name.
+                self.seen |= greeting.bit();
+                self.save_wanted = true;
+                crate::phone::film(2, &greeting.shots()[0].words);
+            } else {
+                self.cut_to(0.0, greeting);
+                self.sfx.push(Sfx::Gate);
+            }
             self.player.move_target = None;
             self.player.vel = Vec2::ZERO;
             return;
@@ -606,7 +613,7 @@ impl Game {
                 self.banner = oath.to_owned();
                 self.banner_timer = 3.0;
                 self.save_wanted = true;
-                crate::phone::film(u32::from(door == Door::Shadow));
+                crate::phone::film(u32::from(door == Door::Shadow), "");
             }
             // Either path opens on the first level, or the one a hero has got to.
             self.diving = Some(match door {
