@@ -43,6 +43,7 @@
     #art { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); background-position: center; background-size: contain; background-repeat: no-repeat; }
     /* The bar sits inside the frame that is painted for it. */
     #bar { position: absolute; left: 32.9%; width: 35%; top: 92.75%; height: 1.55%; }
+    #art.company #bar { left: 36.2%; width: 27.6%; top: 90.47%; }
     #fill { width: 0; height: 100%; border-radius: 99px; background: linear-gradient(#ffe9a8, #ff8a1e 55%, #b83a06); box-shadow: 0 0 10px 2px rgba(255,140,30,.65); }
     #words { position: absolute; left: 0; right: 0; top: 87.6%; text-align: center; color: #f3dfc0; font: 600 min(2.2vw, 3.9vh)/1 Georgia, serif; text-shadow: 0 2px 4px #000, 0 0 8px #000; }
     /* The painting draws slowly closer while one waits, the bar with it. */
@@ -106,6 +107,7 @@
         if (all.indexOf(name) >= 0) { file = "loading_" + name + ".jpg"; }
       } catch (e) { }
       var show = function (f) {
+        document.getElementById("art").classList.toggle("company", f === "loading.jpg");
         document.querySelector("#loading .wide").style.backgroundImage = document.getElementById("art").style.backgroundImage = "url(" + f + ")";
       };
       show(file);

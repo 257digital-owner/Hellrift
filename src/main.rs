@@ -189,7 +189,7 @@ async fn studio_splash() {
 }
 
 /// The title over a bar, while pictures and sounds are being unpacked.
-fn draw_loading(share: f32, painting: Option<&Texture2D>) {
+fn draw_loading(share: f32, painting: Option<&Texture2D>, company: bool) {
     // In a browser the page holds the loading screen; this only moves its bar.
     phone::loading(share.clamp(0.0, 1.0));
     clear_background(Color::new(0.04, 0.02, 0.01, 1.0));
@@ -202,7 +202,9 @@ fn draw_loading(share: f32, painting: Option<&Texture2D>) {
     picture.quad([vec2(x, y), vec2(x + w, y), vec2(x + w, y + h), vec2(x, y + h)], [WHITE; 4], (0.0, 0.0, 1.0, 1.0), [Vec4::ZERO; 4]);
     picture.flush();
     // Inside the frame painted for it.
-    let bar = Rect::new(x + w * 0.329, y + h * 0.9275, w * 0.35, h * 0.0155);
+    // The company's painting frames it a little higher and shorter than the heroes' own.
+    let (left, top, long) = if company { (0.362, 0.9047, 0.276) } else { (0.329, 0.9275, 0.35) };
+    let bar = Rect::new(x + w * left, y + h * top, w * long, h * 0.0155);
     draw_rectangle(bar.x, bar.y, bar.w * share.clamp(0.0, 1.0), bar.h, Color::new(1.0, 0.54, 0.12, 1.0));
     let words = format!("Loading... {:.0}%", share * 100.0);
     let size = (h * 0.032).max(14.0);
@@ -397,13 +399,14 @@ async fn main() {
     #[cfg(not(target_arch = "wasm32"))]
     studio_splash().await;
     let painting = loading_painting(save.latest());
-    draw_loading(0.0, painting.as_ref());
+    let company = save.latest().is_none();
+    draw_loading(0.0, painting.as_ref(), company);
     next_frame().await;
     if let Some(font) = &font {
         let mut size = 0;
         while art::ready_letters(font, size) {
             size += 1;
-            draw_loading(0.0, painting.as_ref());
+            draw_loading(0.0, painting.as_ref(), company);
             next_frame().await;
         }
     }
@@ -411,7 +414,7 @@ async fn main() {
     let mut loading = Loading::new();
     loop {
         let done = loading.step().await;
-        draw_loading(0.05 + 0.40 * done, painting.as_ref());
+        draw_loading(0.05 + 0.40 * done, painting.as_ref(), company);
         next_frame().await;
         if done >= 1.0 {
             break;
@@ -421,7 +424,7 @@ async fn main() {
     // One sheet a frame, so that the bar moves and the phone stays awake.
     loop {
         let done = art.cast.load(&looks);
-        draw_loading(0.45 + 0.55 * done as f32 / actors::Cast::PIECES as f32, painting.as_ref());
+        draw_loading(0.45 + 0.55 * done as f32 / actors::Cast::PIECES as f32, painting.as_ref(), company);
         next_frame().await;
         if done == actors::Cast::PIECES {
             break;
