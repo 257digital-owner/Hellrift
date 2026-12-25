@@ -21,6 +21,8 @@ pub fn gate_color(door: Door) -> Color {
         Door::Throne => Color::new(1.0, 0.18, 0.24, 1.0),
         Door::Maps | Door::Map(_) => Color::new(0.35, 0.95, 0.85, 1.0),
         Door::Shadow => Color::new(0.62, 0.04, 0.16, 1.0),
+        // The purple light behind Maera's doors.
+        Door::Pilgrim => Color::new(0.72, 0.36, 1.0, 1.0),
     }
 }
 
@@ -245,6 +247,7 @@ impl Game {
                 // It gives its name only to someone standing at it, or to its own.
                 Door::Shadow if self.story.side == crate::story::OCCULTI || self.player.pos.distance(p) < 420.0 => "The Hidden Gate".to_owned(),
                 Door::Shadow => continue,
+                Door::Pilgrim => "Pilgrim's Gate - Story Mode".to_owned(),
             };
             let c = gate_color(door);
             centered_text(&name, at.x, at.y, 21.0, if open { mix(c, WHITE, 0.45) } else { DIM });

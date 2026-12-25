@@ -103,6 +103,7 @@ impl Game {
         self.banner_timer = 3.0;
         // Coming up beside somebody should not start them talking.
         self.near_folk = self.map.folk.iter().position(|p| p.distance(at) < HAIL);
+        self.open_pilgrim_gate();
     }
 
     /// Where the Painted Gate leads.
@@ -118,7 +119,7 @@ impl Game {
             Door::Deep => self.depth,
             // Each painted level is a little harder than the one before it.
             Door::Map(site) => self.depth.max(1) + site.level() as u32,
-            Door::Maps | Door::Shadow => self.depth.max(1),
+            Door::Maps | Door::Shadow | Door::Pilgrim => self.depth.max(1),
             Door::Furnace => self.tier(Zone::Forge),
             Door::Throne => self.tier(Zone::Hall) + 4,
         };
@@ -600,7 +601,7 @@ impl Game {
         }
         let just_came = self.at_gate == 0.0;
         // Story mode reaches the Ashen Chapel only once a lodge holds the hero's name.
-        if !matches!(door, Door::Shadow) && self.story.name_heard && self.story.side == 0 && door == Door::Map(Site::Chapel) {
+        if door == Door::Pilgrim && self.story.side == 0 && self.next_site() == Site::Chapel {
             if just_came {
                 self.banner = "CHOOSE YOUR LODGE BEFORE THE ASHEN CHAPEL".to_owned();
                 self.banner_timer = 3.0;
@@ -630,7 +631,7 @@ impl Game {
             self.diving = Some(match door {
                 // Sworn inside the first level, the way leads on to the second.
                 Door::Shadow if self.place != Place::Reach => Door::Map(Site::Cathedral.next().unwrap_or(Site::Cathedral)),
-                Door::Maps | Door::Shadow => Door::Map(self.next_site()),
+                Door::Maps | Door::Shadow | Door::Pilgrim => Door::Map(self.next_site()),
                 _ => door,
             });
             self.quest.depart = Some(LEAVE);
@@ -690,6 +691,7 @@ impl Game {
             Place::Rift(Door::Map(site)) => site.title().to_uppercase(),
             Place::Rift(Door::Maps) => "OATHKEEPERS PATH".to_owned(),
             Place::Rift(Door::Shadow) => "THE HIDDEN GATE".to_owned(),
+            Place::Rift(Door::Pilgrim) => "PILGRIM'S GATE".to_owned(),
         }
     }
 }

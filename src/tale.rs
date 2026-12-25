@@ -91,12 +91,23 @@ impl Game {
         }
     }
 
+    /// Stands Pilgrim's Gate in the town, above Maera, once she has opened it.
+    pub fn open_pilgrim_gate(&mut self) {
+        let Some(maera) = self.map.who.iter().position(|&w| w == Who::Maera).map(|i| self.map.folk[i]) else { return };
+        if self.story.name_heard && !self.map.portals.iter().any(|p| p.1 == Door::Pilgrim) {
+            self.map.portals.push((maera + vec2(96.0, -110.0), Door::Pilgrim));
+        }
+    }
+
     /// Maera greets the hero by name; later, she says what the last scene of theirs had her say.
     pub fn meet_maera(&mut self) {
         let name = self.player.look.name();
         let greeting = format!("{name}. The bell rang your name before you reached my gate. Eight nails hold the Rift shut. Tonight, they are listening.");
         if !self.story.name_heard {
             self.story.name_heard = true;
+            self.open_pilgrim_gate();
+            self.banner = "PILGRIM'S GATE IS OPEN - WALK IN TO BEGIN".to_owned();
+            self.banner_timer = 6.0;
             self.play_scene(1);
             self.pending_talk = Some((0.6, kept(Who::Maera, greeting)));
             return;
@@ -279,6 +290,28 @@ mod tests {
         g.altar_nail();
         assert!(g.story.nail_refused && g.pending_cut.is_some());
         assert_eq!(Site::Chapel.next(), Some(Site::Throne));
+    }
+
+    #[test]
+    fn walking_into_the_gate_maera_opens_begins_the_story() {
+        let mut g = Game::new(Class::Barbarian);
+        g.enter_reach(None);
+        assert!(!g.map.portals.iter().any(|p| p.1 == Door::Pilgrim), "shut until she opens it");
+        g.meet_maera();
+        let gate = g.map.portals.iter().find(|p| p.1 == Door::Pilgrim).expect("she opens it").0;
+        let stand = gate + vec2(0.0, 44.0);
+        assert!(g.map.free(stand) > 20.0, "the hero can stand in it");
+        (g.pending_cut, g.pending_talk) = (None, None);
+        for _ in 0..600 {
+            (g.player.pos, g.talk, g.floor_new) = (stand, None, false);
+            g.update(1.0 / 30.0);
+            if g.place != Place::Reach {
+                break;
+            }
+        }
+        assert_eq!(g.place, Place::Rift(Door::Map(g.next_site())));
+        g.enter_reach(None);
+        assert!(g.map.portals.iter().any(|p| p.1 == Door::Pilgrim), "it stays open");
     }
 
     #[test]

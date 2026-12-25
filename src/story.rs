@@ -18,6 +18,8 @@ pub enum Door {
     Maps,
     /// The hidden gate of the Occulti Opus Dei, to the same places under another banner.
     Shadow,
+    /// Pilgrim's Gate, which Maera opens: the story's own way down.
+    Pilgrim,
     /// One of those places.
     Map(Site),
 }
@@ -108,7 +110,7 @@ impl Story {
             // An oath to either lodge shuts the other's gate for good.
             Door::Maps => self.side != OCCULTI,
             Door::Shadow => self.side != OATHKEEPER,
-            Door::Deep | Door::Map(_) => true,
+            Door::Deep | Door::Pilgrim | Door::Map(_) => true,
             Door::Furnace => self.chapter >= FURNACE_CHAPTER,
             Door::Throne => self.chapter >= THRONE_CHAPTER,
         }
