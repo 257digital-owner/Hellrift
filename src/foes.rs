@@ -331,7 +331,7 @@ impl Game {
                                 for i in 0..16 {
                                     let a = TAU * (i as f32 + 0.5 * ring as f32) / 16.0 + e.pattern as f32 * 0.2;
                                     let d = vec2(a.cos(), a.sin());
-                                    self.shots.push(Shot { pos: e.pos + d * 40.0, vel: d * (260.0 - 70.0 * ring as f32), life: 2.6, damage: e.damage * 0.9, venom: matches!(kind, Foe::Hag | Foe::Spider | Foe::Cultist) });
+                                    self.shots.push(Shot { pos: e.pos + d * 40.0, vel: d * (260.0 - 70.0 * ring as f32), life: 2.6, damage: e.damage * 0.9, venom: matches!(kind, Foe::Hag | Foe::Spider | Foe::Cultist | Foe::Sythra) });
                                 }
                             }
                             self.sfx.push(Sfx::Volley);

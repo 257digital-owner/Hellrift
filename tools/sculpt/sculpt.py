@@ -16,7 +16,7 @@ def bleed(c,ok):
     for k in range(0,9):
         s=1.2*2**k; 
         if s>max(c.shape[:2]): break
-        f=max(1,int(s/3)); a=cv2.resize(acc,None,fx=1/f,fy=1/f,interpolation=cv2.INTER_AREA) if f>1 else acc; b=cv2.resize(w,(a.shape[1],a.shape[0]),interpolation=cv2.INTER_AREA) if f>1 else w
+        f=max(1,min(int(s/3),min(c.shape[:2]))); a=cv2.resize(acc,None,fx=1/f,fy=1/f,interpolation=cv2.INTER_AREA) if f>1 else acc; b=cv2.resize(w,(a.shape[1],a.shape[0]),interpolation=cv2.INTER_AREA) if f>1 else w
         g=blur(a,s/f); gw=blur(b,s/f); g=cv2.resize(g,(c.shape[1],c.shape[0])); gw=cv2.resize(gw,(c.shape[1],c.shape[0])); m=(ow<.5)&(gw>2e-3); out[m]=g[m]/gw[m][:,None]; ow[m]=1
     out[ow<.5]=out[ow>=.5].mean(0) if (ow>=.5).any() else 0
     return out
