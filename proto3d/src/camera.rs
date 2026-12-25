@@ -340,10 +340,11 @@ pub fn drive(
     let (mut place, mut lens) = camera.into_inner();
     // Heavy blows shake the picture, not the camera's own idea of where it is.
     let t = time.elapsed_secs();
-    let shake = vec3((t * 71.0).sin(), (t * 83.0 + 1.0).sin(), 0.0) * battle.quake.min(1.6) * 0.045;
+    let shake = vec3((t * 71.0).sin(), (t * 83.0 + 1.0).sin(), 0.0) * battle.quake.min(1.6) * 0.052;
     (place.translation, place.rotation) = (c.shown.eye + c.shown.turn * shake, c.shown.turn);
     if let Projection::Perspective(p) = &mut *lens {
-        p.fov = c.shown.fov;
+        // The picture jumps at what was struck, and settles.
+        p.fov = c.shown.fov * (1.0 - 0.075 * battle.punch);
     }
 }
 

@@ -123,6 +123,16 @@ fn carry(joints: &[Place; JOINTS], at: V, binds: &[(u8, f32); 4]) -> V {
 pub fn canvas(i: &Image) -> Texture2D {
     let t = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
     t.set_filter(FilterMode::Linear);
+    // The fine paintings are drawn much smaller than they are; without smaller copies of themselves
+    // they would glitter with every step. Browsers do not make those for pictures of any size.
+    #[cfg(not(any(target_arch = "wasm32", test)))]
+    {
+        // SAFETY: nothing else holds the drawing context here, and it is let go at once.
+        let context = unsafe { macroquad::window::get_internal_gl() }.quad_context;
+        let id = t.raw_miniquad_id();
+        context.texture_generate_mipmaps(id);
+        context.texture_set_min_filter(id, macroquad::miniquad::FilterMode::Linear, macroquad::miniquad::MipmapFilterMode::Linear);
+    }
     t
 }
 

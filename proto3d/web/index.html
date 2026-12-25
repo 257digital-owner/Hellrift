@@ -42,7 +42,12 @@
     var ask = new URLSearchParams(location.search), stage = document.getElementById("stage");
     // How many dots are really drawn for each one the page counts. A phone's screen has far more
     // than its graphics chip can fill in 3D, so the picture is drawn smaller and shown larger.
-    var density = window.devicePixelRatio || 1, sharp = Math.min(density, parseFloat(ask.get("sharp")) || 1.5);
+    var density = window.devicePixelRatio || 1, sharp = Math.min(density, 1.5);
+    // It begins there and climbs for as long as the pictures keep coming quickly: on a phone towards every
+    // dot it has, on a computer beyond that, which is what makes for clean edges.
+    var thumbs = matchMedia("(pointer: coarse)").matches, best = thumbs ? Math.min(density, 2.6) : Math.max(1.5, Math.min(density, 2));
+    try { sharp = Math.min(best, Math.max(0.8, parseFloat(localStorage.getItem("hellrift-3d-sharp")) || sharp)); } catch (e) { }
+    if (parseFloat(ask.get("sharp"))) { sharp = Math.min(Math.max(density, 2), parseFloat(ask.get("sharp"))); }
     function fit() {
       var k = sharp / density;
       stage.style.width = Math.round(innerWidth * k) + "px";
@@ -84,7 +89,8 @@
     function hr3dHurried() { return hurried > 0; }
     // If the graphics chip cannot keep up, fewer dots are drawn until it can. The edges go first. Where
     // it is the game itself that takes the time, a coarser picture would gain nothing, so it stays sharp.
-    var tried = null, enough = false;
+    var tried = null, enough = false, climbed = null, high = 0;
+    function keepSharp() { try { localStorage.setItem("hellrift-3d-sharp", sharp.toFixed(2)); } catch (e) { } }
     function ease() {
       if (ask.get("sharp")) { return; }
       var from = performance.now(), n = 0;
@@ -99,9 +105,19 @@
           tried = null;
         }
         var own = busy * fps / 1000;
+        if (climbed !== null) {
+          // Too much for it: one step back down, and no more climbing.
+          if (fps < 54) { sharp = climbed; best = climbed; fit(); }
+          climbed = null;
+          keepSharp();
+        } else if (fps >= 57 && own < 0.55 && sharp < best && hurried === 0) {
+          // Twice in a row, so that it is not a quiet moment that decides.
+          if (++high >= 2) { high = 0; climbed = sharp; sharp = Math.min(best, sharp * 1.25); fit(); setTimeout(ease, 1500); return; }
+          setTimeout(ease, 2000); return;
+        } else { high = 0; }
         if (fps < 50 && own < 0.75) {
           if (hurried === 0) { hurried = 1; setTimeout(ease, 2500); return; }
-          if (sharp > 0.85 && !enough) { tried = { fps: fps, sharp: sharp }; sharp = Math.max(0.8, sharp * 0.8); fit(); setTimeout(ease, 1500); return; }
+          if (sharp > 0.85 && !enough) { tried = { fps: fps, sharp: sharp }; sharp = Math.max(0.8, sharp * 0.8); fit(); keepSharp(); setTimeout(ease, 1500); return; }
         }
         // The fight asks for more than the quiet town, so it is looked at again from time to time.
         if (!enough) { setTimeout(ease, 8000); }
@@ -159,7 +175,7 @@
     // A controller works the same round buttons a thumb does: for every button held there is a finger on
     // the place where it is drawn. The places are those of `pad.rs`, from the right and from the bottom,
     // on a screen 412 high.
-    var SPOTS = { 0: [80, 82], 1: [250, 40], 2: [182, 44], 3: [170, 112], 5: [118, 166], 7: [48, 180], 6: [244, 106], 4: [48, 248], 12: [232, 176], 15: [320, 44], 11: [62, 356] };
+    var SPOTS = { 0: [80, 82], 1: [250, 40], 2: [182, 44], 3: [170, 112], 5: [118, 166], 7: [48, 180], 6: [244, 106], 4: [48, 248], 12: [232, 176], 14: [314, 114], 15: [320, 44], 11: [62, 356] };
     var held = {}, turned = null, walked = null, wasDown = 0;
     function padded(fingers) {
       var all = [], pad = null;
@@ -260,15 +276,27 @@
     var mine = hr3dGate() && (ask.has("keep") || !ask.has("hero") && !ask.has("play")) ? kept("hellrift-3d").split(" ")[0] : "";
     function hr3dHero() { return ask.get("hero") || (hr3dGate() ? kept("hellrift-3d") : ""); }
     // What is done here is written down as it happens, a line for each visit, and the 2D game pays for it.
-    var before = kept("hellrift-3d-done"), fell = 0, last_ = 0, visited = false;
+    var before = kept("hellrift-3d-done"), fell = 0, last_ = 0, visited = false, spent = "", winner = false;
+    function writeDown() {
+      kept("hellrift-3d-done", (before ? before + ";" : "") + spent + mine + " " + hr3dGate() + " " + fell + " " + (winner ? "won" : "left"));
+    }
+    // A blessing used here is gone there as well, and for the next level.
+    function hr3dSpent(which) {
+      if (!mine) { return; }
+      spent += mine + " " + hr3dGate() + " " + which + " spent;";
+      var words = kept("hellrift-3d").split(" ");
+      if (words[3]) { words[3] = words[3].replace(String(which), "") || "-"; kept("hellrift-3d", words.join(" ")); }
+      visited = true;
+      writeDown();
+    }
     function hr3dDone(kills, won) {
       if (!mine) { return; }
       // Starting over from the first wave counts from nothing again.
       fell += kills < last_ ? kills : kills - last_;
       last_ = kills;
       if (!fell && !visited) { return; }
-      visited = true;
-      kept("hellrift-3d-done", (before ? before + ";" : "") + mine + " " + hr3dGate() + " " + fell + " " + (won ? "won" : "left"));
+      (visited = true, winner = won);
+      writeDown();
     }
     function hr3dNext() {
       var n = hr3dGate();

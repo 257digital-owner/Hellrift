@@ -75,7 +75,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(film(seen.rgb * paint.glow.rgb), 1.0);
     }
     if paint.glow.w > 1.5 && paint.glow.w < 2.5 {
-        return vec4<f32>(0.0, 0.0, 0.008, seen.r * in.color.a);
+        return vec4<f32>(in.color.r, in.color.g, in.color.b + 0.008, seen.r * in.color.a);
     }
     if paint.glow.w > 0.5 && paint.glow.w < 1.5 {
         // Nothing covers what is behind it: it is only added.

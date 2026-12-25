@@ -83,27 +83,33 @@ pub enum Quality {
     Low,
     /// Only reached by measuring, on phones that cannot keep up even with `Low`.
     Least,
+    /// More dots than the screen has, for the cleanest edges. A computer begins here; a phone climbs to it.
+    /// Last, because these are kept by their numbers.
+    Ultra,
 }
 
 impl Quality {
-    const ALL: [Self; 4] = [Self::High, Self::Medium, Self::Low, Self::Least];
+    /// From the best to the least.
+    const ALL: [Self; 5] = [Self::Ultra, Self::High, Self::Medium, Self::Low, Self::Least];
 
     /// Sharpness of the scene, how many logical pixels one light sample covers, and the most lamps.
     fn terms(self) -> (f32, f32, usize) {
         match self {
             Quality::Least => (0.45, 9.0, 9),
+            Quality::Ultra => (1.5, 2.5, LAMPS),
             Quality::High => (1.0, 4.0, LAMPS),
             Quality::Medium => (0.75, 5.0, 18),
             Quality::Low => (0.55, 7.0, 12),
         }
     }
     fn step(self, down: i32) -> Self {
-        Self::ALL[(self as i32 + down).clamp(0, 3) as usize]
+        let at = Self::ALL.iter().position(|q| *q == self).unwrap_or(1) as i32;
+        Self::ALL[(at + down).clamp(0, Self::ALL.len() as i32 - 1) as usize]
     }
     /// How many times the glow is halved and spread. Each is a pass of its own, which phones feel.
     fn spreads(self) -> usize {
         match self {
-            Quality::High | Quality::Medium => 4,
+            Quality::Ultra | Quality::High | Quality::Medium => 4,
             Quality::Low | Quality::Least => 2,
         }
     }
@@ -130,7 +136,7 @@ pub struct Gpu {
     passes: Option<Passes>,
     targets: Option<Targets>,
     grid: Option<(Texture2D, Vec4)>,
-    noise: Option<Texture2D>,
+    noise: Option<[Texture2D; 2]>,
     pub quality: Quality,
     /// `None` lets the game choose by measuring.
     pub fixed: Option<Quality>,
@@ -242,6 +248,7 @@ vec3 way(vec2 p) { return texture2D(Light, spot(p) + vec2(0.0, 0.5)).rgb * 2.0 -
 }
 
 const GROUND: &str = lit!("
+uniform sampler2D Grain; uniform float Fine;
 void main() {
   vec2 wp = under();
   // nd: which way the picture's x axis runs in the world, whether this is a wall, and what kind of layer.
@@ -252,7 +259,20 @@ void main() {
   if (nd.w > 1.5) { gl_FragColor = vec4(sqrt(a) * m.a * tint.rgb * tint.a, 0.0); return; }
   vec3 L = light(at); vec3 D = way(at);
   vec2 T = nd.xy; vec2 B = vec2(-T.y, T.x);
-  vec2 s = m.xy * 2.0 - 1.0; vec3 n = vec3(s, sqrt(max(0.05, 1.0 - dot(s, s))));
+  vec2 s = m.xy * 2.0 - 1.0;
+  // Rock close up, over everything that is stone: not over gold, nor over what shines by itself. Once at
+  // the size of a chip and once larger and turned, so that nobody sees it repeat.
+  float rock = Fine * (1.0 - smoothstep(0.80, 0.90, m.z)) * (1.0 - m.a);
+  // Far off, the smallest chips would only flicker.
+  float close = rock * mix(0.22, 1.0, smoothstep(0.10, 0.62, at.y));
+  vec2 q = uv * vec2(2.7, 2.7);
+  vec3 g1 = texture2D(Grain, fract(q)).rgb; vec3 g2 = texture2D(Grain, fract(vec2(q.y, -q.x) * 0.37 + 0.31)).rgb;
+  s += (g1.xy - 0.5) * 1.7 * close + (g2.xy - 0.5) * 1.35 * rock;
+  float grey = dot(a, vec3(0.30, 0.52, 0.18));
+  // Painted colours are cleaner than stone ever is.
+  a = mix(a, mix(vec3(grey), a, 0.74), rock);
+  a *= mix(1.0, clamp(g1.z * 2.3 - 0.22, 0.10, 2.0), close) * mix(1.0, clamp(g2.z * 2.1 - 0.08, 0.15, 2.0), rock);
+  vec3 n = vec3(s, sqrt(max(0.05, 1.0 - dot(s, s))));
   vec3 d = mix(vec3(dot(D.xy, T), dot(D.xy, B), D.z), vec3(dot(D.xy, T), -D.z, dot(D.xy, B)), nd.z);
   vec3 V = mix(vec3(T.y * 0.57, B.y * 0.57, 0.82), vec3(T.y * 0.57, -0.82, B.y * 0.57), nd.z);
   float rel = clamp((max(dot(n, d), 0.0) + 0.22) / (max(d.z, 0.0) + 0.22), 0.0, 2.4);
@@ -399,7 +419,7 @@ void main() {
 }";
 
 const SOLID: &str = lit!("
-varying vec2 wp;
+varying vec2 wp; uniform sampler2D Grain; uniform float Fine;
 void main() {
   // nd: which way the surface faces on the screen, and the feet. uv: a place on the painting, or 2 and more
   // for a plain colour with its glow and how metallic it is. Tens in uv.y are the flash of a blow.
@@ -410,7 +430,12 @@ void main() {
   vec3 c = tint.rgb;
   // Paintings already hold some shade of their own.
   float paint = 1.0 - plain;
-  if (plain < 0.5) c = min(c * texture2D(Texture, t).rgb * 1.22, 1.0);
+  if (plain < 0.5) {
+    c = min(c * texture2D(Texture, t).rgb * 1.22, 1.0);
+    // Hide, bark and rock have pores and scratches of their own.
+    float g = texture2D(Grain, fract(t * 4.3)).b;
+    c *= mix(1.0, clamp(g * 1.75 + 0.04, 0.35, 1.5), Fine * (1.0 - lamp));
+  }
   c = mix(c * c, pow(c, vec3(1.76)), paint);
   // From the screen's directions to the floor's: across, towards the viewer, and up.
   vec3 v = vec3(nd.x, nd.y, sqrt(max(1.0 - dot(nd.xy, nd.xy), 0.0)));
@@ -548,9 +573,9 @@ fn compile() -> Result<(Inks, Passes), macroquad::Error> {
     let fx = build(BASE, FX, over, &[], &[])?;
     let paste = build(BASE, PASTE, over, &[], &[])?;
     let figure = build_deep(FIGURE_V, FIGURE, over, Comparison::LessOrEqual, &[("Screen", Float4, 1), ("Texel", Float4, 1), ("Fine", Float1, 1)], &["Light"])?;
-    let solid = build_deep(SOLID_V, SOLID, over, Comparison::LessOrEqual, &[("Screen", Float4, 1)], &["Light"])?;
+    let solid = build_deep(SOLID_V, SOLID, over, Comparison::LessOrEqual, &[("Screen", Float4, 1), ("Fine", Float1, 1)], &["Light", "Grain"])?;
     let shade = build_deep(BASE, SHADED, over, Comparison::Less, &[], &[])?;
-    let ground = build(WORLD, GROUND, over, world, &["Light", "Grid"])?;
+    let ground = build(WORLD, GROUND, over, &[world, &[("Fine", Float1, 1)]].concat(), &["Light", "Grid", "Grain"])?;
     let liquid = build(WORLD, LIQUID, over, world, maps)?;
     let light = build(BASE, LIGHT, None, &[("Field", Float4, 1), ("Count", Float1, 1), ("Place", Float4, LAMPS), ("Glow", Float4, LAMPS)], &[])?;
     let bright = build(BASE, BRIGHT, None, &[], &[])?;
@@ -563,7 +588,9 @@ fn compile() -> Result<(Inks, Passes), macroquad::Error> {
 
 /// What this phone settled on the last time, so that it does not have to stutter to find out again.
 fn remembered() -> Quality {
-    usize::try_from(crate::phone::ease(-1)).ok().and_then(|i| Quality::ALL.get(i).copied()).unwrap_or(Quality::High)
+    let new = if cfg!(target_arch = "wasm32") { Quality::High } else { Quality::Ultra };
+    let kept = crate::phone::ease(-1);
+    Quality::ALL.into_iter().find(|q| *q as i32 == kept).unwrap_or(new)
 }
 
 impl Gpu {
@@ -582,7 +609,15 @@ impl Gpu {
             let i = art::picture(include_bytes!("../assets/fx/noise.jpg"));
             let t = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
             p.liquid.set_texture("Noise", t.clone());
-            t
+            let i = art::picture(include_bytes!("../assets/fx/grain.jpg"));
+            let rock = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
+            rock.set_filter(FilterMode::Linear);
+            p.ground.set_texture("Grain", rock.clone());
+            p.solid.set_texture("Grain", rock.clone());
+            p.ground.set_uniform("Fine", 1.0f32);
+            p.solid.set_uniform("Fine", 0.55f32);
+            // Kept here: a picture nobody holds is thrown away, whoever is drawing with it.
+            [t, rock]
         });
         Self { passes, targets: None, grid: None, noise, quality: remembered(), fixed: None, spent: 0.0, frames: 0, settle: 30, crawl: 0, smooth: 0, tried: false, close: false }
     }
@@ -614,15 +649,17 @@ impl Gpu {
         self.grid = Some((grid, field));
     }
 
-    /// Applies the saved graphics setting: 0 for automatic, then high, medium and low.
+    /// Applies the saved graphics setting: 0 for automatic, then high, medium, low and ultra.
     pub fn set(&mut self, choice: u8) {
-        self.fixed = [None, Some(Quality::High), Some(Quality::Medium), Some(Quality::Low)][choice as usize % 4];
+        self.fixed = [None, Some(Quality::High), Some(Quality::Medium), Some(Quality::Low), Some(Quality::Ultra)][choice as usize % 5];
         self.quality = self.fixed.unwrap_or_else(remembered);
         (self.spent, self.frames, self.settle, self.smooth) = (0.0, 0, 30, 0);
     }
     /// The setting in words.
     pub fn setting(&self) -> &'static str {
         match (self.fixed, self.quality) {
+            (None, Quality::Ultra) => "AUTO (ULTRA)",
+            (Some(Quality::Ultra), _) => "ULTRA",
             (None, Quality::High) => "AUTO (HIGH)",
             (None, Quality::Medium) => "AUTO (MEDIUM)",
             (None, Quality::Low) => "AUTO (LOW)",
@@ -848,13 +885,14 @@ mod tests {
         assert_eq!(g.quality, Quality::Low);
         run(&mut g, 30.0, 120);
         assert_eq!(g.quality, Quality::Least);
+        // A quick one climbs to the best there is and stays.
         let mut g = gpu(Quality::High);
         run(&mut g, 60.0, 2000);
-        assert_eq!(g.quality, Quality::High);
+        assert_eq!(g.quality, Quality::Ultra);
         // Being put away for an hour says nothing.
         g.measure(3600.0);
         run(&mut g, 60.0, 200);
-        assert_eq!(g.quality, Quality::High);
+        assert_eq!(g.quality, Quality::Ultra);
     }
 
     #[test]

@@ -157,6 +157,13 @@ pub fn stride(time: Res<Time>, battle: Res<Battle>, player: Single<&Player>, mut
                 tumble: if battle.roll > 0.0 { 1.0 - battle.roll / ROLL } else { 0.0 },
                 under: 0.0,
                 guard: if battle.arts.guard { 1.0 } else { 0.0 },
+                // Off the ground into the heavy blow.
+                air: if battle.swing > 0.05 && battle.swing < 0.33 && battle.step == 2 && !lost && matches!(battle.blow(), crate::moves::Blow::Smash | crate::moves::Blow::Spin) {
+                    0.30 * ((battle.swing - 0.05) / 0.28 * PI).sin()
+                } else {
+                    0.0
+                },
+                ..default()
             };
         } else if let Some(t) = foe.and_then(|m| battle.arts.thralls.iter().find(|t| t.id == m.0)) {
             f.go(vec3(t.at.x, 0.0, t.at.y), t.yaw, 3.6, dt);
@@ -170,9 +177,16 @@ pub fn stride(time: Res<Time>, battle: Res<Battle>, player: Single<&Player>, mut
                 Mood::Rising(t) => act.under = (1.0 - t.min(1.0)).powi(2) * TALL * f.size * 1.05,
                 Mood::Striking(t, _) => act.swing = t.max(0.001),
                 Mood::Charging(..) => act.swing = 0.42,
+                // The weapon goes up on the way up and is on its way down when it lands.
+                Mood::Leaping(t, ..) => act.swing = 0.02 + (crate::battle::LANDS - 0.02) * t,
                 Mood::Fallen(t) => (act.fallen, act.under) = ((t / 0.55).min(1.0), (t - 1.5).max(0.0) * 0.7 * f.size),
                 Mood::Hunting => {}
             }
+            act.air = foe.high;
+            if !matches!(foe.mood, Mood::Leaping(..)) {
+                act.tossed = (foe.high / 0.35).min(1.0);
+            }
+            (act.daze, act.sway) = (((foe.stagger - 0.2) / 0.3).clamp(0.0, 1.0), (time.elapsed_secs() * 7.0 + f.salt).sin());
             f.act = act;
         }
     }
@@ -355,7 +369,7 @@ pub fn animate(time: Res<Time>, mut figures: Query<(&Figure, &Rig, &mut Transfor
         }
         let (face, root) = (Quat::from_rotation_y(f.yaw), turned(pose.root));
         let about = Vec3::Y * pose.about;
-        place.translation = f.at + face * (pose.shift + about - root * about) * f.size - Vec3::Y * f.act.under;
+        place.translation = f.at + face * (pose.shift + about - root * about) * f.size + Vec3::Y * (f.act.air - f.act.under);
         place.rotation = face * root;
         place.scale = Vec3::splat(f.size);
     }

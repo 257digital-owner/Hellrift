@@ -226,6 +226,9 @@ impl Battle {
             let f = &self.foes[i];
             if Self::open_to(f) && f.at.distance(at) < radius + f.body() {
                 self.strike(i, amount, at, shove);
+                if shove >= 4.0 {
+                    self.toss(i, 4.0);
+                }
             }
         }
     }
@@ -251,7 +254,8 @@ impl Battle {
     pub(super) fn arts_act(&mut self, orders: &Orders, p: &mut Player, dt: f32) {
         let here = vec2(p.at.x, p.at.z);
         let a = &mut self.arts;
-        a.cools = a.cools.map(|c| (c - dt).max(0.0));
+        let quick = if self.blessed[super::Boon::Gales as usize] > 0.0 { 1.35 } else { 1.0 };
+        a.cools = a.cools.map(|c| (c - dt * quick).max(0.0));
         a.potion = (a.potion - dt).max(0.0);
         a.ward = (a.ward - dt).max(0.0);
         a.room = (a.room + ULT_PER_SEC * dt).min(ULT_BANK);
@@ -602,7 +606,7 @@ impl Battle {
             let all = self.foes.iter().map(|f| f.id).collect();
             self.arts.rush = Some((way(p.yaw), stride, stride / (FATAL_SECS * LANDS), (0.0, 0.0), all));
         }
-        self.hold = self.hold.max(0.05);
+        self.stop(0.05);
         self.sound("ultimate", 0.6);
     }
 
@@ -622,13 +626,15 @@ impl Battle {
             // It always strikes true, which doubles it.
             let amount = (f.most * share * 0.5).max(blow * 3.0) * 2.0;
             self.hurt(i, amount, at, 7.0, true);
+            self.toss(i, 5.2);
             felled += u32::from(!self.foes[i].up());
         }
         // It spends the charge, and does not fill it again.
         self.arts.landed = before;
         self.arts.gain(5.0);
         self.quake = 1.3;
-        self.hold = self.hold.max(0.16);
+        self.punch = 1.0;
+        self.stop(0.16);
         self.cues.push(Cue::Slam { at, radius: REACH * 0.8 });
         self.sound("slam1", 0.9);
         self.sound("crunch1", 0.9);
@@ -644,6 +650,7 @@ impl Battle {
                 f.mood = Mood::Hunting;
             }
             f.rest = f.rest.max(if f.kind == Kind::Warden { 0.35 } else { 0.9 });
+            f.stagger = f.stagger.max(if f.kind == Kind::Warden { 0.34 } else { 0.9 });
         }
         let harm = self.who.power() * COUNTER.1;
         self.burst(hero, COUNTER.0, harm, 6.0);

@@ -291,29 +291,44 @@ fn hero(class: Class, pose: &Pose) -> Who {
     (class as usize, pose.turn.view as usize)
 }
 
+/// The model of a figure. A computer gets the fine ones the 3D game has too: finer meshes and four
+/// times the paint. Over the web that would be a long wait, and a phone's screen could not show it.
+#[cfg(target_arch = "wasm32")]
+macro_rules! figure {
+    ($name:literal) => {
+        include_bytes!(concat!("../models/painted/", $name, ".glb"))
+    };
+}
+#[cfg(not(target_arch = "wasm32"))]
+macro_rules! figure {
+    ($name:literal) => {
+        include_bytes!(concat!("../proto3d/models/hd/", $name, ".glb"))
+    };
+}
+
 /// The solid models: champions in the order of their classes, then Guardians in the order of their kinds.
 pub static MODELS: [(&str, &[u8], Fight); 21] = [
-    ("druid", include_bytes!("../models/painted/druid.glb"), Fight::Strike),
-    ("sorceress", include_bytes!("../models/painted/sorceress.glb"), Fight::Cast),
-    ("paladin", include_bytes!("../models/painted/paladin.glb"), Fight::Strike),
-    ("hexer", include_bytes!("../models/painted/hexer.glb"), Fight::Cast),
-    ("huntress", include_bytes!("../models/painted/huntress.glb"), Fight::Strike),
-    ("assassin", include_bytes!("../models/painted/assassin.glb"), Fight::Strike),
-    ("riftbrute", include_bytes!("../models/painted/riftbrute.glb"), Fight::Strike),
-    ("hag", include_bytes!("../models/painted/hag.glb"), Fight::Cast),
-    ("maw", include_bytes!("../models/painted/maw.glb"), Fight::Bite),
-    ("valkyrie", include_bytes!("../models/painted/valkyrie.glb"), Fight::Strike),
-    ("vharghul", include_bytes!("../models/painted/vharghul.glb"), Fight::Strike),
-    ("malachor", include_bytes!("../models/painted/malachor.glb"), Fight::Strike),
-    ("broodmother", include_bytes!("../models/painted/broodmother.glb"), Fight::Bite),
-    ("furnace", include_bytes!("../models/painted/furnace.glb"), Fight::Strike),
-    ("chain", include_bytes!("../models/painted/chain.glb"), Fight::Strike),
-    ("priest", include_bytes!("../models/painted/priest.glb"), Fight::Cast),
-    ("executioner", include_bytes!("../models/painted/executioner.glb"), Fight::Strike),
-    ("vesskar", include_bytes!("../models/painted/vesskar.glb"), Fight::Cast),
-    ("revenant", include_bytes!("../models/painted/revenant.glb"), Fight::Strike),
-    ("azhgorath", include_bytes!("../models/painted/azhgorath.glb"), Fight::Bite),
-    ("acolyte", include_bytes!("../models/painted/acolyte.glb"), Fight::Cast),
+    ("druid", figure!("druid"), Fight::Strike),
+    ("sorceress", figure!("sorceress"), Fight::Cast),
+    ("paladin", figure!("paladin"), Fight::Strike),
+    ("hexer", figure!("hexer"), Fight::Cast),
+    ("huntress", figure!("huntress"), Fight::Strike),
+    ("assassin", figure!("assassin"), Fight::Strike),
+    ("riftbrute", figure!("riftbrute"), Fight::Strike),
+    ("hag", figure!("hag"), Fight::Cast),
+    ("maw", figure!("maw"), Fight::Bite),
+    ("valkyrie", figure!("valkyrie"), Fight::Strike),
+    ("vharghul", figure!("vharghul"), Fight::Strike),
+    ("malachor", figure!("malachor"), Fight::Strike),
+    ("broodmother", figure!("broodmother"), Fight::Bite),
+    ("furnace", figure!("furnace"), Fight::Strike),
+    ("chain", figure!("chain"), Fight::Strike),
+    ("priest", figure!("priest"), Fight::Cast),
+    ("executioner", figure!("executioner"), Fight::Strike),
+    ("vesskar", figure!("vesskar"), Fight::Cast),
+    ("revenant", figure!("revenant"), Fight::Strike),
+    ("azhgorath", figure!("azhgorath"), Fight::Bite),
+    ("acolyte", figure!("acolyte"), Fight::Cast),
 ];
 /// How many classes there were before the champions, and which model a champion or a Guardian has.
 const ELDERS: usize = 6;

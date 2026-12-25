@@ -233,7 +233,8 @@ class Model:
         if 'swayt' in p:
             j,root=p['swayt']; T,_,_=along(np.c_[X,Y],chain); b=smooth(np.clip(T/.9,0,1)); return [(np.full(len(V),J[j]),b),(np.full(len(V),J[root]),1-b)]
         return one(p['joint'])
-    def pack(s,AW=768):
+    def pack(s,AW=None):
+        AW=AW or s.sp.get('wide',768)
         def lay(k):
             order=sorted(range(len(s.charts)),key=lambda i:-s.charts[i][0].shape[0]); x=y=h=0; pos={}
             for i in order:
