@@ -727,8 +727,9 @@ async fn main() {
                 if g.floor_new && art.enter(&g.map) {
                     g.floor_new = false;
                 }
-                // A long gap means the player was away: hold the game until they are ready.
-                if get_frame_time() > 1.0 && pilot.is_none() && !g.dead && !g.floor_new && !g.fresh && !g.bag_open {
+                // A long gap means the player was away: hold the game until they are ready. Not in the
+                // first seconds, when a slow phone takes that long just to get the game on screen.
+                if get_frame_time() > 1.0 && g.time > 3.0 && pilot.is_none() && !g.dead && !g.floor_new && !g.fresh && !g.bag_open {
                     g.paused = true;
                 }
                 // A checkpoint every couple of seconds.

@@ -72,7 +72,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   await page.reload(); await page.waitForTimeout(2600); await shot(page, 'loading-hero');
   const painting = await page.evaluate(() => [document.getElementById('art').style.backgroundImage, JSON.parse(localStorage.getItem('hellrift-save')).heroes.slice(-1)[0].class]);
   console.log('MEASURE loading painting: ' + painting.join(' for '));
-  if (!painting[0].includes('loading_' + painting[1].toLowerCase() + '.jpg')) { problems.push('loading painting is not the last hero: ' + painting.join(' for ')); }
+  if (!painting[0].includes('loading.jpg')) { problems.push('wrong loading painting: ' + painting.join(' for ')); }
   await page.waitForTimeout(12400); await saved('reloaded'); await page.unroute('**/*.wasm', late); await shot(page, 'menu-after');
   await card(0); await page.waitForTimeout(5000); await shot(page, 'resumed');
   // Walk up to the captain, hear her out, look at the map, then go west and fight.
@@ -158,7 +158,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   const who = await begun;
   console.log(`MEASURE named hero: ${who}`);
   if (!who.includes('hero=Veilblade ')) problems.push(`hero=assassin gave: ${who}`);
-  // Every hero's loading painting, on a page whose game never arrives, so the screen stays up.
+  // The one loading painting, whatever is saved, on a page whose game never arrives, so the screen stays up.
   const look = async (context, save) => {
     const p = await context.newPage();
     await p.route('**/*.wasm', route => route.abort());
@@ -182,14 +182,14 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   };
   // First with the save the game itself has just written.
   const own = await look(phone);
-  expect(`of the game's own save (${own.last})`, own, `loading_${String(own.last).toLowerCase()}.jpg`);
+  expect(`of the game's own save (${own.last})`, own, 'loading.jpg');
   const fresh = await browser.newContext({ serviceWorkers: 'block' });
   expect('for a newcomer', await look(fresh), 'loading.jpg');
   expect('for a spoilt save', await look(fresh, 'not json'), 'loading.jpg');
   for (const name of 'Barbarian Wizard Monk Necromancer DemonHunter Crusader Druid Sorceress Paladin Hexer Huntress Assassin'.split(' ')) {
     // Another hero sits first, to show that the last one is the one that counts.
     const save = JSON.stringify({ heroes: [{ class: name === 'Monk' ? 'Wizard' : 'Monk' }, { class: name }] });
-    expect(name, await look(fresh, save), `loading_${name.toLowerCase()}.jpg`);
+    expect(name, await look(fresh, save), 'loading.jpg');
   }
   // The two cameras, on a page of their own with a plain hero standing in town.
   await page.close();
