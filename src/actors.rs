@@ -307,7 +307,7 @@ macro_rules! figure {
 }
 
 /// The solid models: champions in the order of their classes, then Guardians in the order of their kinds.
-pub static MODELS: [(&str, &[u8], Fight); 25] = [
+pub static MODELS: [(&str, &[u8], Fight); 31] = [
     ("druid", figure!("druid"), Fight::Strike),
     ("sorceress", figure!("sorceress"), Fight::Cast),
     ("paladin", figure!("paladin"), Fight::Strike),
@@ -333,6 +333,12 @@ pub static MODELS: [(&str, &[u8], Fight); 25] = [
     ("widow", figure!("widow"), Fight::Strike),
     ("usurper", figure!("usurper"), Fight::Strike),
     ("herald", figure!("herald"), Fight::Cast),
+    ("wax", figure!("wax"), Fight::Strike),
+    ("husk", figure!("husk"), Fight::Strike),
+    ("reflect", figure!("reflect"), Fight::Strike),
+    ("jailer", figure!("jailer"), Fight::Strike),
+    ("toll", figure!("toll"), Fight::Cast),
+    ("oracle", figure!("oracle"), Fight::Cast),
 ];
 /// How many classes there were before the champions, and which model a champion or a Guardian has.
 const ELDERS: usize = 6;
@@ -887,6 +893,13 @@ pub enum Foe {
     Widow,
     Usurper,
     Herald,
+    /// The six of the last Batch 2 sheets.
+    Penitent,
+    Husk,
+    Reflection,
+    Jailer,
+    Toll,
+    Oracle,
 }
 
 impl Foe {
@@ -986,6 +999,9 @@ impl Foe {
             Foe::Stalker => radius * 4.2,
             Foe::Widow | Foe::Herald => radius * 4.9,
             Foe::Usurper => radius * 4.5,
+            Foe::Penitent | Foe::Reflection => radius * 4.7,
+            Foe::Husk | Foe::Jailer => radius * 4.3,
+            Foe::Toll | Foe::Oracle => radius * 4.9,
         }
     }
 }

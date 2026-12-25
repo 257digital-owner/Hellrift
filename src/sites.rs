@@ -180,15 +180,15 @@ impl Site {
             Site::Glass => "Shard-Crowned Revenant",
             Site::Sky => "Azh'Gorath, the Rift Dragon",
             Site::Maw => "Gullet Stalker",
-            Site::Foundry => "Furnace Titan",
+            Site::Foundry => "Bellfounder Husk",
             Site::Ashfall => "Ashfall Usurper Knight",
             Site::Below => "Herald of the Throne Below",
-            Site::Dock => "Drowned Choir Acolyte",
-            Site::Observatory => "Shard-Crowned Revenant",
-            Site::Candlewax => "Faceless Candlekeeper",
+            Site::Dock => "Toll Collector",
+            Site::Observatory => "Starfall Oracle Husk",
+            Site::Candlewax => "Waxbound Penitent",
             Site::Gallows => "Gallows Widow",
-            Site::Fen => "Shard-Crowned Revenant",
-            Site::Ironroot => "Thornbound Executioner",
+            Site::Fen => "Fen Reflection",
+            Site::Ironroot => "Ironroot Jailer",
         }
     }
 
@@ -232,15 +232,15 @@ impl Site {
             Site::Glass => Foe::Revenant,
             Site::Sky => Foe::Azhgorath,
             Site::Maw => Foe::Stalker,
-            Site::Foundry => Foe::Furnace,
+            Site::Foundry => Foe::Husk,
             Site::Ashfall => Foe::Usurper,
             Site::Below => Foe::Herald,
-            Site::Dock => Foe::Acolyte,
-            Site::Observatory => Foe::Revenant,
-            Site::Candlewax => Foe::Priest,
+            Site::Dock => Foe::Toll,
+            Site::Observatory => Foe::Oracle,
+            Site::Candlewax => Foe::Penitent,
             Site::Gallows => Foe::Widow,
-            Site::Fen => Foe::Revenant,
-            Site::Ironroot => Foe::Executioner,
+            Site::Fen => Foe::Reflection,
+            Site::Ironroot => Foe::Jailer,
         }
     }
     /// How broad its Guardian stands, as a radius in world units.
