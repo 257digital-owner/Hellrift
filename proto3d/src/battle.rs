@@ -314,12 +314,19 @@ impl Default for Battle {
     }
 }
 
+/// How many painted levels lie behind the one being fought.
+fn further() -> f32 {
+    crate::gate::level().unwrap_or(0) as f32
+}
+
 impl Battle {
     pub fn of(c: crate::heroes::Chosen) -> Self {
         let who = &HEROES[c.who];
-        let most = LIFE * who.vigour() * c.vigour;
+        // Each painted level further on, the hero has grown: more than the Rift's own creatures have.
+        let grown = further();
+        let most = LIFE * who.vigour() * c.vigour * (1.0 + 0.10 * grown);
         Self {
-            who, might: c.might, most, phase: Phase::Calm, wave: 0, depth: 0, foes: Vec::new(), shots: Vec::new(), marks: Vec::new(), cues: Vec::new(),
+            who, might: c.might * (1.0 + 0.12 * grown), most, phase: Phase::Calm, wave: 0, depth: 0, foes: Vec::new(), shots: Vec::new(), marks: Vec::new(), cues: Vec::new(),
             life: most, drinks: 3, arts: Arts::fresh(0.0), form: Blow::Cut, form_secs: 0.5, combo: true, swing: 0.0, step: 0, landed: false, since: 9.0, roll: 0.0, roll_rest: 0.0,
             roll_way: Vec2::Y, reel: 0.0, ended: 0.0, quake: 0.0, punch: 0.0, hold: 0.0, hold_rest: 0.0, crawl: 0.0, pace: 1.0,
             sure: 0.0, graceful: false, near_miss: false, eager: 0.0, wish: None, held: c.held(), blessed: [0.0; 5], spark: 0.0, orbs: Vec::new(), stains: Vec::new(), paid: 0,
@@ -419,8 +426,8 @@ impl Battle {
         self.ids += 1;
         let great = kind == Kind::Warden;
         self.foes.push(Foe {
-            id: self.ids, kind, at, yaw: yaw_to(-at), life: n.life * k, most: n.life * k, mood: Mood::Rising(0.0), blow: Blow::Cut, reel: 0.0,
-            harm: (n.harm * (1.0 + 0.15 * self.depth as f32)).min(LIFE * WORST), push: Vec2::ZERO, rest: 0.4, turn: 0, called: false, slow: 0.0, stagger: 0.0, high: 0.0, rise: 0.0, juggled: 0, slammed: false, poise: 0.0, step: at, think: 0.0,
+            id: self.ids, kind, at, yaw: yaw_to(-at), life: n.life * k * (1.0 + 0.07 * further()), most: n.life * k * (1.0 + 0.07 * further()), mood: Mood::Rising(0.0), blow: Blow::Cut, reel: 0.0,
+            harm: (n.harm * (1.0 + 0.15 * self.depth as f32) * (1.0 + 0.07 * further())).min(LIFE * WORST), push: Vec2::ZERO, rest: 0.4, turn: 0, called: false, slow: 0.0, stagger: 0.0, high: 0.0, rise: 0.0, juggled: 0, slammed: false, poise: 0.0, step: at, think: 0.0,
         });
         self.cues.push(Cue::Rise { at, great });
         self.sound(if great { "roar2" } else { "soul1" }, 0.7);
@@ -582,6 +589,11 @@ impl Battle {
         self.since += dt;
         self.roll_rest = (self.roll_rest - dt).max(0.0);
         self.reel = (self.reel - dt * 3.5).max(0.0);
+        // A painted level that has been held leads on to the next map by itself.
+        if self.phase == Phase::Won && self.ended > 4.0 && crate::gate::level().is_some() {
+            self.ended = f32::MIN;
+            crate::web::next();
+        }
         if orders.struck_now {
             match self.phase {
                 Phase::Calm => self.begin(self.wave.max(1)),

@@ -298,10 +298,31 @@
       (visited = true, winner = won);
       writeDown();
     }
+    // What is told between one painted level and the next.
+    var TALES = [
+      "The cathedral is held. Below it the Rift's forges are still burning, and somebody is feeding them.",
+      "In the cooling iron was stamped the Warden's mark. The trail runs on to the drowned temple.",
+      "The temple's priests kept his name off every wall. In the ruins beyond, it is carved on all of them.",
+      "He did not fall at the door. He walked through it. The crater shows where.",
+      "Past the crater stands a throne, and on it someone who once swore to guard Lastlight.",
+      "The throne is empty and the door is shut. Tonight Lastlight's lamps burn high."
+    ];
+    var leaving = false;
     function hr3dNext() {
-      var n = hr3dGate();
-      // The rest of the address goes along, for a test.
-      if (n < 6) { ask.set("gate", n + 1); location.replace("?" + ask); } else { location.replace("../"); }
+      if (leaving) { return; }
+      leaving = true;
+      var n = hr3dGate(), story = document.getElementById("story");
+      story.querySelector("h1").textContent = n < 6 ? "ONWARD" : "THE DOOR IS SHUT";
+      story.querySelector("p").textContent = TALES[n - 1] || "";
+      story.querySelectorAll("p")[1].textContent = n < 6 ? "You are stronger for it." : "";
+      var go = function () {
+        // The rest of the address goes along, for a test.
+        if (n < 6) { ask.set("gate", n + 1); location.replace("?" + ask); } else { location.replace("../"); }
+      };
+      story.querySelector("b").textContent = "Tap to go on";
+      story.style.display = "flex"; story.style.opacity = "1";
+      var after = setTimeout(go, 9000);
+      setTimeout(function () { story.addEventListener("pointerdown", function (e) { e.preventDefault(); e.stopPropagation(); clearTimeout(after); go(); }, { once: true }); }, 800);
     }
     // Rather from above, or this phone cannot do it: the 2D game takes them into the same level, and
     // keeps to 2D until told otherwise.
