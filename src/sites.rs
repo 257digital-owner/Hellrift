@@ -22,6 +22,9 @@ pub enum Site {
     Glass,
     Sky,
     Maw,
+    Foundry,
+    Ashfall,
+    Below,
 }
 
 /// A Guardian as it is spoken of: "the Root Warden", but simply "Malachor, Prince of the Rift".
@@ -32,7 +35,8 @@ pub fn called(name: &str) -> String {
 impl Site {
     /// In the order they are played. A save counts them by `slot`, so the order here may change.
     pub const ALL: &'static [Site] = &[
-        Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins, Site::Catacombs, Site::Coast, Site::Crater, Site::Glass, Site::Sky, Site::Maw, Site::Throne,
+        Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins, Site::Catacombs, Site::Coast, Site::Crater, Site::Glass, Site::Sky, Site::Maw, Site::Foundry,
+        Site::Ashfall, Site::Below, Site::Throne,
     ];
 
     /// Its place in a save, and in the 3D page's levels, which are the first six: never to change.
@@ -69,6 +73,9 @@ impl Site {
             Site::Glass => "Glasswaste Expanse",
             Site::Sky => "Shattered Sky Bridges",
             Site::Maw => "Maw of the World",
+            Site::Foundry => "Sunken Bell Foundry",
+            Site::Ashfall => "Ashfall Capital",
+            Site::Below => "The Throne Below",
         }
     }
 
@@ -86,6 +93,9 @@ impl Site {
             Site::Glass => Zone::Glass,
             Site::Sky => Zone::Sky,
             Site::Maw => Zone::Shrine,
+            Site::Foundry => Zone::Forge,
+            Site::Ashfall => Zone::Bone,
+            Site::Below => Zone::Sky,
         }
     }
 
@@ -103,6 +113,9 @@ impl Site {
             Site::Glass => ["Caravan Camp", "Bones of the Colossus", "The Mirror Lake", "The Glass Crown"],
             Site::Sky => ["The First Span", "The Gilded Isle", "The Crystal Isle", "The Sky Perch"],
             Site::Maw => ["The Tooth Rim", "The Bone Village", "The Rib Camps", "The Open Throat"],
+            Site::Foundry => ["The Flooded Docks", "The Casting Pits", "The Vault", "The Furnace Line"],
+            Site::Ashfall => ["The Outer Market", "The Burned Hall", "The Drowned Aqueduct", "The Black Palace"],
+            Site::Below => ["The Crystal Stair", "The Cage Pits", "The Shrine Isles", "The Waiting Throne"],
         }
     }
     /// The place in the middle.
@@ -115,6 +128,9 @@ impl Site {
             Site::Glass => "The Fused Sands",
             Site::Sky => "The Rune Court",
             Site::Maw => "The Tongue Seal",
+            Site::Foundry => "The Bell Pit",
+            Site::Ashfall => "The Seal Plaza",
+            Site::Below => "The Crossing",
             _ => "The Guardian's Circle",
         }
     }
@@ -132,6 +148,9 @@ impl Site {
             Site::Glass => "Shard-Crowned Revenant",
             Site::Sky => "Azh'Gorath, the Rift Dragon",
             Site::Maw => "Gullet Stalker",
+            Site::Foundry => "Furnace Titan",
+            Site::Ashfall => "Ashfall Usurper Knight",
+            Site::Below => "Herald of the Throne Below",
         }
     }
 
@@ -149,6 +168,9 @@ impl Site {
             Site::Glass => "Molten glass burns",
             Site::Sky => "Rift fissures burn",
             Site::Maw => "Acid pools burn",
+            Site::Foundry => "Lava channels",
+            Site::Ashfall => "Ember fissures burn",
+            Site::Below => "Rift fissures burn",
         }
     }
 
@@ -166,6 +188,9 @@ impl Site {
             Site::Glass => Foe::Revenant,
             Site::Sky => Foe::Azhgorath,
             Site::Maw => Foe::Stalker,
+            Site::Foundry => Foe::Furnace,
+            Site::Ashfall => Foe::Usurper,
+            Site::Below => Foe::Herald,
         }
     }
     /// How broad its Guardian stands, as a radius in world units.
@@ -175,6 +200,9 @@ impl Site {
             Site::Throne => 74.0,
             Site::Coast | Site::Sky => 78.0,
             Site::Maw => 74.0,
+            Site::Foundry => 74.0,
+            Site::Ashfall => 74.0,
+            Site::Below => 74.0,
             Site::Catacombs => 72.0,
             _ => 66.0,
         }
@@ -189,10 +217,8 @@ impl Site {
             Site::Coast => &[(true, Foe::Acolyte, "Drowned Choir Acolyte"), (false, Foe::Acolyte, "Drowned Choir Acolyte")],
             Site::Glass => &[(true, Foe::Revenant, "Glass Revenant"), (false, Foe::Revenant, "Glass Revenant")],
             Site::Sky => &[(true, Foe::Valkyrie, "Rift Valkyrie"), (false, Foe::Priest, "Faceless Candlekeeper")],
-            // Until the Batch 2 places they belong to are built, they keep these halls.
+            // Until the Weeping Gallows are built, she keeps this hall.
             Site::Cathedral => &[(true, Foe::Widow, "Gallows Widow")],
-            Site::Ruins => &[(false, Foe::Usurper, "Ashfall Usurper Knight")],
-            Site::Temple => &[(true, Foe::Herald, "Herald of the Throne Below")],
             _ => &[],
         }
     }
@@ -201,7 +227,9 @@ impl Site {
     pub fn underfoot(self) -> Option<&'static [u8]> {
         match self {
             Site::Cathedral => Some(include_bytes!("../assets/maps/ground_ice.png")),
-            Site::Forge => None,
+            Site::Forge | Site::Foundry => None,
+            Site::Ashfall => Some(include_bytes!("../assets/maps/ground_embers.png")),
+            Site::Below => Some(include_bytes!("../assets/maps/ground_rift.png")),
             Site::Temple | Site::Coast => Some(include_bytes!("../assets/maps/ground_shallows.png")),
             Site::Ruins | Site::Catacombs => Some(include_bytes!("../assets/maps/ground_thorns.png")),
             Site::Crater | Site::Sky => Some(include_bytes!("../assets/maps/ground_rift.png")),
@@ -220,6 +248,9 @@ impl Site {
             Site::Glass => Some((include_bytes!("../assets/maps/glass_mark.png"), 190.0, Color::new(1.90, 1.05, 0.30, 1.0))),
             Site::Sky => Some((include_bytes!("../assets/maps/sky_mark.png"), 200.0, Color::new(1.10, 0.45, 1.80, 1.0))),
             Site::Maw => Some((include_bytes!("../assets/maps/maw_mark.png"), 140.0, Color::new(0.75, 1.50, 0.20, 1.0))),
+            Site::Foundry => Some((include_bytes!("../assets/maps/foundry_mark.png"), 160.0, Color::new(1.70, 0.80, 0.25, 1.0))),
+            Site::Ashfall => Some((include_bytes!("../assets/maps/ashfall_mark.png"), 160.0, Color::new(1.40, 0.70, 0.35, 1.0))),
+            Site::Below => Some((include_bytes!("../assets/maps/below_mark.png"), 160.0, Color::new(1.10, 0.40, 1.80, 1.0))),
             _ => None,
         }
     }
@@ -247,6 +278,9 @@ impl Site {
             Site::Glass => set!("glass"),
             Site::Sky => set!("sky"),
             Site::Maw => set!("maw"),
+            Site::Foundry => set!("foundry"),
+            Site::Ashfall => set!("ashfall"),
+            Site::Below => set!("below"),
         }
     }
 
@@ -264,6 +298,9 @@ impl Site {
             Site::Glass => 420.0,
             Site::Sky => 400.0,
             Site::Maw => 420.0,
+            Site::Foundry => 300.0,
+            Site::Ashfall => 420.0,
+            Site::Below => 420.0,
         }
     }
 }

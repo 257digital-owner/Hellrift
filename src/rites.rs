@@ -31,6 +31,9 @@ impl Site {
             Site::Glass => Color::new(1.0, 0.72, 0.20, 1.0),
             Site::Sky => Color::new(0.76, 0.36, 1.0, 1.0),
             Site::Maw => Color::new(0.55, 1.0, 0.10, 1.0),
+            Site::Foundry => Color::new(1.0, 0.55, 0.10, 1.0),
+            Site::Ashfall => Color::new(1.0, 0.36, 0.10, 1.0),
+            Site::Below => Color::new(0.70, 0.22, 1.0, 1.0),
         }
     }
 }
@@ -84,7 +87,7 @@ impl Game {
         let within = |p: Vec2| middle + (p - middle).clamp_length_max(ARENA - 70.0);
         match site {
             // Icicles, one after another: the first where the hero stands, the rest about them.
-            Site::Cathedral => {
+            Site::Cathedral | Site::Ashfall => {
                 self.dangers.push(mark(hero, 82.0, 1.0));
                 for k in 0..6 {
                     let d = turned(vec2(self.rng.range(150.0, 250.0), 0.0), a + k as f32 * TAU / 6.0);
@@ -92,7 +95,7 @@ impl Game {
                 }
             }
             // The floor splits outward from the Guardian in five cracks.
-            Site::Forge => {
+            Site::Forge | Site::Foundry => {
                 for k in 0..5 {
                     let way = turned(vec2(1.0, 0.0), a + k as f32 * TAU / 5.0);
                     let to = within(at + way * ARENA * 1.4);
@@ -153,7 +156,7 @@ impl Game {
                 }
             }
             // It breathes along three lines, sweeping across where the hero stands.
-            Site::Sky => {
+            Site::Sky | Site::Below => {
                 let way = (hero - at + vec2(0.0, 1.0)).normalize_or_zero();
                 let sweep = if a > TAU / 2.0 { 0.42 } else { -0.42 };
                 for k in 0..3 {

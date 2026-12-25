@@ -143,14 +143,14 @@ impl Map {
         }
         let tall = match site {
             Site::Cathedral => Scenery::Column,
-            Site::Forge => Scenery::Boiler,
-            Site::Temple | Site::Crater | Site::Catacombs | Site::Coast => Scenery::Column,
-            Site::Ruins | Site::Throne | Site::Glass | Site::Sky => Scenery::Obelisk,
+            Site::Forge | Site::Foundry => Scenery::Boiler,
+            Site::Temple | Site::Crater | Site::Catacombs | Site::Coast | Site::Ashfall => Scenery::Column,
+            Site::Ruins | Site::Throne | Site::Glass | Site::Sky | Site::Below => Scenery::Obelisk,
             Site::Maw => Scenery::Stalagmite,
         };
         let small: &[Scenery] = match site {
             Site::Cathedral => &[Scenery::Statue, Scenery::Sarcophagus, Scenery::Crystals, Scenery::Crystals, Scenery::Candles],
-            Site::Forge => &[Scenery::Anvil, Scenery::Crucible, Scenery::Rack, Scenery::Crucible],
+            Site::Forge | Site::Foundry => &[Scenery::Anvil, Scenery::Crucible, Scenery::Rack, Scenery::Crucible],
             Site::Temple => &[Scenery::Tomb, Scenery::Sarcophagus, Scenery::Bones, Scenery::Font, Scenery::Lamp],
             Site::Ruins => &[Scenery::Crystals, Scenery::Crystals, Scenery::Fern, Scenery::Statue, Scenery::Skulls],
             Site::Crater => &[Scenery::Crystals, Scenery::Crystals, Scenery::Crystals, Scenery::Bones, Scenery::Skulls],
@@ -159,6 +159,8 @@ impl Map {
             Site::Coast => &[Scenery::Crystals, Scenery::Crystals, Scenery::Bones, Scenery::Fern, Scenery::Lamp],
             Site::Glass => &[Scenery::Crystals, Scenery::Crystals, Scenery::Crystals, Scenery::Bones, Scenery::Skulls],
             Site::Sky => &[Scenery::Crystals, Scenery::Statue, Scenery::Crystals, Scenery::Candelabra, Scenery::Font],
+            Site::Ashfall => &[Scenery::Statue, Scenery::Bones, Scenery::Skulls, Scenery::Candles, Scenery::Tomb],
+            Site::Below => &[Scenery::Crystals, Scenery::Crystals, Scenery::Statue, Scenery::Candelabra],
             Site::Maw => &[Scenery::Bones, Scenery::Skulls, Scenery::Bones, Scenery::Mushrooms, Scenery::Stalagmite],
         };
         for i in [WEST, EAST] {
@@ -211,7 +213,7 @@ impl Map {
                     self.patches.push(patch(m, vec2(300.0, 190.0), Ground::Shallows));
                 }
             }
-            Site::Ruins | Site::Crater | Site::Throne | Site::Catacombs | Site::Glass | Site::Sky | Site::Maw => {
+            Site::Ruins | Site::Crater | Site::Throne | Site::Catacombs | Site::Glass | Site::Sky | Site::Maw | Site::Ashfall | Site::Below => {
                 for m in [west, east] {
                     for d in [vec2(-260.0, 150.0), vec2(250.0, -140.0), vec2(40.0, 210.0)] {
                         self.patches.push(patch(m + d, vec2(80.0, 56.0), Ground::Thorns));
@@ -221,7 +223,7 @@ impl Map {
                     self.patches.push(patch(entry + d, vec2(70.0, 50.0), Ground::Thorns));
                 }
             }
-            Site::Forge => {
+            Site::Forge | Site::Foundry => {
                 // Channels of lava along the halls, with room to pass at either end.
                 for m in [west, east] {
                     for y in [-150.0, 150.0] {
