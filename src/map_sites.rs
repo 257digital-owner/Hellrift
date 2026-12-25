@@ -145,7 +145,7 @@ impl Map {
             Site::Cathedral => Scenery::Column,
             Site::Forge | Site::Foundry => Scenery::Boiler,
             Site::Temple | Site::Crater | Site::Catacombs | Site::Coast | Site::Ashfall | Site::Dock => Scenery::Column,
-            Site::Ruins | Site::Throne | Site::Glass | Site::Sky | Site::Below => Scenery::Obelisk,
+            Site::Ruins | Site::Throne | Site::Glass | Site::Sky | Site::Below | Site::Observatory => Scenery::Obelisk,
             Site::Maw => Scenery::Stalagmite,
         };
         let small: &[Scenery] = match site {
@@ -162,6 +162,7 @@ impl Map {
             Site::Ashfall => &[Scenery::Statue, Scenery::Bones, Scenery::Skulls, Scenery::Candles, Scenery::Tomb],
             Site::Below => &[Scenery::Crystals, Scenery::Crystals, Scenery::Statue, Scenery::Candelabra],
             Site::Dock => &[Scenery::Barrel, Scenery::Crate, Scenery::Lamp, Scenery::Candles, Scenery::Barrel],
+            Site::Observatory => &[Scenery::Crystals, Scenery::Crystals, Scenery::Statue, Scenery::Candles],
             Site::Maw => &[Scenery::Bones, Scenery::Skulls, Scenery::Bones, Scenery::Mushrooms, Scenery::Stalagmite],
         };
         for i in [WEST, EAST] {
@@ -214,7 +215,7 @@ impl Map {
                     self.patches.push(patch(m, vec2(300.0, 190.0), Ground::Shallows));
                 }
             }
-            Site::Ruins | Site::Crater | Site::Throne | Site::Catacombs | Site::Glass | Site::Sky | Site::Maw | Site::Ashfall | Site::Below => {
+            Site::Ruins | Site::Crater | Site::Throne | Site::Catacombs | Site::Glass | Site::Sky | Site::Maw | Site::Ashfall | Site::Below | Site::Observatory => {
                 for m in [west, east] {
                     for d in [vec2(-260.0, 150.0), vec2(250.0, -140.0), vec2(40.0, 210.0)] {
                         self.patches.push(patch(m + d, vec2(80.0, 56.0), Ground::Thorns));

@@ -84,6 +84,7 @@ impl Art {
             Art::Place(Site::Ashfall) => (0.28, 0.20, 0.45),
             Art::Place(Site::Below) => (0.28, 0.02, 0.45),
             Art::Place(Site::Dock) => (0.30, 0.20, 0.45),
+            Art::Place(Site::Observatory) => (0.34, 0.20, 0.45),
         };
         Rect::new(x, y, side, side)
     }

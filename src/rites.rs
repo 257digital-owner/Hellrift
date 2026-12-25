@@ -35,6 +35,7 @@ impl Site {
             Site::Ashfall => Color::new(1.0, 0.36, 0.10, 1.0),
             Site::Below => Color::new(0.70, 0.22, 1.0, 1.0),
             Site::Dock => Color::new(0.14, 0.92, 0.90, 1.0),
+            Site::Observatory => Color::new(0.64, 0.30, 1.0, 1.0),
         }
     }
 }
@@ -157,7 +158,7 @@ impl Game {
                 }
             }
             // It breathes along three lines, sweeping across where the hero stands.
-            Site::Sky | Site::Below => {
+            Site::Sky | Site::Below | Site::Observatory => {
                 let way = (hero - at + vec2(0.0, 1.0)).normalize_or_zero();
                 let sweep = if a > TAU / 2.0 { 0.42 } else { -0.42 };
                 for k in 0..3 {
