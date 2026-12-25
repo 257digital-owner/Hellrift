@@ -289,9 +289,12 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize,
     }
     art::layer();
     centered_text("HELLRIFT", sw / 2.0, 104.0, 92.0, Color::new(1.0, 0.84, 0.36, 1.0));
-    centered_text("The Rift is open and Lastlight's lamps are burning low. Who will answer?", sw / 2.0, 140.0, 23.0, Color::new(0.90, 0.86, 0.96, 1.0));
-
     let mouse = pad::pointer();
+    // The story of whoever is pointed at, and otherwise of each of the six on show in turn.
+    let shown = (0..6).find(|&i| card_rect(i).contains(mouse)).unwrap_or((time / 5.0) as usize % 6);
+    let told = CLASSES.get(*page * 6 + shown).map_or("", |c| backstory(class_def(*c).name));
+    centered_text(told, sw / 2.0, 140.0, 22.0, Color::new(0.90, 0.86, 0.96, 1.0));
+
     let click = pad::click();
     // Six to a page: the first six, then the champions.
     let pages = CLASSES.len().div_ceil(6);
@@ -781,5 +784,24 @@ async fn main() {
             }
         }
         next_frame().await;
+    }
+}
+
+/// Who each hero was before the Rift opened under Lastlight, and why they answer now.
+fn backstory(name: &str) -> &'static str {
+    match name {
+        "Ravager" => "Ravager: the Rift swallowed his village. He still carries both axes home.",
+        "Stormcaller" => "Stormcaller: he read the Rift's first thunder as a warning. Nobody listened.",
+        "Sunfist" => "Sunfist: a temple brother who broke his vow of peace when the bells stopped.",
+        "Gravewright" => "Gravewright: Lastlight's gravedigger. The dead he buried still answer him.",
+        "Duskstalker" => "Duskstalker: a scout who went through the gate, and came back alone.",
+        "Aegisborn" => "Aegisborn: raised in the Warden's barracks, sworn to finish his watch.",
+        "Briarkin" => "Briarkin: keeper of a forest the Rift is poisoning root by root.",
+        "Pyrewitch" => "Pyrewitch: driven from town for her fire, back now that they need it.",
+        "Dawnsworn" => "Dawnsworn: the Warden's last squire, afraid of what his master has become.",
+        "Bogweaver" => "Bogweaver: she knows the hags' names. They were her neighbours.",
+        "Longspear" => "Longspear: she hunts the one creature that got past the Warden's door.",
+        "Veilblade" => "Veilblade: once paid to kill the Warden, she stayed to guard him.",
+        _ => "The Rift is open and Lastlight's lamps are burning low. Who will answer?",
     }
 }

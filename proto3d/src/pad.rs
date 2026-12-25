@@ -20,15 +20,15 @@ const BUTTON: Vec2 = vec2(62.0, 56.0);
 const BUTTON_SIZE: f32 = 58.0;
 /// The fighting buttons: from the right edge, from the bottom, and how wide.
 pub const STRIKE: Vec3 = vec3(80.0, 82.0, 98.0);
-pub const ROLL: Vec3 = vec3(250.0, 40.0, 54.0);
-pub const BLOCK: Vec3 = vec3(244.0, 106.0, 54.0);
-pub const ULT: Vec3 = vec3(232.0, 176.0, 58.0);
-pub const DRINK: Vec3 = vec3(48.0, 248.0, 50.0);
-pub const FATAL: Vec3 = vec3(320.0, 44.0, 60.0);
-/// The blessing that was kept, over the Fatal Blow.
-pub const BLESS: Vec3 = vec3(314.0, 114.0, 56.0);
+pub const ROLL: Vec3 = vec3(262.0, 43.0, 54.0);
+pub const BLOCK: Vec3 = vec3(263.0, 114.0, 54.0);
+pub const ULT: Vec3 = vec3(238.0, 181.0, 58.0);
+pub const DRINK: Vec3 = vec3(52.0, 268.0, 50.0);
+pub const FATAL: Vec3 = vec3(188.0, 236.0, 60.0);
+/// The blessing that was kept, at the end of the outer arc.
+pub const BLESS: Vec3 = vec3(122.0, 270.0, 56.0);
 /// The four skills, in an arc round the strike button.
-pub const SKILL: [Vec3; 4] = [vec3(182.0, 44.0, 58.0), vec3(170.0, 112.0, 58.0), vec3(118.0, 166.0, 58.0), vec3(48.0, 180.0, 58.0)];
+pub const SKILL: [Vec3; 4] = [vec3(188.0, 47.0, 58.0), vec3(188.0, 117.0, 58.0), vec3(140.0, 179.0, 58.0), vec3(60.0, 194.0, 58.0)];
 
 #[derive(Resource, Default)]
 pub struct Pad {
@@ -309,7 +309,8 @@ pub fn show(
     if time.elapsed_secs() > *next {
         *next = time.elapsed_secs() + 0.25;
         // A filmed game runs to the camera's clock, so its frame rate would mean nothing.
-        let mut line = if crate::web::filmed() { String::new() } else { format!("{:.0} fps  {}", rate(&store), crate::web::cost()) };
+        // The frame rate only when somebody goes looking for it.
+        let mut line = if std::env::var_os("HELLRIFT_FPS").is_none() { String::new() } else { format!("{:.0} fps  {}", rate(&store), crate::web::cost()) };
         if battle.phase == Phase::Calm {
             line += if pad.touched { "\nLeft thumb walks, right thumb looks round" } else { "\nWASD walk   J strike   Q E R F skills   Space ultimate   X fatal   G block   C roll   H potion   B blessing" };
         }
