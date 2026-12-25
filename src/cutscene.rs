@@ -35,16 +35,26 @@ impl Cut {
 
     pub fn shots(self) -> Vec<Shot> {
         match self {
+            // The lines of these scenes are CUTSCENES.md's, word for word.
             Cut::Opening(class) => vec![
+                Shot::new(Art::Keyframe(Key::Ferryman), "FERRYMAN: No. Not you. The Rift already paid your toll."),
+                Shot::new(Art::Keyframe(Key::Ferryman), "PILGRIM GHOST: Eight nails, pilgrim. Pull them out... or become the hammer."),
                 Shot::new(Art::Place(Site::Throne), "The winter the Rift opened, the lamps were all the town had left. So they named it Lastlight."),
                 Shot::new(Art::Company, "For twenty years the Crimson Warden held the door alone. Last winter he broke its seals, and walked out wearing red."),
                 Shot::new(Art::Place(Site::Ruins), format!("Tonight a {} comes up the road. Find Captain Maren in the square.", class_def(class).name)),
             ],
+            Cut::Gate(Site::Coast) => vec![Shot::new(Art::Keyframe(Key::DrownedGod), "Vesskar, the Drowned God.")],
+            Cut::Gate(Site::Glass) => vec![
+                Shot::new(Art::Keyframe(Key::Offer), "MALACHOR: They never meant to seal Hell, pilgrim. They meant to leash it."),
+                Shot::new(Art::Keyframe(Key::Offer), "MALACHOR: I am simply the dog that learned the chain. Sit with me, or pull the nails and see what you become."),
+            ],
+            Cut::Gate(Site::Sky) => vec![Shot::new(Art::Keyframe(Key::SkyAnchor), "AZH'GORATH: They buried the others. I grew wings.")],
             Cut::Gate(site) => vec![
                 Shot::new(Art::Place(site), format!("{}.", site.title())),
                 Shot::new(Art::Place(site), format!("{} waits below.", spoken(site.warden()))),
             ],
             Cut::Throne => vec![
+                Shot::new(Art::Keyframe(Key::EightNails), "MALACHOR: Eight nails. One hammer. Choose, pilgrim."),
                 Shot::new(Art::Place(Site::Throne), "Past the sealed gate, the last seal's place. Someone has been sitting here a long while."),
                 Shot::new(Art::Place(Site::Throne), "His name was Aldric. He was the Warden. Something else is learning to use it."),
             ],
@@ -62,12 +72,25 @@ pub enum Art {
     Place(Site),
     /// The painting of all the heroes together.
     Company,
+    /// A painted moment of its own, shown whole.
+    Keyframe(Key),
+}
+
+/// The keyframes that have a place in the game.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Key {
+    Ferryman,
+    DrownedGod,
+    Offer,
+    SkyAnchor,
+    EightNails,
 }
 
 impl Art {
     /// The share of the painting that is shown: left, top, width and height.
     fn part(self) -> Rect {
         let (x, y, side) = match self {
+            Art::Keyframe(_) => (0.0, 0.0, 1.0),
             Art::Company => (0.0, 0.0, 1.0),
             Art::Place(Site::Cathedral) => (0.27, 0.14, 0.46),
             Art::Place(Site::Forge) => (0.27, 0.12, 0.45),

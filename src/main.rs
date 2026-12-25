@@ -247,6 +247,13 @@ fn cut_painting(art: cutscene::Art) -> &'static [u8] {
     match art {
         cutscene::Art::Place(site) => site.paintings()[0],
         cutscene::Art::Company => include_bytes!("../web/loading.jpg"),
+        cutscene::Art::Keyframe(key) => match key {
+            cutscene::Key::Ferryman => include_bytes!("../assets/scenes/ferryman_refuses.jpg"),
+            cutscene::Key::DrownedGod => include_bytes!("../assets/scenes/the_drowned_god_wakes.jpg"),
+            cutscene::Key::Offer => include_bytes!("../assets/scenes/malachors_offer.jpg"),
+            cutscene::Key::SkyAnchor => include_bytes!("../assets/scenes/the_sky_anchor.jpg"),
+            cutscene::Key::EightNails => include_bytes!("../assets/scenes/eight_nails.jpg"),
+        },
     }
 }
 
