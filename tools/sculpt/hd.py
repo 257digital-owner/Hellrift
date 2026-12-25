@@ -55,7 +55,7 @@ class Fine(sculpt.Model):
                 dx, dy = b[0] - a[0], b[1] - a[1]; n = np.hypot(dx, dy) + 1e-9
                 return dy / n, -dx / n
             # Its paint: the leg unrolled, with what is covered filled in from what is not.
-            wide, tall = int(o[:, 2].max() * 1.6) + 2, int(along(o, np.array(1.))[1]) + 2
+            wide, tall = max(96, int(o[:, 2].max() * 1.6) + 2), int(along(o, np.array(1.))[1]) + 2
             t, u = np.meshgrid(np.linspace(0, 1, tall), np.linspace(-1, 1, wide), indexing='ij')
             (x, y, r, _), _ = along(o, t); nx, ny = across(o, t)
             xs, ys = (x + nx * u * r * .7).astype(np.float32), (y + ny * u * r * .7).astype(np.float32)

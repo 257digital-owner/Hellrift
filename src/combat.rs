@@ -311,10 +311,10 @@ impl Game {
                 Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie | Foe::Vharghul | Foe::Malachor | Foe::Vesskar | Foe::Azhgorath | Foe::Stalker => Sfx::Roar,
                 Foe::Imp | Foe::Thief => Sfx::Imp,
                 Foe::Spider | Foe::Broodmother => Sfx::Bug,
-                Foe::Cultist | Foe::Priest | Foe::Acolyte => Sfx::Cultist,
+                Foe::Cultist | Foe::Priest | Foe::Acolyte | Foe::Herald => Sfx::Cultist,
                 Foe::Goatman => Sfx::Beast,
-                Foe::Skeleton | Foe::Revenant => Sfx::Bones,
-                Foe::Brute | Foe::Furnace | Foe::Chained | Foe::Executioner => Sfx::Brute,
+                Foe::Skeleton | Foe::Revenant | Foe::Widow => Sfx::Bones,
+                Foe::Brute | Foe::Furnace | Foe::Chained | Foe::Executioner | Foe::Usurper => Sfx::Brute,
             });
             let soul = if boss { MAGENTA } else { Color::new(1.0, 0.45, 0.25, 1.0) };
             self.effects.push(Effect::new(Shape::Soul, pos, soul));
@@ -369,9 +369,9 @@ impl Game {
             Foe::Goatman => (Color::new(0.34, 0.03, 0.02, 0.88), Color::new(0.55, 0.20, 0.10, 1.0)),
             // Stone and slag: they come apart in sparks.
             Foe::Revenant | Foe::Vesskar | Foe::Acolyte => (Color::new(0.02, 0.16, 0.20, 0.85), Color::new(0.40, 0.95, 1.0, 1.0)),
-            Foe::Vharghul | Foe::Azhgorath => (Color::new(0.16, 0.05, 0.30, 0.90), Color::new(0.62, 0.30, 1.0, 1.0)),
-            Foe::Furnace | Foe::Chained | Foe::Malachor => (Color::new(0.24, 0.05, 0.01, 0.90), Color::new(1.0, 0.42, 0.10, 1.0)),
-            Foe::Skeleton | Foe::Priest => (Color::new(0.30, 0.27, 0.22, 0.55), Color::new(0.93, 0.89, 0.76, 1.0)),
+            Foe::Vharghul | Foe::Azhgorath | Foe::Herald => (Color::new(0.16, 0.05, 0.30, 0.90), Color::new(0.62, 0.30, 1.0, 1.0)),
+            Foe::Furnace | Foe::Chained | Foe::Malachor | Foe::Usurper => (Color::new(0.24, 0.05, 0.01, 0.90), Color::new(1.0, 0.42, 0.10, 1.0)),
+            Foe::Skeleton | Foe::Priest | Foe::Widow => (Color::new(0.30, 0.27, 0.22, 0.55), Color::new(0.93, 0.89, 0.76, 1.0)),
             Foe::Brute | Foe::RiftBrute | Foe::Executioner => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
             Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie => (Color::new(0.30, 0.00, 0.26, 0.90), Color::new(0.70, 0.12, 0.62, 1.0)),
         };

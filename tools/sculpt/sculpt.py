@@ -175,6 +175,12 @@ class Model:
             q=next(a for a in s.sp['parts'] if a['name']==p['twin']); To,O,_=along(np.c_[X.ravel(),Y.ravel()],chain); at=onto(To,O,q['bones'],-1,1.); alt=sample(s.im.astype(np.float32),at).reshape(FC.shape); av_=sample((q['vis']>0).astype(np.float32),at).reshape(X.shape)>.9; use=(~ok)&av_; FC=np.where(use[...,None],alt,FC); ok=ok|use
         elif n=='body' and p.get('mirror',True):
             at=np.c_[2*s.fx-X.ravel(),Y.ravel()]; alt=sample(s.im.astype(np.float32),at).reshape(FC.shape); av_=sample((p['vis']>0).astype(np.float32),at).reshape(X.shape)>.9; use=(~ok)&av_&(rr>0); FC=np.where(use[...,None],alt,FC); ok=ok|use
+        # Where the sheet hides the trunk behind an arm, patch it with its own skin, not a smear.
+        def skin(px,py):
+            sx0,sy0,sx1,sy1=s.sp['skin']; patch=s.im[sy0:sy1,sx0:sx1].astype(np.float32)
+            return cv2.remap(patch,(px-s.fx).astype(np.float32),(py-s.g).astype(np.float32),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REFLECT)
+        if 'skin' in s.sp and n=='body' and base=='f':
+            hide=blur((~ok).astype(np.float32),3)[...,None]; FC=FC*(1-hide)+skin(X,Y)*hide; ok=rr>0
         front=bleed(FC,ok)
         if base=='f':
             if 'b' in p and chain is not None and isinstance(p['b'][0],tuple):
@@ -212,7 +218,11 @@ class Model:
                 if 's' in p and chain is not None and isinstance(p['s'][0],tuple):
                     To,O,_=along(np.c_[(big[...,0]+s.fx).ravel()*0+lerpchain(along(np.c_[(big[...,0]+s.fx).ravel(),(s.g-big[...,1]).ravel()],chain)[0],[a[0] for a in chain]),(s.g-big[...,1]).ravel()],chain); zc=lerpchain(To,[a[3] for a in chain]); off=(s.zto(big[...,2]).ravel()-zc); bs=np.array([a[0] for a in p['s']],float); by=np.array([a[1] for a in p['s']],float); sxy=np.c_[lerpchain(To,bs)+off*p.get('srs',1.),lerpchain(To,by)]; sw=sample((s.M[1]).astype(np.float32),sxy).reshape(hh,ww)
                 else: sw=sample(s.sidevis if n=='body' else s.M[1].astype(np.float32),sxy).reshape(hh,ww)
-                sc=sample(s.col[1],sxy).reshape(hh,ww,3); ws=(smooth(np.clip((np.abs(big[...,3])-.72)/.22,0,1))*np.clip(sw*1.6-.6,0,1)*p.get('sidew',1.) if (sg>0 or not p.get('leftonly')) else np.zeros((hh,ww)))[...,None]; c=bleed(base_c*(1-ws)+sc*ws,hit); s.charts.append((c,hit.astype(np.uint8))); ch=[c_ if i>1 else c_ for i,c_ in enumerate(ch)]
+                sc=sample(s.col[1],sxy).reshape(hh,ww,3); ws=(smooth(np.clip((np.abs(big[...,3])-.72)/.22,0,1))*np.clip(sw*1.6-.6,0,1)*p.get('sidew',1.) if (sg>0 or not p.get('leftonly')) else np.zeros((hh,ww)))[...,None]; 
+                if 'skin' in s.sp and n=='body':
+                    wk=smooth(np.clip((np.abs(big[...,3])-.45)/.3,0,1))[...,None]*(1-ws); tile=skin(big[...,2].astype(np.float32)+s.fx,s.g-big[...,1].astype(np.float32))
+                    base_c=(base_c*(1-ws-wk)+tile*wk)/np.maximum(1-ws,1e-6)
+                c=bleed(base_c*(1-ws)+sc*ws,hit); s.charts.append((c,hit.astype(np.uint8))); ch=[c_ if i>1 else c_ for i,c_ in enumerate(ch)]
                 kt={tuple(sorted(a)) for a in t.tolist()}; ch=[np.array([a for a in c_.tolist() if tuple(sorted(a)) not in kt],int).reshape(-1,3) if i<2 else c_ for i,c_ in enumerate(ch)]; ch.append(t); uvs.append(uv); own.append(len(s.charts)-1)
         # ---- joints
         WT=s.weights(p,V,np.r_[wx,wx],np.r_[s.g-PY,s.g-PY],chain)

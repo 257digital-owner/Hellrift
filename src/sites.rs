@@ -189,6 +189,10 @@ impl Site {
             Site::Coast => &[(true, Foe::Acolyte, "Drowned Choir Acolyte"), (false, Foe::Acolyte, "Drowned Choir Acolyte")],
             Site::Glass => &[(true, Foe::Revenant, "Glass Revenant"), (false, Foe::Revenant, "Glass Revenant")],
             Site::Sky => &[(true, Foe::Valkyrie, "Rift Valkyrie"), (false, Foe::Priest, "Faceless Candlekeeper")],
+            // Until the Batch 2 places they belong to are built, they keep these halls.
+            Site::Cathedral => &[(true, Foe::Widow, "Gallows Widow")],
+            Site::Ruins => &[(false, Foe::Usurper, "Ashfall Usurper Knight")],
+            Site::Temple => &[(true, Foe::Herald, "Herald of the Throne Below")],
             _ => &[],
         }
     }
