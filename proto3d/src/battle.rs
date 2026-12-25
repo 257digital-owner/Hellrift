@@ -63,10 +63,10 @@ impl Kind {
     pub fn nature(self) -> Nature {
         let n = |model, size, life, speed, body, reach, harm, blow, rest| Nature { model, size, life, speed, body, reach, harm, blow, rest };
         match self {
-            Kind::Hag => n("hag", 0.98, 95.0, 3.3, 0.40, 1.55, 8.0, 1.45, 1.1),
-            Kind::Hexer => n("hexer", 1.0, 75.0, 2.5, 0.40, 8.5, 9.0, 1.5, 1.9),
-            Kind::Brute => n("riftbrute", 1.32, 460.0, 2.2, 0.62, 2.4, 16.0, 3.0, 1.5),
-            Kind::Maw => n("maw", 0.95, 240.0, 3.0, 0.60, 1.9, 11.0, 2.0, 1.3),
+            Kind::Hag => n("hag", 0.98, 95.0, 3.3, 0.40, 1.55, 11.0, 1.45, 1.1),
+            Kind::Hexer => n("hexer", 1.0, 75.0, 2.5, 0.40, 8.5, 12.0, 1.5, 1.9),
+            Kind::Brute => n("riftbrute", 1.32, 460.0, 2.2, 0.62, 2.4, 18.0, 3.0, 1.5),
+            Kind::Maw => n("maw", 0.95, 240.0, 3.0, 0.60, 1.9, 15.0, 2.0, 1.3),
             Kind::Warden => n("valkyrie", 1.5, 8000.0, 3.0, 0.70, 2.7, 15.0, 2.2, 1.0),
         }
     }
