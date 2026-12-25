@@ -34,6 +34,7 @@ impl Site {
             Site::Foundry => Color::new(1.0, 0.55, 0.10, 1.0),
             Site::Ashfall => Color::new(1.0, 0.36, 0.10, 1.0),
             Site::Below => Color::new(0.70, 0.22, 1.0, 1.0),
+            Site::Dock => Color::new(0.14, 0.92, 0.90, 1.0),
         }
     }
 }
@@ -137,7 +138,7 @@ impl Game {
                 self.dangers.push(mark(hero, 118.0, 1.90));
             }
             // The tide draws in: rings of water close on the hero from outside, with a gap left in each.
-            Site::Coast => {
+            Site::Coast | Site::Dock => {
                 for (ring, far) in [(0, 250.0), (1, 140.0)] {
                     let turn = a + ring as f32 * 2.1;
                     let n = if ring == 0 { 9 } else { 5 };

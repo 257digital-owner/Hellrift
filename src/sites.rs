@@ -25,6 +25,7 @@ pub enum Site {
     Foundry,
     Ashfall,
     Below,
+    Dock,
 }
 
 /// A Guardian as it is spoken of: "the Root Warden", but simply "Malachor, Prince of the Rift".
@@ -36,7 +37,8 @@ impl Site {
     /// In the order they are played. A save counts them by `slot`, so the order here may change.
     pub const ALL: &'static [Site] = &[
         Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins, Site::Catacombs, Site::Coast, Site::Crater, Site::Glass, Site::Sky, Site::Maw, Site::Foundry,
-        Site::Ashfall, Site::Below, Site::Throne,
+        Site::Ashfall, Site::Dock, Site::Below,
+        Site::Throne,
     ];
 
     /// Its place in a save, and in the 3D page's levels, which are the first six: never to change.
@@ -76,6 +78,7 @@ impl Site {
             Site::Foundry => "Sunken Bell Foundry",
             Site::Ashfall => "Ashfall Capital",
             Site::Below => "The Throne Below",
+            Site::Dock => "Ferryman's Dock",
         }
     }
 
@@ -96,6 +99,7 @@ impl Site {
             Site::Foundry => Zone::Forge,
             Site::Ashfall => Zone::Bone,
             Site::Below => Zone::Sky,
+            Site::Dock => Zone::Coast,
         }
     }
 
@@ -116,6 +120,7 @@ impl Site {
             Site::Foundry => ["The Flooded Docks", "The Casting Pits", "The Vault", "The Furnace Line"],
             Site::Ashfall => ["The Outer Market", "The Burned Hall", "The Drowned Aqueduct", "The Black Palace"],
             Site::Below => ["The Crystal Stair", "The Cage Pits", "The Shrine Isles", "The Waiting Throne"],
+            Site::Dock => ["The Black Jetties", "The Lantern Market", "The Toll Arch", "The Chained Gate"],
         }
     }
     /// The place in the middle.
@@ -131,6 +136,7 @@ impl Site {
             Site::Foundry => "The Bell Pit",
             Site::Ashfall => "The Seal Plaza",
             Site::Below => "The Crossing",
+            Site::Dock => "The Toll Ring",
             _ => "The Guardian's Circle",
         }
     }
@@ -151,6 +157,7 @@ impl Site {
             Site::Foundry => "Furnace Titan",
             Site::Ashfall => "Ashfall Usurper Knight",
             Site::Below => "Herald of the Throne Below",
+            Site::Dock => "Drowned Choir Acolyte",
         }
     }
 
@@ -171,6 +178,7 @@ impl Site {
             Site::Foundry => "Lava channels",
             Site::Ashfall => "Ember fissures burn",
             Site::Below => "Rift fissures burn",
+            Site::Dock => "Tide pools slow you",
         }
     }
 
@@ -191,6 +199,7 @@ impl Site {
             Site::Foundry => Foe::Furnace,
             Site::Ashfall => Foe::Usurper,
             Site::Below => Foe::Herald,
+            Site::Dock => Foe::Acolyte,
         }
     }
     /// How broad its Guardian stands, as a radius in world units.
@@ -203,6 +212,7 @@ impl Site {
             Site::Foundry => 74.0,
             Site::Ashfall => 74.0,
             Site::Below => 74.0,
+            Site::Dock => 74.0,
             Site::Catacombs => 72.0,
             _ => 66.0,
         }
@@ -230,6 +240,7 @@ impl Site {
             Site::Forge | Site::Foundry => None,
             Site::Ashfall => Some(include_bytes!("../assets/maps/ground_embers.png")),
             Site::Below => Some(include_bytes!("../assets/maps/ground_rift.png")),
+            Site::Dock => Some(include_bytes!("../assets/maps/ground_shallows.png")),
             Site::Temple | Site::Coast => Some(include_bytes!("../assets/maps/ground_shallows.png")),
             Site::Ruins | Site::Catacombs => Some(include_bytes!("../assets/maps/ground_thorns.png")),
             Site::Crater | Site::Sky => Some(include_bytes!("../assets/maps/ground_rift.png")),
@@ -251,6 +262,7 @@ impl Site {
             Site::Foundry => Some((include_bytes!("../assets/maps/foundry_mark.png"), 160.0, Color::new(1.70, 0.80, 0.25, 1.0))),
             Site::Ashfall => Some((include_bytes!("../assets/maps/ashfall_mark.png"), 160.0, Color::new(1.40, 0.70, 0.35, 1.0))),
             Site::Below => Some((include_bytes!("../assets/maps/below_mark.png"), 160.0, Color::new(1.10, 0.40, 1.80, 1.0))),
+            Site::Dock => Some((include_bytes!("../assets/maps/dock_mark.png"), 170.0, Color::new(0.25, 1.30, 1.40, 1.0))),
             _ => None,
         }
     }
@@ -281,6 +293,7 @@ impl Site {
             Site::Foundry => set!("foundry"),
             Site::Ashfall => set!("ashfall"),
             Site::Below => set!("below"),
+            Site::Dock => set!("dock"),
         }
     }
 
@@ -301,6 +314,7 @@ impl Site {
             Site::Foundry => 300.0,
             Site::Ashfall => 420.0,
             Site::Below => 420.0,
+            Site::Dock => 330.0,
         }
     }
 }
