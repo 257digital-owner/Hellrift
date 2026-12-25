@@ -66,4 +66,26 @@ func run() -> void:
 	main._end()
 	await process_frame
 	check("leaving goes back to the menu", main._menu.visible and main.foes.is_empty())
+	main.queue_free()
+	await process_frame
+	# As a machine in somebody else's arcade.
+	var room := Node3D.new()
+	root.add_child(room)
+	var eye := Camera3D.new()
+	eye.position = Vector3(0, 0, 1.2)
+	room.add_child(eye)
+	eye.make_current()
+	var screen = load("res://hellrift/arcade_screen.gd").new()
+	room.add_child(screen)
+	screen.play()
+	await create_timer(3.0).timeout
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = JOY_BUTTON_A
+	pad.pressed = true
+	Input.parse_input_event(pad)
+	for i in 40:
+		await process_frame
+	check("button A starts it on the machine", screen.game.playing)
+	check("it was read out of its own folder", RiftLevel.home == "res://hellrift")
+	await shot("arcade")
 	quit(bad)

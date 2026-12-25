@@ -1,4 +1,4 @@
-HELLRIFT FOR GODOT - for a phone, Godot 4.3 or newer
+HELLRIFT FOR GODOT - phone, computer and arcade machine
 
 ON YOUR PHONE
 1. Unzip this into a folder, for example Documents/Hellrift-Godot-Phone.
@@ -22,3 +22,16 @@ This is a start to build on, not the whole of Hellrift: that is written in Rust,
 the loot, the town and the story. "The full game" on the first screen opens it.
 Source code: https://github.com/257digital-owner/Hellrift
 The lettering is Crimson Text, under the Open Font License (OFL.txt).
+
+CONTROLS
+Touch: left thumb moves, right thumb turns, STRIKE strikes.
+Keyboard: arrows or WASD move, J, Space or Enter strikes, Esc goes back.
+Controller: left stick moves, right stick turns, A strikes, B goes back.
+First screen: left and right choose the hero, up and down the level, A or Enter plays.
+
+ON AN ARCADE MACHINE
+1. Copy this whole folder into the arcade project as res://hellrift, without its project.godot.
+2. Put a MeshInstance3D where the machine's screen is and give it hellrift/arcade_screen.gd.
+3. Call play() on it when somebody steps up, and hold your own player still.
+4. player_left means they are done (Esc or B on the first screen). game_finished(waves, felled) is the score.
+It is plain GDScript and starts no other program.

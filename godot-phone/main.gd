@@ -2,10 +2,17 @@ extends Node3D
 ## Pick a hero and a level, walk about, and fight what comes. Left thumb walks, right thumb looks
 ## round, the big button strikes. On a computer: WASD, the mouse held down, and J.
 
+## A game is over: how many waves it lasted and how many were felled.
+signal finished(waves: int, felled: int)
+## The player wants to leave: Esc, or B on a controller, on the first screen.
+signal left
+
 const HEROES := ["Ravager", "Stormcaller", "Sunfist", "Gravewright", "Duskstalker", "Aegisborn", "Briarkin", "Pyrewitch", "Dawnsworn", "Bogweaver", "Longspear", "Veilblade"]
 const GAME := "https://257digital-owner.github.io/Hellrift/"
 const GOLD := Color(0.96, 0.77, 0.38)
 
+## Whether the stick, the keys and the buttons are for this game just now.
+var listening := true
 var hero: RiftFigure
 var level: RiftLevel
 var foes: Array[RiftFigure] = []
@@ -38,6 +45,7 @@ var _hit: Panel
 
 
 func _ready() -> void:
+	RiftLevel.home = (get_script() as Script).resource_path.get_base_dir()
 	_eye = Camera3D.new()
 	_eye.fov = 62.0
 	add_child(_eye)
@@ -58,7 +66,7 @@ func _show_level() -> void:
 func _show_hero() -> void:
 	if hero:
 		hero.queue_free()
-	hero = RiftFigure.from("res://heroes/%s.glb" % HEROES[who].to_lower())
+	hero = RiftFigure.from(RiftLevel.home.path_join("heroes/%s.glb" % HEROES[who].to_lower()))
 	hero.position = Vector3(0, 0, 3.4)
 	add_child(hero)
 	_name.text = HEROES[who]
@@ -78,6 +86,7 @@ func _begin() -> void:
 
 
 func _end() -> void:
+	finished.emit(wave, felled)
 	playing = false
 	for f in foes:
 		f.queue_free()
@@ -93,7 +102,7 @@ func _next_wave() -> void:
 	for i in mini(2 + wave, 6):
 		var great := wave % 3 == 0 and i == 0
 		var kind: String = "riftbrute" if great else ["skeleton", "hag"][i % 2]
-		var f := RiftFigure.from("res://creatures/%s.glb" % kind, 1.3 if great else 0.95)
+		var f := RiftFigure.from(RiftLevel.home.path_join("creatures/%s.glb" % kind), 1.3 if great else 0.95)
 		f.most = (140.0 if great else 60.0) * (1.0 + 0.12 * wave)
 		f.life = f.most
 		f.speed = 2.1 if great else 2.6 + 0.2 * (i % 3)
@@ -104,8 +113,36 @@ func _next_wave() -> void:
 	_news.text = "Wave %d" % wave
 
 
+## The same for keys and a controller.
+func _buttons(delta: float) -> void:
+	if playing:
+		var turn := Input.get_joy_axis(0, JOY_AXIS_RIGHT_X)
+		if absf(turn) > 0.2:
+			_yaw -= turn * 2.4 * delta
+		if Input.is_action_just_pressed("ui_cancel"):
+			_end()
+	elif Input.is_action_just_pressed("ui_left"):
+		_choose(-1)
+	elif Input.is_action_just_pressed("ui_right"):
+		_choose(1)
+	elif Input.is_action_just_pressed("ui_up"):
+		_travel(-1)
+	elif Input.is_action_just_pressed("ui_down"):
+		_travel(1)
+	elif Input.is_action_just_pressed("ui_accept") or Input.is_joy_button_pressed(0, JOY_BUTTON_A):
+		_begin()
+	elif Input.is_action_just_pressed("ui_cancel"):
+		left.emit()
+
+
+func _strikes() -> bool:
+	return _strike_finger >= 0 or listening and (Input.is_physical_key_pressed(KEY_J) or Input.is_action_pressed("ui_accept") or Input.is_joy_button_pressed(0, JOY_BUTTON_A))
+
+
 func _process(delta: float) -> void:
 	delta = minf(delta, 0.05)
+	if listening:
+		_buttons(delta)
 	if not playing:
 		# Turning slowly, to be looked at.
 		hero.yaw += delta * 0.6
@@ -114,14 +151,14 @@ func _process(delta: float) -> void:
 		_eye.position = Vector3(0.0, 1.25, 6.4)
 		_eye.look_at(Vector3(0.0, 0.45, 1.9))
 		return
-	var walk := _stick + Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	var walk := _stick + (Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down") if listening else Vector2.ZERO)
 	for k in [[KEY_A, Vector2.LEFT], [KEY_D, Vector2.RIGHT], [KEY_W, Vector2.UP], [KEY_S, Vector2.DOWN]]:
-		if Input.is_physical_key_pressed(k[0]):
+		if listening and Input.is_physical_key_pressed(k[0]):
 			walk += k[1]
 	# The way the camera looks is up on the screen.
 	var way := walk.limit_length().rotated(-_yaw + PI)
 	hero.go(way, level, delta)
-	if (_strike_finger >= 0 or Input.is_physical_key_pressed(KEY_J)) and hero.strike():
+	if _strikes() and hero.strike():
 		var near := _nearest(Vector2(hero.position.x, hero.position.z), 4.0)
 		if near:
 			hero.face(Vector2(near.position.x - hero.position.x, near.position.z - hero.position.z))
@@ -281,7 +318,7 @@ func _build_screens() -> void:
 	add_child(_ui)
 	# The lettering is set here and not in the project, which would want it before it is imported.
 	var letters := Theme.new()
-	letters.default_font = load("res://CrimsonText-SemiBold.ttf")
+	letters.default_font = load(RiftLevel.home.path_join("CrimsonText-SemiBold.ttf"))
 	_menu = Control.new()
 	_menu.theme = letters
 	_menu.set_anchors_preset(Control.PRESET_FULL_RECT)
