@@ -194,6 +194,14 @@ pub struct Game {
     pub thumbs: Thumbs,
     /// True from the second step of a slow frame on, when its key presses have been acted on already.
     pub again: bool,
+    /// Whether story scenes are shown with their words.
+    pub subtitles: bool,
+    /// The Codex entry being read, while the Codex is open.
+    pub codex: Option<usize>,
+    /// A Guardian's whisper on the screen, and the seconds it has left.
+    pub whispered: (String, f32),
+    /// The Guardian now in the fight has said its whisper.
+    pub hailed: bool,
     // Visuals only; nothing below affects play.
     pub gibs: Vec<Gib>,
     pub corpses: Vec<Corpse>,
@@ -327,6 +335,10 @@ impl Game {
             fallen: 0.0,
             thumbs: Thumbs::default(),
             again: false,
+            subtitles: true,
+            codex: None,
+            whispered: (String::new(), 0.0),
+            hailed: false,
             gibs: Vec::new(),
             corpses: Vec::new(),
             effects: Vec::new(),

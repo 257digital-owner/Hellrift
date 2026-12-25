@@ -62,8 +62,8 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   await tap(fx + 960 - 35, fy + 30);
   await tap(sw - 298, sh - 300, 250); await shot(page, 'dodge');
   await page.waitForTimeout(9000); await shot(page, 'fight');
-  await tap(sw - 240, 36); await shot(page, 'pause'); await tap(sw / 2 - 133, sh / 2 + 76, 900); await saved('save-button');
-  await tap(sw / 2 + 133, sh / 2 + 76, 2500);       // save and quit
+  await tap(sw - 240, 36); await shot(page, 'pause'); await tap(sw / 2 - 133, sh / 2 + 45, 900); await saved('save-button');
+  await tap(sw / 2 + 133, sh / 2 + 45, 2500);       // save and quit
   await card(0); await shot(page, 'cutscene');     // a brand new hero: the opening plays first
   await tap(sw - 70, 35, 1500); await shot(page, 'mirror'); // skip it
   await tap(476, 560, 3500);
@@ -107,7 +107,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   };
   await inInn(); await shot(page, 'tavern');
   await tap(sw - 240, 36); await shot(page, 'pause-inn');
-  await tap(sw / 2 - 133, sh / 2 + 138, 2500); await shot(page, 'map-inn');
+  await tap(sw / 2 - 133, sh / 2 + 107, 2500); await shot(page, 'map-inn');
   await tap(...mapButton(0), 2500); await shot(page, 'map-to-town'); await outside('the map');
   await inInn();
   await touch('touchStart', [lean(0, 0)]); await touch('touchMove', [lean(0, 80)]);
@@ -130,7 +130,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   // The 3D pages are built and tested by another workflow; here an empty one stands in for them.
   await page.route('**/3d/**', r => r.fulfill({ contentType: 'text/html', body: '<title>3D</title>' }));
   // Not `tap`, which waits for the game to draw again: this one leaves the game.
-  await page.touchscreen.tap(sw / 2 * fit, (sh / 2 + 169) * fit);
+  await page.touchscreen.tap(sw / 2 * fit, (sh / 2 + 200) * fit);
   await page.waitForURL(/3d\/\?gate=6/, { timeout: 20000 }).catch(() => {});
   console.log('MEASURE 3D button went to: ' + page.url());
   if (!page.url().includes('3d/?gate=6')) problems.push('the 3D button went to ' + page.url());

@@ -124,7 +124,11 @@ impl Game {
         };
         self.enter_floor();
         match door {
-            Door::Map(site) => self.cut_to(0.0, Cut::Gate(site)),
+            Door::Map(site) => {
+                if !self.scripted_arrival(site) {
+                    self.cut_to(0.0, Cut::Gate(site));
+                }
+            }
             Door::Throne => self.cut_to(0.0, Cut::Throne),
             _ => {}
         }
@@ -277,24 +281,11 @@ impl Game {
 
     /// The hero has walked up to one of the townsfolk.
     fn meet(&mut self, who: Who) {
-        // The first time they meet, the keeper of Pilgrim's Gate names the hero and opens it.
-        let greeting = Cut::Pilgrim(self.player.look.name());
-        if who == Who::Maera && self.seen & greeting.bit() == 0 {
-            if crate::phone::HAS_FILMS {
-                // She says it herself; the words under the film carry the hero's name.
-                self.seen |= greeting.bit();
-                self.save_wanted = true;
-                crate::phone::film(2, &greeting.shots()[0].words);
-            } else {
-                self.cut_to(0.0, greeting);
-                self.sfx.push(Sfx::Gate);
-            }
-            self.player.move_target = None;
-            self.player.vel = Vec2::ZERO;
+        if who == Who::Maera {
+            self.meet_maera();
             return;
         }
         let tale = match who {
-            Who::Maera => Some(crate::story::MAERA_TALE),
             Who::Mort => Some(crate::story::MORT_TALE),
             _ => None,
         };
@@ -400,6 +391,9 @@ impl Game {
 
     /// What a death means to the tale.
     pub fn tale_kill(&mut self, e: &Enemy) {
+        if e.boss && self.place == Place::Rift(Door::Map(Site::Throne)) {
+            self.story_ends();
+        }
         let here = self.place == Place::Reach;
         let zone = self.map.zone_at(e.pos);
         match self.story.now().goal {
@@ -422,6 +416,7 @@ impl Game {
 
     /// Everything about the tale and the open world that moves with time.
     pub fn update_tale(&mut self, dt: f32) {
+        self.update_story(dt);
         if let Some((left, lines)) = &mut self.pending_talk {
             *left -= dt;
             if *left <= 0.0 {
@@ -597,6 +592,12 @@ impl Game {
         if self.quest.depart.is_some() {
             return;
         }
+        // The first time at either lodge's gate, with no oath taken, Maera puts the choice.
+        if matches!(door, Door::Maps | Door::Shadow) && self.story.side == 0 && self.seen & LODGES_SEEN == 0 {
+            self.seen |= LODGES_SEEN;
+            self.play_scene(5);
+            return;
+        }
         let just_came = self.at_gate == 0.0;
         self.at_gate += dt;
         if !self.story.open(door) {
@@ -604,16 +605,17 @@ impl Game {
                 self.banner = "THE GATE IS SEALED - FOR NOW".to_owned();
                 self.banner_timer = 2.5;
             }
-        } else if door == Door::Shadow && self.story.side != crate::story::OCCULTI && self.at_gate < SWEAR_HOLD {
+        } else if matches!(door, Door::Maps | Door::Shadow) && self.story.side == 0 && self.at_gate < SWEAR_HOLD {
             // An oath that cannot be taken back is warned of, and asks for a long stand.
-            self.banner = "SWEAR TO OCCULTI OPUS DEI? NO TURNING BACK - STAY TO SWEAR, WALK AWAY TO REFUSE".to_owned();
+            let lodge = if door == Door::Shadow { "OCCULTI OPUS DEI" } else { "THE OATHKEEPERS" };
+            self.banner = format!("SWEAR TO {lodge}? NO TURNING BACK - STAY TO SWEAR, WALK AWAY TO REFUSE");
             self.banner_timer = 0.5;
         } else if self.at_gate >= GATE_HOLD {
             if let Some(oath) = self.story.swear(door) {
                 self.banner = oath.to_owned();
                 self.banner_timer = 3.0;
                 self.save_wanted = true;
-                crate::phone::film(u32::from(door == Door::Shadow), "");
+                crate::phone::film(if door == Door::Shadow { "joining_occulti_opus_dei_gated_lodge" } else { "joining_oathkeepers_gated_lodge" }, "");
             }
             // Either path opens on the first level, or the one a hero has got to.
             self.diving = Some(match door {
@@ -682,6 +684,9 @@ impl Game {
         }
     }
 }
+
+/// Set among the scenes a hero has seen once the choice of lodges has been put to them.
+const LODGES_SEEN: u32 = 1 << 29;
 
 /// The captain's advice for a chapter, as something that can be said.
 fn hint_lines(chapter: usize) -> &'static [Line] {

@@ -658,6 +658,9 @@ impl Game {
             let name = if self.place == Place::Reach { land(zone) } else if self.map.site.is_some() { self.place_name(place.0).unwrap_or("") } else { t.name };
             centered_text(name, sw / 2.0, 160.0, 26.0, alpha(mix(t.mote, WHITE, 0.25), a));
         }
+        if self.whispered.1 > 0.0 && !self.dead {
+            centered_text(&self.whispered.0, sw / 2.0, 205.0, 30.0, alpha(Color::new(0.80, 0.55, 1.0, 1.0), self.whispered.1.min(1.0)));
+        }
         if self.banner_timer <= 0.0 {
             return;
         }

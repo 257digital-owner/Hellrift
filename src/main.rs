@@ -66,6 +66,7 @@ mod spoils;
 mod step;
 mod stones;
 mod story;
+mod tale;
 mod tavern;
 mod touch;
 mod world_map;
@@ -229,31 +230,12 @@ fn loading_painting(hero: Option<Class>) -> Option<Texture2D> {
     }
 }
 
-/// A class seen from behind, to stand in the keyframes.
-fn cut_figure(class: Class) -> &'static [u8] {
-    match class {
-        Class::Barbarian => include_bytes!("../assets/scenes/heroes/barbarian.png"),
-        Class::Wizard => include_bytes!("../assets/scenes/heroes/wizard.png"),
-        Class::Monk => include_bytes!("../assets/scenes/heroes/monk.png"),
-        Class::Necromancer => include_bytes!("../assets/scenes/heroes/necromancer.png"),
-        Class::DemonHunter => include_bytes!("../assets/scenes/heroes/demonhunter.png"),
-        Class::Crusader => include_bytes!("../assets/scenes/heroes/crusader.png"),
-        Class::Druid => include_bytes!("../assets/scenes/heroes/druid.png"),
-        Class::Sorceress => include_bytes!("../assets/scenes/heroes/sorceress.png"),
-        Class::Paladin => include_bytes!("../assets/scenes/heroes/paladin.png"),
-        Class::Hexer => include_bytes!("../assets/scenes/heroes/hexer.png"),
-        Class::Huntress => include_bytes!("../assets/scenes/heroes/huntress.png"),
-        Class::Assassin => include_bytes!("../assets/scenes/heroes/assassin.png"),
-    }
-}
-
 /// The painting a shot of a cut scene looks over.
 fn cut_painting(art: cutscene::Art) -> &'static [u8] {
     match art {
         cutscene::Art::Place(site) => site.paintings()[0],
-        cutscene::Art::Company => include_bytes!("../web/loading.jpg"),
+        cutscene::Art::Black => &[],
         cutscene::Art::Keyframe(key) => match key {
-            cutscene::Key::Ferryman => include_bytes!("../assets/scenes/ferryman_refuses_bare.jpg"),
             cutscene::Key::DrownedGod => include_bytes!("../assets/scenes/the_drowned_god_wakes_bare.jpg"),
             cutscene::Key::Offer => include_bytes!("../assets/scenes/malachors_offer_bare.jpg"),
             cutscene::Key::SkyAnchor => include_bytes!("../assets/scenes/the_sky_anchor_bare.jpg"),
@@ -524,7 +506,7 @@ async fn main() {
             if leave || !scene.step(get_frame_time().min(0.1), next) {
                 cut = None;
             } else {
-                scene.draw(cut_painting, cut_figure);
+                scene.draw(cut_painting, !save.no_subtitles);
                 pad::draw_pointer(get_time() as f32);
             }
             next_frame().await;
@@ -561,7 +543,7 @@ async fn main() {
                             sure = None;
                             backdrop.ready = false;
                             if save.hero(class).is_none() {
-                                cut = Some(cutscene::Playing::new(cutscene::Cut::Opening(class), class));
+                                cut = Some(cutscene::Playing::new(cutscene::Cut::Opening(class)));
                             }
                             game = Some(save.hero(class).map_or_else(
                                 || {
@@ -637,7 +619,15 @@ async fn main() {
                     }
                 } else if g.paused {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                    let choice = tap.and_then(|at| g.pause_click(at));
+                    if g.codex.is_some() {
+                        if let Some(at) = tap {
+                            g.codex_click(at);
+                            audio.play(Sfx::Click);
+                        } else if is_key_pressed(KeyCode::P) || pad::pressed(pad::MENU) || pad::pressed(pad::B) {
+                            g.codex = None;
+                        }
+                    }
+                    let choice = tap.filter(|_| g.codex.is_none()).and_then(|at| g.pause_click(at));
                     match choice {
                         Some(Pause::Resume) => g.paused = false,
                         Some(Pause::Sound) => {
@@ -666,6 +656,12 @@ async fn main() {
                         }
                         Some(Pause::World) => g.open_world_map(),
                         Some(Pause::Town) => g.go_to_town(),
+                        Some(Pause::Codex) => g.codex = Some(0),
+                        Some(Pause::Subtitles) => {
+                            save.no_subtitles = !save.no_subtitles;
+                            g.subtitles = !save.no_subtitles;
+                            save.write();
+                        }
                         Some(Pause::Gate3d) => {
                             // Saved first: coming back, the hero is still here.
                             if let Some(site) = g.level_in_3d() {
@@ -673,7 +669,7 @@ async fn main() {
                                 phone::gate3d(site.in_3d().unwrap_or(1), &g.for_3d());
                             }
                         }
-                        None if is_key_pressed(KeyCode::P) || pad::pressed(pad::MENU) || pad::pressed(pad::B) => g.paused = false,
+                        None if g.codex.is_none() && (is_key_pressed(KeyCode::P) || pad::pressed(pad::MENU) || pad::pressed(pad::B)) => g.paused = false,
                         None => {}
                     }
                     if choice.is_some() {
@@ -726,6 +722,7 @@ async fn main() {
                 g.thumbs = thumbs;
                 g.hear = audio.hear;
                 g.still = save.still;
+                g.subtitles = !save.no_subtitles;
                 g.graphics = art.gpu.setting();
                 if std::mem::take(&mut g.dress_wanted) {
                     art.cast.dress(g.player.class, &g.player.look, g.player.figure());
@@ -765,7 +762,7 @@ async fn main() {
                     if pilot.is_some() {
                         g.pending_cut = None;
                     } else if *wait <= 0.0 {
-                        cut = Some(cutscene::Playing::new(*scene, g.player.class));
+                        cut = Some(cutscene::Playing::new(*scene));
                         g.pending_cut = None;
                     }
                 }
