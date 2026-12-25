@@ -95,7 +95,7 @@ impl Game {
     pub fn open_pilgrim_gate(&mut self) {
         let Some(maera) = self.map.who.iter().position(|&w| w == Who::Maera).map(|i| self.map.folk[i]) else { return };
         if self.story.name_heard && !self.map.portals.iter().any(|p| p.1 == Door::Pilgrim) {
-            self.map.portals.push((maera + vec2(96.0, -110.0), Door::Pilgrim));
+            self.map.portals.push((maera + vec2(0.0, -180.0), Door::Pilgrim));
         }
     }
 
