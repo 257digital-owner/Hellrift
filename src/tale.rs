@@ -103,6 +103,11 @@ impl Game {
         }
         let words = if self.story.maera_name_given {
             "It knows your name now. So give it a new one. Mine.".to_owned()
+        // Her own words from the script, until she is given new ones for these.
+        } else if self.story.nail_refused {
+            "Don't answer it. Not even in your head.".to_owned()
+        } else if self.story.hollow_saint_met {
+            "Don't turn around.".to_owned()
         } else if self.story.side != 0 {
             "Two lodges. Two locks for the same door. Choose who holds your name when you cannot.".to_owned()
         } else if self.story.whisper > 0 {
@@ -133,9 +138,33 @@ impl Game {
         }
     }
 
+    /// The Hollow Saint fights alone, and preaches the first time before he does.
+    pub fn saint_alone(&mut self) {
+        self.enemies.retain(|e| e.boss);
+        // He always knows the name.
+        self.story.whisper = self.story.whisper.max(1);
+        if !self.story.hollow_saint_met {
+            self.story.hollow_saint_met = true;
+            self.play_scene(4);
+        }
+    }
+
+    /// Coming up to the breathing nail, once its keeper has fallen: Malachor's offer, refused.
+    fn altar_nail(&mut self) {
+        let chapel = self.place == Place::Rift(Door::Map(Site::Chapel));
+        let fallen = self.sites_won.get(Site::Chapel.slot()).is_some_and(|&won| won > 0);
+        let guarded = self.enemies.iter().any(|e| e.boss && e.hp > 0.0) || self.waking().is_some();
+        let near = self.map.colossus.is_some_and(|c| c.distance(self.player.pos) < 170.0);
+        if chapel && fallen && !guarded && near && !self.story.nail_refused {
+            self.story.nail_refused = true;
+            self.play_scene(6);
+        }
+    }
+
     /// The nail shrine and the whispers, and the whisper's banner fading.
     pub fn update_story(&mut self, dt: f32) {
         self.whispered.1 = (self.whispered.1 - dt).max(0.0);
+        self.altar_nail();
         let at = self.player.pos;
         if self.story.name_heard && self.story.whisper == 0 && self.quest.shrines.iter().any(|s| s.pos.distance(at) < 110.0) {
             self.story.whisper = 1;
@@ -231,6 +260,25 @@ mod tests {
         assert_eq!(whisper("Torvek", 99), "Torvke");
         assert_ne!(whisper("Bram", 99), "Bram");
         assert_eq!(whisper("Maera", 0), "Aream");
+    }
+
+    #[test]
+    fn the_hollow_saint_fights_alone_and_the_nail_is_refused_once() {
+        let mut g = Game::new(Class::Barbarian);
+        g.enter_reach(None);
+        g.enter_rift(Door::Map(Site::Chapel));
+        assert!(!g.enemies.is_empty() && g.map.colossus.is_some());
+        g.saint_alone();
+        assert!(g.enemies.is_empty() && g.story.hollow_saint_met && g.story.whisper == 1);
+        g.player.pos = g.map.colossus.unwrap_or_default() + vec2(0.0, 100.0);
+        g.pending_cut = None;
+        g.altar_nail();
+        assert!(!g.story.nail_refused, "not while he guards it");
+        g.site_won(Site::Chapel);
+        g.quest.boss = false;
+        g.altar_nail();
+        assert!(g.story.nail_refused && g.pending_cut.is_some());
+        assert_eq!(Site::Chapel.next(), Some(Site::Throne));
     }
 
     #[test]

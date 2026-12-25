@@ -205,13 +205,14 @@ impl Game {
         }
         self.place_beasts();
         self.quest.goal = self.enemies.iter().map(|e| e.worth()).sum::<f32>() * 0.70;
-        if self.map.site.is_some() {
-            // Its Guardian comes later: see `rites.rs`.
-        } else if boss {
+        // A painted place's Guardian comes later: see `rites.rs`. But a thief with a sack of gold
+        // is always somewhere in its halls.
+        let painted = self.map.site.is_some();
+        if boss && !painted {
             let i = self.spawn_at(self.map.gate + vec2(0.0, 190.0), true, false, LONE);
             self.enemies[i].awake = false;
             self.enemies[i].rest = vec2(0.0, 1.0);
-        } else if self.rng.chance(0.38) {
+        } else if painted || self.rng.chance(0.38) {
             if let Some(at) = self.far_place(900.0, 6000.0) {
                 let i = self.spawn_at(at, false, false, LONE);
                 let e = &mut self.enemies[i];
@@ -359,6 +360,9 @@ impl Game {
             Some(i) if !self.sealed && from.length() < TRIGGER => {
                 self.sealed = true;
                 self.enemies[i].awake = true;
+                if self.map.site == Some(crate::sites::Site::Chapel) {
+                    self.saint_alone();
+                }
                 self.banner = "THE CIRCLE CLOSES".to_owned();
                 self.banner_timer = 2.5;
                 self.sfx.push(Sfx::Roar);

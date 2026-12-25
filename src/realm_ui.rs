@@ -217,7 +217,8 @@ impl Game {
                 continue;
             }
             centered_text(who.name(), at.x, at.y, 19.0, mix(GOLD, WHITE, 0.35));
-            if who == Who::Maren && self.story.now().goal == Goal::Speak {
+            // Story mode waits on Maera until a hero has met her.
+            if who == Who::Maren && self.story.now().goal == Goal::Speak || who == Who::Maera && !self.story.name_heard {
                 let bob = (self.time * 4.0).sin() * 4.0;
                 centered_text("!", at.x, at.y - 20.0 + bob, 40.0, GOLD);
             }

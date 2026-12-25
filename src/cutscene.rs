@@ -118,6 +118,7 @@ impl Art {
             Art::Place(Site::Fen) => (0.30, 0.15, 0.45),
             Art::Place(Site::Gallows) => (0.30, 0.15, 0.45),
             Art::Place(Site::Candlewax) => (0.30, 0.15, 0.45),
+            Art::Place(Site::Chapel) => (0.29, 0.02, 0.44),
         };
         Rect::new(x, y, side, side)
     }

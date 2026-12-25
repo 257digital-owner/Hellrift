@@ -31,6 +31,7 @@ pub enum Site {
     Gallows,
     Fen,
     Ironroot,
+    Chapel,
 }
 
 /// A Guardian as it is spoken of: "the Root Warden", but simply "Malachor, Prince of the Rift".
@@ -44,7 +45,8 @@ impl Site {
         Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins, Site::Catacombs, Site::Coast, Site::Crater,
         Site::Glass, Site::Sky, Site::Candlewax, Site::Gallows, Site::Foundry, Site::Maw, Site::Fen,
         Site::Ironroot, Site::Ashfall, Site::Dock, Site::Observatory, Site::Below,
-        Site::Throne,
+        // After the choice of lodges, and before the throne.
+        Site::Chapel, Site::Throne,
     ];
 
     /// Its place in a save, and in the 3D page's levels, which are the first six: never to change.
@@ -90,6 +92,7 @@ impl Site {
             Site::Gallows => "Weeping Gallows",
             Site::Fen => "Mirror Fen",
             Site::Ironroot => "Ironroot Prison",
+            Site::Chapel => "Ashen Chapel",
         }
     }
 
@@ -116,6 +119,7 @@ impl Site {
             Site::Gallows => Zone::Bone,
             Site::Fen => Zone::Coast,
             Site::Ironroot => Zone::Bone,
+            Site::Chapel => Zone::Bone,
         }
     }
 
@@ -142,6 +146,7 @@ impl Site {
             Site::Gallows => ["The Rope Walk", "The Black Pool", "The Hanging Tree", "The Willow Bridges"],
             Site::Fen => ["The Reed Walks", "The Glass Spires", "The Still Water", "The Broken Causeway"],
             Site::Ironroot => ["The Cell Blocks", "The Root Chapel", "The Chain Court", "The Iron Gate"],
+            Site::Chapel => ["The Chapel Stair", "The West Chapels", "The East Chapels", "The Altar"],
         }
     }
     /// The place in the middle.
@@ -163,6 +168,7 @@ impl Site {
             Site::Gallows => "The Gallows Ring",
             Site::Fen => "The Mirror Isle",
             Site::Ironroot => "The Root Ring",
+            Site::Chapel => "The Nave",
             _ => "The Guardian's Circle",
         }
     }
@@ -189,6 +195,7 @@ impl Site {
             Site::Gallows => "Gallows Widow",
             Site::Fen => "Fen Reflection",
             Site::Ironroot => "Ironroot Jailer",
+            Site::Chapel => "Hollow Saint",
         }
     }
 
@@ -215,6 +222,7 @@ impl Site {
             Site::Gallows => "Bloodroot thorns cut",
             Site::Fen => "Flooded floors slow you",
             Site::Ironroot => "Bloodroot thorns cut",
+            Site::Chapel => "Rift fissures burn",
         }
     }
 
@@ -241,6 +249,7 @@ impl Site {
             Site::Gallows => Foe::Widow,
             Site::Fen => Foe::Reflection,
             Site::Ironroot => Foe::Jailer,
+            Site::Chapel => Foe::Saint,
         }
     }
     /// How broad its Guardian stands, as a radius in world units.
@@ -259,9 +268,32 @@ impl Site {
             Site::Gallows => 74.0,
             Site::Fen => 74.0,
             Site::Ironroot => 74.0,
+            Site::Chapel => 78.0,
             Site::Catacombs => 72.0,
             _ => 66.0,
         }
+    }
+
+    /// Who haunts its halls, and how often each: every level has its own crowd. None where its
+    /// land's own will do.
+    pub fn roster(self) -> Option<&'static [(Foe, f32)]> {
+        use Foe::{Brute, Cultist, Goatman, Imp, Skeleton, Spider};
+        Some(match self {
+            Site::Cathedral => &[(Skeleton, 0.60), (Cultist, 0.20), (Goatman, 0.20)],
+            Site::Forge => &[(Imp, 0.50), (Brute, 0.15), (Goatman, 0.35)],
+            Site::Temple => &[(Cultist, 0.35), (Spider, 0.25), (Skeleton, 0.40)],
+            Site::Ruins => &[(Spider, 0.55), (Goatman, 0.30), (Imp, 0.15)],
+            Site::Catacombs => &[(Skeleton, 0.70), (Spider, 0.20), (Brute, 0.10)],
+            Site::Coast => &[(Goatman, 0.40), (Imp, 0.35), (Cultist, 0.25)],
+            Site::Gallows => &[(Skeleton, 0.35), (Cultist, 0.45), (Imp, 0.20)],
+            Site::Foundry => &[(Brute, 0.20), (Skeleton, 0.45), (Imp, 0.35)],
+            Site::Maw => &[(Spider, 0.45), (Imp, 0.45), (Brute, 0.10)],
+            Site::Fen => &[(Spider, 0.40), (Cultist, 0.30), (Goatman, 0.30)],
+            Site::Ironroot => &[(Brute, 0.20), (Goatman, 0.50), (Skeleton, 0.30)],
+            Site::Dock => &[(Imp, 0.45), (Skeleton, 0.35), (Cultist, 0.20)],
+            Site::Chapel => &[(Skeleton, 0.50), (Cultist, 0.35), (Imp, 0.15)],
+            _ => return None,
+        })
     }
 
     /// The great beasts of its halls: which side each keeps to, west or not, what it is, and its name.
@@ -273,6 +305,7 @@ impl Site {
             Site::Coast => &[(true, Foe::Acolyte, "Drowned Choir Acolyte"), (false, Foe::Acolyte, "Drowned Choir Acolyte")],
             Site::Glass => &[(true, Foe::Revenant, "Glass Revenant"), (false, Foe::Revenant, "Glass Revenant")],
             Site::Sky => &[(true, Foe::Valkyrie, "Rift Valkyrie"), (false, Foe::Priest, "Faceless Candlekeeper")],
+            Site::Chapel => &[(true, Foe::Priest, "Faceless Candlekeeper"), (false, Foe::Priest, "Faceless Candlekeeper")],
             _ => &[],
         }
     }
@@ -290,6 +323,7 @@ impl Site {
             Site::Gallows => Some(include_bytes!("../assets/maps/ground_thorns.png")),
             Site::Fen => Some(include_bytes!("../assets/maps/ground_shallows.png")),
             Site::Ironroot => Some(include_bytes!("../assets/maps/ground_thorns.png")),
+            Site::Chapel => Some(include_bytes!("../assets/maps/ground_rift.png")),
             Site::Temple | Site::Coast => Some(include_bytes!("../assets/maps/ground_shallows.png")),
             Site::Ruins | Site::Catacombs => Some(include_bytes!("../assets/maps/ground_thorns.png")),
             Site::Crater | Site::Sky => Some(include_bytes!("../assets/maps/ground_rift.png")),
@@ -317,6 +351,7 @@ impl Site {
             Site::Gallows => Some((include_bytes!("../assets/maps/gallows_mark.png"), 170.0, Color::new(1.60, 0.80, 0.25, 1.0))),
             Site::Fen => Some((include_bytes!("../assets/maps/fen_mark.png"), 170.0, Color::new(0.35, 1.40, 1.60, 1.0))),
             Site::Ironroot => Some((include_bytes!("../assets/maps/ironroot_mark.png"), 170.0, Color::new(1.70, 0.22, 0.18, 1.0))),
+            Site::Chapel => Some((include_bytes!("../assets/maps/chapel_mark.png"), 190.0, Color::new(1.70, 1.00, 0.45, 1.0))),
             _ => None,
         }
     }
@@ -353,6 +388,7 @@ impl Site {
             Site::Gallows => set!("gallows"),
             Site::Fen => set!("fen"),
             Site::Ironroot => set!("ironroot"),
+            Site::Chapel => set!("chapel"),
         }
     }
 
@@ -379,6 +415,7 @@ impl Site {
             Site::Gallows => 360.0,
             Site::Fen => 380.0,
             Site::Ironroot => 380.0,
+            Site::Chapel => 380.0,
         }
     }
 }

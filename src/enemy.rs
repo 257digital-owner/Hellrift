@@ -203,7 +203,7 @@ impl Game {
         } else if elite {
             self.elite_kind(zone)
         } else {
-            haunts(zone)
+            self.map.site.and_then(|s| s.roster()).map_or_else(|| haunts(zone).to_vec(), <[_]>::to_vec)
                 .into_iter()
                 .find(|&(_, share)| {
                     luck -= share;

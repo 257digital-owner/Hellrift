@@ -37,6 +37,7 @@ impl Site {
             Site::Dock => Color::new(0.14, 0.92, 0.90, 1.0),
             Site::Observatory => Color::new(0.64, 0.30, 1.0, 1.0),
             Site::Ironroot => Color::new(1.0, 0.20, 0.16, 1.0),
+            Site::Chapel => Color::new(0.72, 0.30, 1.0, 1.0),
             Site::Fen => Color::new(0.40, 0.90, 1.0, 1.0),
             Site::Gallows => Color::new(0.95, 0.55, 0.18, 1.0),
             Site::Candlewax => Color::new(1.0, 0.74, 0.20, 1.0),
@@ -93,7 +94,7 @@ impl Game {
         let within = |p: Vec2| middle + (p - middle).clamp_length_max(ARENA - 70.0);
         match site {
             // Icicles, one after another: the first where the hero stands, the rest about them.
-            Site::Candlewax | Site::Cathedral | Site::Ashfall => {
+            Site::Chapel | Site::Candlewax | Site::Cathedral | Site::Ashfall => {
                 self.dangers.push(mark(hero, 82.0, 1.0));
                 for k in 0..6 {
                     let d = turned(vec2(self.rng.range(150.0, 250.0), 0.0), a + k as f32 * TAU / 6.0);

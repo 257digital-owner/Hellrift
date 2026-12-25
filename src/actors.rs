@@ -307,7 +307,7 @@ macro_rules! figure {
 }
 
 /// The solid models: champions in the order of their classes, then Guardians in the order of their kinds.
-pub static MODELS: [(&str, &[u8], Fight); 31] = [
+pub static MODELS: [(&str, &[u8], Fight); 32] = [
     ("druid", figure!("druid"), Fight::Strike),
     ("sorceress", figure!("sorceress"), Fight::Cast),
     ("paladin", figure!("paladin"), Fight::Strike),
@@ -339,6 +339,7 @@ pub static MODELS: [(&str, &[u8], Fight); 31] = [
     ("jailer", figure!("jailer"), Fight::Strike),
     ("toll", figure!("toll"), Fight::Cast),
     ("oracle", figure!("oracle"), Fight::Cast),
+    ("saint", figure!("saint"), Fight::Cast),
 ];
 /// How many classes there were before the champions, and which model a champion or a Guardian has.
 const ELDERS: usize = 6;
@@ -900,6 +901,8 @@ pub enum Foe {
     Jailer,
     Toll,
     Oracle,
+    /// Of the Ashen Chapel.
+    Saint,
 }
 
 impl Foe {
@@ -1002,6 +1005,7 @@ impl Foe {
             Foe::Penitent | Foe::Reflection => radius * 4.7,
             Foe::Husk | Foe::Jailer => radius * 4.3,
             Foe::Toll | Foe::Oracle => radius * 4.9,
+            Foe::Saint => radius * 5.2,
         }
     }
 }

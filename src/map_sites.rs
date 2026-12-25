@@ -142,7 +142,7 @@ impl Map {
             }
         }
         let tall = match site {
-            Site::Cathedral | Site::Candlewax | Site::Gallows | Site::Ironroot => Scenery::Column,
+            Site::Cathedral | Site::Candlewax | Site::Gallows | Site::Ironroot | Site::Chapel => Scenery::Column,
             Site::Forge | Site::Foundry => Scenery::Boiler,
             Site::Temple | Site::Crater | Site::Catacombs | Site::Coast | Site::Ashfall | Site::Dock => Scenery::Column,
             Site::Ruins | Site::Throne | Site::Glass | Site::Sky | Site::Below | Site::Observatory | Site::Fen => Scenery::Obelisk,
@@ -150,6 +150,7 @@ impl Map {
         };
         let small: &[Scenery] = match site {
             Site::Ironroot => &[Scenery::Rack, Scenery::Bones, Scenery::Skulls, Scenery::Brazier, Scenery::Crate],
+            Site::Chapel => &[Scenery::Candles, Scenery::Candelabra, Scenery::Sarcophagus, Scenery::Candles, Scenery::Statue],
             Site::Fen => &[Scenery::Crystals, Scenery::Crystals, Scenery::Fern, Scenery::Bones],
             Site::Gallows => &[Scenery::Skulls, Scenery::Bones, Scenery::Lamp, Scenery::Rack, Scenery::Skulls],
             Site::Candlewax => &[Scenery::Candles, Scenery::Candles, Scenery::Candelabra, Scenery::Candles],
@@ -219,7 +220,7 @@ impl Map {
                     self.patches.push(patch(m, vec2(300.0, 190.0), Ground::Shallows));
                 }
             }
-            Site::Candlewax | Site::Gallows | Site::Ironroot | Site::Ruins | Site::Crater | Site::Throne | Site::Catacombs | Site::Glass | Site::Sky | Site::Maw | Site::Ashfall | Site::Below | Site::Observatory => {
+            Site::Chapel | Site::Candlewax | Site::Gallows | Site::Ironroot | Site::Ruins | Site::Crater | Site::Throne | Site::Catacombs | Site::Glass | Site::Sky | Site::Maw | Site::Ashfall | Site::Below | Site::Observatory => {
                 for m in [west, east] {
                     for d in [vec2(-260.0, 150.0), vec2(250.0, -140.0), vec2(40.0, 210.0)] {
                         self.patches.push(patch(m + d, vec2(80.0, 56.0), Ground::Thorns));

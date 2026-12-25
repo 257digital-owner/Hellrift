@@ -599,6 +599,15 @@ impl Game {
             return;
         }
         let just_came = self.at_gate == 0.0;
+        // Story mode reaches the Ashen Chapel only once a lodge holds the hero's name.
+        if !matches!(door, Door::Shadow) && self.story.name_heard && self.story.side == 0 && door == Door::Map(Site::Chapel) {
+            if just_came {
+                self.banner = "CHOOSE YOUR LODGE BEFORE THE ASHEN CHAPEL".to_owned();
+                self.banner_timer = 3.0;
+            }
+            self.at_gate += dt;
+            return;
+        }
         self.at_gate += dt;
         if !self.story.open(door) {
             if just_came {
