@@ -4,6 +4,7 @@ use std::f32::consts::PI;
 
 use macroquad::prelude::*;
 
+use crate::story::Door;
 use crate::actors::{Foe, Scenery, Sitting, Stage, PORTRAIT, PORTRAIT_SIZE};
 use crate::adorn;
 use crate::art::{GOLD, self, alpha, centered_text, decal, glow, hash, mix, patch, scale, stamp, unit, Art};
@@ -585,8 +586,14 @@ impl Game {
                     let feet = view.screen(p) + vec2(0.0, 14.0);
                     stage.flush();
                     let c = gate_color(door);
-                    self.draw_portal(feet, self.story.open(door).then_some(9.0), c);
+                    // The Hidden Gate is dark stone until someone comes near, and then it wakes.
+                    let near = if door == Door::Shadow { ((440.0 - self.player.pos.distance(p)) / 300.0).clamp(0.0, 1.0) } else { 1.0 };
+                    self.draw_portal(feet, (self.story.open(door) && near > 0.05).then_some(9.0), c);
                     stage.furniture(cast, Scenery::Gate, feet, 0.98, mix(WHITE, c, 0.22), 1.0);
+                    if door == Door::Shadow && near > 0.0 {
+                        stage.flush();
+                        glow(feet - vec2(0.0, 80.0), 170.0, 150.0, alpha(Color::new(1.0, 0.10, 0.24, 1.0), near * (0.55 + 0.15 * (self.time * 3.0).sin())));
+                    }
                 }
                 Figure::Mark(i) => {
                     stage.flush();

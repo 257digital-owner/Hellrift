@@ -235,6 +235,13 @@ impl Map {
                 }
             }
         }
+        // The Hidden Gate, against the far wall of the first level's western hall.
+        if site == Site::Cathedral {
+            let (m, half) = (self.rooms[WEST].mid, self.rooms[WEST].half);
+            let at = m + vec2(130.0 - half.x, 0.0);
+            self.monuments.retain(|o| o.pos.distance(at + vec2(0.0, 30.0)) > 140.0);
+            self.portals.push((at, crate::story::Door::Shadow));
+        }
         self.medals.clear();
         self.place_packs(rng);
     }

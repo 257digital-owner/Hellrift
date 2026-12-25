@@ -16,6 +16,8 @@ pub enum Door {
     Throne,
     /// The gate in town that leads to the painted places, one after another.
     Maps,
+    /// The hidden gate of the Occulti Opus Dei, to the same places under another banner.
+    Shadow,
     /// One of those places.
     Map(Site),
 }
@@ -40,7 +42,12 @@ pub struct Story {
     pub done: u32,
     /// Places of the Reach that have been walked, one bit each.
     pub found: u64,
+    /// Whom the hero has sided with: nobody, the Oathkeepers or the Occulti Opus Dei.
+    pub side: u8,
 }
+
+pub const OATHKEEPER: u8 = 1;
+pub const OCCULTI: u8 = 2;
 
 const ALTAR: u32 = 0;
 const CHEST: u32 = 8;
@@ -88,10 +95,26 @@ impl Story {
     /// Whether a gate will let the hero through yet.
     pub fn open(&self, door: Door) -> bool {
         match door {
-            Door::Deep | Door::Maps | Door::Map(_) => true,
+            // Whoever has sworn to the shadow can never walk the Oathkeepers' road again.
+            Door::Maps => self.side != OCCULTI,
+            Door::Deep | Door::Shadow | Door::Map(_) => true,
             Door::Furnace => self.chapter >= FURNACE_CHAPTER,
             Door::Throne => self.chapter >= THRONE_CHAPTER,
         }
+    }
+    /// Takes a side by walking through its gate, and says so the first time. There is no way back
+    /// from the Occulti Opus Dei.
+    pub fn swear(&mut self, door: Door) -> Option<&'static str> {
+        let side = match door {
+            Door::Maps => OATHKEEPER,
+            Door::Shadow => OCCULTI,
+            _ => return None,
+        };
+        if self.side == side || self.side == OCCULTI {
+            return None;
+        }
+        self.side = side;
+        Some(if side == OCCULTI { "YOU ARE OCCULTI OPUS DEI - THERE IS NO TURNING BACK" } else { "YOU STAND WITH THE OATHKEEPERS" })
     }
     /// The seals in hand, of four.
     pub fn seals(&self) -> u32 {
@@ -378,5 +401,22 @@ mod tests {
         s.open_chest(1);
         s.wake_stone(4);
         assert!(s.altar_done(2) && !s.altar_done(1) && s.chest_open(1) && !s.chest_open(2) && s.stone_woken(4) && !s.stone_woken(1) && s.stone_woken(0));
+    }
+}
+
+#[cfg(test)]
+mod sides {
+    use super::*;
+
+    #[test]
+    fn the_shadow_keeps_whoever_swears_to_it() {
+        let mut story = Story::default();
+        assert!(story.swear(Door::Maps).is_some());
+        assert_eq!(story.side, OATHKEEPER);
+        // An Oathkeeper may still turn.
+        assert!(story.swear(Door::Shadow).is_some());
+        assert!(!story.open(Door::Maps));
+        assert!(story.swear(Door::Maps).is_none());
+        assert_eq!(story.side, OCCULTI);
     }
 }

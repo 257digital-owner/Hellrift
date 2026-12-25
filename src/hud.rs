@@ -553,7 +553,7 @@ impl Game {
         if let Some(&p) = self.map.folk.first() {
             out.push((p, 5.0, GOLD, true));
         }
-        for &(p, door) in self.map.portals.iter().filter(|g| known(g.0)) {
+        for &(p, door) in self.map.portals.iter().filter(|g| known(g.0) && (g.1 != Door::Shadow || self.story.side == crate::story::OCCULTI)) {
             out.push((p, 6.0, crate::realm_ui::gate_color(door), true));
         }
         for (i, &p) in self.map.stones.iter().enumerate().filter(|(_, p)| known(**p)) {
@@ -689,7 +689,8 @@ impl Game {
             Place::Rift(Door::Furnace) => "The Furnace Deep".to_owned(),
             Place::Rift(Door::Throne) => "The Warden's Throne".to_owned(),
             Place::Rift(Door::Map(site)) => site.title().to_owned(),
-            Place::Rift(Door::Maps) => "The Painted Deeps".to_owned(),
+            Place::Rift(Door::Maps) => "Oathkeepers Path".to_owned(),
+            Place::Rift(Door::Shadow) => "The Hidden Gate".to_owned(),
         };
         centered_text(&format!("{place}   Level {}   Kills {}   Gold {}", self.player.level, self.kills, self.player.gold),
             sw / 2.0, sh / 2.0 + 4.0, 28.0, alpha(WHITE, a));

@@ -180,7 +180,7 @@ mod tests {
             attrs: [4, 3, 2, 1],
             perks: vec![Perk::Bloodthirst, Perk::IronWill],
             boons: vec![Boon::ArcSpark, Boon::ArcSpark, Boon::ThickHide],
-            story: Story { seed: 77, chapter: 6, count: 2, done: 5, found: 1 << 20 },
+            story: Story { seed: 77, chapter: 6, count: 2, done: 5, found: 1 << 20, side: 0 },
             stones: [3, 0, 1, 0, 0, 15, 0, 6],
             sockets: [Some(Stone::Oathstone), None, None, Some(Stone::Cinderheart), None, None],
             peril: Peril::Merciless,

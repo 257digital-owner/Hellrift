@@ -156,7 +156,7 @@ impl Game {
             Door::Deep => None,
             Door::Furnace => Some(Zone::Forge),
             Door::Throne => Some(Zone::Shrine),
-            Door::Maps | Door::Map(_) => None,
+            Door::Maps | Door::Shadow | Door::Map(_) => None,
         };
         self.floor_seed = seed;
         self.inside = false;
