@@ -16,6 +16,10 @@ pub enum Door {
     Throne,
     /// The gate in town that leads to the painted places, one after another.
     Maps,
+    /// The hidden gate of the Occulti Opus Dei, to the same places under another banner.
+    Shadow,
+    /// Pilgrim's Gate, which Maera opens: the story's own way down.
+    Pilgrim,
     /// One of those places.
     Map(Site),
 }
@@ -40,7 +44,22 @@ pub struct Story {
     pub done: u32,
     /// Places of the Reach that have been walked, one bit each.
     pub found: u64,
+    /// The lodge the hero has sworn to, for good: none, the Oathkeepers or the Occulti Opus Dei.
+    /// The script calls this `lodge_chosen`.
+    pub side: u8,
+    /// Story mode's flags, under the script's names.
+    pub name_heard: bool,
+    pub toll_paid: bool,
+    pub hollow_saint_met: bool,
+    pub nail_refused: bool,
+    pub maera_name_given: bool,
+    pub story_complete: bool,
+    /// How many times their name has been whispered; 0 until the first nail shrine.
+    pub whisper: u8,
 }
+
+pub const OATHKEEPER: u8 = 1;
+pub const OCCULTI: u8 = 2;
 
 const ALTAR: u32 = 0;
 const CHEST: u32 = 8;
@@ -88,10 +107,26 @@ impl Story {
     /// Whether a gate will let the hero through yet.
     pub fn open(&self, door: Door) -> bool {
         match door {
-            Door::Deep | Door::Maps | Door::Map(_) => true,
+            // An oath to either lodge shuts the other's gate for good.
+            Door::Maps => self.side != OCCULTI,
+            Door::Shadow => self.side != OATHKEEPER,
+            Door::Deep | Door::Pilgrim | Door::Map(_) => true,
             Door::Furnace => self.chapter >= FURNACE_CHAPTER,
             Door::Throne => self.chapter >= THRONE_CHAPTER,
         }
+    }
+    /// Takes a side by walking through its gate, and says so the first time. Neither lodge lets go.
+    pub fn swear(&mut self, door: Door) -> Option<&'static str> {
+        let side = match door {
+            Door::Maps => OATHKEEPER,
+            Door::Shadow => OCCULTI,
+            _ => return None,
+        };
+        if self.side != 0 {
+            return None;
+        }
+        self.side = side;
+        Some(if side == OCCULTI { "YOU ARE OCCULTI OPUS DEI - THERE IS NO TURNING BACK" } else { "YOU STAND WITH THE OATHKEEPERS - THERE IS NO TURNING BACK" })
     }
     /// The seals in hand, of four.
     pub fn seals(&self) -> u32 {
@@ -109,7 +144,7 @@ pub enum Who {
     Bram,
     Fizz,
     Silas,
-    Corwin,
+    Maera,
     Mort,
     Warden,
 }
@@ -124,7 +159,7 @@ impl Who {
             Who::Bram => "Bram the Innkeeper",
             Who::Fizz => "Fizzwick the Alchemist",
             Who::Silas => "Silas the Peddler",
-            Who::Corwin => "Elder Corwin",
+            Who::Maera => "Maera Vane",
             Who::Mort => "Mort the Gravekeeper",
             Who::Warden => "The Crimson Warden",
         }
@@ -134,11 +169,6 @@ impl Who {
 pub type Line = (Who, &'static str);
 
 /// What the old ones tell anyone who stops to listen.
-pub const CORWIN_TALE: &[Line] = &[
-    (Who::Corwin, "Lastlight had another name once. We stopped using it the winter the lamps were all it had left."),
-    (Who::Corwin, "Four seals, four lands. Whoever built that door meant it to take the whole Reach to close it."),
-    (Who::Corwin, "Every woken waystone remembers the road home. So does your own recall, if you can stand still for it."),
-];
 pub const MORT_TALE: &[Line] = &[
     (Who::Mort, "I bury what comes back. It is steady work."),
     (Who::Mort, "Lift your guard just as the blow comes and you will turn it on them. Hold it too long and your arm gives."),
@@ -378,5 +408,26 @@ mod tests {
         s.open_chest(1);
         s.wake_stone(4);
         assert!(s.altar_done(2) && !s.altar_done(1) && s.chest_open(1) && !s.chest_open(2) && s.stone_woken(4) && !s.stone_woken(1) && s.stone_woken(0));
+    }
+}
+
+#[cfg(test)]
+mod sides {
+    use super::*;
+
+    #[test]
+    fn the_shadow_keeps_whoever_swears_to_it() {
+        let mut story = Story::default();
+        assert!(story.swear(Door::Maps).is_some());
+        assert_eq!(story.side, OATHKEEPER);
+        // Neither lodge lets go.
+        assert!(story.swear(Door::Shadow).is_none());
+        assert!(!story.open(Door::Shadow));
+        assert_eq!(story.side, OATHKEEPER);
+        let mut story = Story::default();
+        assert!(story.swear(Door::Shadow).is_some());
+        assert!(!story.open(Door::Maps));
+        assert!(story.swear(Door::Maps).is_none());
+        assert_eq!(story.side, OCCULTI);
     }
 }

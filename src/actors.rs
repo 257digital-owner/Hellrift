@@ -307,7 +307,7 @@ macro_rules! figure {
 }
 
 /// The solid models: champions in the order of their classes, then Guardians in the order of their kinds.
-pub static MODELS: [(&str, &[u8], Fight); 21] = [
+pub static MODELS: [(&str, &[u8], Fight); 32] = [
     ("druid", figure!("druid"), Fight::Strike),
     ("sorceress", figure!("sorceress"), Fight::Cast),
     ("paladin", figure!("paladin"), Fight::Strike),
@@ -329,6 +329,17 @@ pub static MODELS: [(&str, &[u8], Fight); 21] = [
     ("revenant", figure!("revenant"), Fight::Strike),
     ("azhgorath", figure!("azhgorath"), Fight::Bite),
     ("acolyte", figure!("acolyte"), Fight::Cast),
+    ("stalker", figure!("stalker"), Fight::Bite),
+    ("widow", figure!("widow"), Fight::Strike),
+    ("usurper", figure!("usurper"), Fight::Strike),
+    ("herald", figure!("herald"), Fight::Cast),
+    ("wax", figure!("wax"), Fight::Strike),
+    ("husk", figure!("husk"), Fight::Strike),
+    ("reflect", figure!("reflect"), Fight::Strike),
+    ("jailer", figure!("jailer"), Fight::Strike),
+    ("toll", figure!("toll"), Fight::Cast),
+    ("oracle", figure!("oracle"), Fight::Cast),
+    ("saint", figure!("saint"), Fight::Cast),
 ];
 /// How many classes there were before the champions, and which model a champion or a Guardian has.
 const ELDERS: usize = 6;
@@ -587,7 +598,7 @@ impl Stage<'_> {
         // In the order of the models and of `tools/sprites/folk.py`, with where the feet are across each picture.
         const ORDER: [(Person, f32); 8] = [
             (Person::Maren, 0.50), (Person::Tovin, 0.52), (Person::Ysolde, 0.56), (Person::Bram, 0.54),
-            (Person::Fizz, 0.56), (Person::Silas, 0.40), (Person::Corwin, 0.50), (Person::Mort, 0.45),
+            (Person::Fizz, 0.56), (Person::Silas, 0.40), (Person::Maera, 0.49), (Person::Mort, 0.45),
         ];
         let Some(i) = ORDER.iter().position(|o| o.0 == who) else { return };
         let Some(album) = &cast.folk else { return };
@@ -877,6 +888,21 @@ pub enum Foe {
     Revenant,
     Azhgorath,
     Acolyte,
+    /// Of the Maw of the World.
+    Stalker,
+    /// The great beasts of Batch 2.
+    Widow,
+    Usurper,
+    Herald,
+    /// The six of the last Batch 2 sheets.
+    Penitent,
+    Husk,
+    Reflection,
+    Jailer,
+    Toll,
+    Oracle,
+    /// Of the Ashen Chapel.
+    Saint,
 }
 
 impl Foe {
@@ -923,6 +949,7 @@ impl Foe {
             Foe::Malachor => "Prince of the Rift",
             Foe::Vesskar => "Drowned God",
             Foe::Azhgorath => "Rift Dragon",
+            Foe::Stalker => "Gullet Stalker",
             Foe::Executioner => "Executioner",
             Foe::Revenant => "Revenant",
             _ => "Rift Guardian",
@@ -945,6 +972,7 @@ impl Foe {
             Foe::Vesskar => &[2, 0, 3, 0],
             Foe::Revenant => &[1, 2, 1, 3],
             Foe::Azhgorath => &[1, 3, 0, 1],
+            Foe::Stalker => &[1, 2, 1, 3],
             _ => &[0, 1, 2, 3],
         };
         turn[pattern as usize % turn.len()]
@@ -971,6 +999,13 @@ impl Foe {
             Foe::Executioner => radius * 4.4,
             Foe::Vesskar => radius * 4.0,
             Foe::Azhgorath => radius * 3.8,
+            Foe::Stalker => radius * 4.2,
+            Foe::Widow | Foe::Herald => radius * 4.9,
+            Foe::Usurper => radius * 4.5,
+            Foe::Penitent | Foe::Reflection => radius * 4.7,
+            Foe::Husk | Foe::Jailer => radius * 4.3,
+            Foe::Toll | Foe::Oracle => radius * 4.9,
+            Foe::Saint => radius * 5.2,
         }
     }
 }

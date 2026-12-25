@@ -17,6 +17,8 @@ pub enum Cut {
     Throne,
     /// The door is shut.
     Ending,
+    /// A numbered scene of story mode, for a hero of this name.
+    Tale(u8, &'static str),
 }
 
 impl Cut {
@@ -30,28 +32,42 @@ impl Cut {
             Cut::Gate(site) => 1 << (site.slot() + 2),
             Cut::Throne => 1 << 6,
             Cut::Ending => 1 << 7,
+            // The story's own flags say which have been seen.
+            Cut::Tale(..) => 0,
         }
     }
 
     pub fn shots(self) -> Vec<Shot> {
         match self {
+            // The lines of these scenes are CUTSCENES.md's, word for word.
             Cut::Opening(class) => vec![
                 Shot::new(Art::Place(Site::Throne), "The winter the Rift opened, the lamps were all the town had left. So they named it Lastlight."),
-                Shot::new(Art::Company, "For twenty years the Crimson Warden held the door alone. Last winter he broke its seals, and walked out wearing red."),
+                Shot::new(Art::Place(Site::Throne), "For twenty years the Crimson Warden held the door alone. Last winter he broke its seals, and walked out wearing red."),
                 Shot::new(Art::Place(Site::Ruins), format!("Tonight a {} comes up the road. Find Captain Maren in the square.", class_def(class).name)),
             ],
+            Cut::Gate(Site::Coast) => vec![Shot::new(Art::Keyframe(Key::DrownedGod), "Vesskar, the Drowned God.")],
+            Cut::Gate(Site::Glass) => vec![
+                Shot::new(Art::Keyframe(Key::Offer), "MALACHOR: They never meant to seal Hell, pilgrim. They meant to leash it."),
+                Shot::new(Art::Keyframe(Key::Offer), "MALACHOR: I am simply the dog that learned the chain. Sit with me, or pull the nails and see what you become."),
+            ],
+            Cut::Gate(Site::Sky) => vec![Shot::new(Art::Keyframe(Key::SkyAnchor), "AZH'GORATH: They buried the others. I grew wings.")],
             Cut::Gate(site) => vec![
                 Shot::new(Art::Place(site), format!("{}.", site.title())),
                 Shot::new(Art::Place(site), format!("{} waits below.", spoken(site.warden()))),
             ],
             Cut::Throne => vec![
+                Shot::new(Art::Keyframe(Key::EightNails), "MALACHOR: Eight nails. One hammer. Choose, pilgrim."),
                 Shot::new(Art::Place(Site::Throne), "Past the sealed gate, the last seal's place. Someone has been sitting here a long while."),
                 Shot::new(Art::Place(Site::Throne), "His name was Aldric. He was the Warden. Something else is learning to use it."),
             ],
+            Cut::Tale(scene, name) => {
+                let art = if matches!(scene, 1 | 7) { Art::Keyframe(Key::Pilgrim) } else { Art::Black };
+                crate::tale::lines(scene, name).into_iter().map(|words| Shot::new(art, words)).collect()
+            }
             Cut::Ending => vec![
                 Shot::new(Art::Place(Site::Throne), "The Crimson Warden falls, and the door swings to behind him."),
-                Shot::new(Art::Company, "Shut, not gone. The deep gate still goes down as far as anyone dares."),
-                Shot::new(Art::Company, "Lastlight will keep its lamps burning."),
+                Shot::new(Art::Place(Site::Throne), "Shut, not gone. The deep gate still goes down as far as anyone dares."),
+                Shot::new(Art::Place(Site::Throne), "Lastlight will keep its lamps burning."),
             ],
         }
     }
@@ -60,15 +76,28 @@ impl Cut {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Art {
     Place(Site),
-    /// The painting of all the heroes together.
-    Company,
+    /// No picture: the words alone, until a scene's film arrives.
+    Black,
+    /// A painted moment of its own, shown whole.
+    Keyframe(Key),
+}
+
+/// The keyframes that have a place in the game.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Key {
+    DrownedGod,
+    Offer,
+    SkyAnchor,
+    EightNails,
+    Pilgrim,
 }
 
 impl Art {
     /// The share of the painting that is shown: left, top, width and height.
     fn part(self) -> Rect {
         let (x, y, side) = match self {
-            Art::Company => (0.0, 0.0, 1.0),
+            Art::Keyframe(_) => (0.0, 0.0, 1.0),
+            Art::Black => (0.0, 0.0, 1.0),
             Art::Place(Site::Cathedral) => (0.27, 0.14, 0.46),
             Art::Place(Site::Forge) => (0.27, 0.12, 0.45),
             Art::Place(Site::Temple) => (0.56, 0.24, 0.42),
@@ -79,6 +108,17 @@ impl Art {
             Art::Place(Site::Coast) => (0.02, 0.00, 0.52),
             Art::Place(Site::Glass) => (0.10, 0.34, 0.52),
             Art::Place(Site::Sky) => (0.42, 0.00, 0.50),
+            Art::Place(Site::Maw) => (0.30, 0.02, 0.45),
+            Art::Place(Site::Foundry) => (0.28, 0.20, 0.45),
+            Art::Place(Site::Ashfall) => (0.28, 0.20, 0.45),
+            Art::Place(Site::Below) => (0.28, 0.02, 0.45),
+            Art::Place(Site::Dock) => (0.30, 0.20, 0.45),
+            Art::Place(Site::Observatory) => (0.34, 0.20, 0.45),
+            Art::Place(Site::Ironroot) => (0.30, 0.15, 0.45),
+            Art::Place(Site::Fen) => (0.30, 0.15, 0.45),
+            Art::Place(Site::Gallows) => (0.30, 0.15, 0.45),
+            Art::Place(Site::Candlewax) => (0.30, 0.15, 0.45),
+            Art::Place(Site::Chapel) => (0.29, 0.02, 0.44),
         };
         Rect::new(x, y, side, side)
     }
@@ -131,9 +171,11 @@ impl Playing {
     }
 
     /// Draws the picture of the moment over the whole screen.
-    pub fn draw(&mut self, painting: impl Fn(Art) -> &'static [u8]) {
+    pub fn draw(&mut self, painting: impl Fn(Art) -> &'static [u8], subtitles: bool) {
         let Some(shot) = self.shots.get(self.at) else { return };
-        if self.picture.as_ref().is_none_or(|(art, ..)| *art != shot.art) {
+        if shot.art == Art::Black {
+            self.picture = None;
+        } else if self.picture.as_ref().is_none_or(|(art, ..)| *art != shot.art) {
             let image = picture(painting(shot.art));
             let t = Texture2D::from_rgba8(image.width, image.height, &image.bytes);
             self.picture = Some((shot.art, t, f32::from(image.width), f32::from(image.height)));
@@ -162,7 +204,9 @@ impl Playing {
         draw_rectangle(0.0, 0.0, sw, bar, BLACK);
         draw_rectangle(0.0, sh - below, sw, below, Color::new(0.0, 0.0, 0.0, 0.86));
         let size = (sh * 0.042).clamp(18.0, 30.0);
-        let lines = wrap(&shot.words, |line| text_width(line, size) <= sw * 0.84);
+        // Words that are all a scene has are always shown.
+        let words = if subtitles || shot.art == Art::Black { shot.words.as_str() } else { "" };
+        let lines = wrap(words, |line| text_width(line, size) <= sw * 0.84);
         // They are written out as one watches.
         let mut left = (self.age * 55.0) as usize;
         for (i, line) in lines.iter().enumerate() {
@@ -184,7 +228,7 @@ pub fn skip_button(sw: f32) -> Rect {
 }
 
 /// Breaks words into lines that each satisfy `fits`.
-fn wrap(text: &str, fits: impl Fn(&str) -> bool) -> Vec<String> {
+pub fn wrap(text: &str, fits: impl Fn(&str) -> bool) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         match lines.last_mut() {

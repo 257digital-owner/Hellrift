@@ -20,6 +20,9 @@ pub fn gate_color(door: Door) -> Color {
         Door::Furnace => Color::new(1.0, 0.55, 0.14, 1.0),
         Door::Throne => Color::new(1.0, 0.18, 0.24, 1.0),
         Door::Maps | Door::Map(_) => Color::new(0.35, 0.95, 0.85, 1.0),
+        Door::Shadow => Color::new(0.62, 0.04, 0.16, 1.0),
+        // The purple light behind Maera's doors.
+        Door::Pilgrim => Color::new(0.72, 0.36, 1.0, 1.0),
     }
 }
 
@@ -216,7 +219,8 @@ impl Game {
                 continue;
             }
             centered_text(who.name(), at.x, at.y, 19.0, mix(GOLD, WHITE, 0.35));
-            if who == Who::Maren && self.story.now().goal == Goal::Speak {
+            // Story mode waits on Maera until a hero has met her.
+            if who == Who::Maren && self.story.now().goal == Goal::Speak || who == Who::Maera && !self.story.name_heard {
                 let bob = (self.time * 4.0).sin() * 4.0;
                 centered_text("!", at.x, at.y - 20.0 + bob, 40.0, GOLD);
             }
@@ -239,7 +243,11 @@ impl Game {
                 Door::Deep => format!("The Deep Gate - Rift {}", self.depth),
                 Door::Furnace => "The Furnace Gate".to_owned(),
                 Door::Throne => "The Sealed Gate".to_owned(),
-                Door::Maps | Door::Map(_) => "The Painted Gate".to_owned(),
+                Door::Maps | Door::Map(_) => "Oathkeepers Path".to_owned(),
+                // It gives its name only to someone standing at it, or to its own.
+                Door::Shadow if self.story.side == crate::story::OCCULTI || self.player.pos.distance(p) < 420.0 => "The Hidden Gate".to_owned(),
+                Door::Shadow => continue,
+                Door::Pilgrim => "Pilgrim's Gate - Story Mode".to_owned(),
             };
             let c = gate_color(door);
             centered_text(&name, at.x, at.y, 21.0, if open { mix(c, WHITE, 0.45) } else { DIM });

@@ -30,6 +30,17 @@ impl Site {
             Site::Coast => Color::new(0.10, 0.86, 1.0, 1.0),
             Site::Glass => Color::new(1.0, 0.72, 0.20, 1.0),
             Site::Sky => Color::new(0.76, 0.36, 1.0, 1.0),
+            Site::Maw => Color::new(0.55, 1.0, 0.10, 1.0),
+            Site::Foundry => Color::new(1.0, 0.55, 0.10, 1.0),
+            Site::Ashfall => Color::new(1.0, 0.36, 0.10, 1.0),
+            Site::Below => Color::new(0.70, 0.22, 1.0, 1.0),
+            Site::Dock => Color::new(0.14, 0.92, 0.90, 1.0),
+            Site::Observatory => Color::new(0.64, 0.30, 1.0, 1.0),
+            Site::Ironroot => Color::new(1.0, 0.20, 0.16, 1.0),
+            Site::Chapel => Color::new(0.72, 0.30, 1.0, 1.0),
+            Site::Fen => Color::new(0.40, 0.90, 1.0, 1.0),
+            Site::Gallows => Color::new(0.95, 0.55, 0.18, 1.0),
+            Site::Candlewax => Color::new(1.0, 0.74, 0.20, 1.0),
         }
     }
 }
@@ -83,7 +94,7 @@ impl Game {
         let within = |p: Vec2| middle + (p - middle).clamp_length_max(ARENA - 70.0);
         match site {
             // Icicles, one after another: the first where the hero stands, the rest about them.
-            Site::Cathedral => {
+            Site::Chapel | Site::Candlewax | Site::Cathedral | Site::Ashfall => {
                 self.dangers.push(mark(hero, 82.0, 1.0));
                 for k in 0..6 {
                     let d = turned(vec2(self.rng.range(150.0, 250.0), 0.0), a + k as f32 * TAU / 6.0);
@@ -91,7 +102,7 @@ impl Game {
                 }
             }
             // The floor splits outward from the Guardian in five cracks.
-            Site::Forge => {
+            Site::Forge | Site::Foundry => {
                 for k in 0..5 {
                     let way = turned(vec2(1.0, 0.0), a + k as f32 * TAU / 5.0);
                     let to = within(at + way * ARENA * 1.4);
@@ -108,7 +119,7 @@ impl Game {
                 }
             }
             // Roots close round the hero, but for one gap; then the middle goes.
-            Site::Ruins => {
+            Site::Ironroot | Site::Ruins => {
                 for k in 0..7 {
                     let d = turned(vec2(152.0, 0.0), a + k as f32 * TAU / 9.0);
                     self.dangers.push(mark(within(hero + d), 60.0, 1.10));
@@ -125,7 +136,7 @@ impl Game {
                 }
             }
             // Roots burst up in a cross through the hero, then the great cleaver comes down in the middle of it.
-            Site::Catacombs => {
+            Site::Gallows | Site::Catacombs => {
                 for k in 0..2 {
                     let way = turned(vec2(230.0, 0.0), a + k as f32 * TAU / 4.0);
                     self.dangers.push(Danger { to: Some(within(hero + way)), ..mark(within(hero - way), 40.0, 1.10 + 0.25 * k as f32) });
@@ -133,7 +144,7 @@ impl Game {
                 self.dangers.push(mark(hero, 118.0, 1.90));
             }
             // The tide draws in: rings of water close on the hero from outside, with a gap left in each.
-            Site::Coast => {
+            Site::Fen | Site::Coast | Site::Dock => {
                 for (ring, far) in [(0, 250.0), (1, 140.0)] {
                     let turn = a + ring as f32 * 2.1;
                     let n = if ring == 0 { 9 } else { 5 };
@@ -152,13 +163,22 @@ impl Game {
                 }
             }
             // It breathes along three lines, sweeping across where the hero stands.
-            Site::Sky => {
+            Site::Sky | Site::Below | Site::Observatory => {
                 let way = (hero - at + vec2(0.0, 1.0)).normalize_or_zero();
                 let sweep = if a > TAU / 2.0 { 0.42 } else { -0.42 };
                 for k in 0..3 {
                     let to = within(at + turned(way, sweep * (k as f32 - 1.0)) * ARENA * 1.5);
                     self.dangers.push(Danger { to: Some(to), ..mark(at, 58.0, 1.05 + 0.42 * k as f32) });
                 }
+            }
+            // Acid is spat where the hero stands, then its tongue lashes out to them.
+            Site::Maw => {
+                self.dangers.push(mark(hero, 82.0, 1.05));
+                for k in 0..3 {
+                    let at_side = hero + turned(vec2(150.0, 0.0), a + k as f32 * TAU / 3.0);
+                    self.dangers.push(mark(within(at_side), 58.0, 1.45));
+                }
+                self.dangers.push(Danger { to: Some(within(hero + (hero - at).normalize_or_zero() * 120.0)), ..mark(at, 40.0, 1.90) });
             }
             // Four portals open round the circle, and each in turn looses its fire through where the hero stands.
             Site::Throne => {

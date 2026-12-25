@@ -31,6 +31,8 @@ pub const HAIL: f32 = 100.0;
 /// How long the hero must stand in a gate to be taken through, so that nobody is pulled
 /// down by running past one.
 pub const GATE_HOLD: f32 = 0.9;
+/// Seconds in the hidden gate before the oath is taken.
+pub const SWEAR_HOLD: f32 = 4.5;
 /// The town's room: the middle of the five by five.
 const TOWN_ROOM: usize = 12;
 
@@ -78,7 +80,14 @@ impl Game {
         self.clear_floor();
         self.map.recall(self.story.found);
         self.props = self.map.clutter(&mut self.rng);
-        let from = from.map(|d| if matches!(d, Door::Map(_)) { Door::Maps } else { d });
+        // To one of the shadow's own, the town's road to the levels is The Hidden Gate.
+        if self.story.side == crate::story::OCCULTI {
+            for p in self.map.portals.iter_mut().filter(|p| p.1 == Door::Maps) {
+                p.1 = Door::Shadow;
+            }
+        }
+        let banner = if self.story.side == crate::story::OCCULTI { Door::Shadow } else { Door::Maps };
+        let from = from.map(|d| if matches!(d, Door::Map(_) | Door::Maps) { banner } else { d });
         let gate = from.and_then(|d| self.map.portals.iter().find(|p| p.1 == d));
         let at = gate.map_or(self.map.start, |p| p.0 + vec2(0.0, 180.0));
         self.set_down(at);
@@ -94,6 +103,7 @@ impl Game {
         self.banner_timer = 3.0;
         // Coming up beside somebody should not start them talking.
         self.near_folk = self.map.folk.iter().position(|p| p.distance(at) < HAIL);
+        self.open_pilgrim_gate();
     }
 
     /// Where the Painted Gate leads.
@@ -109,13 +119,17 @@ impl Game {
             Door::Deep => self.depth,
             // Each painted level is a little harder than the one before it.
             Door::Map(site) => self.depth.max(1) + site.level() as u32,
-            Door::Maps => self.depth.max(1),
+            Door::Maps | Door::Shadow | Door::Pilgrim => self.depth.max(1),
             Door::Furnace => self.tier(Zone::Forge),
             Door::Throne => self.tier(Zone::Hall) + 4,
         };
         self.enter_floor();
         match door {
-            Door::Map(site) => self.cut_to(0.0, Cut::Gate(site)),
+            Door::Map(site) => {
+                if !self.scripted_arrival(site) {
+                    self.cut_to(0.0, Cut::Gate(site));
+                }
+            }
             Door::Throne => self.cut_to(0.0, Cut::Throne),
             _ => {}
         }
@@ -268,8 +282,11 @@ impl Game {
 
     /// The hero has walked up to one of the townsfolk.
     fn meet(&mut self, who: Who) {
+        if who == Who::Maera {
+            self.meet_maera();
+            return;
+        }
         let tale = match who {
-            Who::Corwin => Some(crate::story::CORWIN_TALE),
             Who::Mort => Some(crate::story::MORT_TALE),
             _ => None,
         };
@@ -375,6 +392,9 @@ impl Game {
 
     /// What a death means to the tale.
     pub fn tale_kill(&mut self, e: &Enemy) {
+        if e.boss && self.place == Place::Rift(Door::Map(Site::Throne)) {
+            self.story_ends();
+        }
         let here = self.place == Place::Reach;
         let zone = self.map.zone_at(e.pos);
         match self.story.now().goal {
@@ -397,6 +417,7 @@ impl Game {
 
     /// Everything about the tale and the open world that moves with time.
     pub fn update_tale(&mut self, dt: f32) {
+        self.update_story(dt);
         if let Some((left, lines)) = &mut self.pending_talk {
             *left -= dt;
             if *left <= 0.0 {
@@ -406,6 +427,11 @@ impl Game {
             }
         }
         if self.place != Place::Reach {
+            // The Hidden Gate waits in the first level, for whoever has not sworn yet.
+            if self.place == Place::Rift(Door::Map(Site::Cathedral)) && self.story.side != crate::story::OCCULTI {
+                let at = self.player.pos;
+                self.gates(at, dt);
+            }
             return;
         }
         if self.inside {
@@ -567,16 +593,47 @@ impl Game {
         if self.quest.depart.is_some() {
             return;
         }
+        // The first time at either lodge's gate, with no oath taken, Maera puts the choice.
+        if matches!(door, Door::Maps | Door::Shadow) && self.story.side == 0 && self.seen & LODGES_SEEN == 0 {
+            self.seen |= LODGES_SEEN;
+            self.play_scene(5);
+            return;
+        }
         let just_came = self.at_gate == 0.0;
+        // Story mode reaches the Ashen Chapel only once a lodge holds the hero's name.
+        if door == Door::Pilgrim && self.story.side == 0 && self.next_site() == Site::Chapel {
+            if just_came {
+                self.banner = "CHOOSE YOUR LODGE BEFORE THE ASHEN CHAPEL".to_owned();
+                self.banner_timer = 3.0;
+            }
+            self.at_gate += dt;
+            return;
+        }
         self.at_gate += dt;
         if !self.story.open(door) {
             if just_came {
                 self.banner = "THE GATE IS SEALED - FOR NOW".to_owned();
                 self.banner_timer = 2.5;
             }
+        } else if matches!(door, Door::Maps | Door::Shadow) && self.story.side == 0 && self.at_gate < SWEAR_HOLD {
+            // An oath that cannot be taken back is warned of, and asks for a long stand.
+            let lodge = if door == Door::Shadow { "OCCULTI OPUS DEI" } else { "THE OATHKEEPERS" };
+            self.banner = format!("SWEAR TO {lodge}? NO TURNING BACK - STAY TO SWEAR, WALK AWAY TO REFUSE");
+            self.banner_timer = 0.5;
         } else if self.at_gate >= GATE_HOLD {
-            // The Painted Gate opens on the first level, or the one a hero has got to.
-            self.diving = Some(if door == Door::Maps { Door::Map(self.next_site()) } else { door });
+            if let Some(oath) = self.story.swear(door) {
+                self.banner = oath.to_owned();
+                self.banner_timer = 3.0;
+                self.save_wanted = true;
+                crate::phone::film(if door == Door::Shadow { "joining_occulti_opus_dei_gated_lodge" } else { "joining_oathkeepers_gated_lodge" }, "");
+            }
+            // Either path opens on the first level, or the one a hero has got to.
+            self.diving = Some(match door {
+                // Sworn inside the first level, the way leads on to the second.
+                Door::Shadow if self.place != Place::Reach => Door::Map(Site::Cathedral.next().unwrap_or(Site::Cathedral)),
+                Door::Maps | Door::Shadow | Door::Pilgrim => Door::Map(self.next_site()),
+                _ => door,
+            });
             self.quest.depart = Some(LEAVE);
             self.sfx.push(Sfx::Gate);
         }
@@ -632,10 +689,15 @@ impl Game {
             Place::Rift(Door::Furnace) => "THE FURNACE DEEP".to_owned(),
             Place::Rift(Door::Throne) => "THE WARDEN'S THRONE".to_owned(),
             Place::Rift(Door::Map(site)) => site.title().to_uppercase(),
-            Place::Rift(Door::Maps) => "THE PAINTED DEEPS".to_owned(),
+            Place::Rift(Door::Maps) => "OATHKEEPERS PATH".to_owned(),
+            Place::Rift(Door::Shadow) => "THE HIDDEN GATE".to_owned(),
+            Place::Rift(Door::Pilgrim) => "PILGRIM'S GATE".to_owned(),
         }
     }
 }
+
+/// Set among the scenes a hero has seen once the choice of lodges has been put to them.
+const LODGES_SEEN: u32 = 1 << 29;
 
 /// The captain's advice for a chapter, as something that can be said.
 fn hint_lines(chapter: usize) -> &'static [Line] {
@@ -643,4 +705,30 @@ fn hint_lines(chapter: usize) -> &'static [Line] {
     static HINTS: OnceLock<Vec<[Line; 1]>> = OnceLock::new();
     let all = HINTS.get_or_init(|| crate::story::CHAPTERS.iter().map(|c| [(Who::Maren, c.hint)]).collect());
     &all[chapter.min(all.len() - 1)]
+}
+
+#[cfg(test)]
+mod hidden_gate {
+    use super::*;
+    use crate::player::Class;
+
+    #[test]
+    fn standing_in_it_on_level_one_swears_the_hero_for_good() {
+        let mut g = Game::new(Class::Monk);
+        g.enter_rift(Door::Map(Site::Cathedral));
+        let gate = g.map.portals.iter().find(|p| p.1 == Door::Shadow).expect("level one hides it").0;
+        assert!(g.map.free(gate + vec2(0.0, 44.0)) > 20.0);
+        g.enemies.clear();
+        g.player.pos = gate + vec2(0.0, 44.0);
+        // A short stand only warns.
+        for _ in 0..60 {
+            g.update_tale(1.0 / 30.0);
+        }
+        assert_eq!(g.story.side, 0);
+        for _ in 0..120 {
+            g.update_tale(1.0 / 30.0);
+        }
+        assert_eq!(g.story.side, crate::story::OCCULTI);
+        assert!(!g.story.open(Door::Maps));
+    }
 }

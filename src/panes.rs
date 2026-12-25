@@ -19,7 +19,7 @@ pub enum Tab { Gear, Growth, Look }
 
 /// What the pause menu was asked to do.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Pause { Resume, Sound, Shake, Graphics, Peril, Save, Quit, World, Town, Gate3d }
+pub enum Pause { Resume, Sound, Shake, Graphics, Peril, Save, Quit, World, Town, Codex, Subtitles, Gate3d }
 
 pub fn tab_rect(i: usize) -> Rect {
     let f = frame();
@@ -38,13 +38,13 @@ fn pause_rect(i: usize, lift: f32) -> Rect {
     let (x, y) = (screen_width() / 2.0, screen_height() / 2.0 - 136.0 - lift);
     let row = i.div_ceil(2) as f32 * 62.0;
     match i {
-        0 | 9 => Rect::new(x - 262.0, y + row, 524.0, 52.0),
+        0 | 11 => Rect::new(x - 262.0, y + row, 524.0, 52.0),
         _ => Rect::new(x - 262.0 + if i.is_multiple_of(2) { 266.0 } else { 0.0 }, y + row, 258.0, 52.0),
     }
 }
 
-const PAUSE: [Pause; 10] =
-    [Pause::Resume, Pause::Sound, Pause::Shake, Pause::Graphics, Pause::Peril, Pause::Save, Pause::Quit, Pause::World, Pause::Town, Pause::Gate3d];
+const PAUSE: [Pause; 12] =
+    [Pause::Resume, Pause::Sound, Pause::Shake, Pause::Graphics, Pause::Peril, Pause::Save, Pause::Quit, Pause::World, Pause::Town, Pause::Codex, Pause::Subtitles, Pause::Gate3d];
 
 /// How much taller the menu is for the way into 3D.
 const FOOT: f32 = 62.0;
@@ -65,7 +65,7 @@ impl Game {
 
     /// Which pause-menu button is under `at`.
     pub fn pause_click(&self, at: Vec2) -> Option<Pause> {
-        let (count, lift) = if self.level_in_3d().is_some() { (10, FOOT / 2.0) } else { (9, 0.0) };
+        let (count, lift) = if self.level_in_3d().is_some() { (12, FOOT) } else { (11, FOOT / 2.0) };
         (0..count).find(|&i| pause_rect(i, lift).contains(at)).map(|i| PAUSE[i])
     }
 
@@ -192,13 +192,16 @@ impl Game {
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.06, 0.62));
         let deep = self.level_in_3d().is_some();
-        let (count, foot) = if deep { (10, FOOT) } else { (9, 0.0) };
-        let lift = foot / 2.0;
-        panel(sw / 2.0 - 292.0, sh / 2.0 - 212.0 - lift, 584.0, 454.0 + foot, EDGE);
+        if let Some(chosen) = self.codex {
+            self.draw_codex(chosen);
+            return;
+        }
+        let (count, foot, lift) = if deep { (12, FOOT, FOOT) } else { (11, 0.0, FOOT / 2.0) };
+        panel(sw / 2.0 - 292.0, sh / 2.0 - 212.0 - lift, 584.0, 516.0 + foot, EDGE);
         centered_text("PAUSED", sw / 2.0, sh / 2.0 - 158.0 - lift, 46.0, GOLD);
         let shake = if self.still { "VIBRATION: OFF" } else { "VIBRATION: ON" };
         let (graphics, peril) = (format!("GRAPHICS: {}", self.graphics), format!("PERIL: {}", self.peril.name()));
-        for (i, text) in ["RESUME", self.hear.label(), shake, &graphics, &peril, "SAVE GAME", "SAVE AND QUIT", "WORLD MAP", "RECALL TO TOWN", "PLAY THIS LEVEL IN 3D"].into_iter().take(count).enumerate() {
+        for (i, text) in ["RESUME", self.hear.label(), shake, &graphics, &peril, "SAVE GAME", "SAVE AND QUIT", "WORLD MAP", "RECALL TO TOWN", "CODEX", if self.subtitles { "SUBTITLES: ON" } else { "SUBTITLES: OFF" }, "PLAY THIS LEVEL IN 3D"].into_iter().take(count).enumerate() {
             button(pause_rect(i, lift), text, true);
         }
         let last = pause_rect(count - 1, lift);

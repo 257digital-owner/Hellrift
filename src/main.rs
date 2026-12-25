@@ -66,6 +66,7 @@ mod spoils;
 mod step;
 mod stones;
 mod story;
+mod tale;
 mod tavern;
 mod touch;
 mod world_map;
@@ -189,7 +190,7 @@ async fn studio_splash() {
 }
 
 /// The title over a bar, while pictures and sounds are being unpacked.
-fn draw_loading(share: f32, painting: Option<&Texture2D>) {
+fn draw_loading(share: f32, painting: Option<&Texture2D>, company: bool) {
     // In a browser the page holds the loading screen; this only moves its bar.
     phone::loading(share.clamp(0.0, 1.0));
     clear_background(Color::new(0.04, 0.02, 0.01, 1.0));
@@ -202,7 +203,9 @@ fn draw_loading(share: f32, painting: Option<&Texture2D>) {
     picture.quad([vec2(x, y), vec2(x + w, y), vec2(x + w, y + h), vec2(x, y + h)], [WHITE; 4], (0.0, 0.0, 1.0, 1.0), [Vec4::ZERO; 4]);
     picture.flush();
     // Inside the frame painted for it.
-    let bar = Rect::new(x + w * 0.329, y + h * 0.9275, w * 0.35, h * 0.0155);
+    // The company's painting frames it a little higher and shorter than the heroes' own.
+    let (left, top, long) = if company { (0.362, 0.9047, 0.276) } else { (0.329, 0.9275, 0.35) };
+    let bar = Rect::new(x + w * left, y + h * top, w * long, h * 0.0155);
     draw_rectangle(bar.x, bar.y, bar.w * share.clamp(0.0, 1.0), bar.h, Color::new(1.0, 0.54, 0.12, 1.0));
     let words = format!("Loading... {:.0}%", share * 100.0);
     let size = (h * 0.032).max(14.0);
@@ -210,7 +213,7 @@ fn draw_loading(share: f32, painting: Option<&Texture2D>) {
     draw_text(&words, x + (w - wide) / 2.0, y + h * 0.905, size, Color::new(0.95, 0.87, 0.75, 1.0));
 }
 
-/// The loading painting: the last hero played, or the whole company for a newcomer.
+/// The loading painting: the whole company under the Rift, for everyone.
 /// A browser shows its own copy before the game has even arrived.
 fn loading_painting(hero: Option<Class>) -> Option<Texture2D> {
     #[cfg(target_arch = "wasm32")]
@@ -220,21 +223,8 @@ fn loading_painting(hero: Option<Class>) -> Option<Texture2D> {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let bytes: &[u8] = match hero {
-            Some(Class::Barbarian) => include_bytes!("../web/loading_barbarian.jpg"),
-            Some(Class::Wizard) => include_bytes!("../web/loading_wizard.jpg"),
-            Some(Class::Monk) => include_bytes!("../web/loading_monk.jpg"),
-            Some(Class::Necromancer) => include_bytes!("../web/loading_necromancer.jpg"),
-            Some(Class::DemonHunter) => include_bytes!("../web/loading_demonhunter.jpg"),
-            Some(Class::Crusader) => include_bytes!("../web/loading_crusader.jpg"),
-            Some(Class::Druid) => include_bytes!("../web/loading_druid.jpg"),
-            Some(Class::Sorceress) => include_bytes!("../web/loading_sorceress.jpg"),
-            Some(Class::Paladin) => include_bytes!("../web/loading_paladin.jpg"),
-            Some(Class::Hexer) => include_bytes!("../web/loading_hexer.jpg"),
-            Some(Class::Huntress) => include_bytes!("../web/loading_huntress.jpg"),
-            Some(Class::Assassin) => include_bytes!("../web/loading_assassin.jpg"),
-            None => include_bytes!("../web/loading.jpg"),
-        };
+        let _ = hero;
+        let bytes: &[u8] = include_bytes!("../web/loading.jpg");
         let image = art::picture(bytes);
         Some(Texture2D::from_rgba8(image.width, image.height, &image.bytes))
     }
@@ -244,7 +234,14 @@ fn loading_painting(hero: Option<Class>) -> Option<Texture2D> {
 fn cut_painting(art: cutscene::Art) -> &'static [u8] {
     match art {
         cutscene::Art::Place(site) => site.paintings()[0],
-        cutscene::Art::Company => include_bytes!("../web/loading.jpg"),
+        cutscene::Art::Black => &[],
+        cutscene::Art::Keyframe(key) => match key {
+            cutscene::Key::DrownedGod => include_bytes!("../assets/scenes/the_drowned_god_wakes_bare.jpg"),
+            cutscene::Key::Offer => include_bytes!("../assets/scenes/malachors_offer_bare.jpg"),
+            cutscene::Key::SkyAnchor => include_bytes!("../assets/scenes/the_sky_anchor_bare.jpg"),
+            cutscene::Key::EightNails => include_bytes!("../assets/scenes/eight_nails_bare.jpg"),
+            cutscene::Key::Pilgrim => include_bytes!("../assets/scenes/pilgrims_gate.jpg"),
+        },
     }
 }
 
@@ -397,13 +394,14 @@ async fn main() {
     #[cfg(not(target_arch = "wasm32"))]
     studio_splash().await;
     let painting = loading_painting(save.latest());
-    draw_loading(0.0, painting.as_ref());
+    let company = true;
+    draw_loading(0.0, painting.as_ref(), company);
     next_frame().await;
     if let Some(font) = &font {
         let mut size = 0;
         while art::ready_letters(font, size) {
             size += 1;
-            draw_loading(0.0, painting.as_ref());
+            draw_loading(0.0, painting.as_ref(), company);
             next_frame().await;
         }
     }
@@ -411,7 +409,7 @@ async fn main() {
     let mut loading = Loading::new();
     loop {
         let done = loading.step().await;
-        draw_loading(0.05 + 0.40 * done, painting.as_ref());
+        draw_loading(0.05 + 0.40 * done, painting.as_ref(), company);
         next_frame().await;
         if done >= 1.0 {
             break;
@@ -421,7 +419,7 @@ async fn main() {
     // One sheet a frame, so that the bar moves and the phone stays awake.
     loop {
         let done = art.cast.load(&looks);
-        draw_loading(0.45 + 0.55 * done as f32 / actors::Cast::PIECES as f32, painting.as_ref());
+        draw_loading(0.45 + 0.55 * done as f32 / actors::Cast::PIECES as f32, painting.as_ref(), company);
         next_frame().await;
         if done == actors::Cast::PIECES {
             break;
@@ -493,9 +491,14 @@ async fn main() {
         }
         audio.listen(
             game.as_ref().map_or(Scene::Menu, game::Game::scene_heard),
-            game.as_ref().is_some_and(|g| g.paused || g.bag_open || g.map_open || g.world_open || g.talk.is_some() || g.shop.is_some()),
+            game.as_ref().is_some_and(|g| g.paused || g.bag_open || g.map_open || g.world_open || g.talk.is_some() || g.shop.is_some()) || phone::filming(),
             get_frame_time().min(0.1),
         );
+        // The page is showing a film over the game: nothing moves until it is over.
+        if phone::filming() {
+            next_frame().await;
+            continue;
+        }
         if let Some(scene) = &mut cut {
             let click = pad::click();
             let leave = pad::back() || click && cutscene::skip_button(screen_width()).contains(pad::pointer());
@@ -503,7 +506,7 @@ async fn main() {
             if leave || !scene.step(get_frame_time().min(0.1), next) {
                 cut = None;
             } else {
-                scene.draw(cut_painting);
+                scene.draw(cut_painting, !save.no_subtitles);
                 pad::draw_pointer(get_time() as f32);
             }
             next_frame().await;
@@ -616,7 +619,15 @@ async fn main() {
                     }
                 } else if g.paused {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                    let choice = tap.and_then(|at| g.pause_click(at));
+                    if g.codex.is_some() {
+                        if let Some(at) = tap {
+                            g.codex_click(at);
+                            audio.play(Sfx::Click);
+                        } else if is_key_pressed(KeyCode::P) || pad::pressed(pad::MENU) || pad::pressed(pad::B) {
+                            g.codex = None;
+                        }
+                    }
+                    let choice = tap.filter(|_| g.codex.is_none()).and_then(|at| g.pause_click(at));
                     match choice {
                         Some(Pause::Resume) => g.paused = false,
                         Some(Pause::Sound) => {
@@ -645,6 +656,12 @@ async fn main() {
                         }
                         Some(Pause::World) => g.open_world_map(),
                         Some(Pause::Town) => g.go_to_town(),
+                        Some(Pause::Codex) => g.codex = Some(0),
+                        Some(Pause::Subtitles) => {
+                            save.no_subtitles = !save.no_subtitles;
+                            g.subtitles = !save.no_subtitles;
+                            save.write();
+                        }
                         Some(Pause::Gate3d) => {
                             // Saved first: coming back, the hero is still here.
                             if let Some(site) = g.level_in_3d() {
@@ -652,7 +669,7 @@ async fn main() {
                                 phone::gate3d(site.in_3d().unwrap_or(1), &g.for_3d());
                             }
                         }
-                        None if is_key_pressed(KeyCode::P) || pad::pressed(pad::MENU) || pad::pressed(pad::B) => g.paused = false,
+                        None if g.codex.is_none() && (is_key_pressed(KeyCode::P) || pad::pressed(pad::MENU) || pad::pressed(pad::B)) => g.paused = false,
                         None => {}
                     }
                     if choice.is_some() {
@@ -705,6 +722,7 @@ async fn main() {
                 g.thumbs = thumbs;
                 g.hear = audio.hear;
                 g.still = save.still;
+                g.subtitles = !save.no_subtitles;
                 g.graphics = art.gpu.setting();
                 if std::mem::take(&mut g.dress_wanted) {
                     art.cast.dress(g.player.class, &g.player.look, g.player.figure());
@@ -712,8 +730,9 @@ async fn main() {
                 if g.floor_new && art.enter(&g.map) {
                     g.floor_new = false;
                 }
-                // A long gap means the player was away: hold the game until they are ready.
-                if get_frame_time() > 1.0 && pilot.is_none() && !g.dead && !g.floor_new && !g.fresh && !g.bag_open {
+                // A long gap means the player was away: hold the game until they are ready. Not in the
+                // first seconds, when a slow phone takes that long just to get the game on screen.
+                if get_frame_time() > 1.0 && g.time > 3.0 && pilot.is_none() && !g.dead && !g.floor_new && !g.fresh && !g.bag_open {
                     g.paused = true;
                 }
                 // A checkpoint every couple of seconds.
@@ -726,7 +745,8 @@ async fn main() {
                 let dt = get_frame_time().min(pilot::LONGEST);
                 let steps = (dt * 30.0 - 0.01).ceil().max(1.0);
                 g.in_3d = phone::HAS_3D && pilot.is_none() && !phone::flat();
-                for _ in 0..steps as u32 {
+                for step in 0..steps as u32 {
+                    g.again = step > 0;
                     g.update(dt / steps);
                     // A press counts once, however many steps the frame takes.
                     g.thumbs.once();

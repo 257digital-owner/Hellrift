@@ -142,14 +142,20 @@ impl Map {
             }
         }
         let tall = match site {
-            Site::Cathedral => Scenery::Column,
-            Site::Forge => Scenery::Boiler,
-            Site::Temple | Site::Crater | Site::Catacombs | Site::Coast => Scenery::Column,
-            Site::Ruins | Site::Throne | Site::Glass | Site::Sky => Scenery::Obelisk,
+            Site::Cathedral | Site::Candlewax | Site::Gallows | Site::Ironroot | Site::Chapel => Scenery::Column,
+            Site::Forge | Site::Foundry => Scenery::Boiler,
+            Site::Temple | Site::Crater | Site::Catacombs | Site::Coast | Site::Ashfall | Site::Dock => Scenery::Column,
+            Site::Ruins | Site::Throne | Site::Glass | Site::Sky | Site::Below | Site::Observatory | Site::Fen => Scenery::Obelisk,
+            Site::Maw => Scenery::Stalagmite,
         };
         let small: &[Scenery] = match site {
+            Site::Ironroot => &[Scenery::Rack, Scenery::Bones, Scenery::Skulls, Scenery::Brazier, Scenery::Crate],
+            Site::Chapel => &[Scenery::Candles, Scenery::Candelabra, Scenery::Sarcophagus, Scenery::Candles, Scenery::Statue],
+            Site::Fen => &[Scenery::Crystals, Scenery::Crystals, Scenery::Fern, Scenery::Bones],
+            Site::Gallows => &[Scenery::Skulls, Scenery::Bones, Scenery::Lamp, Scenery::Rack, Scenery::Skulls],
+            Site::Candlewax => &[Scenery::Candles, Scenery::Candles, Scenery::Candelabra, Scenery::Candles],
             Site::Cathedral => &[Scenery::Statue, Scenery::Sarcophagus, Scenery::Crystals, Scenery::Crystals, Scenery::Candles],
-            Site::Forge => &[Scenery::Anvil, Scenery::Crucible, Scenery::Rack, Scenery::Crucible],
+            Site::Forge | Site::Foundry => &[Scenery::Anvil, Scenery::Crucible, Scenery::Rack, Scenery::Crucible],
             Site::Temple => &[Scenery::Tomb, Scenery::Sarcophagus, Scenery::Bones, Scenery::Font, Scenery::Lamp],
             Site::Ruins => &[Scenery::Crystals, Scenery::Crystals, Scenery::Fern, Scenery::Statue, Scenery::Skulls],
             Site::Crater => &[Scenery::Crystals, Scenery::Crystals, Scenery::Crystals, Scenery::Bones, Scenery::Skulls],
@@ -158,6 +164,11 @@ impl Map {
             Site::Coast => &[Scenery::Crystals, Scenery::Crystals, Scenery::Bones, Scenery::Fern, Scenery::Lamp],
             Site::Glass => &[Scenery::Crystals, Scenery::Crystals, Scenery::Crystals, Scenery::Bones, Scenery::Skulls],
             Site::Sky => &[Scenery::Crystals, Scenery::Statue, Scenery::Crystals, Scenery::Candelabra, Scenery::Font],
+            Site::Ashfall => &[Scenery::Statue, Scenery::Bones, Scenery::Skulls, Scenery::Candles, Scenery::Tomb],
+            Site::Below => &[Scenery::Crystals, Scenery::Crystals, Scenery::Statue, Scenery::Candelabra],
+            Site::Dock => &[Scenery::Barrel, Scenery::Crate, Scenery::Lamp, Scenery::Candles, Scenery::Barrel],
+            Site::Observatory => &[Scenery::Crystals, Scenery::Crystals, Scenery::Statue, Scenery::Candles],
+            Site::Maw => &[Scenery::Bones, Scenery::Skulls, Scenery::Bones, Scenery::Mushrooms, Scenery::Stalagmite],
         };
         for i in [WEST, EAST] {
             let (m, half) = (self.rooms[i].mid, self.rooms[i].half);
@@ -203,13 +214,13 @@ impl Map {
                     self.patches.push(patch(m + vec2(0.0, 40.0), vec2(230.0, 130.0), Ground::Ice));
                 }
             }
-            Site::Temple | Site::Coast => {
+            Site::Fen | Site::Temple | Site::Coast | Site::Dock => {
                 self.patches.push(patch(entry - vec2(0.0, 40.0), vec2(330.0, 140.0), Ground::Shallows));
                 for m in [west, east] {
                     self.patches.push(patch(m, vec2(300.0, 190.0), Ground::Shallows));
                 }
             }
-            Site::Ruins | Site::Crater | Site::Throne | Site::Catacombs | Site::Glass | Site::Sky => {
+            Site::Chapel | Site::Candlewax | Site::Gallows | Site::Ironroot | Site::Ruins | Site::Crater | Site::Throne | Site::Catacombs | Site::Glass | Site::Sky | Site::Maw | Site::Ashfall | Site::Below | Site::Observatory => {
                 for m in [west, east] {
                     for d in [vec2(-260.0, 150.0), vec2(250.0, -140.0), vec2(40.0, 210.0)] {
                         self.patches.push(patch(m + d, vec2(80.0, 56.0), Ground::Thorns));
@@ -219,7 +230,7 @@ impl Map {
                     self.patches.push(patch(entry + d, vec2(70.0, 50.0), Ground::Thorns));
                 }
             }
-            Site::Forge => {
+            Site::Forge | Site::Foundry => {
                 // Channels of lava along the halls, with room to pass at either end.
                 for m in [west, east] {
                     for y in [-150.0, 150.0] {
@@ -230,6 +241,13 @@ impl Map {
                     self.pools.push(Pool { mid: entry + vec2(x, -20.0), half: vec2(70.0, 130.0), square: true, zone });
                 }
             }
+        }
+        // The Hidden Gate, against the far wall of the first level's western hall.
+        if site == Site::Cathedral {
+            let (m, half) = (self.rooms[WEST].mid, self.rooms[WEST].half);
+            let at = m + vec2(130.0 - half.x, 0.0);
+            self.monuments.retain(|o| o.pos.distance(at + vec2(0.0, 30.0)) > 140.0);
+            self.portals.push((at, crate::story::Door::Shadow));
         }
         self.medals.clear();
         self.place_packs(rng);

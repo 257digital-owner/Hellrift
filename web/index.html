@@ -43,6 +43,7 @@
     #art { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); background-position: center; background-size: contain; background-repeat: no-repeat; }
     /* The bar sits inside the frame that is painted for it. */
     #bar { position: absolute; left: 32.9%; width: 35%; top: 92.75%; height: 1.55%; }
+    #art.company #bar { left: 36.2%; width: 27.6%; top: 90.47%; }
     #fill { width: 0; height: 100%; border-radius: 99px; background: linear-gradient(#ffe9a8, #ff8a1e 55%, #b83a06); box-shadow: 0 0 10px 2px rgba(255,140,30,.65); }
     #words { position: absolute; left: 0; right: 0; top: 87.6%; text-align: center; color: #f3dfc0; font: 600 min(2.2vw, 3.9vh)/1 Georgia, serif; text-shadow: 0 2px 4px #000, 0 0 8px #000; }
     /* The painting draws slowly closer while one waits, the bar with it. */
@@ -95,25 +96,10 @@
     })();
   </script>
   <script>
-    // The loading painting of the hero played last (the game moves them to the end of the save).
-    // A newcomer, or a browser that keeps nothing, sees the whole company.
+    // The loading painting: the whole company under the Rift, for everyone.
     (function () {
-      var all = "barbarian wizard monk necromancer demonhunter crusader druid sorceress paladin hexer huntress assassin".split(" ");
-      var file = "loading.jpg";
-      try {
-        var heroes = JSON.parse(localStorage.getItem("hellrift-save")).heroes;
-        var name = heroes[heroes.length - 1].class.toLowerCase();
-        if (all.indexOf(name) >= 0) { file = "loading_" + name + ".jpg"; }
-      } catch (e) { }
-      var show = function (f) {
-        document.querySelector("#loading .wide").style.backgroundImage = document.getElementById("art").style.backgroundImage = "url(" + f + ")";
-      };
-      show(file);
-      if (file !== "loading.jpg") {
-        var test = new Image();
-        test.onerror = function () { show("loading.jpg"); };
-        test.src = file;
-      }
+      document.getElementById("art").classList.add("company");
+      document.querySelector("#loading .wide").style.backgroundImage = document.getElementById("art").style.backgroundImage = "url(loading.jpg)";
     })();
   </script>
   <a id="keep"></a>
@@ -219,6 +205,49 @@
         keep("hellrift-3d", new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice()));
         keep("hellrift-flat", null);
         location.href = "3d/?gate=" + level;
+      };
+      // Films, over the whole screen. The game holds still while one is on.
+      var film = null;
+      imports.env.hellrift_filming = function () { return film ? 1 : 0; };
+      imports.env.hellrift_film = function (at, len) {
+        if (film) { return; }
+        var box = document.createElement("div"), video = document.createElement("video"), skip = document.createElement("button");
+        box.style.cssText = "position:fixed;inset:0;z-index:50;background:#000;touch-action:none";
+        video.style.cssText = "width:100%;height:100%;object-fit:contain";
+        video.playsInline = true;
+        var said = new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice()).split("\n");
+        video.src = "cutscenes/" + said[0] + ".mp4";
+        var words = document.createElement("div");
+        words.textContent = said[1] || "";
+        words.style.cssText = "position:absolute;left:8%;right:8%;bottom:10px;text-align:center;font:17px serif;color:#eed79e;text-shadow:0 0 4px #000,0 0 8px #000;pointer-events:none";
+        skip.textContent = "SKIP";
+        skip.style.cssText = "position:absolute;top:12px;right:12px;padding:12px 22px;font:16px serif;color:#eed79e;background:rgba(0,0,0,.7);border:1px solid #8a6a2c;border-radius:6px";
+        var seen = -1, watch = setInterval(function () {
+          // A film that is not getting anywhere must not hold the game for ever.
+          if (video.currentTime === seen) { done(); }
+          seen = video.currentTime;
+        }, 8000);
+        var done = function () {
+          if (film !== box) { return; }
+          clearInterval(watch);
+          video.pause();
+          box.remove();
+          film = null;
+          removeEventListener("keydown", key, true);
+        };
+        // The keys that go on with a talk skip a film too.
+        var key = function (e) { if (e.key === "Enter" || e.key === " " || e.key === "Escape") { done(); e.stopPropagation(); } };
+        addEventListener("keydown", key, true);
+        skip.onclick = done;
+        video.onended = video.onerror = done;
+        // Where a phone will not start sound by itself, it plays silently until tapped.
+        video.onclick = function () { video.muted = false; video.play(); };
+        box.appendChild(video);
+        box.appendChild(words);
+        box.appendChild(skip);
+        document.body.appendChild(box);
+        film = box;
+        video.play().catch(function () { video.muted = true; video.play().catch(done); });
       };
       imports.env.hellrift_flat = function () { return keep("hellrift-flat") ? 1 : 0; };
       imports.env.hellrift_spoils_len = function () { spoils = new TextEncoder().encode(keep("hellrift-3d-done")); return spoils.length; };

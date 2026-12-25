@@ -4,6 +4,7 @@ use std::f32::consts::PI;
 
 use macroquad::prelude::*;
 
+use crate::story::Door;
 use crate::actors::{Foe, Scenery, Sitting, Stage, PORTRAIT, PORTRAIT_SIZE};
 use crate::adorn;
 use crate::art::{GOLD, self, alpha, centered_text, decal, glow, hash, mix, patch, scale, stamp, unit, Art};
@@ -12,7 +13,7 @@ use crate::dungeon::{self, Lights, View, SQUASH};
 use crate::enemy::{Affix, Enemy};
 use crate::foes::Mood;
 use crate::fx::streak;
-use crate::game::{Game, FOE_SCALE, HERO_SIZE, TAU};
+use crate::game::{Game, foe_size, HERO_SIZE, TAU};
 use crate::gpu;
 use crate::loot::Rarity;
 use crate::look::Part;
@@ -280,7 +281,7 @@ impl Game {
     fn draw_through(&self, art: &Art, view: &View, lights: &Lights) {
         let player = &self.player;
         let near = self.effects.iter().filter(|f| f.pos.distance(player.pos) < 240.0).count();
-        let hidden = self.enemies.iter().filter(|e| e.kind.height(e.radius * FOE_SCALE) > 190.0).map(|e| self.hides_hero(e)).fold(0.0, f32::max);
+        let hidden = self.enemies.iter().filter(|e| e.kind.height(foe_size(e.radius)) > 190.0).map(|e| self.hides_hero(e)).fold(0.0, f32::max);
         if self.dead || player.roll > 0.0 || (near == 0 && hidden < 0.05) || self.mirror_open() {
             return;
         }
@@ -448,7 +449,7 @@ impl Game {
             // Round a corner they look where they are going.
             let ahead = going.length() > 24.0 && (e.thief.is_some() || e.step.distance(hero) > 60.0);
             let look = if ahead { going } else { hero - e.pos };
-            e.gait.tick(look, going, e.speed, e.kind.height(e.radius * FOE_SCALE), false, dt);
+            e.gait.tick(look, going, e.speed, e.kind.height(foe_size(e.radius)), false, dt);
             let hit = (e.flash / 0.11).clamp(0.0, 1.0) * if e.boss { 0.12 } else if e.elite { 0.4 } else { 1.0 };
             e.gait.reel = e.gait.reel.max(hit);
         }
@@ -466,7 +467,7 @@ impl Game {
         if self.mirror_open() {
             return all;
         }
-        all.extend(self.enemies.iter().filter(|e| view.sees(e.pos, 260.0) && !(solid && e.kind.modelled())).map(|e| Sitting::Foe(e.kind, self.foe_pose(e), e.radius * FOE_SCALE * deep(e.pos))));
+        all.extend(self.enemies.iter().filter(|e| view.sees(e.pos, 260.0) && !(solid && e.kind.modelled())).map(|e| Sitting::Foe(e.kind, self.foe_pose(e), foe_size(e.radius) * deep(e.pos))));
         all.extend(self.corpses.iter().filter_map(|c| c.sitting(view)));
         all.extend(self.works.minions.iter().map(|m| Sitting::Foe(Foe::Skeleton, m.pose(self.time), Minion::SIZE * deep(m.pos))));
         all
@@ -489,7 +490,7 @@ impl Game {
         // Nobody else is in the mirror.
         let alone = self.mirror_open();
         for e in self.enemies.iter().filter(|e| !alone && seen(e.pos, 260.0)) {
-            stage.monster_shadow(cast, e.kind, self.feet(view, e), e.radius * FOE_SCALE, self.foe_pose(e), lights.away(e.pos), 1.0);
+            stage.monster_shadow(cast, e.kind, self.feet(view, e), foe_size(e.radius), self.foe_pose(e), lights.away(e.pos), 1.0);
         }
         stage.hero_shadow(cast, player.class, hero_feet, HERO_SIZE, self.hero_pose(), lights.away(player.pos));
         stage.flush();
@@ -585,8 +586,14 @@ impl Game {
                     let feet = view.screen(p) + vec2(0.0, 14.0);
                     stage.flush();
                     let c = gate_color(door);
-                    self.draw_portal(feet, self.story.open(door).then_some(9.0), c);
+                    // The Hidden Gate is dark stone until someone comes near, and then it wakes.
+                    let near = if door == Door::Shadow { ((440.0 - self.player.pos.distance(p)) / 300.0).clamp(0.0, 1.0) } else { 1.0 };
+                    self.draw_portal(feet, (self.story.open(door) && near > 0.05).then_some(9.0), c);
                     stage.furniture(cast, Scenery::Gate, feet, 0.98, mix(WHITE, c, 0.22), 1.0);
+                    if door == Door::Shadow && near > 0.0 {
+                        stage.flush();
+                        glow(feet - vec2(0.0, 80.0), 170.0, 150.0, alpha(Color::new(1.0, 0.10, 0.24, 1.0), near * (0.55 + 0.15 * (self.time * 3.0).sin())));
+                    }
                 }
                 Figure::Mark(i) => {
                     stage.flush();
@@ -617,7 +624,7 @@ impl Game {
     /// How much of the hero someone standing in front of them covers, from 0 to 1.
     fn hides_hero(&self, e: &Enemy) -> f32 {
         let gap = e.pos - self.player.pos;
-        let high = e.kind.height(e.radius * FOE_SCALE);
+        let high = e.kind.height(foe_size(e.radius));
         ((high * 0.85 - gap.y) / 40.0).min(gap.y / 12.0).min((high * 0.32 + 34.0 - gap.x.abs()) / 24.0).clamp(0.0, 1.0)
     }
 
@@ -641,8 +648,8 @@ impl Game {
         // Whatever stands in front of the hero thins out, so the fight stays in view.
         let over = self.hides_hero(e);
         tint.a = 1.0 - over * 0.45;
-        stage.struck(&art.cast, e.kind, feet, e.radius * FOE_SCALE, tint, flash, jolt, pose);
-        let middle = feet - vec2(0.0, e.kind.height(e.radius * FOE_SCALE) * 0.45);
+        stage.struck(&art.cast, e.kind, feet, foe_size(e.radius), tint, flash, jolt, pose);
+        let middle = feet - vec2(0.0, e.kind.height(foe_size(e.radius)) * 0.45);
         if e.shield.0 > 0.0 {
             stage.flush();
             let k = e.shield.0 / e.shield.1;
@@ -852,7 +859,7 @@ impl Game {
         let mut named: Vec<Vec2> = Vec::new();
         for e in self.enemies.iter().filter(|e| view.sees(e.pos, 200.0) && !e.boss) {
             let feet = self.feet(view, e);
-            let top = feet.y - e.kind.height(e.radius * FOE_SCALE) - 10.0;
+            let top = feet.y - e.kind.height(foe_size(e.radius)) - 10.0;
             // A name that would lie over another is left out; the bar still shows.
             let at = vec2(feet.x, top - 8.0);
             let free = named.iter().all(|n| (n.x - at.x).abs() > 170.0 || (n.y - at.y).abs() > 20.0);

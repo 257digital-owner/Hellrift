@@ -73,6 +73,9 @@ pub struct Save {
     /// The fixed, wide camera is in use, not the close one.
     #[serde(default)]
     pub wide_camera: bool,
+    /// Story scenes are shown without their words.
+    #[serde(default)]
+    pub no_subtitles: bool,
 }
 
 impl Save {
@@ -180,7 +183,7 @@ mod tests {
             attrs: [4, 3, 2, 1],
             perks: vec![Perk::Bloodthirst, Perk::IronWill],
             boons: vec![Boon::ArcSpark, Boon::ArcSpark, Boon::ThickHide],
-            story: Story { seed: 77, chapter: 6, count: 2, done: 5, found: 1 << 20 },
+            story: Story { seed: 77, chapter: 6, count: 2, done: 5, found: 1 << 20, ..Default::default() },
             stones: [3, 0, 1, 0, 0, 15, 0, 6],
             sockets: [Some(Stone::Oathstone), None, None, Some(Stone::Cinderheart), None, None],
             peril: Peril::Merciless,
@@ -190,7 +193,7 @@ mod tests {
             seen: 0,
             held: vec![crate::boons::Blessing::Wrath, crate::boons::Blessing::Storms],
         };
-        let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1, wide_camera: true };
+        let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1, wide_camera: true, no_subtitles: true };
         let text = serde_json::to_string(&save).unwrap();
         assert_eq!(serde_json::from_str::<Save>(&text).unwrap(), save);
     }

@@ -21,6 +21,17 @@ pub enum Site {
     Coast,
     Glass,
     Sky,
+    Maw,
+    Foundry,
+    Ashfall,
+    Below,
+    Dock,
+    Observatory,
+    Candlewax,
+    Gallows,
+    Fen,
+    Ironroot,
+    Chapel,
 }
 
 /// A Guardian as it is spoken of: "the Root Warden", but simply "Malachor, Prince of the Rift".
@@ -31,7 +42,11 @@ pub fn called(name: &str) -> String {
 impl Site {
     /// In the order they are played. A save counts them by `slot`, so the order here may change.
     pub const ALL: &'static [Site] = &[
-        Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins, Site::Catacombs, Site::Coast, Site::Crater, Site::Glass, Site::Sky, Site::Throne,
+        Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins, Site::Catacombs, Site::Coast, Site::Crater,
+        Site::Glass, Site::Sky, Site::Candlewax, Site::Gallows, Site::Foundry, Site::Maw, Site::Fen,
+        Site::Ironroot, Site::Ashfall, Site::Dock, Site::Observatory, Site::Below,
+        // After the choice of lodges, and before the throne.
+        Site::Chapel, Site::Throne,
     ];
 
     /// Its place in a save, and in the 3D page's levels, which are the first six: never to change.
@@ -67,6 +82,17 @@ impl Site {
             Site::Coast => "Obsidian Coast",
             Site::Glass => "Glasswaste Expanse",
             Site::Sky => "Shattered Sky Bridges",
+            Site::Maw => "Maw of the World",
+            Site::Foundry => "Sunken Bell Foundry",
+            Site::Ashfall => "Ashfall Capital",
+            Site::Below => "The Throne Below",
+            Site::Dock => "Ferryman's Dock",
+            Site::Observatory => "Fallen Observatory",
+            Site::Candlewax => "Candlewax Shrine",
+            Site::Gallows => "Weeping Gallows",
+            Site::Fen => "Mirror Fen",
+            Site::Ironroot => "Ironroot Prison",
+            Site::Chapel => "Ashen Chapel",
         }
     }
 
@@ -83,6 +109,17 @@ impl Site {
             Site::Coast => Zone::Coast,
             Site::Glass => Zone::Glass,
             Site::Sky => Zone::Sky,
+            Site::Maw => Zone::Shrine,
+            Site::Foundry => Zone::Forge,
+            Site::Ashfall => Zone::Bone,
+            Site::Below => Zone::Sky,
+            Site::Dock => Zone::Coast,
+            Site::Observatory => Zone::Sky,
+            Site::Candlewax => Zone::Forge,
+            Site::Gallows => Zone::Bone,
+            Site::Fen => Zone::Coast,
+            Site::Ironroot => Zone::Bone,
+            Site::Chapel => Zone::Bone,
         }
     }
 
@@ -99,6 +136,17 @@ impl Site {
             Site::Coast => ["Wreckers' Landing", "Black Sand Shore", "Tide Caves", "The Leaning Light"],
             Site::Glass => ["Caravan Camp", "Bones of the Colossus", "The Mirror Lake", "The Glass Crown"],
             Site::Sky => ["The First Span", "The Gilded Isle", "The Crystal Isle", "The Sky Perch"],
+            Site::Maw => ["The Tooth Rim", "The Bone Village", "The Rib Camps", "The Open Throat"],
+            Site::Foundry => ["The Flooded Docks", "The Casting Pits", "The Vault", "The Furnace Line"],
+            Site::Ashfall => ["The Outer Market", "The Burned Hall", "The Drowned Aqueduct", "The Black Palace"],
+            Site::Below => ["The Crystal Stair", "The Cage Pits", "The Shrine Isles", "The Waiting Throne"],
+            Site::Dock => ["The Black Jetties", "The Lantern Market", "The Toll Arch", "The Chained Gate"],
+            Site::Observatory => ["The Broken Arch", "The Great Lens", "The Crystal Dome", "The Upper Span"],
+            Site::Candlewax => ["The Candle Stair", "The Wax Falls", "The Gilded Vault", "The High Tapers"],
+            Site::Gallows => ["The Rope Walk", "The Black Pool", "The Hanging Tree", "The Willow Bridges"],
+            Site::Fen => ["The Reed Walks", "The Glass Spires", "The Still Water", "The Broken Causeway"],
+            Site::Ironroot => ["The Cell Blocks", "The Root Chapel", "The Chain Court", "The Iron Gate"],
+            Site::Chapel => ["The Chapel Stair", "The West Chapels", "The East Chapels", "The Altar"],
         }
     }
     /// The place in the middle.
@@ -110,6 +158,17 @@ impl Site {
             Site::Coast => "The Drowned Dial",
             Site::Glass => "The Fused Sands",
             Site::Sky => "The Rune Court",
+            Site::Maw => "The Tongue Seal",
+            Site::Foundry => "The Bell Pit",
+            Site::Ashfall => "The Seal Plaza",
+            Site::Below => "The Crossing",
+            Site::Dock => "The Toll Ring",
+            Site::Observatory => "The Star Crater",
+            Site::Candlewax => "The Wax Altar",
+            Site::Gallows => "The Gallows Ring",
+            Site::Fen => "The Mirror Isle",
+            Site::Ironroot => "The Root Ring",
+            Site::Chapel => "The Nave",
             _ => "The Guardian's Circle",
         }
     }
@@ -126,6 +185,17 @@ impl Site {
             Site::Coast => "Vesskar, the Drowned God",
             Site::Glass => "Shard-Crowned Revenant",
             Site::Sky => "Azh'Gorath, the Rift Dragon",
+            Site::Maw => "Gullet Stalker",
+            Site::Foundry => "Bellfounder Husk",
+            Site::Ashfall => "Ashfall Usurper Knight",
+            Site::Below => "Herald of the Throne Below",
+            Site::Dock => "Toll Collector",
+            Site::Observatory => "Starfall Oracle Husk",
+            Site::Candlewax => "Waxbound Penitent",
+            Site::Gallows => "Gallows Widow",
+            Site::Fen => "Fen Reflection",
+            Site::Ironroot => "Ironroot Jailer",
+            Site::Chapel => "Hollow Saint",
         }
     }
 
@@ -142,6 +212,17 @@ impl Site {
             Site::Coast => "Tide pools slow you",
             Site::Glass => "Molten glass burns",
             Site::Sky => "Rift fissures burn",
+            Site::Maw => "Acid pools burn",
+            Site::Foundry => "Lava channels",
+            Site::Ashfall => "Ember fissures burn",
+            Site::Below => "Rift fissures burn",
+            Site::Dock => "Tide pools slow you",
+            Site::Observatory => "Rift fissures burn",
+            Site::Candlewax => "Ember fissures burn",
+            Site::Gallows => "Bloodroot thorns cut",
+            Site::Fen => "Flooded floors slow you",
+            Site::Ironroot => "Bloodroot thorns cut",
+            Site::Chapel => "Rift fissures burn",
         }
     }
 
@@ -158,6 +239,17 @@ impl Site {
             Site::Coast => Foe::Vesskar,
             Site::Glass => Foe::Revenant,
             Site::Sky => Foe::Azhgorath,
+            Site::Maw => Foe::Stalker,
+            Site::Foundry => Foe::Husk,
+            Site::Ashfall => Foe::Usurper,
+            Site::Below => Foe::Herald,
+            Site::Dock => Foe::Toll,
+            Site::Observatory => Foe::Oracle,
+            Site::Candlewax => Foe::Penitent,
+            Site::Gallows => Foe::Widow,
+            Site::Fen => Foe::Reflection,
+            Site::Ironroot => Foe::Jailer,
+            Site::Chapel => Foe::Saint,
         }
     }
     /// How broad its Guardian stands, as a radius in world units.
@@ -166,9 +258,42 @@ impl Site {
             Site::Crater => 76.0,
             Site::Throne => 74.0,
             Site::Coast | Site::Sky => 78.0,
+            Site::Maw => 74.0,
+            Site::Foundry => 74.0,
+            Site::Ashfall => 74.0,
+            Site::Below => 74.0,
+            Site::Dock => 74.0,
+            Site::Observatory => 74.0,
+            Site::Candlewax => 74.0,
+            Site::Gallows => 74.0,
+            Site::Fen => 74.0,
+            Site::Ironroot => 74.0,
+            Site::Chapel => 78.0,
             Site::Catacombs => 72.0,
             _ => 66.0,
         }
+    }
+
+    /// Who haunts its halls, and how often each: every level has its own crowd. None where its
+    /// land's own will do.
+    pub fn roster(self) -> Option<&'static [(Foe, f32)]> {
+        use Foe::{Brute, Cultist, Goatman, Imp, Skeleton, Spider};
+        Some(match self {
+            Site::Cathedral => &[(Skeleton, 0.60), (Cultist, 0.20), (Goatman, 0.20)],
+            Site::Forge => &[(Imp, 0.50), (Brute, 0.15), (Goatman, 0.35)],
+            Site::Temple => &[(Cultist, 0.35), (Spider, 0.25), (Skeleton, 0.40)],
+            Site::Ruins => &[(Spider, 0.55), (Goatman, 0.30), (Imp, 0.15)],
+            Site::Catacombs => &[(Skeleton, 0.70), (Spider, 0.20), (Brute, 0.10)],
+            Site::Coast => &[(Goatman, 0.40), (Imp, 0.35), (Cultist, 0.25)],
+            Site::Gallows => &[(Skeleton, 0.35), (Cultist, 0.45), (Imp, 0.20)],
+            Site::Foundry => &[(Brute, 0.20), (Skeleton, 0.45), (Imp, 0.35)],
+            Site::Maw => &[(Spider, 0.45), (Imp, 0.45), (Brute, 0.10)],
+            Site::Fen => &[(Spider, 0.40), (Cultist, 0.30), (Goatman, 0.30)],
+            Site::Ironroot => &[(Brute, 0.20), (Goatman, 0.50), (Skeleton, 0.30)],
+            Site::Dock => &[(Imp, 0.45), (Skeleton, 0.35), (Cultist, 0.20)],
+            Site::Chapel => &[(Skeleton, 0.50), (Cultist, 0.35), (Imp, 0.15)],
+            _ => return None,
+        })
     }
 
     /// The great beasts of its halls: which side each keeps to, west or not, what it is, and its name.
@@ -180,6 +305,7 @@ impl Site {
             Site::Coast => &[(true, Foe::Acolyte, "Drowned Choir Acolyte"), (false, Foe::Acolyte, "Drowned Choir Acolyte")],
             Site::Glass => &[(true, Foe::Revenant, "Glass Revenant"), (false, Foe::Revenant, "Glass Revenant")],
             Site::Sky => &[(true, Foe::Valkyrie, "Rift Valkyrie"), (false, Foe::Priest, "Faceless Candlekeeper")],
+            Site::Chapel => &[(true, Foe::Priest, "Faceless Candlekeeper"), (false, Foe::Priest, "Faceless Candlekeeper")],
             _ => &[],
         }
     }
@@ -188,12 +314,22 @@ impl Site {
     pub fn underfoot(self) -> Option<&'static [u8]> {
         match self {
             Site::Cathedral => Some(include_bytes!("../assets/maps/ground_ice.png")),
-            Site::Forge => None,
+            Site::Forge | Site::Foundry => None,
+            Site::Ashfall => Some(include_bytes!("../assets/maps/ground_embers.png")),
+            Site::Below => Some(include_bytes!("../assets/maps/ground_rift.png")),
+            Site::Dock => Some(include_bytes!("../assets/maps/ground_shallows.png")),
+            Site::Observatory => Some(include_bytes!("../assets/maps/ground_rift.png")),
+            Site::Candlewax => Some(include_bytes!("../assets/maps/ground_embers.png")),
+            Site::Gallows => Some(include_bytes!("../assets/maps/ground_thorns.png")),
+            Site::Fen => Some(include_bytes!("../assets/maps/ground_shallows.png")),
+            Site::Ironroot => Some(include_bytes!("../assets/maps/ground_thorns.png")),
+            Site::Chapel => Some(include_bytes!("../assets/maps/ground_rift.png")),
             Site::Temple | Site::Coast => Some(include_bytes!("../assets/maps/ground_shallows.png")),
             Site::Ruins | Site::Catacombs => Some(include_bytes!("../assets/maps/ground_thorns.png")),
             Site::Crater | Site::Sky => Some(include_bytes!("../assets/maps/ground_rift.png")),
             Site::Glass => Some(include_bytes!("../assets/maps/ground_glass.png")),
             Site::Throne => Some(include_bytes!("../assets/maps/ground_embers.png")),
+            Site::Maw => Some(include_bytes!("../assets/maps/ground_acid.png")),
         }
     }
 
@@ -205,6 +341,17 @@ impl Site {
             Site::Coast => Some((include_bytes!("../assets/maps/coast_mark.png"), 175.0, Color::new(0.20, 1.20, 1.30, 1.0))),
             Site::Glass => Some((include_bytes!("../assets/maps/glass_mark.png"), 190.0, Color::new(1.90, 1.05, 0.30, 1.0))),
             Site::Sky => Some((include_bytes!("../assets/maps/sky_mark.png"), 200.0, Color::new(1.10, 0.45, 1.80, 1.0))),
+            Site::Maw => Some((include_bytes!("../assets/maps/maw_mark.png"), 140.0, Color::new(0.75, 1.50, 0.20, 1.0))),
+            Site::Foundry => Some((include_bytes!("../assets/maps/foundry_mark.png"), 160.0, Color::new(1.70, 0.80, 0.25, 1.0))),
+            Site::Ashfall => Some((include_bytes!("../assets/maps/ashfall_mark.png"), 160.0, Color::new(1.40, 0.70, 0.35, 1.0))),
+            Site::Below => Some((include_bytes!("../assets/maps/below_mark.png"), 160.0, Color::new(1.10, 0.40, 1.80, 1.0))),
+            Site::Dock => Some((include_bytes!("../assets/maps/dock_mark.png"), 170.0, Color::new(0.25, 1.30, 1.40, 1.0))),
+            Site::Observatory => Some((include_bytes!("../assets/maps/observatory_mark.png"), 180.0, Color::new(1.10, 0.42, 1.80, 1.0))),
+            Site::Candlewax => Some((include_bytes!("../assets/maps/candlewax_mark.png"), 170.0, Color::new(1.70, 1.05, 0.30, 1.0))),
+            Site::Gallows => Some((include_bytes!("../assets/maps/gallows_mark.png"), 170.0, Color::new(1.60, 0.80, 0.25, 1.0))),
+            Site::Fen => Some((include_bytes!("../assets/maps/fen_mark.png"), 170.0, Color::new(0.35, 1.40, 1.60, 1.0))),
+            Site::Ironroot => Some((include_bytes!("../assets/maps/ironroot_mark.png"), 170.0, Color::new(1.70, 0.22, 0.18, 1.0))),
+            Site::Chapel => Some((include_bytes!("../assets/maps/chapel_mark.png"), 190.0, Color::new(1.70, 1.00, 0.45, 1.0))),
             _ => None,
         }
     }
@@ -231,6 +378,17 @@ impl Site {
             Site::Coast => set!("coast"),
             Site::Glass => set!("glass"),
             Site::Sky => set!("sky"),
+            Site::Maw => set!("maw"),
+            Site::Foundry => set!("foundry"),
+            Site::Ashfall => set!("ashfall"),
+            Site::Below => set!("below"),
+            Site::Dock => set!("dock"),
+            Site::Observatory => set!("observatory"),
+            Site::Candlewax => set!("candlewax"),
+            Site::Gallows => set!("gallows"),
+            Site::Fen => set!("fen"),
+            Site::Ironroot => set!("ironroot"),
+            Site::Chapel => set!("chapel"),
         }
     }
 
@@ -247,6 +405,17 @@ impl Site {
             Site::Coast => 330.0,
             Site::Glass => 420.0,
             Site::Sky => 400.0,
+            Site::Maw => 420.0,
+            Site::Foundry => 300.0,
+            Site::Ashfall => 420.0,
+            Site::Below => 420.0,
+            Site::Dock => 330.0,
+            Site::Observatory => 380.0,
+            Site::Candlewax => 320.0,
+            Site::Gallows => 360.0,
+            Site::Fen => 380.0,
+            Site::Ironroot => 380.0,
+            Site::Chapel => 380.0,
         }
     }
 }

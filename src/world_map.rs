@@ -83,7 +83,7 @@ impl Game {
             Place::Reach if !self.inside => self.player.pos,
             Place::Reach => map.doorway(false).unwrap_or(map.start),
             Place::Rift(door) => {
-                let door = if matches!(door, Door::Map(_)) { Door::Maps } else { door };
+                let door = if matches!(door, Door::Map(_) | Door::Shadow) { Door::Maps } else { door };
                 map.portals.iter().find(|p| p.1 == door).map_or(map.start, |p| p.0)
             }
         }
@@ -169,7 +169,7 @@ impl Game {
                 }
             }
         }
-        for &(p, door) in &map.portals {
+        for &(p, door) in map.portals.iter().filter(|g| g.1 != Door::Shadow || self.story.side == crate::story::OCCULTI) {
             let c = gate_color(door);
             mark(p, 7.0, if self.story.open(door) { c } else { scale(c, 0.45) });
         }
@@ -218,7 +218,7 @@ impl Game {
         // What the marks are.
         let stone = if self.outdoors() { "Waystone: tap to travel" } else { "Waystone" };
         let marks = [
-            (SKYBLUE, stone), (gate_color(Door::Deep), "Deep Gate"), (gate_color(Door::Maps), "Painted Gate"),
+            (SKYBLUE, stone), (gate_color(Door::Deep), "Deep Gate"), (gate_color(Door::Maps), "Oathkeepers Path"),
             (gate_color(Door::Furnace), "Furnace Gate"), (gate_color(Door::Throne), "Sealed Gate"),
         ];
         let mut y = s.town.y - 62.0;

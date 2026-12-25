@@ -1,13 +1,13 @@
 """Packs the townsfolk paintings into one picture, and readies the loading screen.
 Usage: python3 -I folk.py <folder of cut-outs> <loading painting> <repo root>
-The cut-outs are maren, tovin, ysolde, bram, fizz, silas, corwin and mort, each a PNG with cover."""
+The cut-outs are maren, tovin, ysolde, bram, fizz, silas, maera and mort, each a PNG with cover."""
 import struct
 import sys
 import cv2
 import numpy as np
 
 # In the order of `Who::FOLK` in src/story.rs, with each figure's height against a hero's.
-FOLK = [("maren", 1.08), ("tovin", 1.02), ("ysolde", 1.04), ("bram", 0.99), ("fizz", 1.00), ("silas", 1.00), ("corwin", 1.00), ("mort", 0.97)]
+FOLK = [("maren", 1.08), ("tovin", 1.02), ("ysolde", 1.04), ("bram", 0.99), ("fizz", 1.00), ("silas", 1.00), ("maera", 1.08), ("mort", 0.97)]
 HIGH, WIDE, PAD = 400, 1024, 3
 
 

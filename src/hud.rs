@@ -553,7 +553,7 @@ impl Game {
         if let Some(&p) = self.map.folk.first() {
             out.push((p, 5.0, GOLD, true));
         }
-        for &(p, door) in self.map.portals.iter().filter(|g| known(g.0)) {
+        for &(p, door) in self.map.portals.iter().filter(|g| known(g.0) && (g.1 != Door::Shadow || self.story.side == crate::story::OCCULTI)) {
             out.push((p, 6.0, crate::realm_ui::gate_color(door), true));
         }
         for (i, &p) in self.map.stones.iter().enumerate().filter(|(_, p)| known(**p)) {
@@ -658,6 +658,9 @@ impl Game {
             let name = if self.place == Place::Reach { land(zone) } else if self.map.site.is_some() { self.place_name(place.0).unwrap_or("") } else { t.name };
             centered_text(name, sw / 2.0, 160.0, 26.0, alpha(mix(t.mote, WHITE, 0.25), a));
         }
+        if self.whispered.1 > 0.0 && !self.dead {
+            centered_text(&self.whispered.0, sw / 2.0, 205.0, 30.0, alpha(Color::new(0.80, 0.55, 1.0, 1.0), self.whispered.1.min(1.0)));
+        }
         if self.banner_timer <= 0.0 {
             return;
         }
@@ -689,7 +692,9 @@ impl Game {
             Place::Rift(Door::Furnace) => "The Furnace Deep".to_owned(),
             Place::Rift(Door::Throne) => "The Warden's Throne".to_owned(),
             Place::Rift(Door::Map(site)) => site.title().to_owned(),
-            Place::Rift(Door::Maps) => "The Painted Deeps".to_owned(),
+            Place::Rift(Door::Maps) => "Oathkeepers Path".to_owned(),
+            Place::Rift(Door::Shadow) => "The Hidden Gate".to_owned(),
+            Place::Rift(Door::Pilgrim) => "Pilgrim's Gate".to_owned(),
         };
         centered_text(&format!("{place}   Level {}   Kills {}   Gold {}", self.player.level, self.kills, self.player.gold),
             sw / 2.0, sh / 2.0 + 4.0, 28.0, alpha(WHITE, a));

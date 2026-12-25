@@ -6,7 +6,7 @@ use macroquad::prelude::*;
 use crate::art::{self, alpha, centered_text, glow, picture, Art, Batch, Ink, GOLD};
 use crate::dungeon::{Lights, View, SQUASH};
 use crate::game::Game;
-use crate::map::painted::{ARENA, NORTH};
+use crate::map::painted::{ARENA, EAST, ENTRY, NORTH, WEST};
 use crate::map::Ground;
 use crate::sites::Site;
 
@@ -20,6 +20,8 @@ pub struct SiteArt {
     ground: Option<Texture2D>,
     /// What stands along its walls.
     mark: Option<Texture2D>,
+    /// The chapel's nail and its broken pews.
+    extra: Option<[Texture2D; 2]>,
 }
 
 fn soft(image: Image) -> Texture2D {
@@ -38,7 +40,8 @@ impl SiteArt {
             let d = vec2((i % w) as f32 / w as f32, (i / w) as f32 / h as f32) * 2.0 - Vec2::ONE;
             p[3] = (((1.0 - d.length()) / 0.16).clamp(0.0, 1.0) * 235.0) as u8;
         }
-        Self { site, circle: soft(floor), statue: soft(picture(statue)), painting: soft(picture(whole)), ground: site.underfoot().map(|g| soft(picture(g))), mark: site.mark().map(|m| soft(picture(m.0))) }
+        Self { site, circle: soft(floor), statue: soft(picture(statue)), painting: soft(picture(whole)), ground: site.underfoot().map(|g| soft(picture(g))), mark: site.mark().map(|m| soft(picture(m.0))),
+            extra: (site == Site::Chapel).then(|| [soft(picture(include_bytes!("../assets/maps/chapel_nail.png"))), soft(picture(include_bytes!("../assets/maps/chapel_pew.png")))]) }
     }
 }
 
@@ -108,6 +111,27 @@ impl Game {
                 }
             }
         }
+        if let Some([_, pew]) = art.site.as_ref().filter(|a| a.site == site).and_then(|a| a.extra.as_ref()) {
+            for (n, room) in [ENTRY, WEST, EAST].into_iter().enumerate() {
+                let mid = self.map.rooms[room].mid;
+                for k in 0..8 {
+                    // Two ragged rows, with the aisle left clear between them.
+                    let seed = |j: u32| art::unit(art::hash((n * 8 + k) as i32, j as i32), 3);
+                    let side = if k % 2 == 0 { -1.0 } else { 1.0 };
+                    let p = mid + vec2(side * (150.0 + seed(1) * 40.0), (k / 2) as f32 * 105.0 - 160.0 + seed(2) * 30.0);
+                    if !view.sees(p, 140.0) {
+                        continue;
+                    }
+                    let at = view.screen(p);
+                    let w = 150.0 * view.depth().size(at.y);
+                    let h = w * pew.height() / pew.width();
+                    let c = lights.lit(WHITE, p);
+                    let (u, across) = if side < 0.0 { (0.0, 1.0) } else { (1.0, -1.0) };
+                    let (l, t) = (at.x - w / 2.0, at.y - h / 2.0);
+                    textured(pew, [vec2(l, t), vec2(l + w, t), vec2(l + w, t + h), vec2(l, t + h)], [c; 4], (u, 0.0, across, 1.0));
+                }
+            }
+        }
         // The closed circle burns round its edge.
         if self.sealed {
             let c = crate::zones::theme(site.zone()).flame;
@@ -155,6 +179,15 @@ impl Game {
         c = Color::new(c.r.max(0.72), c.g.max(0.72), c.b.max(0.72), if behind { 0.45 } else { 1.0 });
         let (l, t) = (feet.x - w / 2.0, feet.y - h + 24.0);
         textured(&a.statue, [vec2(l, t), vec2(l + w, t), vec2(l + w, t + h), vec2(l, t + h)], [c; 4], (0.0, 0.0, 1.0, 1.0));
+        if let Some([nail, _]) = &a.extra {
+            // The breathing nail, driven into the altar: it swells and sinks, and light beats in it.
+            let breath = (view.time * 1.4).sin();
+            let (nw, nh) = (w * 0.34 * (1.0 + 0.05 * breath), w * 0.34 * 2.1 * (1.0 + 0.025 * breath));
+            let tip = vec2(feet.x, t + h * 0.74);
+            glow(vec2(tip.x, tip.y - nh * 0.55), nw * 1.2, nh * 0.6, Color::new(0.75, 0.25, 1.0, 0.28 + 0.16 * breath));
+            let (nl, nt) = (tip.x - nw / 2.0, tip.y - nh);
+            textured(nail, [vec2(nl, nt), vec2(nl + nw, nt), vec2(nl + nw, tip.y), vec2(nl, tip.y)], [c; 4], (0.0, 0.0, 1.0, 1.0));
+        }
         if site == Site::Forge {
             // Chains down to the pillars at its sides, and embers behind its visor.
             for side in [-1.0f32, 1.0] {

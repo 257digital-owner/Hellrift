@@ -9,7 +9,7 @@ use crate::blows;
 use crate::dungeon::{Lights, View, SQUASH};
 use crate::player::Class;
 use crate::gait::Pose;
-use crate::game::{FOE_SCALE, TAU};
+use crate::game::{foe_size, TAU};
 
 pub struct Particle {
     pub pos: Vec2,
@@ -462,7 +462,7 @@ impl Corpse {
 
     /// Who this was, for posing them, if they can be seen.
     pub fn sitting(&self, view: &View) -> Option<Sitting> {
-        view.sees(self.pos, 220.0).then(|| Sitting::Foe(self.kind, self.pose(), self.radius * FOE_SCALE))
+        view.sees(self.pos, 220.0).then(|| Sitting::Foe(self.kind, self.pose(), foe_size(self.radius)))
     }
 
     /// Returns false once the corpse should be removed.
@@ -481,7 +481,7 @@ impl Corpse {
         let hop = if self.push == Vec2::ZERO { 0.0 } else { (t * std::f32::consts::PI).sin() * self.radius * 1.5 };
         let feet = view.screen(at) + vec2(0.0, self.radius * 0.65 - hop);
         let fade = ((Self::LIFE - self.age) / 3.0).clamp(0.0, 1.0);
-        let size = self.radius * FOE_SCALE;
+        let size = foe_size(self.radius);
         // The dead are a little darker than the living.
         let tint = scale(vary(self.seed as f32), 0.72);
         stage.hand = lights.lit(WHITE, at);
