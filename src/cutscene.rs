@@ -85,6 +85,10 @@ impl Art {
             Art::Place(Site::Below) => (0.28, 0.02, 0.45),
             Art::Place(Site::Dock) => (0.30, 0.20, 0.45),
             Art::Place(Site::Observatory) => (0.34, 0.20, 0.45),
+            Art::Place(Site::Ironroot) => (0.30, 0.15, 0.45),
+            Art::Place(Site::Fen) => (0.30, 0.15, 0.45),
+            Art::Place(Site::Gallows) => (0.30, 0.15, 0.45),
+            Art::Place(Site::Candlewax) => (0.30, 0.15, 0.45),
         };
         Rect::new(x, y, side, side)
     }

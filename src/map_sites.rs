@@ -142,13 +142,17 @@ impl Map {
             }
         }
         let tall = match site {
-            Site::Cathedral => Scenery::Column,
+            Site::Cathedral | Site::Candlewax | Site::Gallows | Site::Ironroot => Scenery::Column,
             Site::Forge | Site::Foundry => Scenery::Boiler,
             Site::Temple | Site::Crater | Site::Catacombs | Site::Coast | Site::Ashfall | Site::Dock => Scenery::Column,
-            Site::Ruins | Site::Throne | Site::Glass | Site::Sky | Site::Below | Site::Observatory => Scenery::Obelisk,
+            Site::Ruins | Site::Throne | Site::Glass | Site::Sky | Site::Below | Site::Observatory | Site::Fen => Scenery::Obelisk,
             Site::Maw => Scenery::Stalagmite,
         };
         let small: &[Scenery] = match site {
+            Site::Ironroot => &[Scenery::Rack, Scenery::Bones, Scenery::Skulls, Scenery::Brazier, Scenery::Crate],
+            Site::Fen => &[Scenery::Crystals, Scenery::Crystals, Scenery::Fern, Scenery::Bones],
+            Site::Gallows => &[Scenery::Skulls, Scenery::Bones, Scenery::Lamp, Scenery::Rack, Scenery::Skulls],
+            Site::Candlewax => &[Scenery::Candles, Scenery::Candles, Scenery::Candelabra, Scenery::Candles],
             Site::Cathedral => &[Scenery::Statue, Scenery::Sarcophagus, Scenery::Crystals, Scenery::Crystals, Scenery::Candles],
             Site::Forge | Site::Foundry => &[Scenery::Anvil, Scenery::Crucible, Scenery::Rack, Scenery::Crucible],
             Site::Temple => &[Scenery::Tomb, Scenery::Sarcophagus, Scenery::Bones, Scenery::Font, Scenery::Lamp],
@@ -209,13 +213,13 @@ impl Map {
                     self.patches.push(patch(m + vec2(0.0, 40.0), vec2(230.0, 130.0), Ground::Ice));
                 }
             }
-            Site::Temple | Site::Coast | Site::Dock => {
+            Site::Fen | Site::Temple | Site::Coast | Site::Dock => {
                 self.patches.push(patch(entry - vec2(0.0, 40.0), vec2(330.0, 140.0), Ground::Shallows));
                 for m in [west, east] {
                     self.patches.push(patch(m, vec2(300.0, 190.0), Ground::Shallows));
                 }
             }
-            Site::Ruins | Site::Crater | Site::Throne | Site::Catacombs | Site::Glass | Site::Sky | Site::Maw | Site::Ashfall | Site::Below | Site::Observatory => {
+            Site::Candlewax | Site::Gallows | Site::Ironroot | Site::Ruins | Site::Crater | Site::Throne | Site::Catacombs | Site::Glass | Site::Sky | Site::Maw | Site::Ashfall | Site::Below | Site::Observatory => {
                 for m in [west, east] {
                     for d in [vec2(-260.0, 150.0), vec2(250.0, -140.0), vec2(40.0, 210.0)] {
                         self.patches.push(patch(m + d, vec2(80.0, 56.0), Ground::Thorns));
