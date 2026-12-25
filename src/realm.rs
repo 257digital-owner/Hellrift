@@ -277,8 +277,17 @@ impl Game {
 
     /// The hero has walked up to one of the townsfolk.
     fn meet(&mut self, who: Who) {
+        // The first time they meet, the keeper of Pilgrim's Gate names the hero and opens it.
+        let greeting = Cut::Pilgrim(self.player.look.name());
+        if who == Who::Maera && self.seen & greeting.bit() == 0 {
+            self.cut_to(0.0, greeting);
+            self.sfx.push(Sfx::Gate);
+            self.player.move_target = None;
+            self.player.vel = Vec2::ZERO;
+            return;
+        }
         let tale = match who {
-            Who::Corwin => Some(crate::story::CORWIN_TALE),
+            Who::Maera => Some(crate::story::MAERA_TALE),
             Who::Mort => Some(crate::story::MORT_TALE),
             _ => None,
         };

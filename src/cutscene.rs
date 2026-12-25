@@ -17,6 +17,8 @@ pub enum Cut {
     Throne,
     /// The door is shut.
     Ending,
+    /// Maera Vane greets the hero, by their name, at Pilgrim's Gate.
+    Pilgrim(&'static str),
 }
 
 impl Cut {
@@ -30,6 +32,8 @@ impl Cut {
             Cut::Gate(site) => 1 << (site.slot() + 2),
             Cut::Throne => 1 << 6,
             Cut::Ending => 1 << 7,
+            // Clear of the levels' places.
+            Cut::Pilgrim(_) => 1 << 30,
         }
     }
 
@@ -58,6 +62,10 @@ impl Cut {
                 Shot::new(Art::Place(Site::Throne), "Past the sealed gate, the last seal's place. Someone has been sitting here a long while."),
                 Shot::new(Art::Place(Site::Throne), "His name was Aldric. He was the Warden. Something else is learning to use it."),
             ],
+            Cut::Pilgrim(name) => vec![
+                Shot::new(Art::Keyframe(Key::Pilgrim), format!("MAERA VANE: {name}. The bell rang your name before you reached my gate. Eight nails hold the Rift shut. Tonight, they are listening.")),
+                Shot::new(Art::Keyframe(Key::Pilgrim), "The bell tolls. The chains drop. The doors of Pilgrim's Gate open."),
+            ],
             Cut::Ending => vec![
                 Shot::new(Art::Place(Site::Throne), "The Crimson Warden falls, and the door swings to behind him."),
                 Shot::new(Art::Company, "Shut, not gone. The deep gate still goes down as far as anyone dares."),
@@ -84,6 +92,7 @@ pub enum Key {
     Offer,
     SkyAnchor,
     EightNails,
+    Pilgrim,
 }
 
 impl Art {
@@ -127,6 +136,7 @@ impl Key {
             Key::Offer => (0.22, 0.99, 0.50),
             Key::SkyAnchor => (0.22, 0.97, 0.48),
             Key::EightNails => (0.33, 1.0, 0.48),
+            Key::Pilgrim => (0.64, 0.86, 0.34),
         }
     }
 }

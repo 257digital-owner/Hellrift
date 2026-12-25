@@ -132,7 +132,7 @@ pub enum Who {
     Bram,
     Fizz,
     Silas,
-    Corwin,
+    Maera,
     Mort,
     Warden,
 }
@@ -147,7 +147,7 @@ impl Who {
             Who::Bram => "Bram the Innkeeper",
             Who::Fizz => "Fizzwick the Alchemist",
             Who::Silas => "Silas the Peddler",
-            Who::Corwin => "Elder Corwin",
+            Who::Maera => "Maera Vane",
             Who::Mort => "Mort the Gravekeeper",
             Who::Warden => "The Crimson Warden",
         }
@@ -157,10 +157,10 @@ impl Who {
 pub type Line = (Who, &'static str);
 
 /// What the old ones tell anyone who stops to listen.
-pub const CORWIN_TALE: &[Line] = &[
-    (Who::Corwin, "Lastlight had another name once. We stopped using it the winter the lamps were all it had left."),
-    (Who::Corwin, "Four seals, four lands. Whoever built that door meant it to take the whole Reach to close it."),
-    (Who::Corwin, "Every woken waystone remembers the road home. So does your own recall, if you can stand still for it."),
+pub const MAERA_TALE: &[Line] = &[
+    (Who::Maera, "Lastlight had another name once. We stopped using it the winter the lamps were all it had left."),
+    (Who::Maera, "Four seals, four lands. Whoever built that door meant it to take the whole Reach to close it."),
+    (Who::Maera, "Every woken waystone remembers the road home. So does your own recall, if you can stand still for it."),
 ];
 pub const MORT_TALE: &[Line] = &[
     (Who::Mort, "I bury what comes back. It is steady work."),

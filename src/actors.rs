@@ -597,7 +597,7 @@ impl Stage<'_> {
         // In the order of the models and of `tools/sprites/folk.py`, with where the feet are across each picture.
         const ORDER: [(Person, f32); 8] = [
             (Person::Maren, 0.50), (Person::Tovin, 0.52), (Person::Ysolde, 0.56), (Person::Bram, 0.54),
-            (Person::Fizz, 0.56), (Person::Silas, 0.40), (Person::Corwin, 0.50), (Person::Mort, 0.45),
+            (Person::Fizz, 0.56), (Person::Silas, 0.40), (Person::Maera, 0.49), (Person::Mort, 0.45),
         ];
         let Some(i) = ORDER.iter().position(|o| o.0 == who) else { return };
         let Some(album) = &cast.folk else { return };

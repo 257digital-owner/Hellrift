@@ -258,6 +258,7 @@ fn cut_painting(art: cutscene::Art) -> &'static [u8] {
             cutscene::Key::Offer => include_bytes!("../assets/scenes/malachors_offer_bare.jpg"),
             cutscene::Key::SkyAnchor => include_bytes!("../assets/scenes/the_sky_anchor_bare.jpg"),
             cutscene::Key::EightNails => include_bytes!("../assets/scenes/eight_nails_bare.jpg"),
+            cutscene::Key::Pilgrim => include_bytes!("../assets/scenes/pilgrims_gate.jpg"),
         },
     }
 }
