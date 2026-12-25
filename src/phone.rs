@@ -7,6 +7,8 @@ mod page {
     // Provided by web/index.html.
     extern "C" {
         fn hellrift_buzz(millis: u32);
+        fn hellrift_film(which: u32);
+        fn hellrift_filming() -> i32;
         fn hellrift_loading(share: f32);
         fn hellrift_bot(which: u32) -> i32;
         fn hellrift_ease(level: i32) -> i32;
@@ -15,6 +17,12 @@ mod page {
         fn hellrift_flat() -> i32;
         fn hellrift_spoils_len() -> u32;
         fn hellrift_spoils(into: *mut u8, len: u32);
+    }
+    pub fn film(which: u32) {
+        unsafe { hellrift_film(which) };
+    }
+    pub fn filming() -> bool {
+        unsafe { hellrift_filming() != 0 }
     }
     pub fn gate3d(level: u32, hero: &str) {
         unsafe { hellrift_gate3d(level, hero.as_ptr(), hero.len() as u32) };
@@ -48,6 +56,10 @@ mod page {
 #[cfg(not(target_arch = "wasm32"))]
 mod page {
     pub fn buzz(_millis: u32) {}
+    pub fn film(_which: u32) {}
+    pub fn filming() -> bool {
+        false
+    }
     pub fn gate3d(_level: u32, _hero: &str) {}
     pub fn flat() -> bool {
         true
@@ -90,6 +102,17 @@ pub fn weight(sound: Sfx) -> u32 {
 
 /// Only the page has the painted levels in 3D beside it.
 pub const HAS_3D: bool = cfg!(target_arch = "wasm32");
+
+/// Plays the film of joining a side over the game: 0 the Oathkeepers, 1 the Occulti Opus Dei.
+/// Only the page can show films.
+pub fn film(which: u32) {
+    page::film(which);
+}
+
+/// Whether a film is still on the screen.
+pub fn filming() -> bool {
+    page::filming()
+}
 
 /// Leaves this page for a painted level in 3D, counted from 1, with what it has to know of the hero.
 pub fn gate3d(level: u32, hero: &str) {

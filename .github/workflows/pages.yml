@@ -51,7 +51,7 @@ jobs:
           rustup target add wasm32-unknown-unknown
           cargo build --release --target wasm32-unknown-unknown
           mkdir -p site
-          cp -r web/index.html web/app.webmanifest web/sw.js web/app web/loading*.jpg web/icon.png web/studio.png target/wasm32-unknown-unknown/release/hellrift.wasm site/
+          cp -r web/index.html web/app.webmanifest web/sw.js web/app web/video web/loading*.jpg web/icon.png web/studio.png target/wasm32-unknown-unknown/release/hellrift.wasm site/
           sed -i "s/HR_BYTES = 0/HR_BYTES = $(stat -c %s site/hellrift.wasm)/" site/index.html
           js=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path '*/macroquad-*/js/mq_js_bundle.js' | head -n 1)
           if [ -n "$js" ]; then

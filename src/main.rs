@@ -508,9 +508,14 @@ async fn main() {
         }
         audio.listen(
             game.as_ref().map_or(Scene::Menu, game::Game::scene_heard),
-            game.as_ref().is_some_and(|g| g.paused || g.bag_open || g.map_open || g.world_open || g.talk.is_some() || g.shop.is_some()),
+            game.as_ref().is_some_and(|g| g.paused || g.bag_open || g.map_open || g.world_open || g.talk.is_some() || g.shop.is_some()) || phone::filming(),
             get_frame_time().min(0.1),
         );
+        // The page is showing a film over the game: nothing moves until it is over.
+        if phone::filming() {
+            next_frame().await;
+            continue;
+        }
         if let Some(scene) = &mut cut {
             let click = pad::click();
             let leave = pad::back() || click && cutscene::skip_button(screen_width()).contains(pad::pointer());

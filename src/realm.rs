@@ -597,6 +597,7 @@ impl Game {
                 self.banner = oath.to_owned();
                 self.banner_timer = 3.0;
                 self.save_wanted = true;
+                crate::phone::film(u32::from(door == Door::Shadow));
             }
             // Either path opens on the first level, or the one a hero has got to.
             self.diving = Some(match door {

@@ -206,6 +206,40 @@
         keep("hellrift-flat", null);
         location.href = "3d/?gate=" + level;
       };
+      // The films of joining a side, over the whole screen. The game holds still while one is on.
+      var film = null;
+      imports.env.hellrift_filming = function () { return film ? 1 : 0; };
+      imports.env.hellrift_film = function (which) {
+        if (film) { return; }
+        var box = document.createElement("div"), video = document.createElement("video"), skip = document.createElement("button");
+        box.style.cssText = "position:fixed;inset:0;z-index:50;background:#000;touch-action:none";
+        video.style.cssText = "width:100%;height:100%;object-fit:contain";
+        video.playsInline = true;
+        video.src = "video/joining_" + (which ? "occulti_opus_dei" : "oathkeepers") + "_gated_lodge.mp4";
+        skip.textContent = "SKIP";
+        skip.style.cssText = "position:absolute;top:12px;right:12px;padding:12px 22px;font:16px serif;color:#eed79e;background:rgba(0,0,0,.7);border:1px solid #8a6a2c;border-radius:6px";
+        var seen = -1, watch = setInterval(function () {
+          // A film that is not getting anywhere must not hold the game for ever.
+          if (video.currentTime === seen) { done(); }
+          seen = video.currentTime;
+        }, 8000);
+        var done = function () {
+          if (film !== box) { return; }
+          clearInterval(watch);
+          video.pause();
+          box.remove();
+          film = null;
+        };
+        skip.onclick = done;
+        video.onended = video.onerror = done;
+        // Where a phone will not start sound by itself, it plays silently until tapped.
+        video.onclick = function () { video.muted = false; video.play(); };
+        box.appendChild(video);
+        box.appendChild(skip);
+        document.body.appendChild(box);
+        film = box;
+        video.play().catch(function () { video.muted = true; video.play().catch(done); });
+      };
       imports.env.hellrift_flat = function () { return keep("hellrift-flat") ? 1 : 0; };
       imports.env.hellrift_spoils_len = function () { spoils = new TextEncoder().encode(keep("hellrift-3d-done")); return spoils.length; };
       imports.env.hellrift_spoils = function (at, len) {
