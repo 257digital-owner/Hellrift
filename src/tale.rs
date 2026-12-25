@@ -302,10 +302,11 @@ mod tests {
         let stand = gate + vec2(0.0, 44.0);
         assert!(g.map.free(stand) > 20.0, "the hero can stand in it");
         (g.pending_cut, g.pending_talk) = (None, None);
+        // The gates and the fade, without the rest of a frame, which wants a window.
         for _ in 0..600 {
-            (g.player.pos, g.talk, g.floor_new) = (stand, None, false);
-            g.update(1.0 / 30.0);
-            if g.place != Place::Reach {
+            (g.player.pos, g.talk) = (stand, None);
+            g.update_tale(1.0 / 30.0);
+            if g.departing(1.0 / 30.0) && g.place != Place::Reach {
                 break;
             }
         }
