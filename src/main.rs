@@ -212,7 +212,7 @@ fn draw_loading(share: f32, painting: Option<&Texture2D>, company: bool) {
     draw_text(&words, x + (w - wide) / 2.0, y + h * 0.905, size, Color::new(0.95, 0.87, 0.75, 1.0));
 }
 
-/// The loading painting: the last hero played, or the whole company for a newcomer.
+/// The loading painting: the whole company under the Rift, for everyone.
 /// A browser shows its own copy before the game has even arrived.
 fn loading_painting(hero: Option<Class>) -> Option<Texture2D> {
     #[cfg(target_arch = "wasm32")]
@@ -222,23 +222,28 @@ fn loading_painting(hero: Option<Class>) -> Option<Texture2D> {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let bytes: &[u8] = match hero {
-            Some(Class::Barbarian) => include_bytes!("../web/loading_barbarian.jpg"),
-            Some(Class::Wizard) => include_bytes!("../web/loading_wizard.jpg"),
-            Some(Class::Monk) => include_bytes!("../web/loading_monk.jpg"),
-            Some(Class::Necromancer) => include_bytes!("../web/loading_necromancer.jpg"),
-            Some(Class::DemonHunter) => include_bytes!("../web/loading_demonhunter.jpg"),
-            Some(Class::Crusader) => include_bytes!("../web/loading_crusader.jpg"),
-            Some(Class::Druid) => include_bytes!("../web/loading_druid.jpg"),
-            Some(Class::Sorceress) => include_bytes!("../web/loading_sorceress.jpg"),
-            Some(Class::Paladin) => include_bytes!("../web/loading_paladin.jpg"),
-            Some(Class::Hexer) => include_bytes!("../web/loading_hexer.jpg"),
-            Some(Class::Huntress) => include_bytes!("../web/loading_huntress.jpg"),
-            Some(Class::Assassin) => include_bytes!("../web/loading_assassin.jpg"),
-            None => include_bytes!("../web/loading.jpg"),
-        };
+        let _ = hero;
+        let bytes: &[u8] = include_bytes!("../web/loading.jpg");
         let image = art::picture(bytes);
         Some(Texture2D::from_rgba8(image.width, image.height, &image.bytes))
+    }
+}
+
+/// A class seen from behind, to stand in the keyframes.
+fn cut_figure(class: Class) -> &'static [u8] {
+    match class {
+        Class::Barbarian => include_bytes!("../assets/scenes/heroes/barbarian.png"),
+        Class::Wizard => include_bytes!("../assets/scenes/heroes/wizard.png"),
+        Class::Monk => include_bytes!("../assets/scenes/heroes/monk.png"),
+        Class::Necromancer => include_bytes!("../assets/scenes/heroes/necromancer.png"),
+        Class::DemonHunter => include_bytes!("../assets/scenes/heroes/demonhunter.png"),
+        Class::Crusader => include_bytes!("../assets/scenes/heroes/crusader.png"),
+        Class::Druid => include_bytes!("../assets/scenes/heroes/druid.png"),
+        Class::Sorceress => include_bytes!("../assets/scenes/heroes/sorceress.png"),
+        Class::Paladin => include_bytes!("../assets/scenes/heroes/paladin.png"),
+        Class::Hexer => include_bytes!("../assets/scenes/heroes/hexer.png"),
+        Class::Huntress => include_bytes!("../assets/scenes/heroes/huntress.png"),
+        Class::Assassin => include_bytes!("../assets/scenes/heroes/assassin.png"),
     }
 }
 
@@ -248,11 +253,11 @@ fn cut_painting(art: cutscene::Art) -> &'static [u8] {
         cutscene::Art::Place(site) => site.paintings()[0],
         cutscene::Art::Company => include_bytes!("../web/loading.jpg"),
         cutscene::Art::Keyframe(key) => match key {
-            cutscene::Key::Ferryman => include_bytes!("../assets/scenes/ferryman_refuses.jpg"),
-            cutscene::Key::DrownedGod => include_bytes!("../assets/scenes/the_drowned_god_wakes.jpg"),
-            cutscene::Key::Offer => include_bytes!("../assets/scenes/malachors_offer.jpg"),
-            cutscene::Key::SkyAnchor => include_bytes!("../assets/scenes/the_sky_anchor.jpg"),
-            cutscene::Key::EightNails => include_bytes!("../assets/scenes/eight_nails.jpg"),
+            cutscene::Key::Ferryman => include_bytes!("../assets/scenes/ferryman_refuses_bare.jpg"),
+            cutscene::Key::DrownedGod => include_bytes!("../assets/scenes/the_drowned_god_wakes_bare.jpg"),
+            cutscene::Key::Offer => include_bytes!("../assets/scenes/malachors_offer_bare.jpg"),
+            cutscene::Key::SkyAnchor => include_bytes!("../assets/scenes/the_sky_anchor_bare.jpg"),
+            cutscene::Key::EightNails => include_bytes!("../assets/scenes/eight_nails_bare.jpg"),
         },
     }
 }
@@ -406,7 +411,7 @@ async fn main() {
     #[cfg(not(target_arch = "wasm32"))]
     studio_splash().await;
     let painting = loading_painting(save.latest());
-    let company = save.latest().is_none();
+    let company = true;
     draw_loading(0.0, painting.as_ref(), company);
     next_frame().await;
     if let Some(font) = &font {
@@ -513,7 +518,7 @@ async fn main() {
             if leave || !scene.step(get_frame_time().min(0.1), next) {
                 cut = None;
             } else {
-                scene.draw(cut_painting);
+                scene.draw(cut_painting, cut_figure);
                 pad::draw_pointer(get_time() as f32);
             }
             next_frame().await;
@@ -550,7 +555,7 @@ async fn main() {
                             sure = None;
                             backdrop.ready = false;
                             if save.hero(class).is_none() {
-                                cut = Some(cutscene::Playing::new(cutscene::Cut::Opening(class)));
+                                cut = Some(cutscene::Playing::new(cutscene::Cut::Opening(class), class));
                             }
                             game = Some(save.hero(class).map_or_else(
                                 || {
@@ -752,7 +757,7 @@ async fn main() {
                     if pilot.is_some() {
                         g.pending_cut = None;
                     } else if *wait <= 0.0 {
-                        cut = Some(cutscene::Playing::new(*scene));
+                        cut = Some(cutscene::Playing::new(*scene, g.player.class));
                         g.pending_cut = None;
                     }
                 }

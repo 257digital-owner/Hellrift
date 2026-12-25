@@ -96,26 +96,10 @@
     })();
   </script>
   <script>
-    // The loading painting of the hero played last (the game moves them to the end of the save).
-    // A newcomer, or a browser that keeps nothing, sees the whole company.
+    // The loading painting: the whole company under the Rift, for everyone.
     (function () {
-      var all = "barbarian wizard monk necromancer demonhunter crusader druid sorceress paladin hexer huntress assassin".split(" ");
-      var file = "loading.jpg";
-      try {
-        var heroes = JSON.parse(localStorage.getItem("hellrift-save")).heroes;
-        var name = heroes[heroes.length - 1].class.toLowerCase();
-        if (all.indexOf(name) >= 0) { file = "loading_" + name + ".jpg"; }
-      } catch (e) { }
-      var show = function (f) {
-        document.getElementById("art").classList.toggle("company", f === "loading.jpg");
-        document.querySelector("#loading .wide").style.backgroundImage = document.getElementById("art").style.backgroundImage = "url(" + f + ")";
-      };
-      show(file);
-      if (file !== "loading.jpg") {
-        var test = new Image();
-        test.onerror = function () { show("loading.jpg"); };
-        test.src = file;
-      }
+      document.getElementById("art").classList.add("company");
+      document.querySelector("#loading .wide").style.backgroundImage = document.getElementById("art").style.backgroundImage = "url(loading.jpg)";
     })();
   </script>
   <a id="keep"></a>
