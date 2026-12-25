@@ -93,6 +93,9 @@ fn strip(left: Val, top: f32, wide: f32, high: f32) -> Node {
     Node { position_type: PositionType::Absolute, left, top: px(top), width: px(wide), height: px(high), border: UiRect::all(px(1.5)), ..default() }
 }
 
+/// Room left above the top row, where a phone lays its clock and signal over the page.
+const TOP: f32 = 20.0;
+
 /// A line of words across the middle of the screen.
 fn line(top: f32) -> Node {
     Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(top), justify_content: JustifyContent::Center, ..default() }
@@ -103,13 +106,13 @@ pub fn lay_out(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let fill = |c: Color| (Node { width: percent(100), height: percent(100), ..default() }, BackgroundColor(c));
     // The hurt flash, under everything else.
     commands.spawn((Part::Blood, Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() }, BackgroundColor(Color::srgba(0.7, 0.0, 0.0, 0.0)), GlobalZIndex(-1)));
-    commands.spawn((strip(px(16), 16.0, 210.0, 18.0), BorderColor::all(GOLD), BackgroundColor(NIGHT), children![(fill(Color::srgb(0.78, 0.10, 0.12)), Part::Life)]));
-    commands.spawn((Part::LifeWords, Text::new(""), words(14.0), TextColor(Color::WHITE), TextShadow::default(), Node { position_type: PositionType::Absolute, left: px(22), top: px(16), ..default() }));
-    commands.spawn((line(12.0), children![(Part::Task, Text::new(""), words(17.0), TextColor(GOLD), TextShadow::default())]));
+    commands.spawn((strip(px(16), TOP + 16.0, 210.0, 18.0), BorderColor::all(GOLD), BackgroundColor(NIGHT), children![(fill(Color::srgb(0.78, 0.10, 0.12)), Part::Life)]));
+    commands.spawn((Part::LifeWords, Text::new(""), words(14.0), TextColor(Color::WHITE), TextShadow::default(), Node { position_type: PositionType::Absolute, left: px(22), top: px(TOP + 16.0), ..default() }));
+    commands.spawn((line(TOP + 12.0), children![(Part::Task, Text::new(""), words(17.0), TextColor(GOLD), TextShadow::default())]));
     commands.spawn((line(116.0), children![(Part::Banner, Text::new(""), words(34.0), TextColor(GOLD), TextShadow::default())]));
     commands.spawn((
         Part::Boss,
-        Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(3), ..line(10.0) },
+        Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(3), ..line(TOP + 10.0) },
         Visibility::Hidden,
         children![
             (Part::BossName, Text::new(crate::gate::current().map_or("THE RIFT WARDEN", |g| g.guardian)), words(18.0), TextColor(GOLD), TextShadow::default()),
@@ -153,7 +156,7 @@ pub fn lay_out(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let at = Node { position_type: PositionType::Absolute, right: px(BLESS.x - BLESS.z / 2.0 - 2.0), bottom: px(BLESS.y + BLESS.z / 2.0 - 18.0), ..default() };
     commands.spawn((KeptWords, at, Text::new(""), words(17.0), TextColor(Color::WHITE), TextShadow::default()));
     commands.spawn((line(292.0), children![(Part::Called, Text::new(""), words(16.0), TextColor(Color::WHITE), TextShadow::default())]));
-    commands.spawn((Part::Chain, Text::new(""), words(19.0), TextColor(GOLD), TextShadow::default(), Node { position_type: PositionType::Absolute, left: px(16), top: px(86), ..default() }));
+    commands.spawn((Part::Chain, Text::new(""), words(19.0), TextColor(GOLD), TextShadow::default(), Node { position_type: PositionType::Absolute, left: px(16), top: px(150), ..default() }));
     for i in 0..BARS {
         let bar = Node { position_type: PositionType::Absolute, width: px(BAR + 4.0), height: px(9), ..default() };
         let life = Node { position_type: PositionType::Absolute, left: px(2), top: px(2), width: px(BAR), height: px(5), ..default() };

@@ -258,16 +258,30 @@ impl Scene {
         let turn = luck() * TAU;
         let neck = foot + up(lean * 0.72, tall * 0.72);
         let tip = foot + up(lean, tall);
-        for (low, top) in [((foot, r * 0.8), (neck, r)), ((neck, r), (tip, r * 0.03))] {
-            let mut s = Shape::default();
-            s.drum(sides, 1.0, low, top, turn);
-            // Dark where it grows out of the ground, and one or two sides that catch the eye.
-            let base = if low.1 < r { 0.45 } else { 1.0 };
+        // Ice and gemstone: every side takes the lamps and the grain of the stone, deeper at the foot
+        // and clearer towards the point, and one side in three carries a light of its own.
+        let full = light / light.max_element().max(1.0);
+        for (band, (low, top)) in [((foot, r * 0.8), (neck, r)), ((neck, r), (tip, r * 0.03))].into_iter().enumerate() {
+            let on = |q: usize, (mid, wide): (Vec3, f32)| {
+                let a = turn - q as f32 * TAU / sides as f32;
+                mid + vec3(a.sin(), 0.0, a.cos()) * wide
+            };
+            let (from, to) = (band as f32, band as f32 + 1.0);
             for q in 0..sides {
-                let k = base * (0.10 + 0.70 * luck().powi(3) + if q % 3 == 1 { 0.28 } else { 0.0 });
-                s.dyes.push(((q + 1) * 4, light * k, true));
+                let mut s = Shape::default();
+                let (u, v) = (q as f32 * 0.45, (q + 1) as f32 * 0.45);
+                s.quad([on(q + 1, low), on(q, low), on(q, top), on(q + 1, top)], [vec2(v, -from), vec2(u, -from), vec2(u, -to), vec2(v, -to)]);
+                let k = 0.55 + 0.75 * luck();
+                let shines = q % 3 == 1;
+                let at = |height: f32| if shines { light * (0.10 + 0.22 * height) } else { full * k * (0.45 + 0.60 * height) };
+                s.dyes.push((2, at(from / 2.0), shines));
+                s.dyes.push((4, at(to / 2.0), shines));
+                if shines {
+                    self.plain.add(s);
+                } else {
+                    self.rock.add(s);
+                }
             }
-            self.plain.add(s);
         }
     }
 

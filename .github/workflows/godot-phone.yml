@@ -1,0 +1,32 @@
+name: Godot phone project
+# Puts the project in godot-phone/ together and plays it in the real Godot.
+on:
+  push:
+    branches: ['claude/godot**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Put it together
+        run: ./godot-phone/pack.sh "$PWD/pack/Hellrift-Godot-Phone" && du -sh pack
+      - name: Play it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 >/dev/null
+          V=$(gh release view --repo godotengine/godot --json tagName --jq .tagName); echo "MEASURE Godot $V"
+          gh release download $V --repo godotengine/godot --pattern "Godot_v${V}_linux.x86_64.zip" --output godot.zip
+          unzip -q godot.zip && mv Godot_v${V}_linux.x86_64 godot
+          mkdir try && cp -r pack/Hellrift-Godot-Phone try/hellrift && mv try/hellrift/project.godot try/ && cp try/hellrift/icon.png try/ && sed -i 's#res://main.tscn#res://hellrift/main.tscn#' try/project.godot && sed -i 's#res://main.tscn#res://hellrift/main.tscn#' .github/godot-test/phone.gd && cp .github/godot-test/phone.gd try/
+          ./godot --headless --path try --import 2>&1 | grep -iE "error|warn" | head -30 || true
+          xvfb-run -a -s "-screen 0 1280x720x24" ./godot --path try --rendering-driver opengl3 --script res://phone.gd > out.txt 2>&1 && code=0 || code=$?
+          grep -v "^PICTURE" out.txt | tail -60
+          grep "^PICTURE" out.txt | while read -r _ name file; do base64 -w 4000 "$file" | sed "s/^/SHOT $name /"; done
+          exit $code
