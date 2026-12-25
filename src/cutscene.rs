@@ -79,6 +79,7 @@ impl Art {
             Art::Place(Site::Coast) => (0.02, 0.00, 0.52),
             Art::Place(Site::Glass) => (0.10, 0.34, 0.52),
             Art::Place(Site::Sky) => (0.42, 0.00, 0.50),
+            Art::Place(Site::Maw) => (0.30, 0.02, 0.45),
         };
         Rect::new(x, y, side, side)
     }

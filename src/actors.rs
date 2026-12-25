@@ -307,7 +307,7 @@ macro_rules! figure {
 }
 
 /// The solid models: champions in the order of their classes, then Guardians in the order of their kinds.
-pub static MODELS: [(&str, &[u8], Fight); 21] = [
+pub static MODELS: [(&str, &[u8], Fight); 22] = [
     ("druid", figure!("druid"), Fight::Strike),
     ("sorceress", figure!("sorceress"), Fight::Cast),
     ("paladin", figure!("paladin"), Fight::Strike),
@@ -329,6 +329,7 @@ pub static MODELS: [(&str, &[u8], Fight); 21] = [
     ("revenant", figure!("revenant"), Fight::Strike),
     ("azhgorath", figure!("azhgorath"), Fight::Bite),
     ("acolyte", figure!("acolyte"), Fight::Cast),
+    ("stalker", figure!("stalker"), Fight::Bite),
 ];
 /// How many classes there were before the champions, and which model a champion or a Guardian has.
 const ELDERS: usize = 6;
@@ -877,6 +878,8 @@ pub enum Foe {
     Revenant,
     Azhgorath,
     Acolyte,
+    /// Of the Maw of the World.
+    Stalker,
 }
 
 impl Foe {
@@ -923,6 +926,7 @@ impl Foe {
             Foe::Malachor => "Prince of the Rift",
             Foe::Vesskar => "Drowned God",
             Foe::Azhgorath => "Rift Dragon",
+            Foe::Stalker => "Gullet Stalker",
             Foe::Executioner => "Executioner",
             Foe::Revenant => "Revenant",
             _ => "Rift Guardian",
@@ -945,6 +949,7 @@ impl Foe {
             Foe::Vesskar => &[2, 0, 3, 0],
             Foe::Revenant => &[1, 2, 1, 3],
             Foe::Azhgorath => &[1, 3, 0, 1],
+            Foe::Stalker => &[1, 2, 1, 3],
             _ => &[0, 1, 2, 3],
         };
         turn[pattern as usize % turn.len()]
@@ -971,6 +976,7 @@ impl Foe {
             Foe::Executioner => radius * 4.4,
             Foe::Vesskar => radius * 4.0,
             Foe::Azhgorath => radius * 3.8,
+            Foe::Stalker => radius * 4.2,
         }
     }
 }

@@ -30,6 +30,7 @@ impl Site {
             Site::Coast => Color::new(0.10, 0.86, 1.0, 1.0),
             Site::Glass => Color::new(1.0, 0.72, 0.20, 1.0),
             Site::Sky => Color::new(0.76, 0.36, 1.0, 1.0),
+            Site::Maw => Color::new(0.55, 1.0, 0.10, 1.0),
         }
     }
 }
@@ -159,6 +160,15 @@ impl Game {
                     let to = within(at + turned(way, sweep * (k as f32 - 1.0)) * ARENA * 1.5);
                     self.dangers.push(Danger { to: Some(to), ..mark(at, 58.0, 1.05 + 0.42 * k as f32) });
                 }
+            }
+            // Acid is spat where the hero stands, then its tongue lashes out to them.
+            Site::Maw => {
+                self.dangers.push(mark(hero, 82.0, 1.05));
+                for k in 0..3 {
+                    let at_side = hero + turned(vec2(150.0, 0.0), a + k as f32 * TAU / 3.0);
+                    self.dangers.push(mark(within(at_side), 58.0, 1.45));
+                }
+                self.dangers.push(Danger { to: Some(within(hero + (hero - at).normalize_or_zero() * 120.0)), ..mark(at, 40.0, 1.90) });
             }
             // Four portals open round the circle, and each in turn looses its fire through where the hero stands.
             Site::Throne => {

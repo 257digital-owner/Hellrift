@@ -1,6 +1,7 @@
 # Cuts the three figures of a sheet out of its dark background.
 import cv2,numpy as np,sys
 B={ # figure boxes at 1920 wide: front, side, back
+'stalker':[(10,30,675,875),(678,30,1300,875),(1295,45,1915,870)],
 'druid':[(50,150,715,1165),(765,215,1220,1175),(1220,155,1835,1160)],
 'sorceress':[(60,190,680,1185),(735,235,1300,1175),(1280,200,1830,1180)],
 'paladin':[(15,225,690,1195),(690,265,1235,1195),(1225,240,1815,1190)],

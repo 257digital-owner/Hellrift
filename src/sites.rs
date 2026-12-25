@@ -21,6 +21,7 @@ pub enum Site {
     Coast,
     Glass,
     Sky,
+    Maw,
 }
 
 /// A Guardian as it is spoken of: "the Root Warden", but simply "Malachor, Prince of the Rift".
@@ -31,7 +32,7 @@ pub fn called(name: &str) -> String {
 impl Site {
     /// In the order they are played. A save counts them by `slot`, so the order here may change.
     pub const ALL: &'static [Site] = &[
-        Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins, Site::Catacombs, Site::Coast, Site::Crater, Site::Glass, Site::Sky, Site::Throne,
+        Site::Cathedral, Site::Forge, Site::Temple, Site::Ruins, Site::Catacombs, Site::Coast, Site::Crater, Site::Glass, Site::Sky, Site::Maw, Site::Throne,
     ];
 
     /// Its place in a save, and in the 3D page's levels, which are the first six: never to change.
@@ -67,6 +68,7 @@ impl Site {
             Site::Coast => "Obsidian Coast",
             Site::Glass => "Glasswaste Expanse",
             Site::Sky => "Shattered Sky Bridges",
+            Site::Maw => "Maw of the World",
         }
     }
 
@@ -83,6 +85,7 @@ impl Site {
             Site::Coast => Zone::Coast,
             Site::Glass => Zone::Glass,
             Site::Sky => Zone::Sky,
+            Site::Maw => Zone::Shrine,
         }
     }
 
@@ -99,6 +102,7 @@ impl Site {
             Site::Coast => ["Wreckers' Landing", "Black Sand Shore", "Tide Caves", "The Leaning Light"],
             Site::Glass => ["Caravan Camp", "Bones of the Colossus", "The Mirror Lake", "The Glass Crown"],
             Site::Sky => ["The First Span", "The Gilded Isle", "The Crystal Isle", "The Sky Perch"],
+            Site::Maw => ["The Tooth Rim", "The Bone Village", "The Rib Camps", "The Open Throat"],
         }
     }
     /// The place in the middle.
@@ -110,6 +114,7 @@ impl Site {
             Site::Coast => "The Drowned Dial",
             Site::Glass => "The Fused Sands",
             Site::Sky => "The Rune Court",
+            Site::Maw => "The Tongue Seal",
             _ => "The Guardian's Circle",
         }
     }
@@ -126,6 +131,7 @@ impl Site {
             Site::Coast => "Vesskar, the Drowned God",
             Site::Glass => "Shard-Crowned Revenant",
             Site::Sky => "Azh'Gorath, the Rift Dragon",
+            Site::Maw => "Gullet Stalker",
         }
     }
 
@@ -142,6 +148,7 @@ impl Site {
             Site::Coast => "Tide pools slow you",
             Site::Glass => "Molten glass burns",
             Site::Sky => "Rift fissures burn",
+            Site::Maw => "Acid pools burn",
         }
     }
 
@@ -158,6 +165,7 @@ impl Site {
             Site::Coast => Foe::Vesskar,
             Site::Glass => Foe::Revenant,
             Site::Sky => Foe::Azhgorath,
+            Site::Maw => Foe::Stalker,
         }
     }
     /// How broad its Guardian stands, as a radius in world units.
@@ -166,6 +174,7 @@ impl Site {
             Site::Crater => 76.0,
             Site::Throne => 74.0,
             Site::Coast | Site::Sky => 78.0,
+            Site::Maw => 74.0,
             Site::Catacombs => 72.0,
             _ => 66.0,
         }
@@ -194,6 +203,7 @@ impl Site {
             Site::Crater | Site::Sky => Some(include_bytes!("../assets/maps/ground_rift.png")),
             Site::Glass => Some(include_bytes!("../assets/maps/ground_glass.png")),
             Site::Throne => Some(include_bytes!("../assets/maps/ground_embers.png")),
+            Site::Maw => Some(include_bytes!("../assets/maps/ground_acid.png")),
         }
     }
 
@@ -205,6 +215,7 @@ impl Site {
             Site::Coast => Some((include_bytes!("../assets/maps/coast_mark.png"), 175.0, Color::new(0.20, 1.20, 1.30, 1.0))),
             Site::Glass => Some((include_bytes!("../assets/maps/glass_mark.png"), 190.0, Color::new(1.90, 1.05, 0.30, 1.0))),
             Site::Sky => Some((include_bytes!("../assets/maps/sky_mark.png"), 200.0, Color::new(1.10, 0.45, 1.80, 1.0))),
+            Site::Maw => Some((include_bytes!("../assets/maps/maw_mark.png"), 140.0, Color::new(0.75, 1.50, 0.20, 1.0))),
             _ => None,
         }
     }
@@ -231,6 +242,7 @@ impl Site {
             Site::Coast => set!("coast"),
             Site::Glass => set!("glass"),
             Site::Sky => set!("sky"),
+            Site::Maw => set!("maw"),
         }
     }
 
@@ -247,6 +259,7 @@ impl Site {
             Site::Coast => 330.0,
             Site::Glass => 420.0,
             Site::Sky => 400.0,
+            Site::Maw => 420.0,
         }
     }
 }

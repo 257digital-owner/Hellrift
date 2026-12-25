@@ -202,7 +202,12 @@ pub struct Game {
 }
 
 /// Monsters are drawn a little larger than their hit circle.
-pub const FOE_SCALE: f32 = 1.15;
+pub const FOE_SCALE: f32 = 1.55;
+/// How large a monster is drawn for each unit of its radius. The great ones are giants already,
+/// and grow a little less so that the hero is not lost behind them. Only the picture: not the reach.
+pub fn foe_size(radius: f32) -> f32 {
+    radius * if radius > 50.0 { 1.4 } else { FOE_SCALE }
+}
 /// How long before it is ready a roll may be asked for.
 const ROLL_KEPT: f32 = 0.30;
 /// How large the hero is drawn.
