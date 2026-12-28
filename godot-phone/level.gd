@@ -151,3 +151,14 @@ func slide(from: Vector2, to: Vector2) -> Vector2:
 		var slope := Vector2(room(at + Vector2(0.02, 0)) - room(at - Vector2(0.02, 0)), room(at + Vector2(0, 0.02)) - room(at - Vector2(0, 0.02)))
 		at += slope.normalized() * (0.003 - gap)
 	return at if room(at) > WIDE - 0.03 else from
+
+
+# The battle music, for as long as the level stands.
+func _enter_tree() -> void:
+	var music := AudioStreamPlayer.new()
+	var song: AudioStreamOggVorbis = load(get_script().resource_path.get_base_dir() + "/sounds/battle.ogg")
+	song.loop = true
+	music.stream = song
+	music.volume_db = -10.0
+	music.autoplay = true
+	add_child(music)

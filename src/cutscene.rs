@@ -51,6 +51,8 @@ impl Cut {
                 Shot::new(Art::Keyframe(Key::Offer), "MALACHOR: I am simply the dog that learned the chain. Sit with me, or pull the nails and see what you become."),
             ],
             Cut::Gate(Site::Sky) => vec![Shot::new(Art::Keyframe(Key::SkyAnchor), "AZH'GORATH: They buried the others. I grew wings.")],
+            Cut::Gate(Site::Nest) => vec![Shot::new(Art::Keyframe(Key::Mother), "SYTHRA: \"Little nail-puller. My children are still hungry.\"")],
+            Cut::Gate(Site::Moor) => vec![Shot::new(Art::Keyframe(Key::Chains), "GORATH: \"Break... the chain... or break me. Either. Please.\"")],
             Cut::Gate(site) => vec![
                 Shot::new(Art::Place(site), format!("{}.", site.title())),
                 Shot::new(Art::Place(site), format!("{} waits below.", spoken(site.warden()))),
@@ -86,6 +88,8 @@ pub enum Art {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Key {
     DrownedGod,
+    Mother,
+    Chains,
     Offer,
     SkyAnchor,
     EightNails,
@@ -119,6 +123,8 @@ impl Art {
             Art::Place(Site::Gallows) => (0.30, 0.15, 0.45),
             Art::Place(Site::Candlewax) => (0.30, 0.15, 0.45),
             Art::Place(Site::Chapel) => (0.29, 0.02, 0.44),
+            Art::Place(Site::Nest) => (0.28, 0.10, 0.45),
+            Art::Place(Site::Moor) => (0.33, 0.20, 0.45),
         };
         Rect::new(x, y, side, side)
     }

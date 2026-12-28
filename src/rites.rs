@@ -38,6 +38,8 @@ impl Site {
             Site::Observatory => Color::new(0.64, 0.30, 1.0, 1.0),
             Site::Ironroot => Color::new(1.0, 0.20, 0.16, 1.0),
             Site::Chapel => Color::new(0.72, 0.30, 1.0, 1.0),
+            Site::Nest => Color::new(0.55, 1.0, 0.20, 1.0),
+            Site::Moor => Color::new(1.0, 0.24, 0.14, 1.0),
             Site::Fen => Color::new(0.40, 0.90, 1.0, 1.0),
             Site::Gallows => Color::new(0.95, 0.55, 0.18, 1.0),
             Site::Candlewax => Color::new(1.0, 0.74, 0.20, 1.0),
@@ -119,7 +121,8 @@ impl Game {
                 }
             }
             // Roots close round the hero, but for one gap; then the middle goes.
-            Site::Ironroot | Site::Ruins => {
+            // Webs close round the hero.
+            Site::Nest | Site::Ironroot | Site::Ruins => {
                 for k in 0..7 {
                     let d = turned(vec2(152.0, 0.0), a + k as f32 * TAU / 9.0);
                     self.dangers.push(mark(within(hero + d), 60.0, 1.10));
@@ -127,7 +130,7 @@ impl Game {
                 self.dangers.push(mark(hero, 105.0, 1.9));
             }
             // Both fists: the ground splits all the way to the hero, breaks there, and then on both sides.
-            Site::Crater => {
+            Site::Moor | Site::Crater => {
                 let way = (hero - at + vec2(0.0, 1.0)).normalize_or_zero();
                 self.dangers.push(Danger { to: Some(within(hero + way * 200.0)), ..mark(at, 44.0, 1.05) });
                 self.dangers.push(mark(hero, 120.0, 1.45));
@@ -196,6 +199,11 @@ impl Game {
         let Some(site) = self.map.site else { return };
         if self.site_won(site) {
             self.drop_stone(pos + vec2(46.0, 0.0));
+        }
+        // His one line as he goes, from the script.
+        if site == Site::Moor {
+            self.banner = "GORATH: \"Quiet... at last.\"".to_owned();
+            self.banner_timer = 5.0;
         }
     }
 }

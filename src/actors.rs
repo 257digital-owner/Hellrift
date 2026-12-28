@@ -307,7 +307,7 @@ macro_rules! figure {
 }
 
 /// The solid models: champions in the order of their classes, then Guardians in the order of their kinds.
-pub static MODELS: [(&str, &[u8], Fight); 32] = [
+pub static MODELS: [(&str, &[u8], Fight); 34] = [
     ("druid", figure!("druid"), Fight::Strike),
     ("sorceress", figure!("sorceress"), Fight::Cast),
     ("paladin", figure!("paladin"), Fight::Strike),
@@ -340,6 +340,8 @@ pub static MODELS: [(&str, &[u8], Fight); 32] = [
     ("toll", figure!("toll"), Fight::Cast),
     ("oracle", figure!("oracle"), Fight::Cast),
     ("saint", figure!("saint"), Fight::Cast),
+    ("sythra", figure!("sythra"), Fight::Bite),
+    ("gorath", figure!("gorath"), Fight::Bite),
 ];
 /// How many classes there were before the champions, and which model a champion or a Guardian has.
 const ELDERS: usize = 6;
@@ -903,6 +905,9 @@ pub enum Foe {
     Oracle,
     /// Of the Ashen Chapel.
     Saint,
+    /// Of the Rotwood Nest and the Red Moor.
+    Sythra,
+    Gorath,
 }
 
 impl Foe {
@@ -951,6 +956,8 @@ impl Foe {
             Foe::Azhgorath => "Rift Dragon",
             Foe::Stalker => "Gullet Stalker",
             Foe::Executioner => "Executioner",
+            Foe::Sythra => "Mother of the Deep",
+            Foe::Gorath => "Chain Titan",
             Foe::Revenant => "Revenant",
             _ => "Rift Guardian",
         }
@@ -973,6 +980,9 @@ impl Foe {
             Foe::Revenant => &[1, 2, 1, 3],
             Foe::Azhgorath => &[1, 3, 0, 1],
             Foe::Stalker => &[1, 2, 1, 3],
+            // Her brood's spit, then the pounce; his chain, then his weight.
+            Foe::Sythra => &[2, 1, 3, 0],
+            Foe::Gorath => &[1, 0, 1, 3],
             _ => &[0, 1, 2, 3],
         };
         turn[pattern as usize % turn.len()]
@@ -1006,6 +1016,8 @@ impl Foe {
             Foe::Husk | Foe::Jailer => radius * 4.3,
             Foe::Toll | Foe::Oracle => radius * 4.9,
             Foe::Saint => radius * 5.2,
+            Foe::Sythra => radius * 4.6,
+            Foe::Gorath => radius * 4.4,
         }
     }
 }

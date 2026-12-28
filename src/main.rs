@@ -237,6 +237,8 @@ fn cut_painting(art: cutscene::Art) -> &'static [u8] {
         cutscene::Art::Black => &[],
         cutscene::Art::Keyframe(key) => match key {
             cutscene::Key::DrownedGod => include_bytes!("../assets/scenes/the_drowned_god_wakes_bare.jpg"),
+            cutscene::Key::Mother => include_bytes!("../assets/scenes/mother_of_the_deep_bare.jpg"),
+            cutscene::Key::Chains => include_bytes!("../assets/scenes/mercy_of_chains_bare.jpg"),
             cutscene::Key::Offer => include_bytes!("../assets/scenes/malachors_offer_bare.jpg"),
             cutscene::Key::SkyAnchor => include_bytes!("../assets/scenes/the_sky_anchor_bare.jpg"),
             cutscene::Key::EightNails => include_bytes!("../assets/scenes/eight_nails_bare.jpg"),

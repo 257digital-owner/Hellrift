@@ -165,10 +165,10 @@ mod tests {
         g.sites_won = vec![1, 1, 1, 1, 1, 0];
         assert_eq!(g.unwon().map(|i| Site::ALL[i]), Some(Site::Catacombs));
         g.site_won(Site::Catacombs);
-        assert_eq!(g.next_site(), Site::Coast);
+        assert_eq!(g.next_site(), Site::Nest);
         assert_eq!(g.sites_won[..6], [1, 1, 1, 1, 1, 0], "the old ones are where they were");
         // The Crater leads straight on for whoever is walking; the gate in town goes back for what was missed.
-        assert_eq!(Site::Crater.next(), Some(Site::Glass));
+        assert_eq!(Site::Crater.next(), Some(Site::Moor));
         for s in Site::ALL {
             assert_eq!(s.in_3d().and_then(|n| Site::from_3d(n as usize)), s.in_3d().map(|_| *s));
         }
