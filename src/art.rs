@@ -502,8 +502,9 @@ fn kept(size: f32) -> (u16, f32) {
 /// letters to the graphics chip again, and when the sheet is full it throws it away for a larger one
 /// in the middle of a picture. The largest are for titles, so only their capitals are readied.
 pub fn ready_letters(font: &mq::Font, i: usize) -> bool {
-    let Some(&size) = SIZES.get(i).filter(|&&s| s < 90) else { return false };
-    let letters: Vec<char> = (' '..='~').filter(|c| size < 60 || !c.is_ascii_lowercase() && c.is_ascii_alphanumeric() || *c == ' ').collect();
+    let Some(&size) = SIZES.get(i) else { return false };
+    // Banners and critical hits write marks as well as capitals in the large sizes.
+    let letters: Vec<char> = (' '..='~').filter(|c| size < 60 || !c.is_ascii_lowercase() && (size < 90 || c.is_ascii_alphabetic() || *c == ' ')).collect();
     font.populate_font_cache(&letters, (f32::from(size) * mq::screen_dpi_scale()).ceil() as u16);
     true
 }
