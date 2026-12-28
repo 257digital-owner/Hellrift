@@ -189,10 +189,15 @@ impl Game {
         shadow_text(&self.whereabouts(), x, y, fitting(&self.whereabouts(), 24.0, wide), GOLD);
         y += 32.0;
         shadow_text("PAINTED LEVELS", x, y, 16.0, DIM);
-        // However many levels there come to be, they share the room there is.
-        let room = s.town.y - 122.0 - y;
-        let step = (room / Site::ALL.len() as f32).min(33.0);
-        for (i, &site) in Site::ALL.iter().enumerate() {
+        let total = format!("{} OF {} CLEARED", self.sites_won.iter().filter(|&&w| w > 0).count(), Site::ALL.len());
+        shadow_text(&total, x + wide - crate::art::text_width(&total, 16.0), y, 16.0, DIM);
+        // As many as can be read, about the one the hero is at or has come to.
+        let room = s.town.y - 150.0 - y;
+        let rows = ((room / 23.0) as usize).clamp(3, Site::ALL.len());
+        let step = (room / rows as f32).min(33.0);
+        let at = Site::ALL.iter().position(|&site| self.place == Place::Rift(Door::Map(site))).unwrap_or(self.painted);
+        let first = at.saturating_sub(rows / 2).min(Site::ALL.len() - rows);
+        for (i, &site) in Site::ALL.iter().enumerate().skip(first).take(rows) {
             y += step;
             let won = self.sites_won.get(site.slot()).is_some_and(|&w| w > 0);
             let here = self.place == Place::Rift(Door::Map(site));
@@ -229,7 +234,7 @@ impl Game {
         for (c, text) in marks {
             let w = crate::art::text_width(text, 16.0);
             if at + 12.0 + w > x + wide {
-                (at, y) = (x, y + 22.0);
+                (at, y) = (x, y + 20.0);
             }
             diamond(at + 5.0, y - 5.0, 5.5, c);
             shadow_text(text, at + 15.0, y, 16.0, LIGHTGRAY);
