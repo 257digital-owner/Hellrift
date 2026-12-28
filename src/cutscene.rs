@@ -36,22 +36,27 @@ impl Cut {
         match self {
             // The lines of these scenes are CUTSCENES.md's, word for word.
             Cut::Opening(class) => vec![
-                Shot::new(Art::Place(Site::Throne), "The winter the Rift opened, the lamps were all the town had left. So they named it Lastlight."),
-                Shot::new(Art::Place(Site::Throne), "For twenty years the Crimson Warden held the door alone. Last winter he broke its seals, and walked out wearing red."),
-                Shot::new(Art::Place(Site::Ruins), format!("Tonight a {} comes up the road. Find Captain Maren in the square.", class_def(class).name)),
+                Shot::new(Art::Place(Site::Throne), "The Hellrift is a wound in the world, torn open when the Pilgrim Church tried to nail Hell shut. Eight nails hold it. One of them is breathing."),
+                Shot::new(Art::Place(Site::Dock), "You died on the Bone Road, walking to the chapel. The Ferryman refused your soul: the Rift had already marked it."),
+                Shot::new(Art::Place(Site::Ruins), format!("You woke with its scar in your chest. Tonight a {} comes up the road to Lastlight. Find Captain Maren in the square.", class_def(class).name)),
             ],
-            Cut::Gate(Site::Coast) => vec![Shot::new(Art::Keyframe(Key::DrownedGod), "Vesskar, the Drowned God.")],
+            Cut::Gate(Site::Coast) => vec![Shot::new(Art::Place(Site::Coast), Site::Coast.lore()), Shot::new(Art::Keyframe(Key::DrownedGod), "Vesskar, the Drowned God.")],
             Cut::Gate(Site::Glass) => vec![
+                Shot::new(Art::Place(Site::Glass), Site::Glass.lore()),
                 Shot::new(Art::Keyframe(Key::Offer), "MALACHOR: They never meant to seal Hell, pilgrim. They meant to leash it."),
                 Shot::new(Art::Keyframe(Key::Offer), "MALACHOR: I am simply the dog that learned the chain. Sit with me, or pull the nails and see what you become."),
             ],
-            Cut::Gate(Site::Sky) => vec![Shot::new(Art::Keyframe(Key::SkyAnchor), "AZH'GORATH: They buried the others. I grew wings.")],
-            Cut::Gate(Site::Nest) => vec![Shot::new(Art::Keyframe(Key::Mother), "SYTHRA: \"Little nail-puller. My children are still hungry.\"")],
-            Cut::Gate(Site::Throne) => vec![Shot::new(Art::Keyframe(Key::EightNails), "MALACHOR: Eight nails. One hammer. Choose, pilgrim.")],
-            Cut::Gate(Site::Moor) => vec![Shot::new(Art::Keyframe(Key::Chains), "GORATH: \"Break... the chain... or break me. Either. Please.\"")],
+            Cut::Gate(Site::Sky) => vec![Shot::new(Art::Place(Site::Sky), Site::Sky.lore()), Shot::new(Art::Keyframe(Key::SkyAnchor), "AZH'GORATH: They buried the others. I grew wings.")],
+            Cut::Gate(Site::Nest) => vec![Shot::new(Art::Place(Site::Nest), Site::Nest.lore()), Shot::new(Art::Keyframe(Key::Mother), "SYTHRA: \"Little nail-puller. My children are still hungry.\"")],
+            Cut::Gate(Site::Throne) => vec![Shot::new(Art::Place(Site::Throne), Site::Throne.lore()), Shot::new(Art::Keyframe(Key::EightNails), "MALACHOR: Eight nails. One hammer. Choose, pilgrim.")],
+            Cut::Gate(Site::Moor) => vec![Shot::new(Art::Place(Site::Moor), Site::Moor.lore()), Shot::new(Art::Keyframe(Key::Chains), "GORATH: \"Break... the chain... or break me. Either. Please.\"")],
             Cut::Gate(site) => vec![
                 Shot::new(Art::Place(site), format!("{}.", site.title())),
-                Shot::new(Art::Place(site), format!("{} waits below.", spoken(site.warden()))),
+                Shot::new(Art::Place(site), site.lore()),
+                Shot::new(Art::Place(site), match site.nail() {
+                    Some(nail) => format!("{} keeps the {nail} Shard.", spoken(site.warden())),
+                    None => format!("{} stands on the road to the {} Shard.", spoken(site.warden()), site.nail_ahead()),
+                }),
             ],
             Cut::Tale(scene, name) => {
                 let art = if matches!(scene, 1 | 7) { Art::Keyframe(Key::Pilgrim) } else { Art::Black };

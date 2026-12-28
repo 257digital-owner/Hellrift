@@ -308,6 +308,11 @@ impl Game {
                 }
                 // One painted place leads on to the next, and the last of them home.
                 Place::Rift(Door::Map(site)) => match site.next() {
+                    Some(crate::sites::Site::Chapel) if self.story.side == 0 => {
+                        self.enter_reach(Some(Door::Map(site)));
+                        self.banner = "CHOOSE YOUR LODGE BEFORE THE ASHEN CHAPEL".to_owned();
+                        self.banner_timer = 5.0;
+                    }
                     Some(next) => self.enter_rift(Door::Map(next)),
                     None => {
                         self.enter_reach(Some(Door::Map(site)));

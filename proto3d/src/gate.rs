@@ -28,7 +28,7 @@ const CANDLES: (Kind, &str) = (Kind::Hexer, "priest");
 
 pub const GATES: [Gate; crate::place::LEVELS] = [
     Gate { guardian: "THE HELHEIM WARDEN", model: "valkyrie", others: &[CANDLES], ground: art!("cathedral"), circle: art!("cathedral_circle"), sea: art!("ice") },
-    Gate { guardian: "THE FORGE WARDEN", model: "furnace", others: &[CANDLES], ground: art!("forge"), circle: art!("forge_circle"), sea: art!("lava") },
+    Gate { guardian: "KHARZUUL, THE FURNACE KING", model: "furnace", others: &[CANDLES], ground: art!("forge"), circle: art!("forge_circle"), sea: art!("lava") },
     Gate { guardian: "THE DROWNED CHOIR", model: "maw", others: &[CANDLES], ground: art!("temple"), circle: art!("temple_circle"), sea: art!("water") },
     Gate { guardian: "THE ROOT WARDEN", model: "hag", others: &[CANDLES], ground: art!("ruins"), circle: art!("ruins_circle"), sea: art!("thicket") },
     Gate { guardian: "VHARGHUL, THE WORLDBREAKER", model: "vharghul", others: &[CANDLES, (Kind::Maw, "broodmother")], ground: art!("crater"), circle: art!("crater_circle"), sea: art!("void") },
