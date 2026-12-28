@@ -8,7 +8,6 @@
 use macroquad::prelude::*;
 
 use crate::story::Who as Person;
-use crate::tavern::Furnish;
 use crate::art::{picture, unit, Batch, Ink};
 use crate::gait::{Pose, Turn};
 use crate::dye;
@@ -385,7 +384,6 @@ pub struct Cast {
     props: Option<Furniture>,
     /// The townsfolk and the solid furnishings, each a sheet of single pictures.
     folk: Option<Album>,
-    things: Option<Album>,
     /// Companions: five kinds with four frames each, seen from five directions.
     pets: Option<Furniture>,
 }
@@ -436,10 +434,10 @@ fn load_props() -> Furniture {
 
 impl Cast {
     /// How many pieces of work `load` is split into.
-    pub const PIECES: usize = 21;
+    pub const PIECES: usize = 20;
 
     pub fn new() -> Self {
-        Self { studio: Studio::new(), solids: Vec::new(), guests: [const { None }; MODELS.len() - RESIDENT], champions: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, things: None, pets: None }
+        Self { studio: Studio::new(), solids: Vec::new(), guests: [const { None }; MODELS.len() - RESIDENT], champions: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, pets: None }
     }
 
     /// Loads one more picture, dressing each hero in the given look and form. Returns how many
@@ -447,7 +445,6 @@ impl Cast {
     pub fn load(&mut self, looks: &[(Look, usize); HEROES]) -> usize {
         const MODELLED: usize = 7 + RESIDENT;
         const FOLK: usize = MODELLED + 1;
-        const THINGS: usize = FOLK + 1;
         match self.pieces {
             n @ 0..=6 => {
                 let look = looks[n.min(ELDERS - 1)].0;
@@ -470,9 +467,6 @@ impl Cast {
             }
             FOLK => {
                 self.folk.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/folk.jpg"), include_bytes!("../assets/sprites/folk.a.png"), include_bytes!("../assets/sprites/folk.idx"), 4));
-            }
-            THINGS => {
-                self.things.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/town.jpg"), include_bytes!("../assets/sprites/town.a.png"), include_bytes!("../assets/sprites/town.idx"), 6));
             }
             _ => {
                 self.props.get_or_insert_with(load_props);
@@ -597,9 +591,9 @@ impl Stage<'_> {
     #[allow(clippy::too_many_arguments)]
     pub fn folk(&mut self, cast: &Cast, who: Person, feet: Vec2, high: f32, tint: Color, yaw: f32, time: f32) {
         let flip = yaw < 0.0;
-        // In the order of the models and of `tools/sprites/folk.py`, with where the feet are across each picture.
+        // In the order of `tools/sprites/folk.py`, with where the feet are across each picture. The fourth is nobody now.
         const ORDER: [(Person, f32); 8] = [
-            (Person::Maren, 0.50), (Person::Tovin, 0.52), (Person::Ysolde, 0.56), (Person::Bram, 0.54),
+            (Person::Maren, 0.50), (Person::Tovin, 0.52), (Person::Ysolde, 0.56), (Person::Tale, 0.54),
             (Person::Fizz, 0.56), (Person::Silas, 0.40), (Person::Maera, 0.49), (Person::Mort, 0.45),
         ];
         let Some(i) = ORDER.iter().position(|o| o.0 == who) else { return };
@@ -644,28 +638,6 @@ impl Stage<'_> {
         let Some(album) = &cast.champions else { return };
         let [x, y, w, h, fx, fy] = album.boxes[i];
         self.breathing(&album.texture, [x, y, w, h], fx, fy, feet, size * HERO_HIGH / PICTURED, flip, tint, time);
-    }
-
-    /// A solid furnishing with its foot at `feet`, `scale` times the size it was pictured at.
-    pub fn thing(&mut self, cast: &Cast, thing: Furnish, feet: Vec2, scale: f32) {
-        let Some(album) = &cast.things else { return };
-        let [x, y, w, h, ax, ay] = album.boxes[thing as usize];
-        // Stored at one and a half pixels to a unit of the world.
-        let k = scale / 1.5;
-        let at = feet - vec2(ax, ay) * k;
-        let size = vec2(album.texture.width(), album.texture.height());
-        let data = vec4(feet.x, feet.y, 0.0, 4000.0);
-        let mut c = WHITE;
-        if !self.gpu.on() {
-            c = self.hand;
-        }
-        self.onto(&album.texture);
-        self.batch.quad(
-            [at, at + vec2(w, 0.0) * k, at + vec2(w, h) * k, at + vec2(0.0, h) * k],
-            [c; 4],
-            (x / size.x, y / size.y, w / size.x, h / size.y),
-            [data; 4],
-        );
     }
 
     /// Draws one of the six heroes with its feet at `feet`.

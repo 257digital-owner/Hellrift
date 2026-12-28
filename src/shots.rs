@@ -71,7 +71,7 @@ pub fn zones(map: &Map, screen: Vec2) -> Vec<FixedCameraZone> {
             (zone.closeness, zone.priority) = (CAMERA.widest, 1);
         }
     }
-    if map.open_world && !map.boards {
+    if map.open_world {
         if let Some((town, r)) = map.rooms.iter().enumerate().find(|(_, r)| r.role == Role::Start) {
             // By hand, 2: the town square, looking a little north towards the houses.
             all.push(FixedCameraZone {

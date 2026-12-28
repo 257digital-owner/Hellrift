@@ -491,9 +491,13 @@ impl Battle {
             if self.arts.parry() {
                 return;
             }
-            amount *= arts::THROUGH;
+            // Nothing at all gets through a guard that holds.
+            let holds = self.arts.stop();
             self.quake = self.quake.max(0.2);
-            self.sound("slam1", 0.4);
+            self.sound(if holds { "slam1" } else { "crunch1" }, 0.6);
+            if holds {
+                return;
+            }
         }
         if self.arts.ward > 0.0 || self.has(Boon::Stone) {
             amount *= 0.5;
@@ -972,6 +976,10 @@ impl Battle {
         if std::mem::take(&mut self.arts.countered) && self.fighting() {
             self.counter(hero);
         }
+        if let Some(held) = self.arts.stopped.take() {
+            self.cues.push(Cue::Word { at: hero, high: 2.2, words: if held { "BLOCKED" } else { "GUARD BROKEN" } });
+            self.cues.push(Cue::Ward { at: hero });
+        }
         if std::mem::take(&mut self.near_miss) && self.roll > ROLL - PERFECT && !self.graceful && self.fighting() {
             self.perfect(hero);
         }
@@ -1309,7 +1317,7 @@ mod tests {
     }
 
     #[test]
-    fn a_block_softens_a_blow_and_a_timely_one_turns_it_back() {
+    fn a_block_stops_every_blow_until_it_breaks_and_a_timely_one_turns_it_back() {
         let (mut b, mut p, town) = face_a(Kind::Hag, 2.0);
         let held = Orders { block: true, ..default() };
         pass(&mut b, &mut p, &town, held, 0.1);
@@ -1317,9 +1325,15 @@ mod tests {
         b.wound(10.0);
         b.run(Vec2::ZERO, &town, 0.0);
         assert!(b.life == LIFE && b.foes[0].life < before, "not turned back");
-        b.wound(10.0);
-        assert!((b.life - (LIFE - 3.5)).abs() < 0.01, "{}", b.life);
+        let mut taken = 0;
+        while b.arts.guard {
+            assert_eq!(b.life, LIFE, "something got through");
+            b.wound(10.0);
+            taken += 1;
+        }
+        assert!(taken > 5 && b.life < LIFE, "the guard broke after {taken}, and that blow landed: {}", b.life);
         // It cannot be held for ever.
+        b.arts = Arts::fresh(0.0);
         pass(&mut b, &mut p, &town, held, 3.2);
         assert!(!b.arts.guard);
     }

@@ -3,7 +3,7 @@
 
 use macroquad::prelude::*;
 
-use crate::actors::{Foe, Scenery, Sitting, Stage};
+use crate::actors::{Scenery, Stage};
 use crate::art::{self, alpha, centered_text, decal, glow, mix, shadow_text, stamp, Art, GOLD};
 use crate::art::{EMBER, GLOW, RUNE, STAR};
 use crate::bag::{button, DIM};
@@ -30,10 +30,11 @@ pub fn gate_color(door: Door) -> Color {
 /// How tall a person of ordinary height stands on the screen.
 const FOLK_HIGH: f32 = 108.0;
 
+const REST: (&str, usize) = ("REST: ULTIMATE READY", 0);
+
 fn counter(who: Who) -> (&'static str, &'static [(&'static str, usize)]) {
     match who {
         Who::Tovin => ("Gold for steel. I don't ask where either came from.", &[("BUY AN UNMARKED PIECE", 0)]),
-        Who::Bram => ("Pull up a stool. Nobody dies in my house without a drink in them.", &[("A ROUND OF ALE: ULTIMATE READY", 0)]),
         Who::Fizz => ("Don't touch that one. Or that one. Care for a gem, fresh distilled?", &[("DISTIL A GEM", 0)]),
         Who::Silas => ("Half again what the salvage heap pays. For everything you carry.", &[("SELL ME YOUR WHOLE BAG", 0)]),
         _ => ("Sit a moment. You're bleeding on my floor.", &[
@@ -81,6 +82,19 @@ fn leave_rect(offers: usize) -> Rect {
 }
 
 impl Game {
+    /// What somebody says over their counter, and what lies on it for this hero.
+    fn wares(&self, who: Who) -> (&'static str, &'static [(&'static str, usize)]) {
+        if who != Who::Maera {
+            return counter(who);
+        }
+        let offers: &'static [(&'static str, usize)] = match (self.story.side, self.lodges_heard()) {
+            (0, false) => &[REST, ("TWO LODGES: HEAR THE CHOICE", 1)],
+            (0, true) => &[REST, ("SWEAR TO THE OATHKEEPERS: PERMANENT", 2)],
+            _ => &[REST],
+        };
+        ("Eight nails hold the Rift shut. Tonight, they are listening.", offers)
+    }
+
     /// A tap or key while a trader's counter is open.
     pub fn counter_input(&mut self, tap: Option<Vec2>) {
         let Some(shop) = &self.shop else { return };
@@ -88,11 +102,13 @@ impl Game {
         if shop.age < 0.5 {
             return;
         }
-        let offers = counter(shop.who).1.len();
+        let offers = self.wares(shop.who).1;
+        let list = offers;
+        let offers = offers.len();
         let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6];
         let chosen = (0..offers).find(|&i| is_key_pressed(keys[i]) || tap.is_some_and(|at| offer_rect(i, offers).contains(at)));
         if let Some(i) = chosen {
-            self.buy(counter(shop.who).1[i].1);
+            self.buy(list[i].1);
         } else if crate::pad::back() || tap.is_some_and(|at| leave_rect(offers).contains(at)) {
             self.shop = None;
             self.sfx.push(crate::sound::Sfx::Click);
@@ -113,29 +129,12 @@ impl Game {
         Pose::still(vec2(0.0, 1.0), self.talk.as_ref().map_or(0.0, |t| t.age) + self.shop.as_ref().map_or(0.0, |s| s.age))
     }
 
-    /// Whoever has to be posed for the open panel.
-    pub fn likeness(&self) -> Option<Sitting> {
-        let who = match (&self.talk, &self.shop) {
-            (Some(t), _) => t.lines.get(t.at)?.0,
-            (None, Some(s)) => s.who,
-            _ => return None,
-        };
-        let pose = self.likeness_pose();
-        Some(match who {
-            Who::Tale => return None,
-            Who::Warden => Sitting::Foe(Foe::Guardian, pose, 30.0),
-            // The townsfolk are pictures and need no posing.
-            _ => return None,
-        })
-    }
-
     /// A person or monster standing still in a panel.
     fn draw_likeness(&self, art: &Art, who: Who, feet: Vec2) {
         let pose = self.likeness_pose();
         let mut stage = Stage::plain(&art.gpu);
         match who {
             Who::Tale => {}
-            Who::Warden => stage.struck(&art.cast, Foe::Guardian, feet, 30.0, WHITE, 0.0, 0.0, pose),
             _ => stage.folk(&art.cast, who, feet, 128.0, WHITE, 0.0, pose.time),
         }
         stage.flush();
@@ -150,7 +149,6 @@ impl Game {
         let r = talk_rect(sw, sh);
         let c = match who {
             Who::Tale => Color::new(0.62, 0.56, 0.78, 1.0),
-            Who::Warden => Color::new(1.0, 0.24, 0.26, 1.0),
             _ => GOLD,
         };
         panel(r.x, r.y, r.w, r.h, mix(crate::hud::BRONZE, c, 0.4));
@@ -176,7 +174,7 @@ impl Game {
         art::layer();
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.05, 0.45));
-        let (hello, offers) = counter(shop.who);
+        let (hello, offers) = self.wares(shop.who);
         let r = counter_rect(sw, sh, offers.len());
         panel(r.x, r.y, r.w, r.h, crate::hud::BRONZE);
         self.draw_likeness(art, shop.who, vec2(r.x + 70.0, r.y + 128.0));
@@ -219,17 +217,10 @@ impl Game {
                 continue;
             }
             centered_text(who.name(), at.x, at.y, 19.0, mix(GOLD, WHITE, 0.35));
-            // Story mode waits on Maera until a hero has met her.
+            // The tale waits on Maera until a hero has met her.
             if who == Who::Maren && self.story.now().goal == Goal::Speak || who == Who::Maera && !self.story.name_heard {
                 let bob = (self.time * 4.0).sin() * 4.0;
                 centered_text("!", at.x, at.y - 20.0 + bob, 40.0, GOLD);
-            }
-        }
-        if let Some(door) = self.map.doorway(self.inside).filter(|p| view.sees(*p, 200.0)) {
-            let at = view.screen(door) + vec2(0.0, if self.inside { 22.0 } else { 40.0 });
-            if !crate::hud::covered(window, at) {
-                let name = if self.inside { "Way out" } else { crate::tavern::NAME };
-                centered_text(name, at.x, at.y, 21.0, mix(GOLD, WHITE, 0.35));
             }
         }
         for &(p, door) in self.map.portals.iter().filter(|g| view.sees(g.0, 320.0)) {
@@ -242,12 +233,12 @@ impl Game {
             let name = match door {
                 Door::Deep => format!("The Deep Gate - Rift {}", self.depth),
                 Door::Furnace => "The Furnace Gate".to_owned(),
-                Door::Throne => "The Sealed Gate".to_owned(),
-                Door::Maps | Door::Map(_) => "Oathkeepers Path".to_owned(),
+                Door::Throne => continue,
+                Door::Maps | Door::Map(_) => "The Oathkeepers Gate".to_owned(),
                 // It gives its name only to someone standing at it, or to its own.
                 Door::Shadow if self.story.side == crate::story::OCCULTI || self.player.pos.distance(p) < 420.0 => "The Hidden Gate".to_owned(),
                 Door::Shadow => continue,
-                Door::Pilgrim => "Pilgrim's Gate - Story Mode".to_owned(),
+                Door::Pilgrim => "The Pilgrim's Gate".to_owned(),
             };
             let c = gate_color(door);
             centered_text(&name, at.x, at.y, 21.0, if open { mix(c, WHITE, 0.45) } else { DIM });
@@ -260,8 +251,7 @@ impl Game {
                 centered_text("Stay to enter", at.x, at.y + 36.0, 16.0, WHITE);
             }
             if !open {
-                let why = if door == Door::Throne { format!("sealed - {} of 4 seals", self.story.seals()) } else { "sealed".to_owned() };
-                centered_text(&why, at.x, at.y + 20.0, 16.0, DIM);
+                centered_text("sealed", at.x, at.y + 20.0, 16.0, DIM);
             }
         }
     }
@@ -311,26 +301,6 @@ impl Game {
 
     /// Rings on the ground under the waystones, altars and fallen sacs.
     pub fn draw_world_marks(&self, view: &View) {
-        if let Some(door) = self.map.doorway(true).filter(|p| self.inside && view.sees(*p, 260.0)) {
-            // The night outside falls in through the open door, across a mat.
-            let at = |x: f32, y: f32| view.screen(door + vec2(x, y));
-            let night = Color::new(0.55, 0.42, 1.0, 1.0);
-            art::patch(art::SOLID, [at(-70.0, -34.0), at(70.0, -34.0), at(70.0, 62.0), at(-70.0, 62.0)], [Color::new(0.10, 0.03, 0.07, 0.72); 4], 0.0, 0.0);
-            let (far, near) = (alpha(night, 0.0), alpha(night, 0.55));
-            art::patch(art::SOLID, [at(-104.0, -96.0), at(104.0, -96.0), at(66.0, 78.0), at(-66.0, 78.0)], [far, far, near, near], 1.0, 0.0);
-            for (a, b) in [((-70.0, -34.0), (70.0, -34.0)), ((-70.0, -34.0), (-70.0, 62.0)), ((70.0, -34.0), (70.0, 62.0))] {
-                let (a, b) = (at(a.0, a.1), at(b.0, b.1));
-                art::draw_line(a.x, a.y, b.x, b.y, 3.0, alpha(GOLD, 0.75));
-            }
-            for i in 0..3 {
-                let k = (self.time * 0.9 + i as f32 / 3.0).fract();
-                let c = alpha(GOLD, 0.9 * (k * std::f32::consts::PI).sin());
-                let y = -30.0 + 70.0 * k;
-                let (a, b, tip) = (at(-20.0, y), at(20.0, y), at(0.0, y + 18.0));
-                art::draw_line(a.x, a.y, tip.x, tip.y, 4.0, c);
-                art::draw_line(tip.x, tip.y, b.x, b.y, 4.0, c);
-            }
-        }
         for (i, &p) in self.map.stones.iter().enumerate().filter(|(_, p)| view.sees(**p, 160.0)) {
             let k = if self.story.stone_woken(i) { 0.75 } else { 0.25 };
             decal(RUNE, view.screen(p), vec2(86.0, 86.0), self.time * 0.3, alpha(SKYBLUE, k), 1.0, 0.3);

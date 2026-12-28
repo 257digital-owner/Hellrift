@@ -107,6 +107,7 @@ impl Game {
         let won = &mut self.sites_won[site.slot()];
         *won += 1;
         let first = *won == 1;
+        self.story.pilgrims_gate_defeated |= site.next().is_none();
         if first {
             // The first time teaches more than any other: a good part of a level, whatever the level.
             self.gain_xp(self.player.xp_next * 0.30);

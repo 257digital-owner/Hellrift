@@ -90,33 +90,21 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   await touch('touchEnd', []); await saved('end');
   // Every skill once, to see its shape.
   for (const [i, [x, y]] of [[280, 112], [257.5, 196], [196, 257.5], [112, 280]].entries()) { await page.touchscreen.tap((sw - x) * fit, (sh - y) * fit); await page.waitForTimeout(450); await shot(page, 'skill' + i); await page.waitForTimeout(1500); }
-  // Wake the Crusader inside the tavern twice: out by the world map's button, then out by the door.
-  const inInn = async () => {
-    await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
-      const h = s.heroes.find(h => h.class === 'Crusader');
-      h.mark = { door: null, inn: true, x: 960, y: 1000, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
-      localStorage.setItem('hellrift-save', JSON.stringify(s)); });
-    await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(4000);
-  };
-  const outside = async how => {
-    const still = () => page.evaluate(() => JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').mark.inn);
-    let inn = true;
-    for (let i = 0; i < 12 && inn; i++) { await rest(page, 2500); inn = await still(); }
-    console.log(`MEASURE out of the inn by ${how}: ${!inn}`);
-    if (inn) problems.push(`still in the inn after ${how}`);
-  };
-  await inInn(); await shot(page, 'tavern');
-  await tap(sw - 240, 36); await shot(page, 'pause-inn');
-  await tap(sw / 2 - 133, sh / 2 + 107, 2500); await shot(page, 'map-inn');
-  await tap(...mapButton(0), 2500); await shot(page, 'map-to-town'); await outside('the map');
-  await inInn();
-  await touch('touchStart', [lean(0, 0)]); await touch('touchMove', [lean(0, 80)]);
-  await rest(page, 6000, 60); await touch('touchEnd', []); await shot(page, 'door-to-town'); await outside('the door');
-  // Four of the painted levels, which have pictures and models of their own.
-  for (const site of ['Coast', 'Sky', 'Crater', 'Throne']) {
+  // An old save from inside the inn, which is gone: the hero comes back to the town square.
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
+    const h = s.heroes.find(h => h.class === 'Crusader');
+    h.mark = { door: null, inn: true, x: 960, y: 1000, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+    localStorage.setItem('hellrift-save', JSON.stringify(s)); });
+  await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(6000); await shot(page, 'town');
+  const woke = await page.evaluate(() => JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').mark);
+  console.log(`MEASURE from the old inn to: ${JSON.stringify(woke && [woke.door, woke.inn, woke.x, woke.y])}`);
+  if (!woke || woke.inn || woke.door) problems.push('a save from the old inn does not come back to town');
+  // Five of the painted levels, which have pictures and models of their own.
+  for (const site of ['Nest', 'Moor', 'Chapel', 'Coast', 'Throne']) {
     await page.evaluate(site => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
       h.perks = ['WideReach', 'IronWill', 'Echo', 'Devout'];
+      h.story.pilgrims_gate_defeated = true; // The way into 3D is shut until then.
       h.level = 60; // Nobody plays here, and the boss is near: strong enough to stand it.
       h.mark = { door: { Map: site }, inn: false, x: 936, y: 1700, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       localStorage.setItem('hellrift-save', JSON.stringify(s)); }, site);

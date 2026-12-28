@@ -717,6 +717,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_held_block_costs_no_life_whatever_strikes_it() {
+        let mut g = Game::new(crate::player::Class::Barbarian);
+        let full = g.player.hp;
+        let worst = g.player.max_hp * WORST_HIT;
+        // Every blow, shot, rite and fire comes to `wound`: a small one, and the worst a Guardian has.
+        g.player.guard.tick(true, true, 0.3);
+        g.player.guard.tick(true, true, 0.3);
+        for blow in [5.0, worst, worst] {
+            g.wound(blow);
+            assert_eq!(g.player.hp, full);
+        }
+        while g.player.guard.up {
+            g.wound(worst);
+        }
+        assert!(g.player.hp < full, "the guard broke, and that blow landed");
+        let left = g.player.hp;
+        g.wound(5.0);
+        assert!(g.player.hp < left, "nothing is held off without a guard");
+    }
+
+    #[test]
     fn an_acolyte_mends_its_own_but_never_a_guardian() {
         let mut g = Game::new(crate::player::Class::Barbarian);
         g.enter_rift(crate::story::Door::Map(crate::sites::Site::Coast));

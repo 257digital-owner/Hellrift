@@ -269,7 +269,7 @@ impl Game {
         let spent = 1.0 - g.left / crate::guard::STRENGTH;
         knob(&Knob { at, r, wait: spent, secs: g.lock, ready: g.up || g.lock <= 0.0, lit: SKYBLUE, label: "" }, shield);
         label("BLOCK", at + vec2(0.0, r - 1.0), 14.0, WHITE);
-        if !self.in_town() || self.inside {
+        if !self.in_town() {
             let (at, r) = place(touch::HOME);
             knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: self.recalling.is_some(), lit: SKYBLUE, label: "" }, house);
         }
@@ -478,7 +478,7 @@ impl Game {
                 None => "Step through the gate".to_owned(),
             }, 1.0, Color::new(0.78, 0.45, 1.0, 1.0))
         } else if let Some(k) = self.waking() {
-            (format!("Clear the halls to wake the Guardian   {:.0}%", k * 100.0), k, Color::new(1.0, 0.58, 0.16, 1.0))
+            (format!("Boss door sealed   Hallways remaining: {}", self.halls_left()), k, Color::new(1.0, 0.58, 0.16, 1.0))
         } else if q.boss {
             (match self.enemies.iter().find(|e| e.boss) {
                 Some(e) => format!("Find {}   {:.0} paces", crate::sites::called(e.name.unwrap_or(e.kind.title())), e.pos.distance(self.player.pos) / 40.0),
@@ -687,12 +687,11 @@ impl Game {
         glow(vec2(sw / 2.0, sh / 2.0 - 90.0), 420.0, 120.0, Color::new(0.9, 0.05, 0.08, 0.40 * a));
         centered_text("YOU DIED", sw / 2.0, sh / 2.0 - 62.0, 84.0, alpha(Color::new(0.95, 0.12, 0.14, 1.0), a));
         let place = match self.place {
-            Place::Rift(Door::Deep) => format!("Rift {}", self.wave),
+            Place::Rift(Door::Deep | Door::Throne) => format!("Rift {}", self.wave),
             Place::Reach => "The Ashen Reach".to_owned(),
             Place::Rift(Door::Furnace) => "The Furnace Deep".to_owned(),
-            Place::Rift(Door::Throne) => "The Warden's Throne".to_owned(),
             Place::Rift(Door::Map(site)) => site.title().to_owned(),
-            Place::Rift(Door::Maps) => "Oathkeepers Path".to_owned(),
+            Place::Rift(Door::Maps) => "The Oathkeepers Gate".to_owned(),
             Place::Rift(Door::Shadow) => "The Hidden Gate".to_owned(),
             Place::Rift(Door::Pilgrim) => "Pilgrim's Gate".to_owned(),
         };

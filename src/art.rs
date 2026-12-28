@@ -20,8 +20,6 @@ pub struct Art {
     tiles: [Option<Texture2D>; ZONES.len()],
     /// The floor circle and colossus of a painted place, while one is being walked.
     pub site: Option<crate::site_scene::SiteArt>,
-    /// The plank floor of the tavern.
-    pub boards: Texture2D,
     /// The painted map of the world, and the land and the walked places it was painted for.
     pub world: Option<((u64, u64), Texture2D)>,
     pub chart: Option<Chart>,
@@ -130,15 +128,6 @@ fn sheet([color, relief, glow]: [Image; 3]) -> Texture2D {
     Texture2D::from_rgba8(w as u16, h as u16, &out)
 }
 
-/// The tavern's planks, which give off no light of their own.
-fn boards() -> Texture2D {
-    let color = picture(include_bytes!("../assets/tiles/boards.jpg"));
-    let relief = picture(include_bytes!("../assets/tiles/boards.map.jpg"));
-    let mut glow = relief.clone();
-    glow.bytes.fill(0);
-    sheet([color, relief, glow])
-}
-
 impl Art {
     pub fn new() -> Self {
         let fx = picture(include_bytes!("../assets/fx/fx.png"));
@@ -148,7 +137,7 @@ impl Art {
         let i = picture(include_bytes!("../assets/ui/icons.png"));
         let icons = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
         icons.set_filter(FilterMode::Linear);
-        Self { cast: Cast::new(), gpu, tiles: [const { None }; ZONES.len()], site: None, boards: boards(), chart: None, world: None, icons }
+        Self { cast: Cast::new(), gpu, tiles: [const { None }; ZONES.len()], site: None, chart: None, world: None, icons }
     }
 
     /// The picture of one of a class's attacks: 0 to 2 for the combo, 3 to 6 for the skills.

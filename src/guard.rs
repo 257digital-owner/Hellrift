@@ -1,7 +1,7 @@
 //! Holding a block, and the counter that answers a blow caught at the last moment.
 use crate::art::{alpha, glow, patch, SOLID};
 use crate::dungeon::{View, SQUASH};
-use crate::fx::{Effect, FloatText, Shape};
+use crate::fx::{burst, Effect, FloatText, Shape};
 use crate::game::Game;
 use crate::sound::Sfx;
 use macroquad::prelude::*;
@@ -10,8 +10,8 @@ use macroquad::prelude::*;
 pub const STRENGTH: f32 = 2.0;
 /// A blow that lands this soon after the block goes up is turned back on whoever struck.
 pub const PARRY: f32 = 0.22;
-/// Share of a blow that still gets through a held block.
-const THROUGH: f32 = 0.35;
+/// What each blow taken on the guard costs of its strength, in seconds of holding.
+const TOLL: f32 = 0.25;
 
 #[derive(Default)]
 pub struct Guard {
@@ -50,7 +50,8 @@ impl Guard {
 }
 
 impl Game {
-    /// What is left of a blow after the block, or nothing if it was parried.
+    /// What is left of a blow after the block: nothing at all while the guard holds. A guard with too
+    /// little strength left breaks, and that blow lands whole.
     pub fn blocked(&mut self, damage: f32) -> Option<f32> {
         if !self.player.guard.up {
             return Some(damage);
@@ -59,9 +60,26 @@ impl Game {
             self.counter();
             return None;
         }
+        let p = &mut self.player;
+        let front = p.pos + p.facing.normalize_or_zero() * 40.0 + vec2(0.0, -20.0);
+        let above = p.pos + vec2(0.0, -84.0);
+        if p.guard.left <= TOLL {
+            (p.guard.up, p.guard.left, p.guard.lock) = (false, 0.0, 1.5);
+            self.sfx.push(Sfx::Smash);
+            self.feel.quake(5.0);
+            burst(&mut self.particles, front, RED, 18, 260.0);
+            self.texts.push(FloatText { pos: above, text: "GUARD BROKEN".to_owned(), life: 1.1, color: RED });
+            return Some(damage);
+        }
+        p.guard.left -= TOLL;
+        // Pushed back a step.
+        p.pos = self.map.slide(p.pos - p.facing.normalize_or_zero() * 7.0, 18.0);
         self.sfx.push(Sfx::Slam);
         self.feel.quake(1.5);
-        Some(damage * THROUGH)
+        burst(&mut self.particles, front, SKYBLUE, 14, 260.0);
+        self.effects.push(Effect::new(Shape::Nova { radius: 46.0 }, front, WHITE));
+        self.texts.push(FloatText { pos: above, text: "BLOCKED".to_owned(), life: 0.7, color: SKYBLUE });
+        None
     }
 
     /// Turns a parried blow back on everything close by.
@@ -114,12 +132,20 @@ mod tests {
     use crate::player::Class;
 
     #[test]
-    fn a_block_softens_a_late_blow_and_turns_back_an_early_one() {
+    fn a_block_stops_every_blow_until_the_guard_breaks() {
         let mut g = Game::new(Class::Barbarian);
         assert_eq!(g.blocked(100.0), Some(100.0));
         g.player.guard.tick(true, true, 0.016);
         assert_eq!(g.blocked(100.0), None, "raised just in time");
-        assert_eq!(g.blocked(100.0), Some(35.0), "only one counter for each raise");
+        // After the counter it holds, and nothing gets through, until its strength is gone.
+        let mut held = 0;
+        while g.player.guard.up {
+            let through = g.blocked(100.0);
+            assert_eq!(through, (!g.player.guard.up).then_some(100.0), "all or nothing");
+            held += 1;
+        }
+        assert_eq!(held, 8);
+        assert_eq!(g.blocked(100.0), Some(100.0), "a broken guard stops nothing");
     }
 
     #[test]

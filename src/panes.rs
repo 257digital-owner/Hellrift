@@ -196,13 +196,14 @@ impl Game {
             self.draw_codex(chosen);
             return;
         }
+        let won = self.story.pilgrims_gate_defeated;
         let (count, foot, lift) = if deep { (12, FOOT, FOOT) } else { (11, 0.0, FOOT / 2.0) };
         panel(sw / 2.0 - 292.0, sh / 2.0 - 212.0 - lift, 584.0, 516.0 + foot, EDGE);
         centered_text("PAUSED", sw / 2.0, sh / 2.0 - 158.0 - lift, 46.0, GOLD);
         let shake = if self.still { "VIBRATION: OFF" } else { "VIBRATION: ON" };
         let (graphics, peril) = (format!("GRAPHICS: {}", self.graphics), format!("PERIL: {}", self.peril.name()));
-        for (i, text) in ["RESUME", self.hear.label(), shake, &graphics, &peril, "SAVE GAME", "SAVE AND QUIT", "WORLD MAP", "RECALL TO TOWN", "CODEX", if self.subtitles { "SUBTITLES: ON" } else { "SUBTITLES: OFF" }, "PLAY THIS LEVEL IN 3D"].into_iter().take(count).enumerate() {
-            button(pause_rect(i, lift), text, true);
+        for (i, text) in ["RESUME", self.hear.label(), shake, &graphics, &peril, "SAVE GAME", "SAVE AND QUIT", "WORLD MAP", "RECALL TO TOWN", "CODEX", if self.subtitles { "SUBTITLES: ON" } else { "SUBTITLES: OFF" }, if won { "PLAY THIS LEVEL IN 3D" } else { "3D LOCKED: DEFEAT THE PILGRIM'S GATE" }].into_iter().take(count).enumerate() {
+            button(pause_rect(i, lift), text, i < 11 || won);
         }
         let last = pause_rect(count - 1, lift);
         let y = last.y + last.h;

@@ -90,9 +90,6 @@ pub struct Game {
     pub rite: f32,
     /// How often the Guardian of each painted place has fallen to this hero.
     pub sites_won: Vec<u32>,
-    /// In the tavern, and how long the hero has stood in a doorway.
-    pub inside: bool,
-    pub at_door: f32,
     /// Which of the townsfolk the hero is standing by.
     pub near_folk: Option<usize>,
     /// Venom sacs lying about.
@@ -270,8 +267,6 @@ impl Game {
             thorn_cd: 0.0,
             rite: 0.0,
             sites_won: Vec::new(),
-            inside: false,
-            at_door: 0.0,
             near_folk: None,
             tokens: Vec::new(),
             lairs: Vec::new(),
@@ -359,6 +354,8 @@ impl Game {
         g.sites_won.clone_from(&hero.sites);
         // Levels may have been added before the one they had come to.
         g.painted = if hero.sites.is_empty() { hero.painted } else { g.unwon().unwrap_or(hero.painted) };
+        // Won before there was a flag for it.
+        g.story.pilgrims_gate_defeated |= Site::ALL.last().and_then(|s| hero.sites.get(s.slot())).is_some_and(|&w| w > 0);
         g.enter_reach(None);
         if let Some(mark) = &hero.mark {
             g.go_back(mark);

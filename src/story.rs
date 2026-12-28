@@ -12,7 +12,7 @@ pub enum Door {
     Deep,
     /// Under the Cinderlands.
     Furnace,
-    /// Where the Crimson Warden waits.
+    /// A gate that is gone, still named in old saves.
     Throne,
     /// The gate in town that leads to the painted places, one after another.
     Maps,
@@ -47,12 +47,14 @@ pub struct Story {
     /// The lodge the hero has sworn to, for good: none, the Oathkeepers or the Occulti Opus Dei.
     /// The script calls this `lodge_chosen`.
     pub side: u8,
-    /// Story mode's flags, under the script's names.
+    /// The tale's flags, under the script's names.
     pub name_heard: bool,
     pub toll_paid: bool,
     pub hollow_saint_met: bool,
     pub nail_refused: bool,
     pub maera_name_given: bool,
+    /// The last level of Pilgrim's Gate has been won, which opens the levels in 3D.
+    pub pilgrims_gate_defeated: bool,
     pub story_complete: bool,
     /// How many times their name has been whispered; 0 until the first nail shrine.
     pub whisper: u8,
@@ -112,7 +114,7 @@ impl Story {
             Door::Shadow => self.side != OATHKEEPER,
             Door::Deep | Door::Pilgrim | Door::Map(_) => true,
             Door::Furnace => self.chapter >= FURNACE_CHAPTER,
-            Door::Throne => self.chapter >= THRONE_CHAPTER,
+            Door::Throne => false,
         }
     }
     /// Takes a side by walking through its gate, and says so the first time. Neither lodge lets go.
@@ -141,12 +143,10 @@ pub enum Who {
     Maren,
     Tovin,
     Ysolde,
-    Bram,
     Fizz,
     Silas,
     Maera,
     Mort,
-    Warden,
 }
 
 impl Who {
@@ -156,12 +156,10 @@ impl Who {
             Who::Maren => "Captain Maren",
             Who::Tovin => "Tovin the Smith",
             Who::Ysolde => "Sister Ysolde",
-            Who::Bram => "Bram the Innkeeper",
             Who::Fizz => "Fizzwick the Alchemist",
             Who::Silas => "Silas the Peddler",
             Who::Maera => "Maera Vane",
             Who::Mort => "Mort the Gravekeeper",
-            Who::Warden => "The Crimson Warden",
         }
     }
 }
@@ -248,11 +246,10 @@ pub fn land(zone: Zone) -> &'static str {
 }
 
 const FURNACE_CHAPTER: u8 = 5;
-const THRONE_CHAPTER: u8 = 9;
 /// The chapters whose end puts a seal in the hero's hand.
 const SEALED_AFTER: [u8; 4] = [2, 4, 5, 7];
 
-pub static CHAPTERS: [Chapter; 12] = [
+pub static CHAPTERS: [Chapter; 10] = [
     Chapter {
         title: "The Last Lit Town",
         task: "Speak with Captain Maren",
@@ -338,32 +335,10 @@ pub static CHAPTERS: [Chapter; 12] = [
         task: "Return to Captain Maren in Lastlight",
         goal: Goal::Speak,
         after: &[
-            (Who::Maren, "Tovin has set the seals in the sealed gate, on the east side of town. It opens one way: to him."),
-            (Who::Maren, "His name was Aldric. He was my Warden, and my friend. Do not let him talk you into waiting."),
-        ],
-        hint: "You have them. Come here and let me see.",
-    },
-    Chapter {
-        title: "The Warden's Throne",
-        task: "Pass the sealed gate and face the Crimson Warden",
-        goal: Goal::Delve(Door::Throne),
-        after: &[
-            (Who::Warden, "...I held that door alone for twenty years. Something on the other side learned my name."),
-            (Who::Warden, "Shut it. Shut it, and do not listen to what it says."),
-            (Who::Tale, "The Crimson Warden does not rise again."),
-        ],
-        hint: "The sealed gate, east side of town. Go when you are ready.",
-    },
-    Chapter {
-        title: "Dawn",
-        task: "Tell Captain Maren how it ended",
-        goal: Goal::Speak,
-        after: &[
-            (Who::Maren, "He asked you to shut it? Then it was still him, at the end. Thank you."),
             (Who::Maren, "The door is shut, not gone. The deep gate still goes down as far as anyone dares, and the four lands are not clean yet."),
             (Who::Maren, "Lastlight will keep its lamps burning for you."),
         ],
-        hint: "Tell me.",
+        hint: "You have them. Come here and let me see.",
     },
     Chapter {
         title: "The Reach Endures",
@@ -374,11 +349,6 @@ pub static CHAPTERS: [Chapter; 12] = [
     },
 ];
 
-/// Said when the sealed gate is first passed.
-pub const WARDEN_GREETS: &[Line] = &[
-    (Who::Warden, "Four little seals. Did she tell you why I broke them? No. Come and ask me yourself."),
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -386,19 +356,18 @@ mod tests {
     #[test]
     fn the_tale_runs_to_its_end_and_stops() {
         let mut s = Story::default();
-        assert!(!s.open(Door::Furnace) && !s.open(Door::Throne) && s.open(Door::Deep));
+        assert!(!s.open(Door::Furnace) && s.open(Door::Deep));
         for _ in 0..20 {
             s.advance();
         }
         assert_eq!(s.now().goal, Goal::Free);
         assert_eq!(s.seals(), 4);
-        assert!(s.open(Door::Furnace) && s.open(Door::Throne));
+        assert!(s.open(Door::Furnace));
     }
 
     #[test]
     fn the_gates_open_on_the_chapters_that_need_them() {
         assert_eq!(CHAPTERS[FURNACE_CHAPTER as usize].goal, Goal::Delve(Door::Furnace));
-        assert_eq!(CHAPTERS[THRONE_CHAPTER as usize].goal, Goal::Delve(Door::Throne));
     }
 
     #[test]

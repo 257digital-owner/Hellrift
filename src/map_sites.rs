@@ -290,8 +290,8 @@ mod tests {
             g.enter_reach(None);
             g.enter_rift(Door::Map(site));
             assert_eq!(g.place, Place::Rift(Door::Map(site)));
-            g.quest.toll = g.quest.goal;
             assert!(g.enemies.iter().any(|e| e.elite && !e.boss), "{site:?}: no elite");
+            g.enemies.clear();
             g.site_hazards(0.016);
             assert!(!g.sealed, "{site:?}: shut at the way in");
             assert_eq!(g.enemies.iter().filter(|e| e.boss).count(), 1, "{site:?}");

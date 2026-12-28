@@ -61,9 +61,16 @@ pub struct Quest {
 /// How long the picture takes to fade out when leaving a floor.
 pub const LEAVE: f32 = 0.7;
 
+/// The share of a floor's monsters that opens the gate where no Guardian holds it.
+const SHARE: f32 = 0.70;
+
 impl Quest {
     pub fn share(&self) -> f32 {
         (self.toll / self.goal.max(1.0)).clamp(0.0, 1.0)
+    }
+    /// The worth of everyone who was on the floor to begin with.
+    pub fn whole(&self) -> f32 {
+        self.goal / SHARE
     }
     pub fn choosing(&self) -> bool {
         !self.offer.is_empty() && self.depart.is_none()
@@ -153,13 +160,11 @@ impl Game {
         // The gates of the tale lead to a Guardian whatever the depth, under their own land.
         let boss = door != Door::Deep || self.wave.is_multiple_of(5);
         let only = match door {
-            Door::Deep => None,
+            Door::Deep | Door::Throne => None,
             Door::Furnace => Some(Zone::Forge),
-            Door::Throne => Some(Zone::Shrine),
             Door::Maps | Door::Shadow | Door::Pilgrim | Door::Map(_) => None,
         };
         self.floor_seed = seed;
-        self.inside = false;
         self.map = match door {
             Door::Map(site) => Map::site(site, seed),
             _ => Map::floor(seed, self.wave, boss, only),
@@ -204,15 +209,10 @@ impl Game {
             }
         }
         self.place_beasts();
-        self.quest.goal = self.enemies.iter().map(|e| e.worth()).sum::<f32>() * 0.70;
-        // A painted place's Guardian comes later: see `rites.rs`. But a thief with a sack of gold
-        // is always somewhere in its halls.
-        let painted = self.map.site.is_some();
-        if boss && !painted {
-            let i = self.spawn_at(self.map.gate + vec2(0.0, 190.0), true, false, LONE);
-            self.enemies[i].awake = false;
-            self.enemies[i].rest = vec2(0.0, 1.0);
-        } else if painted || self.rng.chance(0.38) {
+        self.quest.goal = self.enemies.iter().map(|e| e.worth()).sum::<f32>() * SHARE;
+        // A Guardian comes later, when the halls are clear: see `rites.rs`. But a thief with a sack
+        // of gold is always somewhere in a painted place's.
+        if self.map.site.is_some() || (!boss && self.rng.chance(0.38)) {
             if let Some(at) = self.far_place(900.0, 6000.0) {
                 let i = self.spawn_at(at, false, false, LONE);
                 let e = &mut self.enemies[i];
@@ -338,10 +338,10 @@ impl Game {
 
     /// The circle that shuts, and the thorns.
     pub fn site_hazards(&mut self, dt: f32) {
+        self.raise_warden();
         if self.map.site.is_none() {
             return;
         }
-        self.raise_warden();
         self.rites(dt);
         // Thorns cut whoever is lured into them. A great one hardly feels it.
         let beat = |age: f32| (age / 0.7) as u32;
@@ -379,7 +379,7 @@ impl Game {
             }
         }
         self.thorn_cd = (self.thorn_cd - dt).max(0.0);
-        if self.thorn_cd <= 0.0 && self.player.roll <= 0.0 && self.map.ground(self.player.pos) == Some(Ground::Thorns) {
+        if self.thorn_cd <= 0.0 && self.player.roll <= 0.0 && !self.player.guard.up && self.map.ground(self.player.pos) == Some(Ground::Thorns) {
             self.thorn_cd = 0.7;
             // A nick, never a death: thorns stop at the last tenth of life.
             let cut = (self.player.max_hp * 0.025).min(self.player.hp - self.player.max_hp * 0.1);
