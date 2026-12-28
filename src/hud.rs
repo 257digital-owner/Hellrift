@@ -458,22 +458,22 @@ impl Game {
         }
         let q = &self.quest;
         if self.place == Place::Reach {
-            let chapter = self.story.now();
             label(&self.whereabouts(), vec2(mid, 16.0), 24.0, GOLD);
-            label(chapter.title, vec2(mid, 38.0), 17.0, mix(GOLD, WHITE, 0.55));
+            label(self.chapter_title(), vec2(mid, 38.0), 17.0, mix(GOLD, WHITE, 0.55));
             label(&self.task(), vec2(mid, 58.0), 17.0, Color::new(0.90, 0.86, 0.96, 1.0));
-            // The four seals, filled as they are won.
-            for n in 0..4 {
-                let x = mid - 27.0 + n as f32 * 18.0;
+            // The four seals, filled as they are won; then the eight nails.
+            let (won, all) = if self.story.now().goal == Goal::Free { (self.shards(), 8) } else { (self.story.seals() as usize, 4) };
+            for n in 0..all {
+                let x = mid - 9.0 * (all as f32 - 1.0) + n as f32 * 18.0;
                 diamond(x, 77.0, 7.0, BRONZE);
-                diamond(x, 77.0, 4.5, if n < self.story.seals() { Color::new(1.0, 0.86, 0.36, 1.0) } else { NIGHT });
+                diamond(x, 77.0, 4.5, if n < won { Color::new(1.0, 0.86, 0.36, 1.0) } else { NIGHT });
             }
             return;
         }
         let r = Rect::new(mid - 150.0, 32.0, 300.0, 9.0);
         let (text, share, c) = if q.open.is_some() {
             (match self.map.site.map(crate::sites::Site::next) {
-                Some(Some(next)) => format!("Step through the gate to level {}", next.level() + 1),
+                Some(Some(next)) => format!("Step through the gate: {}", next.title()),
                 Some(None) => "The last level is won: step through the gate".to_owned(),
                 None => "Step through the gate".to_owned(),
             }, 1.0, Color::new(0.78, 0.45, 1.0, 1.0))
@@ -693,13 +693,14 @@ impl Game {
             Place::Rift(Door::Map(site)) => site.title().to_owned(),
             Place::Rift(Door::Maps) => "The Oathkeepers Gate".to_owned(),
             Place::Rift(Door::Shadow) => "The Hidden Gate".to_owned(),
-            Place::Rift(Door::Pilgrim) => "Pilgrim's Gate".to_owned(),
+            Place::Rift(Door::Pilgrim) => "The Pilgrim's Gate".to_owned(),
         };
         centered_text(&format!("{place}   Level {}   Kills {}   Gold {}", self.player.level, self.kills, self.player.gold),
             sw / 2.0, sh / 2.0 + 4.0, 28.0, alpha(WHITE, a));
         if a < 0.5 {
             return;
         }
+        centered_text("The Ferryman will not take you.", sw / 2.0, sh / 2.0 + 32.0, 20.0, LIGHTGRAY);
         if touching {
             for (which, text) in ["TRY AGAIN", "CLASS SELECT"].into_iter().enumerate() {
                 let b = touch::death_button(which, sw, sh);

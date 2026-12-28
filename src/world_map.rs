@@ -213,11 +213,11 @@ impl Game {
         }
         y += 28.0;
         shadow_text(&format!("The Deep Gate: Rift {}", self.depth), x, y, 18.0, WHITE);
-        let seals = format!("Seals: {} of 4", self.story.seals());
+        let seals = format!("Seals {} of 4   Nails {} of 8", self.story.seals(), self.shards());
         let w = crate::art::text_width(&seals, 18.0);
         shadow_text(&seals, x + wide - w, y, 18.0, WHITE);
         y += 27.0;
-        let task = self.story.now().title;
+        let task = self.chapter_title();
         shadow_text(&format!("Task: {task}"), x, y, 18.0, Color::new(1.0, 0.92, 0.30, 1.0));
 
         // What the marks are.

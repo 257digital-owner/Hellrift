@@ -169,7 +169,7 @@ impl Game {
         self.wave = self.tier(zone);
         let i = self.spawn_at(at, false, true, CHAMPION);
         let (kind, affix, tough) = match c {
-            Champ::Ferryman => (Foe::Skeleton, Affix::Warded, 2.0),
+            Champ::Collector => (Foe::Skeleton, Affix::Warded, 2.0),
             Champ::Skitter => (Foe::Spider, Affix::Teeming, 1.8),
             Champ::Prophet => (Foe::Cultist, Affix::Stormcaller, 2.4),
         };
@@ -286,6 +286,10 @@ impl Game {
         if chapter.goal == Goal::Speak {
             self.open_talk(chapter.after, true);
         } else {
+            if self.nail_step().is_some() {
+                self.open_talk(NAILS_HINT, false);
+                return;
+            }
             // One line of advice, fitted to where the tale stands.
             self.open_talk(hint_lines(self.story.chapter as usize), false);
         }
@@ -667,13 +671,50 @@ impl Game {
                 let left = self.map.altars.iter().enumerate().filter(|a| !self.story.altar_done(a.0)).map(|a| *a.1);
                 if self.altar_fight.is_some() { None } else { nearest(&mut left.into_iter()) }
             }
-            Goal::Free => None,
+            Goal::Free => {
+                let maera = || self.map.who.iter().position(|&w| w == Who::Maera).map(|i| self.map.folk[i]);
+                match self.nail_step() {
+                    Some(Step::Maera | Step::Lodge) => maera(),
+                    Some(Step::Gate(_)) => self.map.portals.iter().find(|p| p.1 == Door::Pilgrim).map(|p| p.0 + vec2(0.0, 60.0)),
+                    None => None,
+                }
+            }
         };
         to.map(|p| (p, amber))
     }
 
+    /// How many of the eight nails' shards the hero has claimed.
+    pub fn shards(&self) -> usize {
+        Site::ALL.iter().filter(|s| s.nail().is_some() && self.sites_won.get(s.slot()).is_some_and(|&w| w > 0)).count()
+    }
+
+    /// The next step of the tale of the nails, once the captain has nothing more to ask.
+    fn nail_step(&self) -> Option<Step> {
+        if self.story.now().goal != Goal::Free || self.story.story_complete {
+            None
+        } else if !self.story.name_heard {
+            Some(Step::Maera)
+        } else if self.story.side == 0 && self.next_site() == Site::Chapel {
+            Some(Step::Lodge)
+        } else {
+            Some(Step::Gate(self.next_site()))
+        }
+    }
+
+    /// The title of the chapter the tale has come to.
+    pub fn chapter_title(&self) -> &'static str {
+        if self.nail_step().is_some() { "The Eight Nails" } else { self.story.now().title }
+    }
+
     /// The task in hand, with how far along it is.
     pub fn task(&self) -> String {
+        if let Some(step) = self.nail_step() {
+            return match step {
+                Step::Maera => "Speak with Maera Vane".to_owned(),
+                Step::Lodge => "Choose who holds your name: Maera Vane, or The Hidden Gate".to_owned(),
+                Step::Gate(site) => format!("Through The Pilgrim's Gate: {}", site.title()),
+            };
+        }
         let c = self.story.now();
         match c.goal {
             Goal::Slay(_, n) | Goal::Gather(_, n) | Goal::Cleanse(n) => format!("{}  {}/{n}", c.task, self.story.count),
@@ -696,8 +737,18 @@ impl Game {
     }
 }
 
+/// A step of the tale of the nails.
+enum Step {
+    Maera,
+    Lodge,
+    Gate(Site),
+}
+
 /// Where a lodge's gate stands in town, from where a hero arrives.
 pub const LODGE_GATE: Vec2 = Vec2::new(384.0, 120.0);
+
+/// The captain's advice while the nails still stand.
+const NAILS_HINT: &[Line] = &[(Who::Maren, "The seals only ever held a door. It is the eight nails that hold the Rift. Speak with Maera Vane.")];
 
 /// The script's line for the choice of lodges.
 const LODGES: &[Line] = &[(Who::Maera, "Two lodges. Two locks for the same door. Choose who holds your name when you cannot.")];

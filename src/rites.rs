@@ -89,6 +89,10 @@ impl Game {
         // A breath before the fight.
         self.player.potions = (self.player.potions + 1).min(5);
         self.player.heal(35.0);
+        if self.map.site == Some(Site::Throne) {
+            // The words of his own scene, which the first time gives way to Maera's.
+            self.whispered = ("MALACHOR: Eight nails. One hammer. Choose, pilgrim.".to_owned(), 5.0);
+        }
         self.banner = format!("THE HALLS ARE CLEAR - {} WAKES", called.to_uppercase());
         self.banner_timer = 3.5;
         self.sfx.push(Sfx::Roar);
@@ -215,6 +219,7 @@ impl Game {
         let Some(site) = self.map.site else { return };
         if self.site_won(site) {
             self.drop_stone(pos + vec2(46.0, 0.0));
+            self.claim_shard(site);
         }
         // His one line as he goes, from the script.
         if site == Site::Moor {
@@ -266,6 +271,7 @@ mod tests {
         use crate::story::Place;
         let mut g = Game::new(Class::Barbarian);
         g.enter_reach(None);
+        g.story.side = crate::story::OATHKEEPER;
         let mut waves = Vec::new();
         for &site in Site::ALL {
             if site.level() == 0 {

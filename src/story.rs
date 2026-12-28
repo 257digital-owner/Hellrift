@@ -176,7 +176,7 @@ pub const MORT_TALE: &[Line] = &[
 /// The named foes that hold the seals.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Champ {
-    Ferryman,
+    Collector,
     Skitter,
     Prophet,
 }
@@ -184,14 +184,14 @@ pub enum Champ {
 impl Champ {
     pub fn name(self) -> &'static str {
         match self {
-            Champ::Ferryman => "The Ferryman",
+            Champ::Collector => "The Toll Collector",
             Champ::Skitter => "Mother Skitter",
             Champ::Prophet => "The Red Prophet",
         }
     }
     pub fn zone(self) -> Zone {
         match self {
-            Champ::Ferryman => Zone::Crypt,
+            Champ::Collector => Zone::Crypt,
             Champ::Skitter => Zone::Grotto,
             Champ::Prophet => Zone::Shrine,
         }
@@ -258,7 +258,8 @@ pub static CHAPTERS: [Chapter; 10] = [
             (Who::Maren, "Another stranger, and still breathing. Good. This is Lastlight, the last town in the Ashen Reach with its lamps still burning."),
             (Who::Maren, "Our Warden held the Rift shut with four seals. Last winter he broke them himself, and walked out wearing red."),
             (Who::Maren, "The seals are scattered through the four lands. Bring them home and we can shut that door for good."),
-            (Who::Maren, "Start in the Drowned March, north-west. The dead there have stopped lying down. Thin them out, and see what is driving them."),
+            (Who::Maren, "The gate bell has been tolling by itself. Maera Vane keeps it, there above the circle. Hear her out when you are ready."),
+            (Who::Maren, "For the seals, start in the Drowned March, north-west. The dead there have stopped lying down. Thin them out, and see what is driving them."),
         ],
         hint: "Listen first. Then you can swing that thing.",
     },
@@ -268,19 +269,19 @@ pub static CHAPTERS: [Chapter; 10] = [
         goal: Goal::Slay(Zone::Crypt, 24),
         after: &[
             (Who::Tale, "The black water goes still. Far off a bell tolls once, and something large answers it."),
-            (Who::Ysolde, "That is the Ferryman's bell. He rowed our dead over for thirty years. Now he will not let them cross."),
+            (Who::Ysolde, "That is a toll bell, but it is not the Ferryman who rings it. He is not our enemy. Something is taking his toll, and will not let our dead cross."),
         ],
         hint: "North-west, past the walls. Thin them out and whatever leads them will have to show itself.",
     },
     Chapter {
-        title: "The Ferryman",
-        task: "Slay the Ferryman at the far end of the March",
-        goal: Goal::Champion(Champ::Ferryman),
+        title: "The Toll Collector",
+        task: "Slay the Toll Collector at the far end of the March",
+        goal: Goal::Champion(Champ::Collector),
         after: &[
-            (Who::Tale, "The Ferryman sinks to his knees. In the mud beside him lies a disc of cold iron: the First Seal."),
+            (Who::Tale, "The Toll Collector sinks to his knees. In the mud beside him lies a disc of cold iron: the First Seal."),
             (Who::Tovin, "One of four! Next the Rotwood, south-west. Ysolde needs venom to bait out whatever swallowed the second."),
         ],
-        hint: "His bell came from the furthest corner of the March.",
+        hint: "That bell came from the furthest corner of the March.",
     },
     Chapter {
         title: "Bitter Harvest",
@@ -335,8 +336,9 @@ pub static CHAPTERS: [Chapter; 10] = [
         task: "Return to Captain Maren in Lastlight",
         goal: Goal::Speak,
         after: &[
-            (Who::Maren, "The door is shut, not gone. The deep gate still goes down as far as anyone dares, and the four lands are not clean yet."),
-            (Who::Maren, "Lastlight will keep its lamps burning for you."),
+            (Who::Maren, "Four seals, and our door is shut. Shut, not gone. The deep gate still goes down as far as anyone dares."),
+            (Who::Maren, "I know now why our Warden broke them. Something on the other side learned his name."),
+            (Who::Maren, "The seals only ever held a door. It is the eight nails that hold the Rift. Speak with Maera Vane."),
         ],
         hint: "You have them. Come here and let me see.",
     },
@@ -345,7 +347,7 @@ pub static CHAPTERS: [Chapter; 10] = [
         task: "Hunt the four lands, or go deeper through the western gate",
         goal: Goal::Free,
         after: &[],
-        hint: "The west gate goes down forever, if you have the stomach for it.",
+        hint: "Lastlight will keep its lamps burning for you.",
     },
 ];
 

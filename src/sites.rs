@@ -186,7 +186,7 @@ impl Site {
     pub fn warden(self) -> &'static str {
         match self {
             Site::Cathedral => "Helheim Warden",
-            Site::Forge => "Forge Warden",
+            Site::Forge => "Kharzuul, the Furnace King",
             Site::Temple => "Drowned Choir",
             Site::Ruins => "Root Warden",
             Site::Crater => "Vharghul, the Worldbreaker",
@@ -208,6 +208,55 @@ impl Site {
             Site::Chapel => "Hollow Saint",
             Site::Nest => "Sythra, Mother of the Deep",
             Site::Moor => "Gorath, Chain Titan",
+        }
+    }
+
+    /// The nail its Guardian grew out of, if one is buried here: there are eight.
+    pub fn nail(self) -> Option<&'static str> {
+        match self {
+            Site::Forge => Some("Furnace"),
+            Site::Nest => Some("Root"),
+            Site::Coast => Some("Tide"),
+            Site::Crater => Some("Stone"),
+            Site::Moor => Some("Chain"),
+            Site::Sky => Some("Sky"),
+            Site::Chapel => Some("Candle"),
+            Site::Throne => Some("Throne"),
+            _ => None,
+        }
+    }
+
+    /// The first nail on the way from here, this place's own included.
+    pub fn nail_ahead(self) -> &'static str {
+        Self::ALL.iter().skip(self.level()).find_map(|s| s.nail()).unwrap_or("Throne")
+    }
+
+    /// What the tale says of the place, after STORYLINE.md and the notes on the maps.
+    pub fn lore(self) -> &'static str {
+        match self {
+            Site::Cathedral => "PILGRIM GHOST: Eight nails, pilgrim. Pull them out... or become the hammer.",
+            Site::Forge => "The furnace nail fed on the fire it was buried in. It became Kharzuul.",
+            Site::Temple => "A drowned choir still sings here, for the god who sleeps under the tide.",
+            Site::Ruins => "The roots of the mother tree reach this far.",
+            Site::Catacombs => "The murals show it: the Church knew what the nails would become. They buried them anyway, where poor people lived.",
+            Site::Nest => "The Church buried the root nail in a mother tree. Sythra is what hatched.",
+            Site::Coast => "The tide nail sank a temple. The god who slept under it woke wearing the temple as a skull.",
+            Site::Crater => "This land was already burning, so the Church split one nail in two here. The stone half became Vharghul.",
+            Site::Moor => "The moor villages chained the nail into a giant they had caught. Gorath begs between his roars.",
+            Site::Glass => "No nail is buried here. This is what is left of a land after one dies wrong.",
+            Site::Sky => "The sky nail grew wings, to escape being buried.",
+            Site::Candlewax => "Wax pilgrims, frozen in the middle of their prayers.",
+            Site::Gallows => "A hanging forest, at the edge of the Red Moor.",
+            Site::Foundry => "A flooded bell foundry under the Drowned March. Its fires never went out.",
+            Site::Maw => "A demon's mouth, open in the Glasswaste.",
+            Site::Fen => "The pools of the Drowned March keep the reflection of whoever looks in.",
+            Site::Ironroot => "A prison of root and iron, under the Bloodroot.",
+            Site::Ashfall => "The ruined city of the Ashen Reach. Someone still wears its broken crown.",
+            Site::Dock => "The Ferryman's boats. The Rift already paid your toll, so they will not carry you.",
+            Site::Observatory => "Broken telescopes and meteor glass, fallen from the height of the Sky Bridges.",
+            Site::Below => "Malachor's court, at the bottom of the river of souls.",
+            Site::Chapel => "The Saint drove the first nail. The candle hollowed him, and he has preached to an empty chapel for a century.",
+            Site::Throne => "The throne nail was meant to rule the others. It became Malachor, who would be crowned on both sides of the wound.",
         }
     }
 

@@ -42,7 +42,7 @@ pub fn whisper(name: &str, right: usize) -> String {
 }
 
 /// What the Codex holds, in the order it is unlocked.
-const CODEX: [(&str, &str); 7] = [
+const CODEX: [(&str, &str); 8] = [
     ("THE BREATHING NAIL", "Eight nails hold the Rift shut. Nobody alive drove them. Maera Vane keeps their keys, their bells, and their names, and she can hear both sides of the Rift at once, which is why she pauses in the wrong places and sometimes whispers over herself. One nail has started breathing. Through it, something on the other side is learning names backwards. A name said backwards is a door said backwards. If it ever says yours forwards, correctly, it can walk through wearing you. Every anchor boss guards a nail, and every one of them has heard the whisper. Each boss says your name a little closer to right."),
     ("THE EIGHT NAILS", "Eight nails hold it shut. One of them is breathing."),
     ("MAERA VANE", "Keeper of keys and toll bells. She listens to both sides. Do not ask her what she hears. She will tell you, backwards."),
@@ -50,6 +50,7 @@ const CODEX: [(&str, &str); 7] = [
     ("THE HOLLOW SAINT", "He turned around. That is how saints get hollow."),
     ("TWO LODGES", "Two locks for the same door. The Oathkeepers hold your name in the open. Occulti Opus Dei bury it where nothing can say it. Choose once. Choose forever."),
     ("MALACHOR'S OFFER", "He does not want the nail pulled. He wants you to want it pulled."),
+    ("WHAT THE NAILS BECAME", "The Pilgrim Church drove eight nails into the land: stone, root, chain, candle, tide, furnace, sky and throne. For a hundred years they held. Then they began to feed on what they were buried in. Stone became Vharghul. Root became Sythra. Chain became Gorath. Candle became the Hollow Saint. Tide became Vesskar. Furnace became Kharzuul. Sky became Azh'Gorath. And the throne nail, the one meant to rule the others, became Malachor."),
 ];
 
 fn entry_rect(i: usize) -> Rect {
@@ -195,6 +196,14 @@ impl Game {
         self.whispered = (words, 4.0);
     }
 
+    /// The shard a nail's keeper leaves, the first time they fall. The last one's belongs to the ending.
+    pub fn claim_shard(&mut self, site: Site) {
+        const COUNT: [&str; 9] = ["None", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "All eight"];
+        let Some(nail) = site.nail().filter(|_| site != Site::Throne) else { return };
+        let words = format!("The {nail} Shard is yours, and the scar in your chest burns. {} of the eight nails.", COUNT[self.shards().min(8)]);
+        self.pending_talk = Some((2.2, kept(Who::Tale, words)));
+    }
+
     /// Ends the tale when the last Guardian falls, with the line of the hero's lodge.
     pub fn story_ends(&mut self) {
         if !self.story.maera_name_given || self.story.story_complete {
@@ -216,6 +225,7 @@ impl Game {
             3 => self.story.toll_paid,
             4 => self.story.hollow_saint_met,
             5 => self.story.side != 0,
+            7 => self.shards() > 0,
             _ => self.story.nail_refused,
         }
     }
@@ -305,6 +315,39 @@ mod tests {
         assert_eq!(g.place, Place::Rift(Door::Map(g.next_site())));
         g.enter_reach(None);
         assert!(g.map.portals.iter().any(|p| p.1 == Door::Pilgrim), "it stays open");
+    }
+
+    #[test]
+    fn eight_places_keep_a_nail_and_the_tale_always_knows_the_next_step() {
+        assert_eq!(Site::ALL.iter().filter(|s| s.nail().is_some()).count(), 8);
+        let mut g = Game::new(Class::Monk);
+        g.enter_reach(None);
+        g.story.chapter = 200;
+        assert!(g.task().contains("Maera") && g.tale_goal().is_some());
+        g.story.name_heard = true;
+        g.enter_reach(None);
+        for &site in Site::ALL {
+            if site == Site::Chapel {
+                // No way in without an oath, by the gate or from the level before.
+                assert!(g.task().contains("Choose"));
+                g.enter_rift(Door::Map(Site::Below));
+                g.quest.depart = Some(0.1);
+                g.departing(0.2);
+                assert_eq!(g.place, Place::Reach);
+                g.story.side = OCCULTI;
+            }
+            assert!(g.task().contains(site.title()) && g.tale_goal().is_some(), "{site:?}: {}", g.task());
+            let had = g.shards();
+            g.enter_rift(Door::Map(site));
+            g.pending_talk = None;
+            g.warden_fell(g.map.arena);
+            assert_eq!(g.shards(), had + usize::from(site.nail().is_some()));
+            assert_eq!(g.pending_talk.is_some(), site.nail().is_some() && site != Site::Throne);
+            g.enter_reach(None);
+        }
+        assert_eq!(g.shards(), 8);
+        g.story.story_complete = true;
+        assert_eq!(g.chapter_title(), "The Reach Endures");
     }
 
     #[test]
