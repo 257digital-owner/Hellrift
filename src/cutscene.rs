@@ -13,11 +13,7 @@ pub enum Cut {
     Opening(Class),
     /// The first time down to a painted level.
     Gate(Site),
-    /// The first time before the Crimson Warden.
-    Throne,
-    /// The door is shut.
-    Ending,
-    /// A numbered scene of story mode, for a hero of this name.
+    /// A numbered scene of the tale, for a hero of this name.
     Tale(u8, &'static str),
 }
 
@@ -30,8 +26,7 @@ impl Cut {
             // Two others were given the seventh and the eighth place before there were more levels.
             Cut::Gate(site) if site.slot() < 6 => 1 << site.slot(),
             Cut::Gate(site) => 1 << (site.slot() + 2),
-            Cut::Throne => 1 << 6,
-            Cut::Ending => 1 << 7,
+            // Bits 6 and 7 were scenes that are gone.
             // The story's own flags say which have been seen.
             Cut::Tale(..) => 0,
         }
@@ -52,25 +47,16 @@ impl Cut {
             ],
             Cut::Gate(Site::Sky) => vec![Shot::new(Art::Keyframe(Key::SkyAnchor), "AZH'GORATH: They buried the others. I grew wings.")],
             Cut::Gate(Site::Nest) => vec![Shot::new(Art::Keyframe(Key::Mother), "SYTHRA: \"Little nail-puller. My children are still hungry.\"")],
+            Cut::Gate(Site::Throne) => vec![Shot::new(Art::Keyframe(Key::EightNails), "MALACHOR: Eight nails. One hammer. Choose, pilgrim.")],
             Cut::Gate(Site::Moor) => vec![Shot::new(Art::Keyframe(Key::Chains), "GORATH: \"Break... the chain... or break me. Either. Please.\"")],
             Cut::Gate(site) => vec![
                 Shot::new(Art::Place(site), format!("{}.", site.title())),
                 Shot::new(Art::Place(site), format!("{} waits below.", spoken(site.warden()))),
             ],
-            Cut::Throne => vec![
-                Shot::new(Art::Keyframe(Key::EightNails), "MALACHOR: Eight nails. One hammer. Choose, pilgrim."),
-                Shot::new(Art::Place(Site::Throne), "Past the sealed gate, the last seal's place. Someone has been sitting here a long while."),
-                Shot::new(Art::Place(Site::Throne), "His name was Aldric. He was the Warden. Something else is learning to use it."),
-            ],
             Cut::Tale(scene, name) => {
                 let art = if matches!(scene, 1 | 7) { Art::Keyframe(Key::Pilgrim) } else { Art::Black };
                 crate::tale::lines(scene, name).into_iter().map(|words| Shot::new(art, words)).collect()
             }
-            Cut::Ending => vec![
-                Shot::new(Art::Place(Site::Throne), "The Crimson Warden falls, and the door swings to behind him."),
-                Shot::new(Art::Place(Site::Throne), "Shut, not gone. The deep gate still goes down as far as anyone dares."),
-                Shot::new(Art::Place(Site::Throne), "Lastlight will keep its lamps burning."),
-            ],
         }
     }
 }
@@ -251,7 +237,7 @@ mod tests {
 
     #[test]
     fn a_cut_scene_runs_to_its_end_and_each_is_marked_apart() {
-        let all: Vec<Cut> = Site::ALL.iter().map(|&s| Cut::Gate(s)).chain([Cut::Throne, Cut::Ending]).collect();
+        let all: Vec<Cut> = Site::ALL.iter().map(|&s| Cut::Gate(s)).collect();
         let marks = all.iter().fold(0, |m, c| m | c.bit());
         assert_eq!(marks.count_ones() as usize, all.len());
         for cut in all {

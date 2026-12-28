@@ -8,11 +8,10 @@ use crate::foes::{Danger, WORST_HIT};
 use crate::game::{Game, TAU};
 use crate::map::painted::ARENA;
 use crate::sites::Site;
+use crate::story::Place;
 use crate::combat::turned;
 use crate::sound::Sfx;
 
-/// The share of the toll that wakes a Guardian.
-pub const WAKING: f32 = 0.6;
 /// Seconds from one rite to the next, and from one to the next once the Guardian is half dead.
 const REST: (f32, f32) = (9.0, 6.5);
 
@@ -48,32 +47,49 @@ impl Site {
 }
 
 impl Game {
-    /// How near a painted place's Guardian is to waking, 0 to 1, while it still sleeps.
-    pub fn waking(&self) -> Option<f32> {
-        self.map.site?;
-        let sleeps = self.quest.boss && self.quest.open.is_none() && !self.enemies.iter().any(|e| e.boss);
-        sleeps.then(|| (self.quest.share() / WAKING).min(1.0))
+    /// How many halls of this floor still have anyone alive in them. A thief who runs is not counted,
+    /// nor is a Guardian.
+    pub fn halls_left(&self) -> usize {
+        let mut halls: Vec<usize> = self.enemies.iter().filter(|e| !e.boss && e.thief.is_none() && e.hp > 0.0)
+            // Those who chased the hero elsewhere still count for the hall they came from.
+            .map(|e| self.map.packs.get(e.pack).map_or_else(|| self.map.room_at(e.pos), |p| p.room))
+            .collect();
+        halls.sort_unstable();
+        halls.dedup();
+        halls.len()
     }
 
-    /// Brings the Guardian into its circle once enough of its halls have been cleared.
+    /// How near a floor's Guardian is to waking, 0 to 1, while it still sleeps. Nothing short of
+    /// clearing every hall is enough.
+    pub fn waking(&self) -> Option<f32> {
+        if self.place == Place::Reach || !self.quest.boss || self.quest.open.is_some() || self.enemies.iter().any(|e| e.boss) {
+            return None;
+        }
+        Some(if self.halls_left() == 0 { 1.0 } else { (self.quest.toll / self.quest.whole().max(1.0)).clamp(0.0, 0.99) })
+    }
+
+    /// Brings the Guardian in, alone, once every hall has been cleared.
     pub fn raise_warden(&mut self) {
-        let Some(site) = self.map.site else { return };
         if self.waking().is_none_or(|k| k < 1.0) {
             return;
         }
-        let i = self.spawn_at(self.map.arena - vec2(0.0, 170.0), true, false, LONE);
+        let at = if self.map.site.is_some() { self.map.arena - vec2(0.0, 170.0) } else { self.map.gate + vec2(0.0, 190.0) };
+        let i = self.spawn_at(at, true, false, LONE);
         let e = &mut self.enemies[i];
         e.awake = false;
         e.rest = vec2(0.0, 1.0);
-        e.name = Some(site.warden());
-        e.kind = site.guardian();
-        e.radius = site.girth();
-        e.gait.solid = e.kind.modelled();
+        if let Some(site) = self.map.site {
+            e.name = Some(site.warden());
+            e.kind = site.guardian();
+            e.radius = site.girth();
+            e.gait.solid = e.kind.modelled();
+        }
+        let called = e.name.map_or_else(|| format!("the {}", e.kind.title()), crate::sites::called);
         self.rite = REST.0 * 0.5;
         // A breath before the fight.
         self.player.potions = (self.player.potions + 1).min(5);
         self.player.heal(35.0);
-        self.banner = format!("{} WAKES", crate::sites::called(site.warden()).to_uppercase());
+        self.banner = format!("THE HALLS ARE CLEAR - {} WAKES", called.to_uppercase());
         self.banner_timer = 3.5;
         self.sfx.push(Sfx::Roar);
         self.feel.quake(9.0);
@@ -229,7 +245,14 @@ mod tests {
             g.player.pos = g.map.arena;
             g.site_hazards(0.016);
             assert!(!g.sealed && !g.enemies.iter().any(|e| e.boss), "{site:?}: awake too soon");
-            g.quest.toll = g.quest.goal * (WAKING + 0.01);
+            // All but one of them is not enough, wherever the hero stands.
+            g.quest.toll = g.quest.whole();
+            let last = g.enemies.iter().position(|e| e.thief.is_none()).unwrap_or(0);
+            g.enemies.swap(0, last);
+            g.enemies.truncate(1);
+            g.site_hazards(0.016);
+            assert!(g.halls_left() == 1 && !g.sealed && !g.enemies.iter().any(|e| e.boss), "{site:?}: skipped the last of them");
+            g.enemies.clear();
             g.site_hazards(0.016);
             assert_eq!(g.enemies.iter().filter(|e| e.boss).count(), 1, "{site:?}");
             assert_eq!(g.waking(), None);
@@ -266,7 +289,7 @@ mod tests {
     fn every_rite_leaves_somewhere_to_stand_and_never_hits_too_hard() {
         for &site in Site::ALL {
             let mut g = inside(site);
-            g.quest.toll = g.quest.goal;
+            g.enemies.clear();
             g.raise_warden();
             g.sealed = true;
             for turn in 0..60 {

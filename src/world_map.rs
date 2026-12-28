@@ -50,9 +50,9 @@ impl Sheet {
 }
 
 impl Game {
-    /// Walking the open land, rather than in the tavern or below ground.
+    /// Walking the open land, rather than below ground.
     fn outdoors(&self) -> bool {
-        self.place == Place::Reach && !self.inside
+        self.place == Place::Reach
     }
 
     /// Unrolls the map. Away from the open land, the land is laid out again just to look at.
@@ -60,6 +60,7 @@ impl Game {
         self.far_land = (!self.outdoors()).then(|| {
             let mut map = Map::world(self.story.seed);
             map.recall(self.story.found);
+            crate::realm::raise_town_gates(&mut map, &self.story);
             Box::new(map)
         });
         self.map_open = false;
@@ -80,10 +81,9 @@ impl Game {
     fn spot_in_world(&self) -> Vec2 {
         let map = self.reach_map();
         match self.place {
-            Place::Reach if !self.inside => self.player.pos,
-            Place::Reach => map.doorway(false).unwrap_or(map.start),
+            Place::Reach => self.player.pos,
             Place::Rift(door) => {
-                let door = if matches!(door, Door::Map(_) | Door::Shadow) { Door::Maps } else { door };
+                let door = if matches!(door, Door::Map(_) | Door::Shadow | Door::Maps) { Door::Pilgrim } else { door };
                 map.portals.iter().find(|p| p.1 == door).map_or(map.start, |p| p.0)
             }
         }
@@ -189,10 +189,15 @@ impl Game {
         shadow_text(&self.whereabouts(), x, y, fitting(&self.whereabouts(), 24.0, wide), GOLD);
         y += 32.0;
         shadow_text("PAINTED LEVELS", x, y, 16.0, DIM);
-        // However many levels there come to be, they share the room there is.
-        let room = s.town.y - 122.0 - y;
-        let step = (room / Site::ALL.len() as f32).min(33.0);
-        for (i, &site) in Site::ALL.iter().enumerate() {
+        let total = format!("{} OF {} CLEARED", self.sites_won.iter().filter(|&&w| w > 0).count(), Site::ALL.len());
+        shadow_text(&total, x + wide - crate::art::text_width(&total, 16.0), y, 16.0, DIM);
+        // As many as can be read, about the one the hero is at or has come to.
+        let room = s.town.y - 150.0 - y;
+        let rows = ((room / 23.0) as usize).clamp(3, Site::ALL.len());
+        let step = (room / rows as f32).min(33.0);
+        let at = Site::ALL.iter().position(|&site| self.place == Place::Rift(Door::Map(site))).unwrap_or(self.painted);
+        let first = at.saturating_sub(rows / 2).min(Site::ALL.len() - rows);
+        for (i, &site) in Site::ALL.iter().enumerate().skip(first).take(rows) {
             y += step;
             let won = self.sites_won.get(site.slot()).is_some_and(|&w| w > 0);
             let here = self.place == Place::Rift(Door::Map(site));
@@ -217,22 +222,25 @@ impl Game {
 
         // What the marks are.
         let stone = if self.outdoors() { "Waystone: tap to travel" } else { "Waystone" };
-        let marks = [
-            (SKYBLUE, stone), (gate_color(Door::Deep), "Deep Gate"), (gate_color(Door::Maps), "Oathkeepers Path"),
-            (gate_color(Door::Furnace), "Furnace Gate"), (gate_color(Door::Throne), "Sealed Gate"),
-        ];
+        let mut marks = vec![(SKYBLUE, stone), (gate_color(Door::Deep), "Deep Gate"), (gate_color(Door::Furnace), "Furnace Gate")];
+        // Only the gates that stand are spoken of.
+        for (door, name) in [(Door::Pilgrim, "The Pilgrim's Gate"), (Door::Maps, "The Oathkeepers Gate"), (Door::Shadow, "The Hidden Gate")] {
+            if self.reach_map().portals.iter().any(|p| p.1 == door) {
+                marks.push((gate_color(door), name));
+            }
+        }
         let mut y = s.town.y - 62.0;
         let mut at = x;
         for (c, text) in marks {
             let w = crate::art::text_width(text, 16.0);
             if at + 12.0 + w > x + wide {
-                (at, y) = (x, y + 22.0);
+                (at, y) = (x, y + 20.0);
             }
             diamond(at + 5.0, y - 5.0, 5.5, c);
             shadow_text(text, at + 15.0, y, 16.0, LIGHTGRAY);
             at += 30.0 + w;
         }
-        if !self.inside && !self.in_town() {
+        if !self.in_town() {
             shadow_text("Returning takes 2 seconds of standing still", x, s.town.y - 12.0, 15.0, DIM);
         }
         button(s.town, "RETURN TO TOWN", true);
@@ -385,7 +393,7 @@ mod tests {
     fn the_map_opens_anywhere_and_its_button_leads_to_town() {
         let (sw, sh) = (1332.0, 600.0);
         let places: [fn(&mut Game); 4] =
-            [|g| g.enter_tavern(), |g| g.enter_rift(Door::Deep), |g| g.enter_rift(Door::Map(Site::Temple)), |_| {}];
+            [|g| g.enter_rift(Door::Map(Site::Chapel)), |g| g.enter_rift(Door::Deep), |g| g.enter_rift(Door::Map(Site::Temple)), |_| {}];
         for (i, go) in places.into_iter().enumerate() {
             let mut g = Game::new(Class::Monk);
             let land = (g.map.portals.clone(), g.map.stones.clone());
@@ -408,7 +416,7 @@ mod tests {
             for _ in 0..90 {
                 g.tick_recall(false, 1.0 / 30.0);
             }
-            assert!(g.in_town() && !g.inside, "place {i}: not back in town");
+            assert!(g.in_town(), "place {i}: not back in town");
         }
     }
 }

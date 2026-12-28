@@ -38,7 +38,6 @@ enum Figure {
     Shrine(usize),
     Vault(usize),
     Folk(usize),
-    Thing(usize),
     Stone(usize),
     Altar(usize),
     Portal(usize),
@@ -435,7 +434,7 @@ impl Game {
         }
         // One stray imp is not a battle; a pack or a brute is.
         let danger: f32 = self.enemies.iter().filter(|e| e.awake && e.pos.distance(self.player.pos) < 620.0).map(|e| if e.elite { 1.0 } else { 0.3 }).sum();
-        if self.inside || (danger < 0.1 && self.map.open_world && zone == Zone::Hall) {
+        if danger < 0.1 && self.map.open_world && zone == Zone::Hall {
             return Scene::Town;
         }
         Scene::Wilds { zone, heat: danger.min(1.0) }
@@ -463,7 +462,6 @@ impl Game {
         let mut all = vec![Sitting::Hero(class, PORTRAIT, PORTRAIT_SIZE)];
         all.push(Sitting::Hero(class, self.hero_pose(), HERO_SIZE * deep(self.player.pos)));
         all.extend(self.trail.iter().map(|(at, pose, _)| Sitting::Hero(class, *pose, HERO_SIZE * deep(*at))));
-        all.extend(self.likeness());
         if self.mirror_open() {
             return all;
         }
@@ -514,8 +512,6 @@ impl Game {
         }
         order.extend(self.map.portals.iter().enumerate().filter(|(_, p)| seen(p.0, 330.0)).map(|(i, p)| (p.0.y, Figure::Portal(i))));
         order.extend(self.map.folk.iter().enumerate().filter(|(_, p)| !alone && seen(**p, 200.0)).map(|(i, p)| (p.y, Figure::Folk(i))));
-        // A thing is as far off as its front, a little behind where it is anchored.
-        order.extend(self.map.things.iter().enumerate().filter(|(_, t)| seen(t.0, 460.0)).map(|(i, t)| (t.0.y - 30.0, Figure::Thing(i))));
         order.extend(self.map.stones.iter().enumerate().filter(|(_, p)| seen(**p, 250.0)).map(|(i, p)| (p.y, Figure::Stone(i))));
         order.extend(self.map.altars.iter().enumerate().filter(|(_, p)| seen(**p, 200.0)).map(|(i, p)| (p.y, Figure::Altar(i))));
         if let Some(at) = self.map.colossus.filter(|p| seen(*p, 700.0)) {
@@ -602,14 +598,6 @@ impl Game {
                 Figure::Colossus => {
                     stage.flush();
                     self.draw_colossus(art, view, lights);
-                }
-                Figure::Thing(i) => {
-                    let (at, thing) = self.map.things[i];
-                    // A house holds its own lamps, so it takes less of the night than a person does.
-                    let lit = lights.lit(WHITE, at);
-                    stage.hand = lit;
-                    let feet = view.screen(at);
-                    stage.thing(cast, thing, feet, thing.size() * view.depth().size(feet.y));
                 }
                 Figure::Folk(i) => self.draw_folk(&mut stage, art, view, lights, i),
                 Figure::Stone(i) => self.draw_waystone(&mut stage, art, view, lights, i),

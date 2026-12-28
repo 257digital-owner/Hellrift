@@ -15,7 +15,7 @@ pub const RECALL: f32 = 2.0;
 pub struct Mark {
     /// The gate gone down, or none in the open world.
     pub door: Option<Door>,
-    /// In the tavern.
+    /// Written by older versions for a hero in the inn, which is gone: they come back to the square.
     #[serde(default)]
     pub inn: bool,
     pub x: f32,
@@ -46,7 +46,7 @@ impl Game {
         let gone = |i: &usize| !self.enemies.iter().any(|e| e.pack == *i);
         Some(Mark {
             door,
-            inn: self.inside,
+            inn: false,
             x: self.player.pos.x,
             y: self.player.pos.y,
             life: self.player.hp / self.player.max_hp,
@@ -62,6 +62,9 @@ impl Game {
 
     /// Puts a hero who has just been set down in town back where the mark says.
     pub fn go_back(&mut self, m: &Mark) {
+        if m.inn || m.door == Some(Door::Throne) {
+            return;
+        }
         if let Some(door) = m.door {
             self.place = Place::Rift(door);
             self.wave = m.wave;
@@ -84,9 +87,6 @@ impl Game {
                 self.enemies.retain(|e| !e.boss);
             }
         }
-        if m.inn && m.door.is_none() {
-            self.enter_tavern();
-        }
         self.set_down(vec2(m.x, m.y));
         self.near_folk = self.map.folk.iter().position(|p| p.distance(self.player.pos) < crate::realm::HAIL);
         self.player.hp = self.player.max_hp * m.life.clamp(0.3, 1.0);
@@ -106,11 +106,6 @@ impl Game {
         if self.recalling.take().is_some() || self.dead {
             return;
         }
-        if self.inside {
-            // The town is just outside, and nothing in here can break the spell.
-            self.leave_tavern();
-            return;
-        }
         if self.in_town() {
             return;
         }
@@ -123,7 +118,7 @@ impl Game {
     pub fn go_to_town(&mut self) {
         self.paused = false;
         self.close_world_map();
-        if self.in_town() && !self.inside {
+        if self.in_town() {
             self.recalling = None;
             self.arrive_in_town();
         } else if self.recalling.is_none() {

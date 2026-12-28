@@ -229,22 +229,6 @@ pub fn floor(art: &Art, map: &Map, view: &View, lights: &Lights) {
         b.quad(w.map(|p| view.screen(p)), c, uv, [data; 4]);
     };
     let cell = |v: f32| (v / SLAB).floor() as i32;
-    if map.boards {
-        // Indoors the floor is timber: one tiling picture, eight slabs on a side.
-        let mut planks = Batch::new(Ink::Ground, Some(art.boards.clone()));
-        for y in cell(view.min.y)..=cell(view.max.y) {
-            for x in cell(view.min.x)..=cell(view.max.x) {
-                if map.slab(x, y).is_none() {
-                    continue;
-                }
-                let (a, b) = (vec2(x as f32, y as f32) * SLAB, vec2(x as f32 + 1.0, y as f32 + 1.0) * SLAB);
-                let uv = (x.rem_euclid(8) as f32 / 8.0, y.rem_euclid(8) as f32 / 8.0, 0.125, 0.125);
-                put(&mut planks, [a, vec2(b.x, a.y), b, vec2(a.x, b.y)], [WHITE; 4], uv, UP);
-            }
-        }
-        planks.flush();
-        return;
-    }
     for y in cell(view.min.y)..=cell(view.max.y) {
         for x in cell(view.min.x)..=cell(view.max.x) {
             let Some(s) = map.slab(x, y) else { continue };
@@ -534,10 +518,7 @@ pub fn circles(map: &Map, view: &View, open: bool, k: f32) {
             decal(GLOW, view.screen(p), vec2(r, r) * 1.2, 0.0, alpha(c, c.a * 0.4), 1.0, 0.0);
         }
     };
-    // The tavern has a door instead.
-    if !map.boards {
-        circle(map.start, 118.0, Color::new(0.35, 0.60, 1.0, (0.30 + 0.07 * (t * 1.4).sin()) * k), 0.10);
-    }
+    circle(map.start, 118.0, Color::new(0.35, 0.60, 1.0, (0.30 + 0.07 * (t * 1.4).sin()) * k), 0.10);
     if open {
         circle(map.gate + vec2(0.0, 26.0), 170.0, Color::new(0.80, 0.45, 1.0, 0.70 + 0.2 * (t * 3.0).sin()), -0.35);
     }

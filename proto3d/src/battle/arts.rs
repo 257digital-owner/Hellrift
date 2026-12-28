@@ -44,7 +44,8 @@ const GUARDIAN: f32 = 0.07;
 /// The block.
 pub const STRENGTH: f32 = 2.0;
 const PARRY: f32 = 0.22;
-pub const THROUGH: f32 = 0.35;
+/// What each blow taken on the guard costs of its strength, in seconds of holding.
+const TOLL: f32 = 0.25;
 const COUNTER: (f32, f32) = (3.1, 2.5);
 /// Seconds between potions.
 pub const POTION: f32 = 8.0;
@@ -128,6 +129,8 @@ pub struct Arts {
     guard_lock: f32,
     /// A blow was turned back this moment, and is still to be paid out.
     pub countered: bool,
+    /// A blow was stopped this moment, or broke the guard, and is still to be shown.
+    pub stopped: Option<bool>,
     pub bolts: Vec<Bolt>,
     pub fields: Vec<Field>,
     pub snares: Vec<Snare>,
@@ -170,6 +173,18 @@ impl Arts {
         // Once for each time the block goes up.
         (self.guard_age, self.guard_left, self.countered) = (PARRY + 0.01, STRENGTH, true);
         true
+    }
+
+    /// Takes a blow on the held guard. False if that breaks it: then the blow lands whole.
+    pub fn stop(&mut self) -> bool {
+        let holds = self.guard_left > TOLL;
+        if holds {
+            self.guard_left -= TOLL;
+        } else {
+            (self.guard, self.guard_left, self.guard_lock) = (false, 0.0, 1.5);
+        }
+        self.stopped = Some(holds);
+        holds
     }
 
     fn hold(&mut self, want: bool, free: bool, dt: f32) {

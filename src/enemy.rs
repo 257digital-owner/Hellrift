@@ -317,16 +317,26 @@ mod tests {
             let mut g = Game::new(crate::player::CLASSES[0]);
             g.rng = crate::rng::Rng::new(seed);
             g.wave = wave;
+            g.place = crate::story::Place::Rift(crate::story::Door::Deep);
             g.lay_floor(seed.wrapping_mul(0x5851_F42D_4C95_7F2D));
-            for e in g.enemies.iter().filter(|e| e.boss || e.elite) {
-                let list = &mut met[usize::from(e.boss)];
-                match list.iter_mut().find(|(k, _)| *k == e.kind) {
-                    Some((_, n)) => *n += 1,
-                    None => list.push((e.kind, 1)),
-                }
-            }
+            census_of(&mut met, &g);
+            // The Guardian comes once the halls are clear.
+            g.enemies.clear();
+            g.raise_warden();
+            census_of(&mut met, &g);
         }
         met
+    }
+
+    /// Counts the elites and the Guardians on a floor by their kind.
+    fn census_of(met: &mut [Vec<(Foe, usize)>; 2], g: &Game) {
+        for e in g.enemies.iter().filter(|e| e.boss || e.elite) {
+            let list = &mut met[usize::from(e.boss)];
+            match list.iter_mut().find(|(k, _)| *k == e.kind) {
+                Some((_, n)) => *n += 1,
+                None => list.push((e.kind, 1)),
+            }
+        }
     }
 
     #[test]
@@ -345,8 +355,12 @@ mod tests {
     fn a_floor_come_back_to_has_the_same_guardian() {
         let mut g = Game::new(crate::player::CLASSES[0]);
         g.wave = 5;
+        g.place = crate::story::Place::Rift(crate::story::Door::Deep);
         let mut meet = || {
             g.lay_floor(77);
+            g.quest.boss = true;
+            g.enemies.clear();
+            g.raise_warden();
             g.enemies.iter().find(|e| e.boss).map(|e| e.kind)
         };
         assert_eq!(meet(), meet());

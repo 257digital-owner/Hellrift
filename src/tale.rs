@@ -1,4 +1,4 @@
-//! Story mode, "The Breathing Nail": the script's scenes, their triggers, the Codex and the
+//! The tale of "The Breathing Nail": the script's scenes, their triggers, the Codex and the
 //! backwards whispers. Every line here is the script's own.
 
 use macroquad::prelude::*;
@@ -91,22 +91,14 @@ impl Game {
         }
     }
 
-    /// Stands Pilgrim's Gate in the town, above Maera, once she has opened it.
-    pub fn open_pilgrim_gate(&mut self) {
-        let Some(maera) = self.map.who.iter().position(|&w| w == Who::Maera).map(|i| self.map.folk[i]) else { return };
-        if self.story.name_heard && !self.map.portals.iter().any(|p| p.1 == Door::Pilgrim) {
-            self.map.portals.push((maera + vec2(0.0, -180.0), Door::Pilgrim));
-        }
-    }
-
     /// Maera greets the hero by name; later, she says what the last scene of theirs had her say.
     pub fn meet_maera(&mut self) {
         let name = self.player.look.name();
         let greeting = format!("{name}. The bell rang your name before you reached my gate. Eight nails hold the Rift shut. Tonight, they are listening.");
         if !self.story.name_heard {
             self.story.name_heard = true;
-            self.open_pilgrim_gate();
-            self.banner = "PILGRIM'S GATE IS OPEN - WALK IN TO BEGIN".to_owned();
+            crate::realm::raise_town_gates(&mut self.map, &self.story);
+            self.banner = "THE PILGRIM'S GATE IS OPEN".to_owned();
             self.banner_timer = 6.0;
             self.play_scene(1);
             self.pending_talk = Some((0.6, kept(Who::Maera, greeting)));
@@ -203,7 +195,7 @@ impl Game {
         self.whispered = (words, 4.0);
     }
 
-    /// Ends story mode when the last Guardian falls, with the line of the hero's lodge.
+    /// Ends the tale when the last Guardian falls, with the line of the hero's lodge.
     pub fn story_ends(&mut self) {
         if !self.story.maera_name_given || self.story.story_complete {
             return;
@@ -318,7 +310,7 @@ mod tests {
     #[test]
     fn a_heros_scenes_each_play_once() {
         let mut g = Game::new(Class::Barbarian);
-        assert!(!g.scripted_arrival(Site::Dock), "before story mode has begun");
+        assert!(!g.scripted_arrival(Site::Dock), "before the tale has begun");
         g.meet_maera();
         assert!(g.story.name_heard && g.pending_cut.is_some() && g.pending_talk.is_some());
         assert!(g.scripted_arrival(Site::Dock) && g.story.toll_paid);

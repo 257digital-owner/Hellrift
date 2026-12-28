@@ -17,7 +17,7 @@ use crate::sites::Site;
 use crate::rift::{Quest, Shrine, Vault, LEAVE};
 use crate::sound::Sfx;
 use crate::stones::Peril;
-use crate::story::{land, Champ, Door, Goal, Line, Place, Who, WARDEN_GREETS};
+use crate::story::{land, Champ, Door, Goal, Line, Place, Story, Who};
 use crate::zones::Zone;
 
 /// The group round a champion, and the group defending an altar.
@@ -73,23 +73,23 @@ impl Game {
             self.story.seed = 1 + self.rng.below(u32::MAX as usize - 1) as u64;
         }
         self.place = Place::Reach;
-        self.inside = false;
         self.land = Zone::Hall;
         self.wave = self.tier(Zone::Hall);
         self.map = Map::world(self.story.seed);
         self.clear_floor();
         self.map.recall(self.story.found);
         self.props = self.map.clutter(&mut self.rng);
-        // To one of the shadow's own, the town's road to the levels is The Hidden Gate.
-        if self.story.side == crate::story::OCCULTI {
-            for p in self.map.portals.iter_mut().filter(|p| p.1 == Door::Maps) {
-                p.1 = Door::Shadow;
-            }
-        }
-        let banner = if self.story.side == crate::story::OCCULTI { Door::Shadow } else { Door::Maps };
+        raise_town_gates(&mut self.map, &self.story);
+        // Out of a level, a hero comes up by the gate of their lodge, or by Pilgrim's Gate.
+        let banner = match self.story.side {
+            crate::story::OCCULTI => Door::Shadow,
+            crate::story::OATHKEEPER => Door::Maps,
+            _ => Door::Pilgrim,
+        };
         let from = from.map(|d| if matches!(d, Door::Map(_) | Door::Maps) { banner } else { d });
         let gate = from.and_then(|d| self.map.portals.iter().find(|p| p.1 == d));
-        let at = gate.map_or(self.map.start, |p| p.0 + vec2(0.0, 180.0));
+        // Not on top of Maera, who stands before hers.
+        let at = gate.map_or(self.map.start, |p| p.0 + vec2(if p.1 == Door::Pilgrim { 130.0 } else { 0.0 }, 180.0));
         self.set_down(at);
 
         let shrines = self.map.shrines.iter().map(|&pos| Shrine { pos, blessing: Blessing::ALL[self.rng.below(5)], used: None }).collect();
@@ -103,7 +103,6 @@ impl Game {
         self.banner_timer = 3.0;
         // Coming up beside somebody should not start them talking.
         self.near_folk = self.map.folk.iter().position(|p| p.distance(at) < HAIL);
-        self.open_pilgrim_gate();
     }
 
     /// Where the Painted Gate leads.
@@ -114,36 +113,17 @@ impl Game {
     /// Goes down through a gate.
     pub fn enter_rift(&mut self, door: Door) {
         self.place = Place::Rift(door);
-        self.inside = false;
         self.wave = match door {
-            Door::Deep => self.depth,
+            Door::Deep | Door::Throne => self.depth,
             // Each painted level is a little harder than the one before it.
             Door::Map(site) => self.depth.max(1) + site.level() as u32,
             Door::Maps | Door::Shadow | Door::Pilgrim => self.depth.max(1),
             Door::Furnace => self.tier(Zone::Forge),
-            Door::Throne => self.tier(Zone::Hall) + 4,
         };
         self.enter_floor();
-        match door {
-            Door::Map(site) => {
-                if !self.scripted_arrival(site) {
-                    self.cut_to(0.0, Cut::Gate(site));
-                }
-            }
-            Door::Throne => self.cut_to(0.0, Cut::Throne),
-            _ => {}
-        }
-        if door == Door::Throne {
-            if let Some(boss) = self.enemies.iter_mut().find(|e| e.boss) {
-                boss.name = Some(Who::Warden.name());
-                boss.kind = crate::actors::Foe::Guardian;
-                boss.gait.solid = false;
-                // The end of the tale should last longer than any Guardian.
-                boss.max_hp *= 1.2;
-                boss.hp = boss.max_hp;
-            }
-            if self.story.now().goal == Goal::Delve(Door::Throne) {
-                self.pending_talk = Some((1.2, WARDEN_GREETS));
+        if let Door::Map(site) = door {
+            if !self.scripted_arrival(site) {
+                self.cut_to(0.0, Cut::Gate(site));
             }
         }
     }
@@ -217,9 +197,6 @@ impl Game {
 
     /// Ends the chapter, pays for it and, after a breath, says what came of it.
     pub fn finish_chapter(&mut self) {
-        if self.story.now().goal == Goal::Delve(Door::Throne) {
-            self.cut_to(1.5, Cut::Ending);
-        }
         let lines = self.story.advance();
         if !lines.is_empty() {
             self.pending_talk = Some((1.8, lines));
@@ -255,7 +232,12 @@ impl Game {
         self.sfx.push(Sfx::Click);
         if t.at >= t.lines.len() {
             let ends = t.ends;
+            // Having spoken, Maera has rest to offer, and an oath.
+            let maera = t.lines.last().is_some_and(|l| l.0 == Who::Maera) && self.story.name_heard && self.place == Place::Reach;
             self.talk = None;
+            if maera {
+                self.shop = Some(Shop { who: Who::Maera, age: 0.0, said: String::new() });
+            }
             if ends {
                 self.story.advance();
                 self.reward_chapter();
@@ -318,7 +300,7 @@ impl Game {
         match (who, choice) {
             (Who::Tovin, 0) => 120 + 60 * w,
             (Who::Ysolde, 1..) => 60 + 20 * w,
-            (Who::Bram, _) => 40 + 15 * w,
+            (Who::Maera, 0) => 40 + 15 * w,
             (Who::Fizz, _) => 250 + 120 * w,
             _ => 0,
         }
@@ -350,10 +332,23 @@ impl Game {
                 self.sfx.push(if rarity == Rarity::Legendary { Sfx::Legendary } else { Sfx::Gold });
                 self.take_item(item).0
             }
-            (Who::Bram, _) => {
+            (Who::Maera, 1) => {
+                // The choice is put first; coming back from it, she takes the oath.
+                self.seen |= LODGES_SEEN;
+                self.shop = None;
+                self.play_scene(5);
+                self.pending_talk = Some((0.6, LODGES));
+                return;
+            }
+            (Who::Maera, 2) => {
+                self.shop = None;
+                self.take_oath(Door::Maps);
+                return;
+            }
+            (Who::Maera, _) => {
                 self.player.ult = 100.0;
                 self.sfx.push(Sfx::Bless);
-                "Down in one. You feel you could tear the roof off.".to_owned()
+                "Ultimate ready.".to_owned()
             }
             (Who::Fizz, _) => {
                 let gem = crate::stones::Stone::ALL[self.rng.below(crate::stones::Stone::KINDS)];
@@ -434,11 +429,6 @@ impl Game {
             }
             return;
         }
-        if self.inside {
-            self.greet();
-            self.doors(dt);
-            return;
-        }
         let at = self.player.pos;
         let here = self.map.zone_at(at);
         if here != self.land {
@@ -488,7 +478,6 @@ impl Game {
         self.gates(at, dt);
 
         self.greet();
-        self.doors(dt);
     }
 
     fn waystones(&mut self, at: Vec2) {
@@ -600,7 +589,7 @@ impl Game {
             return;
         }
         let just_came = self.at_gate == 0.0;
-        // Story mode reaches the Ashen Chapel only once a lodge holds the hero's name.
+        // The Ashen Chapel is reached only once a lodge holds the hero's name.
         if door == Door::Pilgrim && self.story.side == 0 && self.next_site() == Site::Chapel {
             if just_came {
                 self.banner = "CHOOSE YOUR LODGE BEFORE THE ASHEN CHAPEL".to_owned();
@@ -621,12 +610,7 @@ impl Game {
             self.banner = format!("SWEAR TO {lodge}? NO TURNING BACK - STAY TO SWEAR, WALK AWAY TO REFUSE");
             self.banner_timer = 0.5;
         } else if self.at_gate >= GATE_HOLD {
-            if let Some(oath) = self.story.swear(door) {
-                self.banner = oath.to_owned();
-                self.banner_timer = 3.0;
-                self.save_wanted = true;
-                crate::phone::film(if door == Door::Shadow { "joining_occulti_opus_dei_gated_lodge" } else { "joining_oathkeepers_gated_lodge" }, "");
-            }
+            self.take_oath(door);
             // Either path opens on the first level, or the one a hero has got to.
             self.diving = Some(match door {
                 // Sworn inside the first level, the way leads on to the second.
@@ -639,11 +623,29 @@ impl Game {
         }
     }
 
+    /// Swears the hero to a gate's lodge, if they are sworn to none, and raises its gate in town.
+    fn take_oath(&mut self, door: Door) {
+        let Some(oath) = self.story.swear(door) else { return };
+        self.banner = oath.to_owned();
+        self.banner_timer = 3.0;
+        self.save_wanted = true;
+        if self.place == Place::Reach {
+            raise_town_gates(&mut self.map, &self.story);
+            let at = self.map.start + LODGE_GATE;
+            self.props.retain(|p| p.pos.distance(at) > 150.0);
+            self.effects.push(Effect::new(Shape::Pillar, at, GOLD));
+            self.sfx.push(Sfx::Gate);
+        }
+        crate::phone::film(if door == Door::Shadow { "joining_occulti_opus_dei_gated_lodge" } else { "joining_oathkeepers_gated_lodge" }, "");
+    }
+
+    /// Whether the choice of lodges has been put to this hero.
+    pub fn lodges_heard(&self) -> bool {
+        self.seen & LODGES_SEEN != 0
+    }
+
     /// Where the tale says to go next, for the arrow by the hero's feet.
     pub fn tale_goal(&self) -> Option<(Vec2, Color)> {
-        if self.inside {
-            return None;
-        }
         let at = self.player.pos;
         let amber = Color::new(1.0, 0.82, 0.30, 1.0);
         let walk = |p: Vec2| self.map.trek(&self.flow, p).unwrap_or(f32::MAX);
@@ -682,17 +684,41 @@ impl Game {
     /// The name over the screen for where the hero is.
     pub fn whereabouts(&self) -> String {
         match self.place {
-            Place::Reach if self.inside => crate::tavern::NAME.to_uppercase(),
             Place::Reach => land(self.land).to_owned(),
             Place::Rift(Door::Deep) if self.peril != Peril::Ashen => format!("RIFT {}  -  {}", self.wave, self.peril.name()),
-            Place::Rift(Door::Deep) => format!("RIFT {}", self.wave),
+            Place::Rift(Door::Deep | Door::Throne) => format!("RIFT {}", self.wave),
             Place::Rift(Door::Furnace) => "THE FURNACE DEEP".to_owned(),
-            Place::Rift(Door::Throne) => "THE WARDEN'S THRONE".to_owned(),
             Place::Rift(Door::Map(site)) => site.title().to_uppercase(),
-            Place::Rift(Door::Maps) => "OATHKEEPERS PATH".to_owned(),
+            Place::Rift(Door::Maps) => "THE OATHKEEPERS GATE".to_owned(),
             Place::Rift(Door::Shadow) => "THE HIDDEN GATE".to_owned(),
-            Place::Rift(Door::Pilgrim) => "PILGRIM'S GATE".to_owned(),
+            Place::Rift(Door::Pilgrim) => "THE PILGRIM'S GATE".to_owned(),
         }
+    }
+}
+
+/// Where a lodge's gate stands in town, from where a hero arrives.
+pub const LODGE_GATE: Vec2 = Vec2::new(384.0, 120.0);
+
+/// The script's line for the choice of lodges.
+const LODGES: &[Line] = &[(Who::Maera, "Two lodges. Two locks for the same door. Choose who holds your name when you cannot.")];
+
+/// Stands the gates in town that a hero's own tale has opened: Pilgrim's Gate once Maera has opened
+/// it, and the gate of their lodge once they have sworn. Until then there is no such gate at all.
+pub fn raise_town_gates(map: &mut Map, story: &Story) {
+    let start = map.start;
+    let mut raise = |at: Vec2, door: Door| {
+        if !map.portals.iter().any(|p| p.1 == door) {
+            map.portals.push((at, door));
+        }
+    };
+    if story.name_heard {
+        // Behind Maera.
+        raise(start - vec2(0.0, 348.0), Door::Pilgrim);
+    }
+    match story.side {
+        crate::story::OATHKEEPER => raise(start + LODGE_GATE, Door::Maps),
+        crate::story::OCCULTI => raise(start + LODGE_GATE, Door::Shadow),
+        _ => {}
     }
 }
 
@@ -711,6 +737,39 @@ fn hint_lines(chapter: usize) -> &'static [Line] {
 mod hidden_gate {
     use super::*;
     use crate::player::Class;
+
+    #[test]
+    fn a_lodge_has_no_gate_in_town_until_the_hero_swears_to_it() {
+        let lodge = |g: &Game| g.map.portals.iter().filter(|p| matches!(p.1, Door::Maps | Door::Shadow)).map(|p| p.1).collect::<Vec<_>>();
+        let mut g = Game::new(Class::Barbarian);
+        g.enter_reach(None);
+        assert!(lodge(&g).is_empty(), "no gate, so nothing to see, touch or find on the map");
+        g.story.name_heard = true;
+        g.shop = Some(Shop { who: Who::Maera, age: 0.0, said: String::new() });
+        g.player.gold = 0;
+        g.buy(1);
+        assert!(g.lodges_heard() && g.story.side == 0 && g.pending_cut.is_some(), "the choice is put before the oath");
+        g.shop = Some(Shop { who: Who::Maera, age: 0.0, said: String::new() });
+        g.buy(2);
+        assert_eq!((g.story.side, lodge(&g)), (crate::story::OATHKEEPER, vec![Door::Maps]), "it stands at once");
+        assert!(g.map.free(g.map.start + LODGE_GATE + vec2(0.0, 44.0)) > 20.0, "and can be walked into");
+        g.enter_reach(None);
+        assert_eq!(lodge(&g), [Door::Maps]);
+        // The other lodge never raises it.
+        let mut g = Game::new(Class::Barbarian);
+        g.story.side = crate::story::OCCULTI;
+        g.enter_reach(None);
+        assert_eq!(lodge(&g), [Door::Shadow]);
+    }
+
+    #[test]
+    fn the_last_level_of_pilgrims_gate_opens_3d() {
+        let mut g = Game::new(Class::Monk);
+        g.site_won(Site::Cathedral);
+        assert!(!g.story.pilgrims_gate_defeated);
+        g.site_won(Site::Throne);
+        assert!(g.story.pilgrims_gate_defeated);
+    }
 
     #[test]
     fn standing_in_it_on_level_one_swears_the_hero_for_good() {
