@@ -10,3 +10,5 @@ for pair in ravager stormcaller sunfist gravewright duskstalker aegisborn briark
   cp "$hd/${pair#*:}.glb" "$out/heroes/${pair%%:*}.glb"
 done
 cp "$hd"/{skeleton,hag,riftbrute}.glb "$out/creatures/"
+mkdir -p "$out/sounds"
+cp "$here"/../assets/sound/{battle,swing1,hit1,fallen}.ogg "$out/sounds/"

@@ -55,7 +55,7 @@ func face(way: Vector2, share := 1.0) -> void:
 	yaw = lerp_angle(yaw, atan2(way.x, way.y), clampf(share, 0.0, 1.0))
 
 
-func strike() -> bool:
+func _strike() -> bool:
 	if not alive or _swing > 0.0:
 		return false
 	_swing = 0.001
@@ -82,7 +82,7 @@ func tick(delta: float, secs := 0.55) -> bool:
 	return landed
 
 
-func hurt(amount: float) -> void:
+func _hurt(amount: float) -> void:
 	if not alive:
 		return
 	life -= amount
@@ -122,3 +122,28 @@ func _pose() -> void:
 	_turn("cape", Vector3(0.40 * _run + 0.04 * sin(_walk * 2.0), 0, 0))
 	_turn("skirt", Vector3(0.18 * _run, 0, 0))
 	position.y += absf(c) * 0.035 * _run
+
+
+func strike() -> bool:
+	var done := _strike()
+	if done:
+		_say("swing1")
+	return done
+
+
+func hurt(amount: float) -> void:
+	var before := life
+	_hurt(amount)
+	if before > 0.0:
+		_say("hit1" if life > 0.0 else "fallen")
+
+
+func _say(what: String) -> void:
+	if not is_inside_tree():
+		return
+	var voice := AudioStreamPlayer.new()
+	voice.stream = load(get_script().resource_path.get_base_dir() + "/sounds/" + what + ".ogg")
+	voice.volume_db = -6.0
+	voice.finished.connect(voice.queue_free)
+	add_child(voice)
+	voice.play()
