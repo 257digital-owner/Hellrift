@@ -110,7 +110,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   };
   const come = () => page.evaluate(() => JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').story.golden);
   const walk = async (x, y, ms) => { await touch('touchStart', [lean(0, 0)]); await touch('touchMove', [lean(x, y)]); await page.waitForTimeout(ms); await touch('touchEnd', []); await page.waitForTimeout(1500); };
-  await quest(0, 5530, 4320, 'gold-mask'); await walk(55, -70, 1500); await shot(page, 'gold-talk');
+  await quest(0, 5560, 4320, 'gold-mask'); await walk(45, -75, 450); await shot(page, 'gold-talk');
   await tap(sw / 2, sh - 120, 2600); await tap(sw / 2, sh - 120, 2600); await shot(page, 'gold-arrow');
   await quest(1, 3312, 2940, 'gold-trolls');
   await touch('touchStart', [hit]);
@@ -118,7 +118,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   await touch('touchEnd', []);
   await quest(4, 3360, 4330, 'gold-gate'); await page.waitForTimeout(3000); await shot(page, 'gold-scene');
   await tap(sw / 2, sh / 2, 2500); await shot(page, 'gold-scene2');
-  await quest(5, 4690, 4650, 'gold-companions'); await walk(0, -80, 1300); await page.waitForTimeout(1500); await shot(page, 'gold-modes');
+  await quest(5, 4690, 4650, 'gold-companions'); await quest(5, 4690, 4570, 'gold-modes'); await shot(page, 'gold-modes');
   console.log(`MEASURE golden quest came to: ${await come()}`);
   // Five of the painted levels, which have pictures and models of their own.
   for (const site of ['Nest', 'Moor', 'Chapel', 'Coast', 'Throne']) {
@@ -298,7 +298,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     for (const [cls, name] of [['Druid', 'Bobby'], ['Sorceress', 'Joe']]) {
       const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
       await context.addInitScript(([hero, cls]) => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [{ ...hero, class: cls, level: 60, perks: ['WideReach', 'IronWill', 'Echo', 'Devout'], sockets: [null, null, null, null, null, null], gear: [null, null, null, null, null, null],
-        story: { golden: 6 }, mark: { door: null, inn: false, measure: 2, x: 4690, y: 4650, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls]);
+        story: { golden: 6 }, mark: { door: null, inn: false, measure: 2, x: 4690, y: 4570, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls]);
       const p = await context.newPage();
       p.on('pageerror', e => problems.push(`online: ${e.message}`));
       await p.goto('http://127.0.0.1:8000/?server=ws://127.0.0.1:10000'); await p.waitForTimeout(16000);
@@ -310,7 +310,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     const now = async () => (await (await fetch('http://127.0.0.1:10000/')).json());
     // The champions are on the second page of heroes.
     const begin = async q => { await q.p.touchscreen.tap(...at(sw / 2 + 592, sh / 2 + 16)); await rest(q.p, 1500); await q.p.touchscreen.tap(...at(sw / 2 - 555 + 185 * (q.cls === 'Druid' ? 0 : 1) + 92, sh / 2)); await rest(q.p, 7000, 30); };
-    const choose = async (q, i) => { await down(q, [lean(0, 0)]); await lift(q, [lean(0, -80)]); await q.p.waitForTimeout(1500); await lift(q, []); await rest(q.p, 2500); await shot(q.p, `net-choose-${q.name}`); await q.p.touchscreen.tap(...at(sw / 2, sh / 2 - 187 + 134 + 58 * i + 25)); await rest(q.p, 1500); };
+    const choose = async (q, i) => { await rest(q.p, 2500); await shot(q.p, `net-choose-${q.name}`); await q.p.touchscreen.tap(...at(sw / 2, sh / 2 - 187 + 134 + 58 * i + 25)); await rest(q.p, 1500); };
     for (const q of players) { await begin(q); await choose(q, 2); }
     await shot(players[1].p, 'net-wait');
     console.log('MEASURE online, waiting: ' + JSON.stringify(await now()));
