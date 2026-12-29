@@ -3,7 +3,7 @@
 //! does and shows what it is told. Every match is held in the Guardian's circle of one of the levels.
 
 use macroquad::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::actors::{Foe, Stage};
 use crate::art::{alpha, centered_text, decal, glow, mix, stamp, Art, GLOW, GOLD, RING};
@@ -32,7 +32,7 @@ const PEERS: usize = 200_000_000;
 /// How many ordinary blows a full life is counted as here. The server keeps the real count.
 const BLOWS: f32 = 1000.0;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Mode {
     Coop,
     Royale,
@@ -40,7 +40,12 @@ pub enum Mode {
 }
 
 impl Mode {
+    #[cfg(test)]
     pub const ALL: [Mode; 3] = [Mode::Coop, Mode::Royale, Mode::Versus];
+    /// How its gate in the lobby is named.
+    pub fn sign(self) -> &'static str {
+        ["Co-op - Up to 4", "Battle Royale - Up to 4", "Versus - 1 on 1"][self as usize]
+    }
     fn name(self) -> &'static str {
         ["CO-OP", "BATTLE ROYALE", "VERSUS"][self as usize]
     }
@@ -213,6 +218,10 @@ impl Game {
         self.shop = None;
     }
 
+    /// Whether the hero is behind the Companion's Gate, choosing whom to meet.
+    pub fn in_lobby(&self) -> bool {
+        self.place == Place::Rift(Door::Companions)
+    }
     /// Whether the hero is in a match, and not only waiting for one.
     pub fn in_match(&self) -> bool {
         self.online.as_ref().is_some_and(|o| o.phase == Phase::Playing)
@@ -225,12 +234,15 @@ impl Game {
         self.online.as_ref().and_then(|o| o.down)
     }
 
-    /// Leaves the match or the wait for one, and stands the hero before the gate in town.
+    /// Leaves the match or the wait for one. After a match the hero is back in the lobby, before the gate they took.
     pub fn leave_online(&mut self, banner: &str) {
         let Some(o) = self.online.take() else { return };
         crate::phone::net("c");
         if o.phase == Phase::Playing {
-            self.enter_reach(Some(Door::Companions));
+            self.enter_rift(Door::Companions);
+            if let Some(gate) = self.map.portals.iter().find(|p| p.1 == Door::Match(o.mode)).map(|p| p.0) {
+                self.set_down(gate + vec2(0.0, 190.0));
+            }
             self.player.hp = self.player.max_hp;
         }
         self.banner = banner.to_owned();
@@ -242,7 +254,7 @@ impl Game {
     pub fn online_input(&mut self, tap: Option<Vec2>) {
         let ready = self.online.as_ref().is_some_and(Online::may_start);
         if crate::pad::back() || tap.is_some_and(|at| cancel_rect().contains(at)) {
-            self.leave_online("BACK IN LASTLIGHT");
+            self.leave_online("BACK IN THE LOBBY");
         } else if ready && (is_key_pressed(KeyCode::Enter) || tap.is_some_and(|at| start_rect().contains(at))) {
             crate::phone::net("s{\"t\":\"go\"}");
             self.sfx.push(Sfx::Click);
@@ -726,6 +738,6 @@ mod tests {
         assert!((owed - 2.0).abs() < 0.1, "{owed}");
         let xp = (g.player.level, g.player.xp);
         heard(&mut g, r#"{"t":"end","won":1,"by":[1],"felled":2}"#);
-        assert!(g.online.is_none() && g.place == Place::Reach && (g.player.level, g.player.xp) != xp && !g.loot.is_empty());
+        assert!(g.online.is_none() && g.place == Place::Rift(Door::Companions) && (g.player.level, g.player.xp) != xp && !g.loot.is_empty());
     }
 }

@@ -6,7 +6,7 @@ use macroquad::prelude::*;
 
 use crate::online::stands_for_hero;
 use crate::story::Door;
-use crate::actors::{Foe, Scenery, Sitting, Stage, PORTRAIT, PORTRAIT_SIZE};
+use crate::actors::{Foe, Scenery, Sitting, Stage};
 use crate::adorn;
 use crate::art::{GOLD, self, alpha, centered_text, decal, glow, hash, mix, patch, scale, stamp, unit, Art};
 use crate::art::{EMBER, GLOW, RAYS, RING, RUNE, SHADE, SOLID, STAR, TARGET, WISP};
@@ -440,6 +440,9 @@ impl Game {
         if self.enemies.iter().any(|e| e.boss && e.awake) {
             return Scene::Boss(zone);
         }
+        if self.in_lobby() {
+            return Scene::Lobby;
+        }
         // One stray imp is not a battle; a pack or a brute is.
         let danger: f32 = self.enemies.iter().filter(|e| e.awake && e.pos.distance(self.player.pos) < 620.0).map(|e| if e.elite { 1.0 } else { 0.3 }).sum();
         if danger < 0.1 && self.map.open_world && zone == Zone::Hall {
@@ -465,18 +468,13 @@ impl Game {
     /// Everyone who has to be posed before this frame is drawn. It has to agree with what is
     /// drawn afterwards: whoever is missing here is not seen.
     fn sitters(&self, view: &View, zoom: f32, solid: bool) -> Vec<Sitting> {
-        let class = self.player.class;
         let deep = |p: Vec2| view.depth().size(view.screen(p).y) * zoom;
-        let mut all = vec![Sitting::Hero(class, PORTRAIT, PORTRAIT_SIZE)];
-        all.push(Sitting::Hero(class, self.hero_pose(), HERO_SIZE * deep(self.player.pos)));
-        all.extend(self.trail.iter().map(|(at, pose, _)| Sitting::Hero(class, *pose, HERO_SIZE * deep(*at))));
         if self.mirror_open() {
-            return all;
+            return Vec::new();
         }
-        all.extend(self.enemies.iter().filter(|e| !stands_for_hero(e) && view.sees(e.pos, 260.0) && !(solid && e.kind.modelled())).map(|e| Sitting::Foe(e.kind, self.foe_pose(e), foe_size(e.radius) * deep(e.pos))));
-        all.extend(self.peers().iter().map(|q| Sitting::Hero(q.class(), self.peer_pose(q), HERO_SIZE * deep(q.pos))));
+        let mut all: Vec<Sitting> = self.enemies.iter().filter(|e| !stands_for_hero(e) && view.sees(e.pos, 260.0) && !(solid && e.kind.modelled())).map(|e| (e.kind, self.foe_pose(e), foe_size(e.radius) * deep(e.pos))).collect();
         all.extend(self.corpses.iter().filter_map(|c| c.sitting(view)));
-        all.extend(self.works.minions.iter().map(|m| Sitting::Foe(Foe::Skeleton, m.pose(self.time), Minion::SIZE * deep(m.pos))));
+        all.extend(self.works.minions.iter().map(|m| (Foe::Skeleton, m.pose(self.time), Minion::SIZE * deep(m.pos))));
         all
     }
 
@@ -521,7 +519,7 @@ impl Game {
         for &p in self.map.arches.iter().filter(|p| seen(**p, 330.0)) {
             order.push((p.y, Figure::Arch(p)));
         }
-        if !self.map.open_world && seen(self.map.gate, 330.0) {
+        if !self.map.open_world && self.map.gate != Vec2::ZERO && seen(self.map.gate, 330.0) {
             order.push((self.map.gate.y, Figure::Gate));
         }
         order.extend(self.map.portals.iter().enumerate().filter(|(_, p)| seen(p.0, 330.0)).map(|(i, p)| (p.0.y, Figure::Portal(i))));

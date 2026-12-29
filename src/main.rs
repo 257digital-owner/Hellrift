@@ -76,7 +76,7 @@ mod zones;
 use macroquad::prelude::*;
 
 use crate::art::GOLD;
-use actors::{Sitting, Stage};
+use actors::Stage;
 use art::{alpha, centered_text, glow, mix, scale, shadow_text, stamp, Art, RAYS, SHADE};
 use game::Game;
 use gait::Pose;
@@ -530,8 +530,6 @@ async fn main() {
             }
             None => {
                 let time = get_time() as f32;
-                let cards: Vec<Sitting> = CLASSES.iter().skip(page * 6).take(6).enumerate().map(|(i, c)| Sitting::Hero(*c, card_pose(i, time), CARD_SIZE)).collect();
-                art.cast.sit(&cards);
                 backdrop.draw(&mut art, time);
                 if guest && pad::back() {
                     return;

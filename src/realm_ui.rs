@@ -11,6 +11,7 @@ use crate::dungeon::{Lights, View};
 use crate::gait::Pose;
 use crate::game::{Game};
 use crate::hud::panel;
+use crate::online::Mode;
 use crate::story::{Door, Goal, Who};
 
 /// Three gates, told apart by the light in them.
@@ -24,7 +25,10 @@ pub fn gate_color(door: Door) -> Color {
         // The purple light behind Maera's doors.
         Door::Pilgrim => Color::new(0.72, 0.36, 1.0, 1.0),
         Door::Golden => Color::new(1.0, 0.80, 0.26, 1.0),
-        Door::Companions => Color::new(0.36, 0.95, 0.42, 1.0),
+        Door::Companions | Door::Match(Mode::Coop) => Color::new(0.36, 0.95, 0.42, 1.0),
+        Door::Match(Mode::Royale) => Color::new(1.0, 0.52, 0.14, 1.0),
+        Door::Match(Mode::Versus) => Color::new(1.0, 0.22, 0.26, 1.0),
+        Door::Home => Color::new(0.45, 0.66, 1.0, 1.0),
     }
 }
 
@@ -246,6 +250,8 @@ impl Game {
                 Door::Pilgrim => "The Pilgrim's Gate".to_owned(),
                 Door::Golden => "The Golden Gate".to_owned(),
                 Door::Companions => "The Companion's Gate".to_owned(),
+                Door::Match(mode) => mode.sign().to_owned(),
+                Door::Home => "Lastlight".to_owned(),
             };
             let c = gate_color(door);
             centered_text(&name, at.x, at.y, 21.0, if open { mix(c, WHITE, 0.45) } else { DIM });

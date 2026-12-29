@@ -53,14 +53,6 @@ struct Layer {
     cells: Vec<[u16; 4]>,
 }
 
-/// Where the extras of a hero belong: the head, the back, and what is held at rest and in each
-/// of the three blows.
-struct Marked {
-    head: Corner,
-    back: Corner,
-    held: [(usize, Corner, Corner); 4],
-}
-
 pub struct Rig {
     /// Height in the units the game sizes figures by.
     pub units: f32,
@@ -80,7 +72,6 @@ pub struct Rig {
     pub moves: [Kind; 3],
     /// For each kind of blow, what the left and the right arm do.
     pub chops: Option<[[Option<Chop>; 2]; 3]>,
-    marked: Option<Marked>,
     layers: Vec<Layer>,
     /// For the legs that are layers of their own, left and right: the knee, the ankle and how far
     /// down the sole is.
@@ -132,11 +123,15 @@ impl Reader<'_> {
                 there.then_some(turn)
             })
         });
-        let marked = (self.whole() > 0).then(|| Marked {
-            head: self.corner(),
-            back: self.corner(),
-            held: std::array::from_fn(|_| (self.whole(), self.corner(), self.corner())),
-        });
+        // Where a hero's extras belonged, in files that have it: two corners, and four times what is held.
+        if self.whole() > 0 {
+            for _ in 0..2 {
+                self.corner();
+            }
+            for _ in 0..4 {
+                (self.whole(), self.corner(), self.corner());
+            }
+        }
         let layers: Vec<Layer> = (0..self.whole())
             .map(|_| {
                 let (bone, shade) = (self.signed(), self.whole() as f32 / 255.0);
@@ -161,7 +156,7 @@ impl Reader<'_> {
             let ankle = floor - 0.055;
             (vec2(of(knee - 0.05, knee + 0.05).unwrap_or(hip.x), knee), vec2(of(ankle - 0.05, ankle + 0.01).unwrap_or(hip.x), ankle), floor)
         });
-        Rig { shanks, units, facing, bob, lean, stride, hem, knee, top, crawls, legs, joints, moves, chops: chops.then_some(table), marked, layers }
+        Rig { shanks, units, facing, bob, lean, stride, hem, knee, top, crawls, legs, joints, moves, chops: chops.then_some(table), layers }
     }
 }
 
@@ -234,14 +229,6 @@ impl Rig {
         about(out * m.size, Vec2::ZERO, m.standing) + m.shift
     }
 
-    /// The head, the back and the two ends of the weapon in this pose, in the game's units.
-    pub fn marks(&self, pose: &Pose) -> Option<[Vec2; 4]> {
-        let marked = self.marked.as_ref()?;
-        let m = motion(self, pose);
-        let (bone, a, b) = &marked.held[if pose.swing > 0.0 { 1 + (pose.step as usize).min(2) } else { 0 }];
-        let at = |c: &Corner, layer: Option<usize>| self.bend(c, layer, &m) * self.units;
-        Some([at(&marked.head, None), at(&marked.back, None), at(a, Some(*bone)), at(b, Some(*bone))])
-    }
 }
 
 /// A picture with the layers of one or more figures.
@@ -257,9 +244,8 @@ struct Folio {
 pub type Pages = [&'static [u8]; 3];
 
 impl Folio {
-    fn new([color, cover, meshes]: Pages, paint: impl FnOnce(&mut [u8])) -> Self {
-        let (mut image, mask) = (picture(color), picture(cover));
-        paint(&mut image.bytes);
+    fn new([color, cover, meshes]: Pages) -> Self {
+        let (image, mask) = (picture(color), picture(cover));
         let (w, h) = (image.width as usize, image.height as usize);
         let mut bytes = vec![0u8; w * (h + h / 2) * 4];
         for (i, (p, m)) in image.bytes.chunks_exact(4).zip(mask.bytes.chunks_exact(4)).enumerate() {
@@ -315,15 +301,8 @@ impl Studio {
         Self { folios: Vec::new(), target: None, shots: RefCell::default() }
     }
     /// Adds one more folio, letting `paint` change its colours first.
-    pub fn add(&mut self, pages: Pages, paint: impl FnOnce(&mut [u8])) {
-        self.folios.push(Folio::new(pages, paint));
-    }
-    /// Does one of them again in other colours.
-    pub fn redo(&mut self, which: usize, pages: Pages, paint: impl FnOnce(&mut [u8])) {
-        if let Some(f) = self.folios.get_mut(which) {
-            *f = Folio::new(pages, paint);
-            self.shots.borrow_mut().clear();
-        }
+    pub fn add(&mut self, pages: Pages) {
+        self.folios.push(Folio::new(pages));
     }
     pub fn rig(&self, who: Who) -> &Rig {
         &self.folios[who.0].rigs[who.1]

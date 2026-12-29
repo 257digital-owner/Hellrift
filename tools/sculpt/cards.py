@@ -1,8 +1,8 @@
-# The front paintings of the new heroes, for the menus: one sheet with an alpha beside it.
+# The front paintings of the twelve heroes, in the order of their classes, for the menus: one sheet with an alpha beside it.
 import cv2,numpy as np,sys,struct; sys.path.insert(0,'.')
 import sculpt,specs
-O=sys.argv[1]; H=430; W=1024; x=y=0; sheet=np.zeros((1024,W,3),np.uint8); al=np.zeros((1024,W),np.uint8); idx=b''; rowh=0
-for n in 'druid sorceress paladin hexer huntress assassin'.split():
+O=sys.argv[1]; H=430; W=1024; x=y=0; sheet=np.zeros((2048,W,3),np.uint8); al=np.zeros((2048,W),np.uint8); idx=b''; rowh=0
+for n in 'ravager stormcaller sunfist gravewright duskstalker aegisborn druid sorceress paladin hexer huntress assassin'.split():
     s=specs.S[n]; im,M=sculpt.views(n); m=M[0].copy()
     for p in s.get('erase',{}).get('f',[]): cv2.fillPoly(m,[np.array(p)],0)
     for p in s.get('fill',{}).get('f',[]): cv2.fillPoly(m,[np.array(p)],1)
@@ -15,5 +15,5 @@ for n in 'druid sorceress paladin hexer huntress assassin'.split():
     if x+w>W: x=0;y+=rowh+4;rowh=0
     sheet[y:y+h,x:x+w]=np.clip(c,0,255); al[y:y+h,x:x+w]=a; hx,hy=s['pivots']['head'][:2]; print(n,w,h,'at',x,y,'head',round((hx-fx)*k),round((g-hy)*k)+22)
     idx+=struct.pack('<6H',x,y,w,h,round((fx-x0)*k),round((g-y0)*k)); x+=w+4; rowh=max(rowh,h)
-print('used',y+rowh); hh=1024
-cv2.imwrite(O+'champions.jpg',sheet,[1,88]); cv2.imwrite(O+'champions.a.png',al); open(O+'champions.idx','wb').write(idx)
+hh=y+rowh; print('used',hh)
+cv2.imwrite(O+'champions.jpg',sheet[:hh],[1,88]); cv2.imwrite(O+'champions.a.png',al[:hh]); open(O+'champions.idx','wb').write(idx)

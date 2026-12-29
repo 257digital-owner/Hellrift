@@ -159,15 +159,17 @@ impl Game {
             Place::Reach => Door::Deep,
         };
         // The gates of the tale lead to a Guardian whatever the depth, under their own land.
-        let boss = door != Door::Deep || self.wave.is_multiple_of(5);
+        let lobby = door == Door::Companions;
+        let boss = !lobby && (door != Door::Deep || self.wave.is_multiple_of(5));
         let only = match door {
             Door::Deep | Door::Throne => None,
             Door::Furnace => Some(Zone::Forge),
-            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Map(_) => None,
+            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Home | Door::Map(_) => None,
         };
         self.floor_seed = seed;
         self.map = match door {
             Door::Map(site) => Map::site(site, seed),
+            Door::Companions => Map::lobby(),
             _ => Map::floor(seed, self.wave, boss, only),
         };
         self.clear_floor();
@@ -176,7 +178,11 @@ impl Game {
         let shrines = self.map.shrines.iter().map(|&pos| Shrine { pos, blessing: Blessing::ALL[self.rng.below(5)], used: None }).collect();
         let vaults = self.map.vaults.iter().map(|&pos| Vault { pos, waves: None, open: None }).collect();
         self.quest = Quest { boss, shrines, vaults, visited: vec![false; self.map.rooms.len()], place: (0, 3.2), ..Default::default() };
-        self.populate(boss);
+        if lobby {
+            self.quest.goal = f32::MAX;
+        } else {
+            self.populate(boss);
+        }
         let zone = theme(self.map.zone_at(self.player.pos));
         self.banner = match door {
             Door::Deep => format!("RIFT {}  -  {}", self.wave, zone.name),

@@ -697,7 +697,7 @@ impl Game {
             Place::Rift(Door::Shadow) => "The Hidden Gate".to_owned(),
             Place::Rift(Door::Pilgrim) => "The Pilgrim's Gate".to_owned(),
             Place::Rift(Door::Golden) => "The Golden Gate".to_owned(),
-            Place::Rift(Door::Companions) => "The Companion's Gate".to_owned(),
+            Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "The Companion's Gate".to_owned(),
         };
         centered_text(&format!("{place}   Level {}   Kills {}   Gold {}", self.player.level, self.kills, self.player.gold),
             sw / 2.0, sh / 2.0 + 4.0, 28.0, alpha(WHITE, a));

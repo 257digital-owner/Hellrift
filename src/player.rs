@@ -58,7 +58,7 @@ impl Class {
             own => own,
         }
     }
-    /// Whether this is one of those who joined later, and has a solid model.
+    /// Whether this is one of those who joined later.
     pub fn champion(self) -> bool {
         self.kin() != self
     }
@@ -266,7 +266,7 @@ impl Player {
             ward: 0.0,
             gold: 0,
             moving: false,
-            gait: Gait { solid: class.champion(), ..Gait::new(vec2(0.0, 1.0), 0.0) },
+            gait: Gait { solid: true, ..Gait::new(vec2(0.0, 1.0), 0.0) },
             swing: 0.0,
             swing_len: SWING,
             combo: 0,

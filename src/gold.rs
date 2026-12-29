@@ -76,8 +76,6 @@ pub enum Counter {
     #[default]
     Town,
     Riddle,
-    /// At the Companion's Gate.
-    Modes,
 }
 
 /// What goes on at the riddle's place; none of it is saved.
@@ -198,7 +196,6 @@ impl Game {
     pub fn mask_wares(&self) -> (&'static str, &'static [(&'static str, usize)]) {
         match (self.hunt.counter, self.riddle()) {
             (Counter::Riddle, Some(n)) => (RIDDLES[n].asks, RIDDLES[n].offers),
-            (Counter::Modes, _) => ("Choose how you will meet the others.", &[("CO-OP: UP TO 4", 0), ("BATTLE ROYALE: UP TO 4", 1), ("VERSUS: 1 ON 1", 2)]),
             _ if self.story.golden >= DONE => ("You found what is golden. The Companion's Gate stands open.", &[]),
             _ if self.story.golden_aside => ("Find what is golden.", &[("FOLLOW MY ARROW", 0)]),
             _ => ("Find what is golden.", &[("SET MY ARROW ASIDE FOR NOW", 0)]),
@@ -217,12 +214,6 @@ impl Game {
                 self.sfx.push(Sfx::Click);
                 "That is not golden. Look again."
             }
-            (Counter::Modes, _) if crate::phone::HAS_NET => {
-                self.sfx.push(Sfx::Gate);
-                self.go_online(crate::online::Mode::ALL[choice.min(2)]);
-                return;
-            }
-            (Counter::Modes, _) => "Online play is in the browser and in the Android app.",
             _ => {
                 self.story.golden_aside = !self.story.golden_aside;
                 self.save_wanted = true;
@@ -309,15 +300,30 @@ impl Game {
                 self.banner = "THE COMPANION'S GATE IS OPEN IN TOWN".to_owned();
                 self.banner_timer = 6.0;
             }
+            // Into the lobby, and from there through the gate of a mode, or home.
             Door::Companions if through => {
                 if self.story.golden != DONE {
                     self.story.golden = DONE;
                     self.save_wanted = true;
                 }
+                self.diving = Some(Door::Companions);
+                self.quest.depart = Some(crate::rift::LEAVE);
                 self.sfx.push(Sfx::Gate);
-                self.ask(Counter::Modes);
             }
-            Door::Golden | Door::Companions => {}
+            Door::Match(mode) if through => {
+                self.sfx.push(Sfx::Gate);
+                if crate::phone::HAS_NET {
+                    self.go_online(mode);
+                } else {
+                    self.banner = "ONLINE PLAY IS IN THE BROWSER AND THE ANDROID APP".to_owned();
+                    self.banner_timer = 4.0;
+                }
+            }
+            Door::Home if through => {
+                self.quest.depart = Some(crate::rift::LEAVE);
+                self.sfx.push(Sfx::Gate);
+            }
+            Door::Golden | Door::Companions | Door::Match(_) | Door::Home => {}
             _ => return false,
         }
         true
@@ -388,10 +394,23 @@ mod tests {
         assert!(gates(&g) == [Door::Companions] && g.trolls() == EVER_AFTER);
         let gate = g.golden_goal().expect("the arrow leads to town");
         stand(&mut g, gate, 40);
-        assert!(g.shop.is_some() && g.hunt.counter == Counter::Modes && !g.golden_road());
-        g.shop = None;
-        stand(&mut g, gate, 40);
-        assert!(g.shop.is_none(), "it does not open again until they step out and back");
+        assert!(g.quest.depart.is_some() && !g.golden_road());
+        while g.departing(0.1) {}
+        assert_eq!(g.place, Place::Rift(Door::Companions), "it opens on the lobby");
+        assert!(g.enemies.is_empty() && g.map.portals.len() == 4);
+        let gate = |g: &Game, d: Door| g.map.portals.iter().find(|p| p.1 == d).expect("the lobby has it").0 + vec2(0.0, 44.0);
+        for mode in crate::online::Mode::ALL {
+            let at = gate(&g, Door::Match(mode));
+            g.banner.clear();
+            stand(&mut g, at, 40);
+            assert!(crate::phone::HAS_NET || g.banner.starts_with("ONLINE PLAY"), "{mode:?}");
+            let at = g.map.start;
+            stand(&mut g, at, 2);
+        }
+        let at = gate(&g, Door::Home);
+        stand(&mut g, at, 40);
+        while g.departing(0.1) {}
+        assert_eq!(g.place, Place::Reach, "and leads home");
         g.enter_rift(Door::Deep);
         let trolls = (0..600).filter(|_| { let i = g.spawn_at(g.map.start, false, false, 0); g.enemies[i].kind == Foe::Troll }).count();
         assert!((15..100).contains(&trolls), "{trolls} trolls among 600");

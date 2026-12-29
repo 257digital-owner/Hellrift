@@ -462,7 +462,7 @@ impl Corpse {
 
     /// Who this was, for posing them, if they can be seen.
     pub fn sitting(&self, view: &View) -> Option<Sitting> {
-        view.sees(self.pos, 220.0).then(|| Sitting::Foe(self.kind, self.pose(), foe_size(self.radius)))
+        view.sees(self.pos, 220.0).then(|| (self.kind, self.pose(), foe_size(self.radius)))
     }
 
     /// Returns false once the corpse should be removed.

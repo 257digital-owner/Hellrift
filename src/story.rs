@@ -22,8 +22,11 @@ pub enum Door {
     Pilgrim,
     /// The Golden Gate, west of town, at the end of the Golden Mask's riddles.
     Golden,
-    /// The Companion's Gate in town, to playing with others.
+    /// The Companion's Gate in town, to the lobby where others are met.
     Companions,
+    /// The gates of the lobby: one for each way of playing with others, and one back to town.
+    Match(crate::online::Mode),
+    Home,
     /// One of those places.
     Map(Site),
 }
@@ -120,7 +123,7 @@ impl Story {
             // An oath to either lodge shuts the other's gate for good.
             Door::Maps => self.side != OCCULTI,
             Door::Shadow => self.side != OATHKEEPER,
-            Door::Deep | Door::Pilgrim | Door::Golden | Door::Companions | Door::Map(_) => true,
+            Door::Deep | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Home | Door::Map(_) => true,
             Door::Furnace => self.chapter >= FURNACE_CHAPTER,
             Door::Throne => false,
         }

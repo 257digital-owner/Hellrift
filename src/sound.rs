@@ -101,6 +101,7 @@ enum Loop {
     /// Drums and bows, bar for bar the same length as `Wilds`, for laying over it.
     Battle,
     Boss,
+    Companions,
     InHall,
     InCrypt,
     InForge,
@@ -112,7 +113,7 @@ enum Loop {
 macro_rules! loops {
     ($($file:literal)*) => { [$(include_bytes!(concat!("../assets/sound/", $file, ".ogg")) as &[u8]),*] };
 }
-static LOOPS: [&[u8]; 11] = loops!["theme" "town" "wilds" "battle" "boss" "in_hall" "in_crypt" "in_forge" "in_grotto" "in_shrine" "in_town"];
+static LOOPS: [&[u8]; 12] = loops!["theme" "town" "wilds" "battle" "boss" "companions" "in_hall" "in_crypt" "in_forge" "in_grotto" "in_shrine" "in_town"];
 
 const MUSIC: f32 = 0.62;
 const PLACES: f32 = 0.85;
@@ -122,6 +123,8 @@ const PLACES: f32 = 0.85;
 pub enum Scene {
     Menu,
     Town,
+    /// Behind the Companion's Gate.
+    Lobby,
     /// Out among monsters. `heat` is 1 in the thick of a fight and 0 far from one.
     Wilds { zone: Zone, heat: f32 },
     Boss(Zone),
@@ -143,6 +146,7 @@ impl Scene {
             Scene::Silence => 0.0,
             Scene::Menu => on(l == Loop::Theme),
             Scene::Town => on(l == Loop::Town || l == Loop::InTown),
+            Scene::Lobby => on(l == Loop::Companions || l == Loop::InHall),
             Scene::Wilds { zone, heat } => match l {
                 Loop::Wilds => 1.0,
                 Loop::Battle => heat,
@@ -153,8 +157,8 @@ impl Scene {
     }
 }
 
-const ALL_LOOPS: [Loop; 11] = [
-    Loop::Theme, Loop::Town, Loop::Wilds, Loop::Battle, Loop::Boss,
+const ALL_LOOPS: [Loop; 12] = [
+    Loop::Theme, Loop::Town, Loop::Wilds, Loop::Battle, Loop::Boss, Loop::Companions,
     Loop::InHall, Loop::InCrypt, Loop::InForge, Loop::InGrotto, Loop::InShrine, Loop::InTown,
 ];
 
@@ -349,8 +353,8 @@ mod tests {
         let wilds = Scene::Wilds { zone: Zone::Crypt, heat: 0.5 };
         assert_eq!(wilds.wants(Loop::Battle), 0.5);
         assert_eq!((wilds.wants(Loop::InCrypt), wilds.wants(Loop::InForge)), (1.0, 0.0));
-        for scene in [Scene::Menu, Scene::Town, wilds, Scene::Boss(Zone::Forge)] {
-            let tunes = ALL_LOOPS[..5].iter().filter(|l| **l != Loop::Battle && scene.wants(**l) > 0.0).count();
+        for scene in [Scene::Menu, Scene::Town, Scene::Lobby, wilds, Scene::Boss(Zone::Forge)] {
+            let tunes = ALL_LOOPS[..6].iter().filter(|l| **l != Loop::Battle && scene.wants(**l) > 0.0).count();
             assert_eq!(tunes, 1, "{scene:?}");
         }
         assert!(ALL_LOOPS.iter().all(|l| Scene::Silence.wants(*l) == 0.0));

@@ -569,3 +569,11 @@ S['barbarian']=dict(neck=48,f=(365,975),s=(995,975,1.0,1),b=(1545,970,1.0),top=1
  dict(name='legl',leg='l',visy=690,cut=[tb],bones=[(428,650,55,975),(440,755,48,965),(432,860,56,950),(455,938,52,930)],b=[(1462,660,56),(1455,760,48),(1440,870,58),(1432,955,54)],s=[(975,660,58),(965,765,48),(985,875,56),(955,955,58)]),
  dict(name='body',core=[[(285,285),(455,290),(470,400),(440,500),(460,620),(440,690),(260,690),(232,600),(255,500),(225,400),(240,300)],tb],depth=[(280,930,1090),(350,890,1120),(430,890,1130),(500,880,1110),(600,880,1130),(700,900,1110),(780,940,1080)],bcore=[[(1440,260),(1660,260),(1680,420),(1630,520),(1660,700),(1430,700),(1460,520),(1420,420)]],swish=.45,split=110)],
  pivots=dict(body=(362,590,990),chest=(362,490,990),head=(370,300,970),arm_l=(452,378,1000),arm_r=(248,385,990),forearm_l=(495,470,990),forearm_r=(178,495,980),held_l=(518,600,960),held_r=(150,662,950),leg_l=(428,655,975),leg_r=(292,660,970),shin_l=(440,755,965),shin_r=(252,765,960),cape=(365,320,1080)))
+
+# Eyes cut out as pieces of their own smudged the faces round them, and some came out black or beside the
+# painted ones. These faces keep the eyes they were painted with.
+for n in ('toll', 'husk', 'jailer', 'oracle', 'saint', 'gorath', 'sythra'):
+    S[n]['parts'] = [p for p in S[n]['parts'] if not (p.get('glow') and p.get('joint') == 'head' and p['name'] in ('core', 'eyes'))]
+# The first six heroes are seen the closest and the longest: finer paint, for their faces.
+for n in ('ravager', 'stormcaller', 'sunfist', 'gravewright', 'duskstalker', 'aegisborn'):
+    S[n]['wide'] = 1024

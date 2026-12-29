@@ -386,7 +386,7 @@ if __name__ == "__main__":
     if "effects" in want:
         effects()
     if "music" in want:
-        for tune in (theme, town, wilds, battle, boss):
+        for tune in (theme, town, wilds, battle, boss, companions):
             tune()
     if "places" in want:
         places()

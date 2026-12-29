@@ -19,6 +19,8 @@ use crate::zones::{Zone, ZONES};
 pub mod world;
 
 /// The four painted places.
+#[path = "map_lobby.rs"]
+mod lobby;
 #[path = "map_sites.rs"]
 pub mod painted;
 
@@ -247,6 +249,7 @@ pub struct Map {
     pub monuments: Vec<Monument>,
     pub packs: Vec<Pack>,
     pub start: Vec2,
+    /// The way on. Nowhere, in a place that has none.
     pub gate: Vec2,
     pub shrines: Vec<Vec2>,
     pub vaults: Vec<Vec2>,
@@ -1115,7 +1118,7 @@ impl Map {
 
     /// The round things that always stand where they are: shrines, vaults, altars, stones and gateposts.
     fn fixtures(&self) -> Vec<(Vec2, f32)> {
-        let gates: Vec<Vec2> = if self.open_world { self.portals.iter().map(|p| p.0).collect() } else { vec![self.gate] };
+        let gates: Vec<Vec2> = if self.gate == Vec2::ZERO || self.open_world { self.portals.iter().map(|p| p.0).collect() } else { vec![self.gate] };
         let posts = [(-62.0, 30.0), (0.0, 26.0), (62.0, 30.0)];
         let gate = gates.iter().flat_map(|&g| posts.map(|(x, r)| (g + vec2(x, 0.0), r)));
         self.shrines.iter().chain(&self.vaults).map(|&p| (p, 30.0))
@@ -1253,7 +1256,7 @@ impl Map {
     /// Whether every door, pack and goal can be reached from the start.
     fn joined(&self) -> bool {
         let front = vec2(0.0, 80.0);
-        let goals = self.shrines.iter().chain(&self.vaults).chain([&self.gate]).map(|&p| p + front);
+        let goals = self.shrines.iter().chain(&self.vaults).chain([&self.gate]).filter(|p| **p != Vec2::ZERO).map(|&p| p + front);
         let world = self.landmarks().map(|p| p + front);
         self.doors().chain(self.packs.iter().map(|p| p.pos)).chain(goals).chain(world)
             .all(|p| self.cell_mid(self.footing(p)).distance(p) < 85.0)

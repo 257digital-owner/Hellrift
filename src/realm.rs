@@ -117,7 +117,7 @@ impl Game {
             Door::Deep | Door::Throne => self.depth,
             // Each painted level is a little harder than the one before it.
             Door::Map(site) => self.depth.max(1) + site.level() as u32,
-            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions => self.depth.max(1),
+            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Home => self.depth.max(1),
             Door::Furnace => self.tier(Zone::Forge),
         };
         self.enter_floor();
@@ -444,8 +444,8 @@ impl Game {
             }
         }
         if self.place != Place::Reach {
-            // The Hidden Gate waits in the first level, for whoever has not sworn yet.
-            if self.place == Place::Rift(Door::Map(Site::Cathedral)) && self.story.side != crate::story::OCCULTI {
+            // The Hidden Gate waits in the first level, for whoever has not sworn yet; the lobby is all gates.
+            if self.in_lobby() || self.place == Place::Rift(Door::Map(Site::Cathedral)) && self.story.side != crate::story::OCCULTI {
                 let at = self.player.pos;
                 self.gates(at, dt);
             }
@@ -763,7 +763,7 @@ impl Game {
             Place::Rift(Door::Shadow) => "THE HIDDEN GATE".to_owned(),
             Place::Rift(Door::Pilgrim) => "THE PILGRIM'S GATE".to_owned(),
             Place::Rift(Door::Golden) => "THE GOLDEN GATE".to_owned(),
-            Place::Rift(Door::Companions) => "THE COMPANION'S GATE".to_owned(),
+            Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "THE COMPANION'S GATE".to_owned(),
         }
     }
 }

@@ -167,7 +167,7 @@ pub fn light_scene(map: &Map, view: &View, lights: &mut Lights) {
         }
     }
     let violet = Color::new(0.55, 0.40, 1.10, 1.0);
-    if map.open_world {
+    if map.open_world || map.gate == Vec2::ZERO {
         for &(p, _) in map.portals.iter().filter(|p| view.sees(p.0, 340.0)) {
             lights.lamp(p, 95.0, violet, 330.0);
         }
