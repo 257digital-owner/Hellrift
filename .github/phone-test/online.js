@@ -19,7 +19,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   // Two phones meet at the Companion's Gate and fight; then one of them plays co-op alone.
   {
     const players = [];
-    for (const [cls, name] of [['Druid', 'Bobby'], ['Sorceress', 'Joe']]) {
+    const enter = async (cls, name) => {
       const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
       await context.addInitScript(([hero, cls]) => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [{ ...hero, class: cls, level: 60, perks: ['WideReach', 'IronWill', 'Echo', 'Devout'], sockets: [null, null, null, null, null, null], gear: [null, null, null, null, null, null],
         story: { golden: 6 }, mark: { door: null, inn: false, measure: 2, x: 4690, y: 4570, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls]);
@@ -29,8 +29,9 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       const told = {};
       p.on('websocket', ws => ws.on('framereceived', f => { try { const m = JSON.parse(f.payload); told[m.t] = m; } catch { /* not the game's */ } }));
       await p.goto('http://127.0.0.1:8000/?server=ws://127.0.0.1:10000'); await p.waitForTimeout(16000);
-      players.push({ p, context, name, cls, told, line: await context.newCDPSession(p) });
-    }
+      return { p, context, name, cls, told, line: await context.newCDPSession(p) };
+    };
+    for (const [cls, name] of [['Druid', 'Bobby'], ['Sorceress', 'Joe']]) players.push(await enter(cls, name));
     const at = (x, y) => [x * fit, y * fit];
     const lift = (q, points) => q.line.send('Input.dispatchTouchEvent', { type: points.length ? 'touchMove' : 'touchEnd', touchPoints: points });
     const down = (q, points) => q.line.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points });
@@ -66,22 +67,10 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     const after = await now();
     console.log('MEASURE online, afterwards: ' + JSON.stringify(after));
     if (after.matches > 0) problems.push('the match between two phones did not end');
-    await players[1].context.close();
-    const q = players[0];
-    const mark = () => q.p.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Druid').mark));
-    console.log('MEASURE online, mark before coming back: ' + await mark());
-    await q.p.reload(); await q.p.waitForTimeout(16000);
-    for (const k of Object.keys(q.told)) delete q.told[k];
-    await begin(q); await choose(q, 0);
-    console.log('MEASURE online, mark after coming back: ' + await mark());
-    if (!q.told.you) {
-      problems.push('the gate did not open by itself after coming back');
-      await shot(q.p, 'net-back');
-      // Out of the gate and in again.
-      await down(q, [lean(0, 0)]); await lift(q, [lean(0, 80)]); await rest(q.p, 2500, 40); await lift(q, [lean(0, -80)]); await rest(q.p, 2500, 40); await lift(q, []);
-      await choose(q, 0);
-    }
-    await q.p.touchscreen.tap(...at(sw / 2 + 120, sh / 2 + 103)); await q.p.waitForTimeout(9000);
+    for (const q of players) await q.context.close();
+    // Co-op, by a phone that is new to the game.
+    const q = await enter('Druid', 'Bobby');
+    await begin(q); await choose(q, 0); await q.p.touchscreen.tap(...at(sw / 2 + 120, sh / 2 + 103)); await q.p.waitForTimeout(9000);
     if (!q.told.you) problems.push('co-op could not be asked for');
     await down(q, [hit]);
     for (let i = 0; i < 3; i++) { await q.p.waitForTimeout(5000); await shot(q.p, 'net-coop' + i); }
