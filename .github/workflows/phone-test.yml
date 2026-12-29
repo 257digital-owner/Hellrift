@@ -10,7 +10,7 @@ permissions:
 jobs:
   phone:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests with the real libraries
@@ -33,5 +33,6 @@ jobs:
           mkdir -p /tmp/pt && cp .github/phone-test/test.js /tmp/pt/
           (cd /tmp/pt && npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1)
           (cd site && python3 -m http.server 8000 --bind 127.0.0.1 >/tmp/http.log 2>&1 &)
+          (cd server && node --test && (node server.js >/tmp/online.log 2>&1 &))
           sleep 1
           node /tmp/pt/test.js

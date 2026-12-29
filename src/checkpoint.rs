@@ -42,7 +42,7 @@ pub struct Mark {
 
 impl Game {
     pub fn mark(&self) -> Option<Mark> {
-        if self.dead {
+        if self.dead || self.in_match() {
             return None;
         }
         let door = match self.place {
@@ -120,6 +120,10 @@ impl Game {
 
     /// Begins the recall to town, or calls off one already begun.
     pub fn recall(&mut self) {
+        if self.in_match() {
+            self.leave_online("YOU LEFT THE MATCH");
+            return;
+        }
         if self.recalling.take().is_some() || self.dead {
             return;
         }

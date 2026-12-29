@@ -217,7 +217,12 @@ impl Game {
                 self.sfx.push(Sfx::Click);
                 "That is not golden. Look again."
             }
-            (Counter::Modes, _) => "Online play is not switched on yet.",
+            (Counter::Modes, _) if crate::phone::HAS_NET => {
+                self.sfx.push(Sfx::Gate);
+                self.go_online(crate::online::Mode::ALL[choice.min(2)]);
+                return;
+            }
+            (Counter::Modes, _) => "Online play is in the browser and in the Android app.",
             _ => {
                 self.story.golden_aside = !self.story.golden_aside;
                 self.save_wanted = true;

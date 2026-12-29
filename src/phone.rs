@@ -17,6 +17,18 @@ mod page {
         fn hellrift_flat() -> i32;
         fn hellrift_spoils_len() -> u32;
         fn hellrift_spoils(into: *mut u8, len: u32);
+        fn hellrift_net(said: *const u8, len: u32);
+        fn hellrift_net_len() -> u32;
+        fn hellrift_net_take(into: *mut u8, len: u32);
+    }
+    pub fn net(said: &str) {
+        unsafe { hellrift_net(said.as_ptr(), said.len() as u32) };
+    }
+    pub fn heard() -> String {
+        let mut bytes = vec![0u8; unsafe { hellrift_net_len() } as usize];
+        // As with the spoils: exactly `len` bytes, once.
+        unsafe { hellrift_net_take(bytes.as_mut_ptr(), bytes.len() as u32) };
+        String::from_utf8(bytes).unwrap_or_default()
     }
     pub fn film(name: &str, words: &str) {
         let said = format!("{name}\n{words}");
@@ -58,6 +70,10 @@ mod page {
 mod page {
     pub fn buzz(_millis: u32) {}
     pub fn film(_name: &str, _words: &str) {}
+    pub fn net(_said: &str) {}
+    pub fn heard() -> String {
+        String::new()
+    }
     pub fn filming() -> bool {
         false
     }
@@ -103,6 +119,21 @@ pub fn weight(sound: Sfx) -> u32 {
 
 /// Only the page has the painted levels in 3D beside it.
 pub const HAS_3D: bool = cfg!(target_arch = "wasm32");
+
+/// Only the page can reach the online server.
+pub const HAS_NET: bool = cfg!(target_arch = "wasm32");
+
+/// Speaks to the online server: `o` and an address opens the way to it, `s` and a message sends that, and
+/// `c` shuts it.
+pub fn net(said: &str) {
+    page::net(said);
+}
+
+/// What the server has said since this was last asked, a line to each message. A line of `!` means the way
+/// to it is shut.
+pub fn heard() -> String {
+    page::heard()
+}
 
 /// Only the page can show films.
 pub const HAS_FILMS: bool = cfg!(target_arch = "wasm32");
