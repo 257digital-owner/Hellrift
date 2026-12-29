@@ -212,11 +212,11 @@ fn lay_world(rng: &mut Rng) -> (Vec<Room>, Vec<Passage>) {
             let role = if (x, y) == TOWN { Role::Start } else { special.iter().find(|s| s.0 == (x, y)).map_or(Role::Fight, |s| s.1) };
             let pick = |rng: &mut Rng, lo: i32, hi: i32| lo + rng.below((hi - lo + 1) as usize) as i32;
             let (w, h, form) = if role == Role::Start {
-                (13, 9, Form::Cut)
+                (16, 11, Form::Cut)
             } else if CORNERS.contains(&(x, y)) {
-                (13, 10, Form::Round)
+                (16, 13, Form::Round)
             } else if (x, y) == FURNACE || STONES.contains(&(x, y)) || ALTARS.contains(&(x, y)) {
-                (12, 9, Form::Cut)
+                (15, 11, Form::Cut)
             } else {
                 let form = match (zone, rng.below(4)) {
                     (Zone::Grotto, 0..=2) | (Zone::Crypt, 0) => Form::Cave,
@@ -227,8 +227,8 @@ fn lay_world(rng: &mut Rng) -> (Vec<Room>, Vec<Passage>) {
                     _ => Form::Hall,
                 };
                 // Rough caves wander past their measure, so they are laid shallower.
-                let h = if form == Form::Cave { 8 } else { pick(rng, 8, 10) };
-                (pick(rng, 11, 13), h, form)
+                let h = if form == Form::Cave { 10 } else { pick(rng, 10, 12) };
+                (pick(rng, 14, 16), h, form)
             };
             let left = MARGIN + x * SLOT.0 + (SLOT.0 - w) / 2;
             let top = MARGIN + y * SLOT.1 + (SLOT.1 - h) / 2;

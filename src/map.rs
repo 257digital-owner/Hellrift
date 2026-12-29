@@ -29,7 +29,7 @@ pub const STEP: f32 = 16.0;
 /// Spacing of the path-finding grid.
 pub const NAV: f32 = 48.0;
 /// Rooms sit in slots of this many slabs, which always leaves thick rock between them.
-pub const SLOT: (i32, i32) = (16, 13);
+pub const SLOT: (i32, i32) = (20, 16);
 pub const MARGIN: i32 = 5;
 /// How tall walls stand on the screen: full height at the back, a low lip in front.
 pub const TALL: f32 = 190.0;
@@ -584,7 +584,7 @@ impl Map {
             return at;
         }
         let (cx, cy) = ((at % self.nav.0) as i32, (at / self.nav.0) as i32);
-        for r in 1..12i32 {
+        for r in 1..24i32 {
             let ring = (-r..=r).flat_map(|k| [(k, -r), (k, r), (-r, k), (r, k)]);
             let best = ring
                 .map(|(dx, dy)| (cx + dx, cy + dy))
@@ -1401,13 +1401,13 @@ fn lay_out(rng: &mut Rng, rift: u32, boss: bool) -> (Vec<Room>, Vec<Passage>) {
         let zone = regions[(depth * 3 / total).min(2)];
         let pick = |rng: &mut Rng, lo: i32, hi: i32| lo + rng.below((hi - lo + 1) as usize) as i32;
         let (w, h, form) = match role {
-            Role::Start => (9, 6, Form::Cut),
-            Role::Shrine => (6, 6, Form::Round),
-            Role::Vault => (6, 5, Form::Hall),
-            Role::Arena => (13, 9, Form::Round),
+            Role::Start => (11, 8, Form::Cut),
+            Role::Shrine => (8, 8, Form::Round),
+            Role::Vault => (8, 6, Form::Hall),
+            Role::Arena => (16, 11, Form::Round),
             // Only the painted places have turns in a walk.
-            Role::Way => (6, 6, Form::Round),
-            Role::Gate => (pick(rng, 10, 12), 8, if zone == Zone::Grotto { Form::Cave } else { Form::Cut }),
+            Role::Way => (8, 8, Form::Round),
+            Role::Gate => (pick(rng, 13, 15), 10, if zone == Zone::Grotto { Form::Cave } else { Form::Cut }),
             Role::Fight => {
                 let form = match (zone, rng.below(5)) {
                     (Zone::Grotto, 0..=3) => Form::Cave,
@@ -1417,7 +1417,7 @@ fn lay_out(rng: &mut Rng, rift: u32, boss: bool) -> (Vec<Room>, Vec<Passage>) {
                     (_, 3) => Form::Round,
                     _ => Form::Hall,
                 };
-                (pick(rng, 10, 13), pick(rng, 7, 9), form)
+                (pick(rng, 13, 16), pick(rng, 9, 11), form)
             }
         };
         let left = MARGIN + (sx - x0) * SLOT.0 + (SLOT.0 - w) / 2;
