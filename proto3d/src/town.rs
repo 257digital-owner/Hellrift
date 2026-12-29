@@ -393,7 +393,7 @@ fn build_level(n: usize, mut commands: Commands, mut meshes: ResMut<Assets<Mesh>
     }
     commands.spawn((Mesh3d(meshes.add(flames.lit(lights, &town.ground))), MeshMaterial3d(materials.add(lights.material(None, None, Kind::Lit)))));
     // The Pilgrim's Gate, which stands up once the Guardian has fallen: the way on.
-    let rock = images.add(picture::read(include_bytes!("../art/maps/rock.jpg"), true));
+    let rock = paint(include_bytes!("../art/maps/rock.jpg"));
     for (shape, picture) in gate_parts(crate::arch::gate(vec3(0.0, 0.0, -4.5 * place::GROW)), rock) {
         commands.spawn((Mesh3d(meshes.add(shape.lit(lights, &town.ground))), MeshMaterial3d(materials.add(lights.material(picture, None, Kind::Lit))), Visibility::Hidden, Risen));
     }
