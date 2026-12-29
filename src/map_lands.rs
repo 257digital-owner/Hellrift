@@ -44,15 +44,15 @@ const PLANS: [Plan; REGIONS as usize] = [
     // The rift itself in the north-east, over the plaza of the broken altar.
     Plan { rows: ["c-t-c-f-A", "| |   | |", "c-c-t-l-f", "|   | | |", "c-f-t-c-l", "|   |   |", "H-c-S-l-C"], base: Zone::Cinder, arena: Zone::Cinder, guardian: Foe::Executioner },
     // Beyond the Oblivion Gate. The burning ring over the marsh, and the gravel road to the north-east.
-    Plan { rows: ["g-A-g-c-E", "| | |   |", "c-f-c-g-c", "|   |   |", "g-g-c-g-g", "|   |   |", "c-H-g-C-S"], base: Zone::Mire, arena: Zone::Cinder, guardian: Foe::RiftBrute },
+    Plan { rows: ["g-A-g-c-E", "| | |   |", "c-f-c-g-c", "|   |   |", "g-g-c-g-g", "|   |   |", "c-H-g-C-S"], base: Zone::Mire, arena: Zone::Cinder, guardian: Foe::NorthOne },
     // The horned circle on its rock, the camp under it, and the boardwalks to the east.
     Plan { rows: ["A-c g-E-c", "| | |   |", "c-c-g-g-l", "|   |   |", "c-l-g-g-C", "|   |   |", "g-H-g-g-S"], base: Zone::Heath, arena: Zone::Heath, guardian: Foe::Hag },
     // The mound of skulls, the mushrooms to the north-west and the cracked circle to the north-east.
-    Plan { rows: ["g-c-b-A E", "|   | | |", "c-g-b-g-g", "|   |   |", "c-g-g-g-c", "|   |   |", "C-S-g-H-c"], base: Zone::Heath, arena: Zone::Cinder, guardian: Foe::Valkyrie },
+    Plan { rows: ["g-c-b-A E", "|   | | |", "c-g-b-g-g", "|   |   |", "c-g-g-g-c", "|   |   |", "C-S-g-H-c"], base: Zone::Heath, arena: Zone::Cinder, guardian: Foe::NorthThree },
     // The skull cliff with its red spiral, the shrine in the lake and the chasm of fire.
-    Plan { rows: ["c-b-g-A-E", "|   | | |", "b-g-t-g-f", "|   |   |", "c-g-g-g-f", "|   |   |", "S-g-C-f-H"], base: Zone::Heath, arena: Zone::Cinder, guardian: Foe::Maw },
+    Plan { rows: ["c-b-g-A-E", "|   | | |", "b-g-t-g-f", "|   |   |", "c-g-g-g-f", "|   |   |", "S-g-C-f-H"], base: Zone::Heath, arena: Zone::Cinder, guardian: Foe::NorthFour },
     // The black throne of the last circle, the dead tree in the middle and the crystals to the south-east.
-    Plan { rows: ["A-c-c-g-S", "| |   | |", "g-g-c-c-l", "|   |   |", "g-c-c-g-l", "|   |   |", "H-g-C-l-l"], base: Zone::Heath, arena: Zone::Heath, guardian: Foe::Executioner },
+    Plan { rows: ["A-c-c-g-S", "| |   | |", "g-g-c-c-l", "|   |   |", "g-c-c-g-l", "|   |   |", "H-g-C-l-l"], base: Zone::Heath, arena: Zone::Heath, guardian: Foe::NorthFive },
 ];
 
 fn land(letter: u8) -> Option<Zone> {

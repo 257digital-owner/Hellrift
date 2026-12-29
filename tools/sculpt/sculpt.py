@@ -179,7 +179,7 @@ class Model:
         def skin(px,py):
             sx0,sy0,sx1,sy1=s.sp['skin']; patch=s.im[sy0:sy1,sx0:sx1].astype(np.float32)
             return cv2.remap(patch,(px-s.fx).astype(np.float32),(py-s.g).astype(np.float32),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REFLECT)
-        if 'skin' in s.sp and n=='body' and base=='f':
+        if 'skin' in s.sp and n=='body' and base=='f' and not s.sp.get('skinside'):
             hide=blur((~ok).astype(np.float32),3)[...,None]; FC=FC*(1-hide)+skin(X,Y)*hide; ok=rr>0
         front=bleed(FC,ok)
         if base=='f':
@@ -245,6 +245,12 @@ class Model:
         return one(p['joint'])
     def pack(s,AW=None):
         AW=AW or s.sp.get('wide',768)
+        if AW==s.sp.get('wide',768) and 'face' in s.sp:  # the face gets more of the painting than the rest
+            part,big=s.sp['face']; ids=[i for i,m in enumerate(s.out) if m[0]==part]; was={}
+            for o in {s.out[i][4] for i in ids}:
+                c,mk=s.charts[o]; was[o]=c.shape; b=cv2.resize(c,None,fx=big,fy=big,interpolation=cv2.INTER_CUBIC); s.charts[o]=(np.clip(b,0,255),cv2.resize(mk,(b.shape[1],b.shape[0]),interpolation=cv2.INTER_NEAREST))
+            for i in ids:
+                m=s.out[i]; c=s.charts[m[4]][0]; w=was[m[4]]; s.out[i]=m[:3]+((m[3]+.5)*[c.shape[1]/w[1],c.shape[0]/w[0]]-.5,)+m[4:]
         def lay(k):
             order=sorted(range(len(s.charts)),key=lambda i:-s.charts[i][0].shape[0]); x=y=h=0; pos={}
             for i in order:

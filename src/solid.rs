@@ -87,6 +87,8 @@ pub struct Solid {
     texture: Option<Texture2D>,
     /// It has no legs to walk on.
     crawls: bool,
+    /// It has no chest to breathe with: a gate, which only stands.
+    stone: bool,
     /// Its first two spare limbs are wings.
     winged: bool,
     /// It has neither legs nor wings but a tail: it rises from the floor like a snake.
@@ -228,7 +230,7 @@ impl Solid {
             }
         });
         let hip = if has(LEG[0]) { pivot[LEG[0]][1] } else { pivot[BODY][1] };
-        Self { parts, pivot, high: HIGH, hip, fight, tip, texture, crawls: !has(LEG[0]), winged: has(LEG[0]) && has(CRAWL), coils: !has(LEG[0]) && has(TAIL) && !has(CRAWL + 7), treads: !has(LEG[0]) && has(CRAWL + 7), swings }
+        Self { parts, pivot, high: HIGH, hip, fight, tip, texture, crawls: !has(LEG[0]), stone: !has(CHEST), winged: has(LEG[0]) && has(CRAWL), coils: !has(LEG[0]) && has(TAIL) && !has(CRAWL + 7), treads: !has(LEG[0]) && has(CRAWL + 7), swings }
     }
 
     /// The painting in a model's file.
@@ -350,6 +352,10 @@ impl Solid {
             } else {
                 lift += 0.26 + 0.05 * (t * 1.7).sin();
             }
+        }
+
+        if self.stone {
+            (turn, lift) = ([[0.0; 3]; JOINTS], 0.0);
         }
 
         if pose.swing > 0.0 && pose.fallen <= 0.0 {
@@ -761,6 +767,16 @@ mod tests {
             for a in [0.0, 45.0, 90.0, 135.0, 180.0, 270.0] {
                 assert!(wide(&s, a) > s.high * 0.24, "{name} is only {} wide at {a}", wide(&s, a) / s.high);
             }
+        }
+    }
+
+    #[test]
+    fn a_gate_stands_still_with_its_fire_in_the_arch() {
+        for bytes in crate::actors::GATES {
+            let s = Solid::shaped(Glb::read(bytes).expect("a gate"), Fight::Cast, None);
+            assert!(s.stone && s.parts.iter().any(|p| p.glow) && s.parts.iter().any(|p| !p.glow));
+            let [a, b] = [0.0, 7.3].map(|time| s.pose(&Pose::still(vec2(0.0, 1.0), time))[BODY].point([0.3, 0.0, 0.1]));
+            assert!(a == b && a[1].abs() < 0.01, "it sways: {a:?} {b:?}");
         }
     }
 

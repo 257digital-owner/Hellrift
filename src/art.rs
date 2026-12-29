@@ -22,7 +22,7 @@ pub struct Art {
     pub site: Option<crate::site_scene::SiteArt>,
     /// Likewise for the lobby and the five maps, and the gate that leads to them.
     pub land: Option<crate::land_scene::LandArt>,
-    pub great_gates: Option<[Texture2D; 2]>,
+    pub great_gates: Option<[(crate::solid::Solid, Texture2D); 2]>,
     /// The painted map of the world, and the land and the walked places it was painted for.
     pub world: Option<((u64, u64), Texture2D)>,
     pub chart: Option<Chart>,

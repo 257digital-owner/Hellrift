@@ -5,9 +5,11 @@ use macroquad::prelude::*;
 
 use crate::art::{self, alpha, centered_text, diamond, glow, picture, Art, GOLD};
 use crate::dungeon::{Lights, View};
+use crate::actors::{Stage, GATES};
 use crate::game::Game;
 use crate::map::lands::{REGIONS, WORLD};
 use crate::map::painted::ARENA;
+use crate::solid::{Fight, Solid};
 use crate::site_scene::{burning_ring, soft, textured};
 use crate::story::{Door, Place};
 
@@ -51,9 +53,10 @@ impl LandArt {
     }
 }
 
-/// The Companion's Gate and the Oblivion Gate, cut from their paintings.
-pub fn great_gates() -> [Texture2D; 2] {
-    [soft(picture(include_bytes!("../assets/gates/companions_gate_cut.png"))), soft(picture(include_bytes!("../assets/gates/northeast_portal_small.png")))]
+/// The Companion's Gate and the Oblivion Gate: the solid ones, and their cut-outs for where solids cannot be drawn.
+pub fn great_gates() -> [(Solid, Texture2D); 2] {
+    let [a, b] = GATES.map(|g| Solid::new(g, Fight::Cast));
+    [(a, soft(picture(include_bytes!("../assets/gates/companions_gate_cut.png")))), (b, soft(picture(include_bytes!("../assets/gates/northeast_portal_small.png"))))]
 }
 
 /// Draws a cut-out standing with its foot at `feet`.
@@ -100,18 +103,28 @@ impl Game {
     }
 
     /// A great gate, wherever a portal of its name stands. Returns whether `door` has one.
-    pub fn draw_great_gate(&self, art: &Art, lights: &Lights, door: Door, at: Vec2, feet: Vec2) -> bool {
+    pub fn draw_great_gate(&self, stage: &mut Stage, art: &Art, lights: &Lights, door: Door, at: Vec2, feet: Vec2) -> bool {
         let (which, wide, light) = match door {
             Door::Companions => (0, GATE, Color::new(0.12, 0.72, 0.62, 1.0)),
             Door::Oblivion => (1, OBLIVION, Color::new(0.95, 0.36, 0.06, 1.0)),
             _ => return false,
         };
-        let Some(t) = art.great_gates.as_ref().map(|g| &g[which]) else { return false };
+        let Some((solid, t)) = art.great_gates.as_ref().map(|g| &g[which]) else { return false };
         let w = wide * art::depth().size(feet.y);
         let c = lights.lit(WHITE, at);
         let behind = self.player.pos.y < at.y - 10.0 && self.player.pos.distance(at) < 320.0;
-        let r = upright(t, feet + vec2(0.0, 16.0), w, Color::new(c.r.max(0.80), c.g.max(0.80), c.b.max(0.80), if behind { 0.5 } else { 1.0 }));
-        if !self.story.open(door) && !self.on_the_road() {
+        let shut = !self.story.open(door) && !self.on_the_road();
+        let dim = if shut { 0.55 } else { 1.0 };
+        let tint = Color::new(c.r.max(0.80) * dim, c.g.max(0.80) * dim, c.b.max(0.80) * dim, if behind { 0.5 } else { 1.0 });
+        // The models are as high as wide by these, banner and thorns included.
+        let high = wide * [1.36, 1.20][which];
+        let r = if stage.standing(solid, feet, high, tint) {
+            let h = high * art::depth().size(feet.y);
+            Rect::new(feet.x - w / 2.0, feet.y - h, w, h)
+        } else {
+            upright(t, feet + vec2(0.0, 16.0), w, tint)
+        };
+        if shut {
             // Its fire is out until it opens.
             glow(vec2(r.x + w * 0.50, r.y + r.h * 0.57), w * 0.36, r.h * 0.34, Color::new(0.35, 0.08, 0.02, 0.10));
             return true;

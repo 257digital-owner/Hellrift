@@ -135,7 +135,7 @@ class Fine(sculpt.Model):
         s.legs()
         face = {}
         for i, m in enumerate(s.out):
-            if m[0] == 'head':
+            if m[0] == s.sp.get('face', ('head', 0))[0]:
                 face.setdefault(m[4], []).append(i)
         for chart, ids in face.items():
             c, mask = s.charts[chart]

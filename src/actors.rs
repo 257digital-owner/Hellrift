@@ -61,6 +61,16 @@ impl<'a> Stage<'a> {
     pub fn solid(&self) -> bool {
         self.solid.is_some()
     }
+    /// Something of stone that stands with its foot at `feet`, turned a little so that its depth shows.
+    /// Returns whether it could be drawn.
+    pub fn standing(&mut self, m: &Solid, feet: Vec2, high: f32, tint: Color) -> bool {
+        let pose = Pose::still(vec2(-0.24, 1.0), 0.0);
+        let size = vec2(high, high) * crate::art::depth().size(feet.y);
+        let Some(b) = self.carve(Ink::Solid) else { return false };
+        m.draw(b, &pose, &Showing { feet, size, tint, flash: 0.0, behind: (1.0 - tint.a) * high });
+        b.flush();
+        true
+    }
     /// The batch for solid figures, once whatever comes before them is drawn.
     fn carve(&mut self, ink: Ink) -> Option<&mut Batch> {
         self.batch.flush();
@@ -267,7 +277,7 @@ macro_rules! figure {
 }
 
 /// The solid models: heroes in the order of their classes, then Guardians in the order of their kinds.
-pub static MODELS: [(&str, &[u8], Fight); 42] = [
+pub static MODELS: [(&str, &[u8], Fight); 46] = [
     ("ravager", figure!("ravager"), Fight::Strike),
     ("stormcaller", figure!("stormcaller"), Fight::Cast),
     ("sunfist", figure!("sunfist"), Fight::Strike),
@@ -309,8 +319,14 @@ pub static MODELS: [(&str, &[u8], Fight); 42] = [
     ("sythra", figure!("sythra"), Fight::Bite),
     ("gorath", figure!("gorath"), Fight::Bite),
     ("troll", figure!("troll"), Fight::Strike),
+    ("oblivion1", figure!("oblivion1"), Fight::Strike),
+    ("oblivion3", figure!("oblivion3"), Fight::Cast),
+    ("oblivion4", figure!("oblivion4"), Fight::Strike),
+    ("oblivion5", figure!("oblivion5"), Fight::Strike),
     ("golden_mask", figure!("golden_mask"), Fight::Cast),
 ];
+/// The Companion's Gate and the Oblivion Gate, which stand like figures so that others pass before and behind them.
+pub static GATES: [&[u8]; 2] = [figure!("gate_companions"), figure!("gate_oblivion")];
 /// The Golden Mask, the one townsman who is a solid figure.
 const MASK: usize = MODELS.len() - 1;
 /// How many of the models are always at hand. The rest are loaded for the levels they belong to.
@@ -798,6 +814,11 @@ pub enum Foe {
     Gorath,
     /// Of the Golden Mask's quest, and anywhere after it.
     Troll,
+    /// The Guardians beyond the Oblivion Gate, by the number of their map. They have no names yet.
+    NorthOne,
+    NorthThree,
+    NorthFour,
+    NorthFive,
 }
 
 impl Foe {
@@ -874,6 +895,11 @@ impl Foe {
             // Her brood's spit, then the pounce; his chain, then his weight.
             Foe::Sythra => &[2, 1, 3, 0],
             Foe::Gorath => &[1, 0, 1, 3],
+            // Scythe and stride; the lantern's fire; the cleaver; the hook and what crawls behind it.
+            Foe::NorthOne => &[0, 1, 2, 0],
+            Foe::NorthThree => &[2, 3, 0, 2],
+            Foe::NorthFour => &[0, 1, 0, 1],
+            Foe::NorthFive => &[1, 2, 0, 3],
             _ => &[0, 1, 2, 3],
         };
         turn[pattern as usize % turn.len()]
@@ -910,6 +936,8 @@ impl Foe {
             Foe::Sythra => radius * 4.6,
             Foe::Gorath => radius * 4.4,
             Foe::Troll => radius * 5.0,
+            Foe::NorthOne | Foe::NorthThree => radius * 5.2,
+            Foe::NorthFour | Foe::NorthFive => radius * 4.9,
         }
     }
 }
@@ -933,6 +961,7 @@ mod tests {
         assert_eq!(MODELS[MASK].0, "golden_mask");
         assert_eq!(great(Foe::RiftBrute).map(|i| MODELS[i].0), Some("riftbrute"));
         assert_eq!(great(Foe::Troll).map(|i| MODELS[i].0), Some("troll"));
+        assert_eq!(great(Foe::NorthFive).map(|i| MODELS[i].0), Some("oblivion5"));
     }
 
     #[test]

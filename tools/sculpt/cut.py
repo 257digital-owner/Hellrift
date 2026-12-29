@@ -1,6 +1,12 @@
 # Cuts the three figures of a sheet out of its dark background.
 import cv2,numpy as np,sys
 B={ # figure boxes at 1920 wide: front, side, back
+'gate_companions':[(20,30,740,1030),(740,30,1210,1030),(1215,30,1910,1030)],
+'gate_oblivion':[(35,60,800,1015),(800,60,1165,1015),(1185,60,1880,1015)],
+'oblivion1':[(85,35,740,1050),(755,45,1245,1050),(1220,30,1890,1050)],
+'oblivion3':[(50,20,690,1055),(720,25,1275,1055),(1310,25,1910,1055)],
+'oblivion4':[(15,55,735,1030),(735,55,1235,1030),(1300,55,1860,1030)],
+'oblivion5':[(45,60,755,1030),(805,40,1225,1030),(1270,65,1915,1030)],
 'gorath':[(30,10,780,1055),(775,20,1282,1055),(1285,30,1895,1055)],
 'sythra':[(0,65,668,1025),(668,65,1285,1025),(1290,70,1920,1025)],
 'widow':[(10,5,690,895),(695,5,1340,895),(1340,10,1890,895)],
@@ -58,6 +64,24 @@ def cut(n):
             if s2[i,4]<500*k*k: m[ls==i]=1
         out.append((c,m))
     return out
+def flat(n,holes=130):
+    """The same for a sheet on one even colour: whatever is not that colour is the figure, so the gaps
+    between horns, chains and torn cloth stay open. Writes what `sculpt.views` reads."""
+    im=cv2.imread(f'/tmp/art/{n}.png'); f=im.astype(np.float32); H,W=im.shape[:2]
+    M=np.zeros((3,H,W),np.uint8)
+    # The page itself, darker towards the feet: its middle value, row by row, away from the figures.
+    edge=np.concatenate([f[:,:14],f[:,-14:]],1); page=cv2.GaussianBlur(np.median(edge,1)[:,None],(1,0),1,sigmaY=25)
+    away=np.abs(f-page).max(2); g=f.mean(2); fine=cv2.GaussianBlur(np.abs(g-cv2.GaussianBlur(g,(0,0),1.6)),(0,0),1.3)
+    m=((cv2.GaussianBlur(away,(0,0),.7)>13)|(fine>2.1)).astype(np.uint8)
+    m=cv2.morphologyEx(m,cv2.MORPH_CLOSE,np.ones((3,3),np.uint8))
+    inv,ls,s2,_=cv2.connectedComponentsWithStats(1-m)
+    small=np.isin(ls,[i for i in range(1,inv) if s2[i,4]<holes]); m[small]=1
+    m=cv2.morphologyEx(m,cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
+    for v,(x0,y0,x1,y1) in enumerate(B[n]):
+        c=np.zeros_like(m); c[y0:y1,x0:x1]=m[y0:y1,x0:x1]
+        nn,lb,st,_=cv2.connectedComponentsWithStats(c)
+        M[v]=np.isin(lb,[i for i in range(1,nn) if st[i,4]>.003*st[1:,4].max()])
+    np.savez(f'/tmp/art/{n}.npz',im=im,m=M); return im,M
 if __name__=='__main__':
     for n in sys.argv[1:] or B:
         t=[]

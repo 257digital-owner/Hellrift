@@ -134,6 +134,15 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     console.log(`MEASURE on the road: ${JSON.stringify(at && [at.door, at.x, at.y])}`);
     if (!at || !at.door || at.door.Region !== n) problems.push(`map ${n + 1} behind the lobby did not open`);
   }
+  // The Guardians beyond the Oblivion Gate, each met in its circle with every hall behind the hero cleared.
+  for (const [n, x, y] of [[5, 3412, 1480], [7, 7828, 1480], [8, 7828, 1480], [9, 1204, 1480]]) {
+    await page.evaluate(([n, x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
+      const h = s.heroes.find(h => h.class === 'Crusader');
+      h.mark = { door: { Region: n }, inn: false, measure: 2, x, y: y + 60, life: 1, wave: 5 + n, seed: 7, toll: 0, open: false, cleared: [...Array(60).keys()], shrines: [], vaults: [] };
+      localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [n, x, y]);
+    await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(5000); await shot(page, `boss${n - 4}`);
+    await page.waitForTimeout(3000); await shot(page, `boss${n - 4}-fight`);
+  }
   // Five of the painted levels, which have pictures and models of their own.
   for (const site of ['Nest', 'Moor', 'Chapel', 'Coast', 'Throne']) {
     await page.evaluate(site => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
