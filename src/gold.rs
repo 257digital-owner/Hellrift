@@ -310,6 +310,11 @@ impl Game {
                 self.quest.depart = Some(crate::rift::LEAVE);
                 self.sfx.push(Sfx::Gate);
             }
+            Door::Region(_) if through => {
+                self.diving = Some(door);
+                self.quest.depart = Some(crate::rift::LEAVE);
+                self.sfx.push(Sfx::Gate);
+            }
             Door::Match(mode) if through => {
                 self.sfx.push(Sfx::Gate);
                 if crate::phone::HAS_NET {
@@ -323,7 +328,7 @@ impl Game {
                 self.quest.depart = Some(crate::rift::LEAVE);
                 self.sfx.push(Sfx::Gate);
             }
-            Door::Golden | Door::Companions | Door::Match(_) | Door::Home => {}
+            Door::Golden | Door::Companions | Door::Region(_) | Door::Match(_) | Door::Home => {}
             _ => return false,
         }
         true
@@ -397,7 +402,7 @@ mod tests {
         assert!(g.quest.depart.is_some() && !g.golden_road());
         while g.departing(0.1) {}
         assert_eq!(g.place, Place::Rift(Door::Companions), "it opens on the lobby");
-        assert!(g.enemies.is_empty() && g.map.portals.len() == 4);
+        assert!(g.enemies.is_empty() && g.map.portals.len() == 5);
         let gate = |g: &Game, d: Door| g.map.portals.iter().find(|p| p.1 == d).expect("the lobby has it").0 + vec2(0.0, 44.0);
         for mode in crate::online::Mode::ALL {
             let at = gate(&g, Door::Match(mode));

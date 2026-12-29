@@ -73,7 +73,7 @@ impl Game {
         if self.waking().is_none_or(|k| k < 1.0) {
             return;
         }
-        let at = if self.map.site.is_some() { self.map.arena - vec2(0.0, 170.0) } else { self.map.gate + vec2(0.0, 190.0) };
+        let at = if self.map.site.is_some() || self.map.region().is_some() { self.map.arena - vec2(0.0, 170.0) } else { self.map.gate + vec2(0.0, 190.0) };
         let i = self.spawn_at(at, true, false, LONE);
         let e = &mut self.enemies[i];
         e.awake = false;
@@ -82,6 +82,11 @@ impl Game {
             e.name = Some(site.warden());
             e.kind = site.guardian();
             e.radius = site.girth();
+            e.gait.solid = e.kind.modelled();
+        }
+        if let Some(region) = self.map.region() {
+            e.kind = crate::map::lands::guardian(region);
+            e.radius = 70.0;
             e.gait.solid = e.kind.modelled();
         }
         let called = e.name.map_or_else(|| format!("the {}", e.kind.title()), crate::sites::called);

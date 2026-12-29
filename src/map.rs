@@ -19,8 +19,8 @@ use crate::zones::{Zone, ZONES};
 pub mod world;
 
 /// The four painted places.
-#[path = "map_lobby.rs"]
-mod lobby;
+#[path = "map_lands.rs"]
+pub mod lands;
 #[path = "map_sites.rs"]
 pub mod painted;
 
@@ -284,6 +284,8 @@ pub struct Map {
     pub thrones: Vec<(Vec2, Zone)>,
     /// Set for one of the four painted places; the rest are empty otherwise.
     pub site: Option<Site>,
+    /// The lobby is 0, and the five maps behind it are 1 to 5.
+    pub land: Option<u8>,
     pub patches: Vec<Patch>,
     /// The middle of the Guardian's circle.
     pub arena: Vec2,
@@ -389,7 +391,7 @@ impl Map {
             solid: wall.clone(), water: vec![-FAR; wall.len()], wall,
             slabs: Vec::new(), cols, nav, open: Vec::new(), links: Vec::new(), seen: vec![false; nav.0 * nav.1], sketch: 0,
             open_world: false, portals: Vec::new(), folk: Vec::new(), who: Vec::new(), altars: Vec::new(), stones: Vec::new(), thrones: Vec::new(),
-            site: None, patches: Vec::new(), arena: Vec2::ZERO, colossus: None, marks: Vec::new(),
+            site: None, land: None, patches: Vec::new(), arena: Vec2::ZERO, colossus: None, marks: Vec::new(),
         };
         Some((map, loops, rows))
     }

@@ -120,6 +120,18 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   await tap(sw / 2, sh / 2, 2500); await shot(page, 'gold-scene2');
   await quest(5, 4690, 4650, 'gold-companions'); await quest(5, 4690, 4570, 'gold-modes'); await shot(page, 'gold-modes');
   console.log(`MEASURE golden quest came to: ${await come()}`);
+  // The five maps behind the lobby: the painting on the way in, the ground, and the map.
+  for (let n = 0; n < 5; n++) {
+    await page.evaluate(n => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
+      const h = s.heroes.find(h => h.class === 'Crusader');
+      h.mark = { door: { Region: n }, inn: false, measure: 2, x: n === 2 ? 3412 : 5620, y: 7240, life: 1, wave: 5 + n, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      localStorage.setItem('hellrift-save', JSON.stringify(s)); }, n);
+    await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(6000); await shot(page, `road${n + 1}`);
+    await tap(sw - 90, 60, 2500); await shot(page, `road${n + 1}-map`); await tap(sw / 2, sh / 2, 1500);
+    const at = await page.evaluate(() => JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').mark);
+    console.log(`MEASURE on the road: ${JSON.stringify(at && [at.door, at.x, at.y])}`);
+    if (!at || !at.door || at.door.Region !== n) problems.push(`map ${n + 1} behind the lobby did not open`);
+  }
   // Five of the painted levels, which have pictures and models of their own.
   for (const site of ['Nest', 'Moor', 'Chapel', 'Coast', 'Throne']) {
     await page.evaluate(site => { const s = JSON.parse(localStorage.getItem('hellrift-save'));

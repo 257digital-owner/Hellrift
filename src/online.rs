@@ -1,6 +1,6 @@
 //! Playing with others through the Companion's Gate: Co-op, Battle Royale and Versus. The server (see
 //! `server/`) decides who stands where, who is hurt and who has won; the game sends what its own hero
-//! does and shows what it is told. Every match is held in the Guardian's circle of one of the levels.
+//! does and shows what it is told. Every match is held in the Guardian's circle of one of the five maps.
 
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -16,8 +16,8 @@ use crate::fx::{burst, Effect, FloatText, Shape};
 use crate::gait::{Gait, Pose};
 use crate::game::{Game, HERO_SIZE};
 use crate::hud::panel;
+use crate::map::lands::{guardian, REGIONS};
 use crate::player::{Class, CLASSES, ROLL};
-use crate::sites::Site;
 use crate::sound::Sfx;
 use crate::story::{Door, Place};
 
@@ -301,8 +301,9 @@ impl Game {
     }
 
     fn enter_match(&mut self, map: usize) {
-        let site = Site::ALL[map % Site::ALL.len()];
-        self.place = Place::Rift(Door::Map(site));
+        // Every match is held on one of the five maps, in its Guardian's circle.
+        let region = (map % usize::from(REGIONS)) as u8;
+        self.place = Place::Rift(Door::Region(region));
         self.wave = self.depth.max(1);
         self.lay_floor(1 + map as u64);
         self.enemies.clear();
@@ -318,10 +319,11 @@ impl Game {
         self.bag_open = false;
         self.map_open = false;
         self.close_world_map();
+        let here = self.whereabouts();
         let Some(o) = &mut self.online else { return };
         (o.phase, o.fixes, o.potions) = (Phase::Playing, 0, 3);
         self.player.potions = 3;
-        self.banner = format!("{}: {}", o.mode.name(), site.title().to_uppercase());
+        self.banner = format!("{}: {}", o.mode.name(), here);
         self.banner_timer = 3.0;
         self.sfx.push(Sfx::Gate);
     }
@@ -400,7 +402,7 @@ impl Game {
                 "Imp" => Foe::Imp,
                 "Goatman" => Foe::Goatman,
                 "Troll" => Foe::Troll,
-                "Guardian" => self.map.site.map_or(Foe::Guardian, Site::guardian),
+                "Guardian" => self.map.region().map_or(Foe::Guardian, guardian),
                 _ => Foe::Skeleton,
             };
             (THEIRS + c.id, mid + vec2(c.x, c.y), c.l, c.c, kind, match c.grade.as_str() { "boss" => 2, "elite" => 1, _ => 0 })
@@ -723,7 +725,7 @@ mod tests {
         heard(&mut g, r#"{"t":"wait","mode":"versus","n":2,"of":2,"in":3,"who":[{"id":1,"name":"Bobby","cls":"Druid"},{"id":2,"name":"Joe","cls":"Monk"}]}"#);
         assert!(g.awaiting_match());
         heard(&mut g, r#"{"t":"start","map":1,"mode":"versus"}"#);
-        assert!(g.in_match() && g.place == Place::Rift(Door::Map(Site::ALL[1])) && g.mark().is_none(), "a match is not somewhere to come back to");
+        assert!(g.in_match() && g.place == Place::Rift(Door::Region(1)) && g.mark().is_none(), "a match is not somewhere to come back to");
         let world = r#"{"t":"w","time":1,"wave":0,"ring":640,"round":1,"news":[{"e":"round","n":1}],"p":[{"id":1,"x":0,"y":100,"fx":0,"fy":1,"s":0,"n":0,"b":0,"r":0,"l":0.8,"g":2,"k":0,"d":3,"f":1,"w":0,"up":1},{"id":2,"x":0,"y":160,"fx":0,"fy":-1,"s":0.3,"n":1,"b":1,"r":0,"l":0.5,"g":2,"k":0,"d":3,"f":1,"w":1,"up":1}],"m":[],"z":[{"id":9,"x":0,"y":100,"wide":72,"left":0.5,"delay":0.85}]}"#;
         heard(&mut g, world);
         heard(&mut g, world);

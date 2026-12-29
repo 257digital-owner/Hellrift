@@ -163,6 +163,7 @@ impl Game {
         dungeon::floor(art, &self.map, view, lights);
         dungeon::pools(art, &self.map, view, lights);
         self.draw_site_floor(art, view, lights);
+        self.draw_land_floor(art, view, lights);
         for d in &self.decals {
             d.draw(view, lights);
         }
@@ -593,6 +594,9 @@ impl Game {
                     stage.hand = lights.lit(WHITE, p);
                     let feet = view.screen(p) + vec2(0.0, 14.0);
                     stage.flush();
+                    if door == Door::Companions && self.draw_great_gate(art, lights, p, feet) {
+                        continue;
+                    }
                     let c = gate_color(door);
                     // The Hidden Gate is dark stone until someone comes near, and then it wakes.
                     let near = if door == Door::Shadow { ((440.0 - self.player.pos.distance(p)) / 300.0).clamp(0.0, 1.0) } else { 1.0 };

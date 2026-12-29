@@ -28,6 +28,7 @@ pub fn gate_color(door: Door) -> Color {
         Door::Companions | Door::Match(Mode::Coop) => Color::new(0.36, 0.95, 0.42, 1.0),
         Door::Match(Mode::Royale) => Color::new(1.0, 0.52, 0.14, 1.0),
         Door::Match(Mode::Versus) => Color::new(1.0, 0.22, 0.26, 1.0),
+        Door::Region(_) => Color::new(0.18, 0.86, 0.76, 1.0),
         Door::Home => Color::new(0.45, 0.66, 1.0, 1.0),
     }
 }
@@ -249,7 +250,9 @@ impl Game {
                 Door::Shadow => continue,
                 Door::Pilgrim => "The Pilgrim's Gate".to_owned(),
                 Door::Golden => "The Golden Gate".to_owned(),
+                Door::Companions if self.on_the_road() => "The Lobby".to_owned(),
                 Door::Companions => "The Companion's Gate".to_owned(),
+                Door::Region(n) => format!("Map {}", n + 1),
                 Door::Match(mode) => mode.sign().to_owned(),
                 Door::Home => "Lastlight".to_owned(),
             };

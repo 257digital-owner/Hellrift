@@ -1,0 +1,180 @@
+//! The pictures of what lies behind the Companion's Gate: the plaza and its fountain, the circles of the
+//! five maps, each map's painting on the way in and on the map, and the great gate itself.
+
+use macroquad::prelude::*;
+
+use crate::art::{self, alpha, centered_text, diamond, glow, picture, Art, GOLD};
+use crate::dungeon::{Lights, View};
+use crate::game::Game;
+use crate::map::lands::REGIONS;
+use crate::map::painted::ARENA;
+use crate::site_scene::{burning_ring, soft, textured};
+use crate::story::{Door, Place};
+
+/// How wide the great gate stands, and the fountain.
+const GATE: f32 = 268.0;
+const FOUNTAIN: f32 = 250.0;
+
+macro_rules! land {
+    ($n:literal) => {
+        [include_bytes!(concat!("../assets/maps/", $n, ".jpg")) as &[u8], include_bytes!(concat!("../assets/maps/", $n, "_floor.jpg"))]
+    };
+}
+/// The lobby, then the five maps in their order: the painting, and what lies in its circle.
+static LANDS: [[&[u8]; 2]; REGIONS as usize + 1] = [
+    land!("companions_lobby"), land!("companions_world_map_01"), land!("companions_world_map_02"), land!("companions_world_map_03"),
+    land!("companions_world_map_04"), land!("companions_world_map_05"),
+];
+
+pub struct LandArt {
+    pub land: u8,
+    painting: Texture2D,
+    circle: Texture2D,
+    fountain: Option<Texture2D>,
+}
+
+impl LandArt {
+    pub fn load(land: u8) -> Self {
+        let [whole, floor] = LANDS[usize::from(land) % LANDS.len()];
+        let mut floor = picture(floor);
+        let (w, h) = (floor.width as usize, floor.height as usize);
+        for (i, p) in floor.bytes.chunks_exact_mut(4).enumerate() {
+            let d = vec2((i % w) as f32 / w as f32, (i / w) as f32 / h as f32) * 2.0 - Vec2::ONE;
+            p[3] = (((1.0 - d.length()) / 0.12).clamp(0.0, 1.0) * 240.0) as u8;
+        }
+        Self {
+            land, painting: soft(picture(whole)), circle: soft(floor),
+            fountain: (land == 0).then(|| soft(picture(include_bytes!("../assets/maps/companions_lobby_statue.png")))),
+        }
+    }
+}
+
+/// The Companion's Gate, cut from its painting.
+pub fn great_gate() -> Texture2D {
+    soft(picture(include_bytes!("../assets/gates/companions_gate_cut.png")))
+}
+
+/// Draws a cut-out standing with its foot at `feet`.
+fn upright(t: &Texture2D, feet: Vec2, w: f32, c: Color) -> Rect {
+    let h = w * t.height() / t.width();
+    let r = Rect::new(feet.x - w / 2.0, feet.y - h, w, h);
+    textured(t, [vec2(r.x, r.y), vec2(r.x + w, r.y), vec2(r.x + w, r.y + h), vec2(r.x, r.y + h)], [c; 4], (0.0, 0.0, 1.0, 1.0));
+    r
+}
+
+impl Game {
+    /// What lies on the floor in the middle of the plaza, or in a map's circle.
+    pub fn draw_land_floor(&self, art: &Art, view: &View, lights: &Lights) {
+        let Some(a) = art.land.as_ref().filter(|a| self.map.land == Some(a.land)) else { return };
+        const N: usize = 8;
+        let r = if a.land == 0 { 560.0 } else { ARENA * 0.82 };
+        if view.sees(self.map.arena, r) {
+            for k in 0..N * N {
+                let (u, v, n) = ((k % N) as f32, (k / N) as f32, N as f32);
+                let at = |x: f32, y: f32| self.map.arena + (vec2(x, y) / n * 2.0 - Vec2::ONE) * r;
+                let w = [at(u, v), at(u + 1.0, v), at(u + 1.0, v + 1.0), at(u, v + 1.0)];
+                let c = w.map(|p| lights.lit(WHITE, p));
+                textured(&a.circle, w.map(|p| view.screen(p)), c, (u / n, v / n, 1.0 / n, 1.0 / n));
+            }
+        }
+        if self.sealed {
+            burning_ring(view, self.map.arena, crate::zones::theme(self.map.zone_at(self.map.arena)).flame);
+        }
+    }
+
+    /// The fountain of the plaza, with light rising in it.
+    pub fn draw_fountain(&self, art: &Art, view: &View, lights: &Lights, at: Vec2) {
+        let Some(t) = art.land.as_ref().and_then(|a| a.fountain.as_ref()) else { return };
+        let feet = view.screen(at) + vec2(0.0, 44.0);
+        let w = FOUNTAIN * view.depth().size(feet.y);
+        let hero = self.player.pos;
+        let behind = hero.y < at.y - 10.0 && hero.y > at.y - 420.0 && (hero.x - at.x).abs() < FOUNTAIN * 0.45;
+        let c = lights.lit(WHITE, at);
+        let r = upright(t, feet, w, Color::new(c.r.max(0.86), c.g.max(0.86), c.b.max(0.86), if behind { 0.45 } else { 1.0 }));
+        let beat = 0.85 + 0.15 * (view.time * 1.9).sin();
+        let teal = Color::new(0.10, 0.62, 0.52, 0.34 * beat);
+        glow(vec2(feet.x, r.y + r.h * 0.34), w * 0.42, r.h * 0.42, teal);
+        glow(feet - vec2(0.0, 36.0), w * 0.8, w * 0.26, teal);
+    }
+
+    /// The great gate, wherever a portal of its name stands.
+    pub fn draw_great_gate(&self, art: &Art, lights: &Lights, at: Vec2, feet: Vec2) -> bool {
+        let Some(t) = &art.great_gate else { return false };
+        let w = GATE * art::depth().size(feet.y);
+        let c = lights.lit(WHITE, at);
+        let behind = self.player.pos.y < at.y - 10.0 && self.player.pos.distance(at) < 320.0;
+        let r = upright(t, feet + vec2(0.0, 16.0), w, Color::new(c.r.max(0.80), c.g.max(0.80), c.b.max(0.80), if behind { 0.5 } else { 1.0 }));
+        let beat = 0.8 + 0.2 * (self.time * 1.6).sin();
+        glow(vec2(r.x + w * 0.54, r.y + r.h * 0.58), w * 0.44, r.h * 0.42, Color::new(0.12, 0.70, 0.62, 0.26 * beat));
+        glow(feet + vec2(0.0, 12.0), w * 0.55, w * 0.17, Color::new(0.10, 0.75, 0.62, 0.34 * beat));
+        true
+    }
+
+    /// The painting on the way in, while the floor comes up behind it.
+    pub fn draw_land_intro(&self, art: &Art) {
+        const STAYS: f32 = 2.2;
+        const FADES: f32 = 0.7;
+        let Some(a) = art.land.as_ref().filter(|a| self.map.land == Some(a.land)) else { return };
+        let k = ((STAYS + FADES - self.quest.age) / FADES).min(1.0);
+        if k <= 0.0 || self.returned || self.dead {
+            return;
+        }
+        art::layer();
+        let (sw, sh) = (screen_width(), screen_height());
+        draw_rectangle(0.0, 0.0, sw, sh, alpha(BLACK, k));
+        let size = (sw / a.painting.width()).max(sh / a.painting.height()) * (1.0 + 0.025 * self.quest.age);
+        let (w, h) = (a.painting.width() * size, a.painting.height() * size);
+        let (l, t) = ((sw - w) / 2.0, (sh - h) / 2.0);
+        textured(&a.painting, [vec2(l, t), vec2(l + w, t), vec2(l + w, t + h), vec2(l, t + h)], [Color::new(0.96, 0.96, 0.96, k); 4], (0.0, 0.0, 1.0, 1.0));
+        let ink = Color::new(0.01, 0.0, 0.03, 0.82 * k);
+        art::patch(art::SOLID, [vec2(0.0, sh * 0.58), vec2(sw, sh * 0.58), vec2(sw, sh * 0.80), vec2(0.0, sh * 0.80)], [alpha(ink, 0.0), alpha(ink, 0.0), ink, ink], 0.0, 0.0);
+        draw_rectangle(0.0, sh * 0.80, sw, sh * 0.20 + 1.0, ink);
+        centered_text("THE COMPANION'S GATE", sw / 2.0, sh * 0.82, 26.0, alpha(WHITE, k));
+        let name = if a.land == 0 { "THE LOBBY".to_owned() } else { format!("MAP {} OF {REGIONS}", a.land) };
+        centered_text(&name, sw / 2.0, sh * 0.92, 50.0, alpha(GOLD, k));
+    }
+
+    /// The painting as the map of the land being walked, with the hero, the gates and the Guardian's circle.
+    /// Returns whether there was one to show.
+    pub fn draw_land_map(&self, art: &Art, sw: f32, sh: f32) -> bool {
+        let Some(a) = art.land.as_ref().filter(|a| a.land > 0 && self.map.land == Some(a.land)) else { return false };
+        let k = ((sw - 60.0) / a.painting.width()).min((sh - 116.0) / a.painting.height());
+        let (w, h) = (a.painting.width() * k, a.painting.height() * k);
+        let r = Rect::new((sw - w) / 2.0, 60.0 + (sh - 116.0 - h) / 2.0, w, h);
+        textured(&a.painting, [vec2(r.x, r.y), vec2(r.x + w, r.y), vec2(r.x + w, r.y + h), vec2(r.x, r.y + h)], [WHITE; 4], (0.0, 0.0, 1.0, 1.0));
+        draw_rectangle_lines(r.x, r.y, w, h, 3.0, crate::hud::BRONZE);
+        let at = |p: Vec2| {
+            let q = self.map.on_painting(p);
+            vec2(r.x + q.x.clamp(0.01, 0.99) * w, r.y + q.y.clamp(0.01, 0.99) * h)
+        };
+        let mark = |p: Vec2, c: Color, name: &str| {
+            let q = at(p);
+            glow(q, 30.0, 30.0, alpha(c, 0.7));
+            diamond(q.x, q.y, 11.0, BLACK);
+            diamond(q.x, q.y, 8.0, c);
+            centered_text(name, q.x, q.y + 27.0, 18.0, WHITE);
+        };
+        for e in self.enemies.iter().filter(|e| !e.boss && e.thief.is_none()) {
+            let q = at(e.pos);
+            draw_circle(q.x, q.y, 2.6, Color::new(1.0, 0.25, 0.2, 0.9));
+        }
+        for &(p, door) in &self.map.portals {
+            mark(p, crate::realm_ui::gate_color(door), &match door {
+                Door::Region(n) => format!("To map {}", n + 1),
+                _ => "To the lobby".to_owned(),
+            });
+        }
+        mark(self.map.arena, Color::new(1.0, 0.25, 0.22, 1.0), "Guardian");
+        let (me, f) = (at(self.player.pos), self.player.facing.normalize_or_zero());
+        glow(me, 34.0, 34.0, Color::new(1.0, 1.0, 0.85, 0.9));
+        draw_triangle(me + f * 15.0, me - f * 9.0 + f.perp() * 10.0, me - f * 9.0 - f.perp() * 10.0, WHITE);
+        centered_text(&self.whereabouts(), sw / 2.0, 42.0, 34.0, GOLD);
+        centered_text("Tap to close", sw / 2.0, sh - 18.0, 18.0, WHITE);
+        true
+    }
+
+    /// Whether the hero walks one of the five maps.
+    pub fn on_the_road(&self) -> bool {
+        matches!(self.place, Place::Rift(Door::Region(_)))
+    }
+}

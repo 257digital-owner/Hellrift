@@ -24,7 +24,7 @@ pub struct SiteArt {
     extra: Option<[Texture2D; 2]>,
 }
 
-fn soft(image: Image) -> Texture2D {
+pub fn soft(image: Image) -> Texture2D {
     let t = Texture2D::from_rgba8(image.width, image.height, &image.bytes);
     t.set_filter(FilterMode::Linear);
     t
@@ -56,11 +56,24 @@ fn ring(at: Vec2, half: Vec2, thick: f32, c: Color) {
     }
 }
 
-fn textured(texture: &Texture2D, p: [Vec2; 4], c: [Color; 4], uv: (f32, f32, f32, f32)) {
+pub fn textured(texture: &Texture2D, p: [Vec2; 4], c: [Color; 4], uv: (f32, f32, f32, f32)) {
     art::flush();
     let mut b = Batch::new(Ink::Plain, Some(texture.clone()));
     b.quad(p, c, uv, [Vec4::ZERO; 4]);
     b.flush();
+}
+
+/// The closed circle burns round its edge.
+pub fn burning_ring(view: &View, mid: Vec2, c: Color) {
+    for k in 0..84 {
+        let a = k as f32 / 84.0 * std::f32::consts::TAU;
+        let p = mid + vec2(a.cos(), a.sin()) * (ARENA - 10.0);
+        if view.sees(p, 40.0) {
+            let at = view.screen(p);
+            let tall = 30.0 + 14.0 * (view.time * 5.0 + k as f32 * 1.7).sin();
+            glow(at - vec2(0.0, tall * 0.5), 20.0, tall, alpha(c, 0.75));
+        }
+    }
 }
 
 impl Game {
@@ -132,18 +145,8 @@ impl Game {
                 }
             }
         }
-        // The closed circle burns round its edge.
         if self.sealed {
-            let c = crate::zones::theme(site.zone()).flame;
-            for k in 0..84 {
-                let a = k as f32 / 84.0 * std::f32::consts::TAU;
-                let p = self.map.arena + vec2(a.cos(), a.sin()) * (ARENA - 10.0);
-                if view.sees(p, 40.0) {
-                    let at = view.screen(p);
-                    let tall = 30.0 + 14.0 * (view.time * 5.0 + k as f32 * 1.7).sin();
-                    glow(at - vec2(0.0, tall * 0.5), 20.0, tall, alpha(c, 0.75));
-                }
-            }
+            burning_ring(view, self.map.arena, crate::zones::theme(site.zone()).flame);
         }
     }
 
@@ -167,6 +170,9 @@ impl Game {
 
     /// The great statue of the north place, with its foot at `map.colossus`.
     pub fn draw_colossus(&self, art: &Art, view: &View, lights: &Lights) {
+        if let (Some(0), Some(at)) = (self.map.land, self.map.colossus) {
+            return self.draw_fountain(art, view, lights, at);
+        }
         let (Some(site), Some(at)) = (self.map.site, self.map.colossus) else { return };
         let Some(a) = art.site.as_ref().filter(|a| a.site == site) else { return };
         let feet = view.screen(at);

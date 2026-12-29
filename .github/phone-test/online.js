@@ -19,10 +19,12 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   // Two phones meet at the Companion's Gate and fight; then one of them plays co-op alone.
   {
     const players = [];
-    const enter = async (cls, name) => {
+    // Each phone wakes in the lobby, standing in the gate of its mode.
+    const GATES = { coop: 1728, royale: 2138, versus: 2548 };
+    const enter = async (cls, name, mode) => {
       const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
-      await context.addInitScript(([hero, cls]) => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [{ ...hero, class: cls, level: 60, perks: ['WideReach', 'IronWill', 'Echo', 'Devout'], sockets: [null, null, null, null, null, null], gear: [null, null, null, null, null, null],
-        story: { golden: 6 }, mark: { door: null, inn: false, measure: 2, x: 4690, y: 4570, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls]);
+      await context.addInitScript(([hero, cls, x]) => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [{ ...hero, class: cls, level: 60, perks: ['WideReach', 'IronWill', 'Echo', 'Devout'], sockets: [null, null, null, null, null, null], gear: [null, null, null, null, null, null],
+        story: { golden: 6 }, mark: { door: 'Companions', inn: false, measure: 2, x, y: 868, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls, GATES[mode]]);
       const p = await context.newPage();
       p.on('pageerror', e => problems.push(`online: ${e.message}`));
       // What the server tells this phone, so that the test can see where everybody is.
@@ -31,15 +33,20 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       await p.goto('http://127.0.0.1:8000/?server=ws://127.0.0.1:10000'); await p.waitForTimeout(16000);
       return { p, context, name, cls, told, line: await context.newCDPSession(p) };
     };
-    for (const [cls, name] of [['Druid', 'Bobby'], ['Sorceress', 'Joe']]) players.push(await enter(cls, name));
+    for (const [cls, name] of [['Druid', 'Bobby'], ['Sorceress', 'Joe']]) players.push(await enter(cls, name, 'versus'));
     const at = (x, y) => [x * fit, y * fit];
     const lift = (q, points) => q.line.send('Input.dispatchTouchEvent', { type: points.length ? 'touchMove' : 'touchEnd', touchPoints: points });
     const down = (q, points) => q.line.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points });
     const now = async () => (await (await fetch('http://127.0.0.1:10000/')).json());
     // The champions are on the second page of heroes.
-    const begin = async q => { await q.p.touchscreen.tap(...at(sw / 2 + 592, sh / 2 + 16)); await rest(q.p, 1500); await q.p.touchscreen.tap(...at(sw / 2 - 555 + 185 * (q.cls === 'Druid' ? 0 : 1) + 92, sh / 2)); await rest(q.p, 7000, 30); };
-    const choose = async (q, i) => { await rest(q.p, 2500); await shot(q.p, `net-choose-${q.name}`); await q.p.touchscreen.tap(...at(sw / 2, sh / 2 - 187 + 134 + 58 * i + 25)); await rest(q.p, 1500); };
-    for (const q of players) { await begin(q); await choose(q, 2); }
+    const ORDER = ['Barbarian', 'Wizard', 'Monk', 'Necromancer', 'DemonHunter', 'Crusader', 'Druid', 'Sorceress'];
+    const begin = async q => {
+      const n = ORDER.indexOf(q.cls);
+      if (n >= 6) { await q.p.touchscreen.tap(...at(sw / 2 + 592, sh / 2 + 16)); await rest(q.p, 1500); }
+      await q.p.touchscreen.tap(...at(sw / 2 - 555 + 185 * (n % 6) + 92, sh / 2)); await rest(q.p, 7000, 30);
+    };
+    const choose = async (q, name) => { await rest(q.p, 4000, 30); await shot(q.p, name); };
+    for (const q of players) { await begin(q); await choose(q, `net-lobby-${q.name}`); }
     await shot(players[1].p, 'net-wait');
     console.log('MEASURE online, waiting: ' + JSON.stringify(await now()));
     await players[0].p.waitForTimeout(16000);
@@ -68,16 +75,34 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     console.log('MEASURE online, afterwards: ' + JSON.stringify(after));
     if (after.matches > 0) problems.push('the match between two phones did not end');
     for (const q of players) await q.context.close();
-    // Co-op, by a phone that is new to the game.
-    const q = await enter('Druid', 'Bobby');
-    await begin(q); await choose(q, 0); await q.p.touchscreen.tap(...at(sw / 2 + 120, sh / 2 + 103)); await q.p.waitForTimeout(9000);
-    if (!q.told.you) problems.push('co-op could not be asked for');
-    await down(q, [hit]);
-    for (let i = 0; i < 3; i++) { await q.p.waitForTimeout(5000); await shot(q.p, 'net-coop' + i); }
-    console.log('MEASURE online, co-op last word: ' + JSON.stringify(q.told.w && { wave: q.told.w.wave, creatures: q.told.w.m.length, p: q.told.w.p }));
-    console.log('MEASURE online, co-op: ' + JSON.stringify(await now()));
-    if ((await now()).matches !== 1) problems.push('co-op did not begin');
-    await q.context.close();
+    // Then co-op and Battle Royale, two phones each.
+    for (const mode of ['coop', 'royale']) {
+      const pair = [];
+      for (const [cls, name] of [['Crusader', 'Bobby'], ['Wizard', 'Joe']]) pair.push(await enter(cls, name, mode));
+      for (const q of pair) await begin(q);
+      await rest(pair[1].p, 3000, 20);
+      if (pair[0].told.you) await pair[0].p.touchscreen.tap(...at(sw / 2 + 120, sh / 2 + 103));
+      for (let i = 0; i < 40 && !pair[1].told.w; i++) await pair[0].p.waitForTimeout(1000);
+      for (const q of pair) { await down(q, [lean(0, 0)]); await down(q, [lean(0, 0), hit]); }
+      let most = 0, wave = 0, together = 0;
+      for (let i = 0; i < (mode === 'coop' ? 110 : 320) && !pair[0].told.end; i++) {
+        for (const q of pair) {
+          const w = q.told.w, me = w && q.told.you && w.p.find(x => x.id === q.told.you.id); if (!me) continue;
+          together = Math.max(together, w.p.length); most = Math.max(most, w.m.length); wave = Math.max(wave, w.wave);
+          const aims = mode === 'coop' ? w.m : w.p.filter(x => x.id !== me.id && x.up);
+          const to = aims.sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0]; if (!to) continue;
+          const dx = to.x - me.x, dy = to.y - me.y, d = Math.hypot(dx, dy) || 1, k = d > 60 ? 80 / d : 0;
+          await lift(q, [lean(dx * k, dy * k), hit]);
+        }
+        if (i === 30) for (const q of pair) await shot(q.p, `net-${mode}-${q.name}`);
+        await pair[0].p.waitForTimeout(400);
+      }
+      console.log(`MEASURE ${mode}: together ${together}, map ${JSON.stringify(pair[0].told.start && pair[0].told.start.map)}, wave ${wave}, creatures ${most}, ending ${JSON.stringify(pair.map(q => q.told.end || null))}`);
+      if (together !== 2) problems.push(`${mode}: the two phones did not meet`);
+      if (mode === 'coop' && (wave < 1 || most < 1)) problems.push('co-op: nothing came to fight');
+      if (mode === 'royale' && !pair[0].told.end) problems.push('Battle Royale did not end');
+      for (const q of pair) { await lift(q, []); await shot(q.p, `net-${mode}-end-${q.name}`); await q.context.close(); }
+    }
   }
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
   if (problems.some(p => !/plugin/.test(p))) process.exitCode = 1;

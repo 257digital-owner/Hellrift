@@ -164,12 +164,13 @@ impl Game {
         let only = match door {
             Door::Deep | Door::Throne => None,
             Door::Furnace => Some(Zone::Forge),
-            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Home | Door::Map(_) => None,
+            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Region(_) | Door::Home | Door::Map(_) => None,
         };
         self.floor_seed = seed;
         self.map = match door {
             Door::Map(site) => Map::site(site, seed),
             Door::Companions => Map::lobby(),
+            Door::Region(n) => Map::of_region(n, seed),
             _ => Map::floor(seed, self.wave, boss, only),
         };
         self.clear_floor();
@@ -219,7 +220,7 @@ impl Game {
         self.quest.goal = self.enemies.iter().map(|e| e.worth()).sum::<f32>() * SHARE;
         // A Guardian comes later, when the halls are clear: see `rites.rs`. But a thief with a sack
         // of gold is always somewhere in a painted place's.
-        if self.map.site.is_some() || (!boss && self.rng.chance(0.38)) {
+        if self.map.site.is_some() || self.map.region().is_some() || (!boss && self.rng.chance(0.38)) {
             if let Some(at) = self.far_place(900.0, 6000.0) {
                 let i = self.spawn_at(at, false, false, LONE);
                 let e = &mut self.enemies[i];
@@ -303,7 +304,13 @@ impl Game {
                     self.over_to = Some(site);
                     return true;
                 }
+                let from = self.place;
                 self.enter_rift(door);
+                // Out of the gate that leads back to where they were.
+                let back = self.map.portals.iter().find(|p| from == Place::Rift(p.1)).map(|p| p.0);
+                if let (Some(at), true) = (back, self.map.land.is_some()) {
+                    self.set_down(at + vec2(0.0, 180.0));
+                }
                 return true;
             }
             self.player.potions = (self.player.potions + 1).min(5);
@@ -340,18 +347,20 @@ impl Game {
         let done = if self.quest.boss { boss } else { self.quest.toll >= self.quest.goal };
         if done && self.quest.open.is_none() {
             self.quest.open = Some(0.0);
-            self.banner = "THE GATE IS OPEN".to_owned();
+            self.banner = self.map.region().map_or_else(|| "THE GATE IS OPEN".to_owned(), |n| format!("MAP {} IS CLEARED", n + 1));
             self.banner_timer = 3.0;
             self.sfx.push(Sfx::Level);
             self.feel.quake(7.0);
-            self.effects.push(Effect::new(Shape::Pillar, self.map.gate, MAGENTA));
+            if self.map.gate != Vec2::ZERO {
+                self.effects.push(Effect::new(Shape::Pillar, self.map.gate, MAGENTA));
+            }
         }
     }
 
     /// The circle that shuts, and the thorns.
     pub fn site_hazards(&mut self, dt: f32) {
         self.raise_warden();
-        if self.map.site.is_none() {
+        if self.map.site.is_none() && self.map.region().is_none() {
             return;
         }
         self.rites(dt);
@@ -617,6 +626,15 @@ impl Game {
     pub fn goal(&self) -> Option<(Vec2, Color)> {
         if self.place == Place::Reach {
             return self.tale_goal();
+        }
+        if self.map.region().is_some() {
+            let road = Color::new(0.20, 0.90, 0.78, 1.0);
+            if self.quest.open.is_some() {
+                return self.map.portals.last().map(|p| (p.0 + vec2(0.0, 60.0), road));
+            }
+            if self.waking().is_none() {
+                return Some((self.map.arena, Color::new(1.0, 0.30, 0.30, 1.0)));
+            }
         }
         if self.quest.open.is_some() {
             return Some((self.map.gate, Color::new(0.85, 0.50, 1.0, 1.0)));

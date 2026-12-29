@@ -334,6 +334,7 @@ impl Game {
             self.draw_atlas(art, sw, sh);
         }
         self.draw_site_intro(art);
+        self.draw_land_intro(art);
         if self.world_open {
             self.draw_world_map(art, sw, sh);
         } else if self.paused {
@@ -473,6 +474,10 @@ impl Game {
         let r = Rect::new(mid - 150.0, 32.0, 300.0, 9.0);
         let (text, share, c) = if let Some(line) = self.match_line() {
             (line, 1.0, Color::new(0.36, 0.95, 0.42, 1.0))
+        } else if self.in_lobby() {
+            ("Walk into a gate to choose".to_owned(), 1.0, Color::new(0.20, 0.85, 0.74, 1.0))
+        } else if q.open.is_some() && self.on_the_road() {
+            ("The Guardian is down: take either road".to_owned(), 1.0, Color::new(0.20, 0.85, 0.74, 1.0))
         } else if q.open.is_some() {
             (match self.map.site.map(crate::sites::Site::next) {
                 Some(Some(next)) => format!("Step through the gate: {}", next.title()),
@@ -529,8 +534,14 @@ impl Game {
         for v in self.quest.vaults.iter().filter(|v| v.open.is_none() && known(v.pos)) {
             out.push((v.pos, 5.0, GOLD, true));
         }
-        if self.place != Place::Reach && (known(self.map.gate) || self.quest.open.is_some()) {
+        if self.place != Place::Reach && self.map.gate != Vec2::ZERO && (known(self.map.gate) || self.quest.open.is_some()) {
             out.push((self.map.gate, 6.5, Color::new(0.85, 0.45, 1.0, 1.0), true));
+        }
+        if self.map.land.is_some() {
+            out.extend(self.map.portals.iter().map(|&(p, door)| (p, 6.0, crate::realm_ui::gate_color(door), true)));
+        }
+        if self.on_the_road() {
+            out.push((self.map.arena, 7.0, Color::new(1.0, 0.25, 0.22, 1.0), true));
         }
         // A painted place shows its circle, shrine and treasure from the start.
         if self.map.site.is_some() {
@@ -616,6 +627,9 @@ impl Game {
     /// The whole floor, as far as it has been explored.
     fn draw_atlas(&self, art: &Art, sw: f32, sh: f32) {
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.015, 0.008, 0.035, 0.86));
+        if self.draw_land_map(art, sw, sh) {
+            return;
+        }
         let Some(chart) = &art.chart else { return };
         let size = chart.size * Chart::GRAIN;
         let (r, k) = atlas(size, sw, sh);
@@ -697,6 +711,7 @@ impl Game {
             Place::Rift(Door::Shadow) => "The Hidden Gate".to_owned(),
             Place::Rift(Door::Pilgrim) => "The Pilgrim's Gate".to_owned(),
             Place::Rift(Door::Golden) => "The Golden Gate".to_owned(),
+            Place::Rift(Door::Region(n)) => format!("The Companion's Gate, map {}", n + 1),
             Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "The Companion's Gate".to_owned(),
         };
         centered_text(&format!("{place}   Level {}   Kills {}   Gold {}", self.player.level, self.kills, self.player.gold),

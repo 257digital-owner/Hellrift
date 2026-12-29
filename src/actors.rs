@@ -446,8 +446,9 @@ impl Cast {
 
     /// Sends for the great ones of a painted level, one at a time, and lets go of those of the last.
     /// Returns whether that took any work.
-    pub fn invite(&mut self, site: Option<crate::sites::Site>) -> bool {
+    pub fn invite(&mut self, site: Option<crate::sites::Site>, guardian: Option<Foe>) -> bool {
         let mut wanted: Vec<usize> = site.iter().flat_map(|s| std::iter::once(s.guardian()).chain(s.beasts().iter().map(|b| b.1))).filter_map(great).collect();
+        wanted.extend(guardian.and_then(great));
         // Trolls may turn up anywhere, and the Golden Mask is never far.
         wanted.extend(great(Foe::Troll));
         wanted.push(MASK);

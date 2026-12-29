@@ -20,6 +20,9 @@ pub struct Art {
     tiles: [Option<Texture2D>; ZONES.len()],
     /// The floor circle and colossus of a painted place, while one is being walked.
     pub site: Option<crate::site_scene::SiteArt>,
+    /// Likewise for the lobby and the five maps, and the gate that leads to them.
+    pub land: Option<crate::land_scene::LandArt>,
+    pub great_gate: Option<Texture2D>,
     /// The painted map of the world, and the land and the walked places it was painted for.
     pub world: Option<((u64, u64), Texture2D)>,
     pub chart: Option<Chart>,
@@ -137,7 +140,7 @@ impl Art {
         let i = picture(include_bytes!("../assets/ui/icons.png"));
         let icons = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
         icons.set_filter(FilterMode::Linear);
-        Self { cast: Cast::new(), gpu, tiles: [const { None }; ZONES.len()], site: None, chart: None, world: None, icons }
+        Self { cast: Cast::new(), gpu, tiles: [const { None }; ZONES.len()], site: None, land: None, great_gate: None, chart: None, world: None, icons }
     }
 
     /// The picture of one of a class's attacks: 0 to 2 for the combo, 3 to 6 for the skills.
@@ -171,7 +174,7 @@ impl Art {
                 return false;
             }
         }
-        if self.cast.invite(map.site) {
+        if self.cast.invite(map.site, map.region().map(crate::map::lands::guardian)) {
             return false;
         }
         // Regions this floor does not visit are let go, to spare the phone's memory.
@@ -182,6 +185,14 @@ impl Art {
         }
         if self.site.as_ref().map(|a| a.site) != map.site {
             self.site = map.site.map(crate::site_scene::SiteArt::load);
+        }
+        if self.land.as_ref().map(|a| a.land) != map.land {
+            self.land = map.land.map(crate::land_scene::LandArt::load);
+        }
+        if map.open_world || map.land.is_some() {
+            self.great_gate.get_or_insert_with(crate::land_scene::great_gate);
+        } else {
+            self.great_gate = None;
         }
         self.gpu.enter(map);
         self.chart = Some(Chart::new(map));
