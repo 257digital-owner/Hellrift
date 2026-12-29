@@ -111,6 +111,11 @@ impl Game {
         let c = lights.lit(WHITE, at);
         let behind = self.player.pos.y < at.y - 10.0 && self.player.pos.distance(at) < 320.0;
         let r = upright(t, feet + vec2(0.0, 16.0), w, Color::new(c.r.max(0.80), c.g.max(0.80), c.b.max(0.80), if behind { 0.5 } else { 1.0 }));
+        if !self.story.open(door) && !self.on_the_road() {
+            // Its fire is out until it opens.
+            glow(vec2(r.x + w * 0.50, r.y + r.h * 0.57), w * 0.36, r.h * 0.34, Color::new(0.35, 0.08, 0.02, 0.10));
+            return true;
+        }
         let beat = 0.8 + 0.2 * (self.time * 1.6).sin();
         glow(vec2(r.x + w * 0.52, r.y + r.h * 0.57), w * 0.42, r.h * 0.40, alpha(light, 0.26 * beat));
         glow(feet + vec2(0.0, 12.0), w * 0.55, w * 0.17, alpha(light, 0.32 * beat));

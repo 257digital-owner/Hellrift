@@ -61,7 +61,7 @@ impl Game {
             Zone::Hall | Zone::Crypt => 1,
             Zone::Grotto => 2,
             Zone::Forge => 3,
-            Zone::Shrine | Zone::Frost | Zone::Crater | Zone::Throne | Zone::Bone | Zone::Coast | Zone::Glass | Zone::Sky => 4,
+            Zone::Shrine | Zone::Frost | Zone::Crater | Zone::Throne | Zone::Bone | Zone::Coast | Zone::Glass | Zone::Sky | Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder => 4,
         };
         base + self.depth.saturating_sub(3)
     }

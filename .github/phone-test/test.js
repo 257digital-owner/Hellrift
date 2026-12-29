@@ -103,7 +103,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   const quest = async (golden, x, y, name) => {
     await page.evaluate(([golden, x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
-      h.level = 60; h.perks = ['WideReach', 'IronWill', 'Echo', 'Devout']; h.story.golden = golden; h.story.golden_aside = false;
+      h.level = 60; h.perks = ['WideReach', 'IronWill', 'Echo', 'Devout']; h.story.golden = golden; h.story.golden_aside = false; h.story.fifth_defeated = golden >= 6;
       h.mark = { door: null, inn: false, measure: 2, x, y, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [golden, x, y]);
     await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(6000); await shot(page, name);

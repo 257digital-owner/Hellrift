@@ -66,6 +66,8 @@ pub struct Story {
     pub maera_name_given: bool,
     /// The last level of Pilgrim's Gate has been won, which opens the levels in 3D.
     pub pilgrims_gate_defeated: bool,
+    /// Whether the fifth level's Guardian has fallen, which opens the Oblivion Gate.
+    pub fifth_defeated: bool,
     pub story_complete: bool,
     /// How many times their name has been whispered; 0 until the first nail shrine.
     pub whisper: u8,
@@ -127,7 +129,8 @@ impl Story {
             // An oath to either lodge shuts the other's gate for good.
             Door::Maps => self.side != OCCULTI,
             Door::Shadow => self.side != OATHKEEPER,
-            Door::Deep | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Region(_) | Door::Oblivion | Door::Home | Door::Map(_) => true,
+            Door::Deep | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Region(_) | Door::Home | Door::Map(_) => true,
+            Door::Oblivion => self.fifth_defeated,
             Door::Furnace => self.chapter >= FURNACE_CHAPTER,
             Door::Throne => false,
         }
@@ -260,6 +263,7 @@ pub fn land(zone: Zone) -> &'static str {
         Zone::Coast => "THE OBSIDIAN COAST",
         Zone::Glass => "THE GLASSWASTE",
         Zone::Sky => "THE SHATTERED SKY",
+        Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder => "",
     }
 }
 

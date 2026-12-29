@@ -4,7 +4,7 @@ use macroquad::prelude::{Color, Vec2, Vec4, WHITE, screen_height, screen_width, 
 
 use crate::art::{Depth, alpha, decal, fire, glow, hash, noise, patch, scale, stamp, unit, Art, Batch, Ink, Region, draw_line, draw_rectangle, draw_triangle, BUBBLE, EMBER, GLOW, LEAF, MIST, RUNE, SHAFT, WISP};
 use crate::gpu::{Light, LAMPS};
-use crate::map::{Edge, Map, LOW, REPEAT, SLAB, TALL};
+use crate::map::{WILD, Edge, Map, LOW, REPEAT, SLAB, TALL};
 use crate::zones::{theme, Liquid, Zone};
 
 /// Slight vertical squash = cheap isometric feel without breaking WASD.
@@ -242,7 +242,11 @@ pub fn floor(art: &Art, map: &Map, view: &View, lights: &Lights) {
                 Color::new(k, k, k, 1.0)
             });
             let slot = f32::from(s.slot);
-            let uv = if s.slot < 16 {
+            let uv = if s.slot >= WILD {
+                // Open ground is one great picture that repeats, and is never turned.
+                let k = slot - f32::from(WILD);
+                cutout((k % 8.0) * 128.0, 384.0 + (k / 8.0).floor() * 128.0, 128.0, 128.0)
+            } else if s.slot < 16 {
                 cutout((slot % 8.0) * 128.0, 384.0 + (slot / 8.0).floor() * 128.0, 128.0, 128.0)
             } else {
                 cutout(384.0 + ((slot - 16.0) % 5.0) * 128.0, 640.0 + ((slot - 16.0) / 5.0).floor() * 128.0, 128.0, 128.0)
@@ -271,7 +275,9 @@ pub fn floor(art: &Art, map: &Map, view: &View, lights: &Lights) {
             continue;
         }
         let way = (r.b - r.a) / long;
-        let side = way.perp() * 54.0;
+        // A road over open ground is a good deal wider than a carpet.
+        let (wide, bright) = if r.zone.wild() { (92.0, 0.94) } else { (54.0, 0.72) };
+        let side = way.perp() * wide;
         let mut t = 0.0;
         while t < long {
             // Short lengths, so that the pattern keeps straight as it runs into the distance.
@@ -280,12 +286,12 @@ pub fn floor(art: &Art, map: &Map, view: &View, lights: &Lights) {
             let (a, b) = (r.a + way * t, r.a + way * end);
             let whole = cutout(0.0, 288.0, 1024.0, 96.0);
             let uv = (whole.0 + whole.2 * (from / LONG).min(0.999), whole.1, whole.2 * (end - t) / LONG, whole.3);
-            put(layers.on(r.zone), [a - side, b - side, b + side, a + side], [Color::new(0.72, 0.72, 0.72, 1.0); 4], uv, vec4(way.x, way.y, 0.0, 0.0));
+            put(layers.on(r.zone), [a - side, b - side, b + side, a + side], [Color::new(bright, bright, bright, 1.0); 4], uv, vec4(way.x, way.y, 0.0, 0.0));
             t = end;
         }
     }
     // A sill of coping stone where one region gives way to the next.
-    for h in map.passages.iter().filter(|h| map.rooms[h.rooms.0].zone != map.rooms[h.rooms.1].zone) {
+    for h in map.passages.iter().filter(|h| map.rooms[h.rooms.0].zone != map.rooms[h.rooms.1].zone && !map.rooms[h.rooms.0].zone.wild()) {
         let mid = (h.doors.0 + h.doors.1) * 0.5;
         if view.sees(mid, 200.0) {
             let way = (h.b - h.a).normalize_or_zero();
@@ -340,6 +346,7 @@ fn reflect(layers: &mut Layers, view: &View, e: &Edge) {
         Zone::Glass => 0.46,
         Zone::Bone => 0.18,
         Zone::Sky => 0.24,
+        Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder => 0.0,
     };
     // Painted lights that fall through onto the floor: place, half width, top and bottom on the wall painting.
     let panes: &[(f32, f32, f32, f32)] = match e.zone {
@@ -573,7 +580,7 @@ pub fn atmosphere(map: &Map, view: &View) {
         let near = 0.55 + r(1) * 0.9;
         let zone = map.zone_at(view.cam);
         let rise = match zone {
-            Zone::Forge | Zone::Throne => 42.0,
+            Zone::Forge | Zone::Throne | Zone::Cinder => 42.0,
             Zone::Shrine | Zone::Crater | Zone::Bone | Zone::Glass => 16.0,
             Zone::Sky => 26.0,
             Zone::Grotto => 9.0,

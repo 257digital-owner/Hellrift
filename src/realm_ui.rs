@@ -241,7 +241,7 @@ impl Game {
             if crate::hud::covered(window, at) {
                 continue;
             }
-            let open = self.story.open(door);
+            let open = self.story.open(door) || self.on_the_road();
             let name = match door {
                 Door::Deep => format!("The Deep Gate - Rift {}", self.depth),
                 Door::Furnace => "The Furnace Gate".to_owned(),
@@ -271,7 +271,7 @@ impl Game {
                 centered_text("Stay to enter", at.x, at.y + 36.0, 16.0, WHITE);
             }
             if !open {
-                centered_text("sealed", at.x, at.y + 20.0, 16.0, DIM);
+                centered_text(if door == Door::Oblivion { "Defeat level 5 to open" } else { "sealed" }, at.x, at.y + 20.0, 16.0, DIM);
             }
         }
     }

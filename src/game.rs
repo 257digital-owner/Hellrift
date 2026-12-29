@@ -361,6 +361,7 @@ impl Game {
         // Levels may have been added before the one they had come to.
         g.painted = if hero.sites.is_empty() { hero.painted } else { g.unwon().unwrap_or(hero.painted) };
         // Won before there was a flag for it.
+        g.story.fifth_defeated |= hero.sites.get(Site::ALL[crate::spoils::FIFTH].slot()).is_some_and(|&w| w > 0);
         g.story.pilgrims_gate_defeated |= Site::ALL.last().and_then(|s| hero.sites.get(s.slot())).is_some_and(|&w| w > 0);
         g.enter_reach(None);
         if let Some(mark) = &hero.mark {

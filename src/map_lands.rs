@@ -34,37 +34,33 @@ struct Plan {
 
 const PLANS: [Plan; REGIONS as usize] = [
     // The ruined village, with lava to the north-west, the marsh to the east and the ring of stones.
-    Plan { rows: ["f-E-g-C .", "| | |    ", "f-h-h-g-c", "  | | | |", "o-A-h-g-c", "|   |    ", "H-g-S   ."], base: Zone::Hall, arena: Zone::Coast, guardian: Foe::RiftBrute },
+    Plan { rows: ["f-E-g-C .", "| | |    ", "f-h-h-g-c", "  | | | |", "o-A-h-g-c", "|   |    ", "H-g-S   ."], base: Zone::Heath, arena: Zone::Mire, guardian: Foe::RiftBrute },
     // The drowned towers: the broken dome, the burning keep, and the split disc in the water.
-    Plan { rows: ["C c-E-g-b", "| |   | |", "g-c-c-o-b", "|   | | |", "g-g-g-A-g", "|   |   |", "H-g-S-g-f"], base: Zone::Grotto, arena: Zone::Grotto, guardian: Foe::Hag },
+    Plan { rows: ["C c-E-g-b", "| |   | |", "g-c-c-o-b", "|   | | |", "g-g-g-A-g", "|   |   |", "H-g-S-g-f"], base: Zone::Mire, arena: Zone::Mire, guardian: Foe::Hag },
     // The church in the lake, the cliff stair to the west and the field of bones to the east.
-    Plan { rows: ["c E-c-b-b", "| | |   |", "c-g-o-o-b", "|   | | |", "g-o-A-b-C", "|   | |  ", "c-S-o-H ."], base: Zone::Coast, arena: Zone::Coast, guardian: Foe::Valkyrie },
+    Plan { rows: ["c E-c-b-b", "| | |   |", "c-g-o-o-b", "|   | | |", "g-o-A-b-C", "|   | |  ", "c-S-o-H ."], base: Zone::Mire, arena: Zone::Mire, guardian: Foe::Valkyrie },
     // The crossing of the bridges, the castle to the north-east and the crystals to the east.
-    Plan { rows: ["g-g-g-E-f", "|   | |  ", "g-c-o-l-l", "|   | | |", "o-g-o-A-l", "|   |   |", "C-o-S-H-f"], base: Zone::Crypt, arena: Zone::Glass, guardian: Foe::Maw },
+    Plan { rows: ["g-g-g-E-f", "|   | |  ", "g-c-o-l-l", "|   | | |", "o-g-o-A-l", "|   |   |", "C-o-S-H-f"], base: Zone::Heath, arena: Zone::Heath, guardian: Foe::Maw },
     // The rift itself in the north-east, over the plaza of the broken altar.
-    Plan { rows: ["c-t-c-f-A", "| |   | |", "c-c-t-l-f", "|   | | |", "c-f-t-c-l", "|   |   |", "H-c-S-l-C"], base: Zone::Throne, arena: Zone::Forge, guardian: Foe::Executioner },
+    Plan { rows: ["c-t-c-f-A", "| |   | |", "c-c-t-l-f", "|   | | |", "c-f-t-c-l", "|   |   |", "H-c-S-l-C"], base: Zone::Cinder, arena: Zone::Cinder, guardian: Foe::Executioner },
     // Beyond the Oblivion Gate. The burning ring over the marsh, and the gravel road to the north-east.
-    Plan { rows: ["g-A-g-c-E", "| | |   |", "c-f-c-g-c", "|   |   |", "g-g-c-g-g", "|   |   |", "c-H-g-C-S"], base: Zone::Grotto, arena: Zone::Throne, guardian: Foe::RiftBrute },
+    Plan { rows: ["g-A-g-c-E", "| | |   |", "c-f-c-g-c", "|   |   |", "g-g-c-g-g", "|   |   |", "c-H-g-C-S"], base: Zone::Mire, arena: Zone::Cinder, guardian: Foe::RiftBrute },
     // The horned circle on its rock, the camp under it, and the boardwalks to the east.
-    Plan { rows: ["A-c g-E-c", "| | |   |", "c-c-g-g-l", "|   |   |", "c-l-g-g-C", "|   |   |", "g-H-g-g-S"], base: Zone::Crypt, arena: Zone::Glass, guardian: Foe::Hag },
+    Plan { rows: ["A-c g-E-c", "| | |   |", "c-c-g-g-l", "|   |   |", "c-l-g-g-C", "|   |   |", "g-H-g-g-S"], base: Zone::Heath, arena: Zone::Heath, guardian: Foe::Hag },
     // The mound of skulls, the mushrooms to the north-west and the cracked circle to the north-east.
-    Plan { rows: ["g-c-b-A E", "|   | | |", "c-g-b-g-g", "|   |   |", "c-g-g-g-c", "|   |   |", "C-S-g-H-c"], base: Zone::Crypt, arena: Zone::Throne, guardian: Foe::Valkyrie },
+    Plan { rows: ["g-c-b-A E", "|   | | |", "c-g-b-g-g", "|   |   |", "c-g-g-g-c", "|   |   |", "C-S-g-H-c"], base: Zone::Heath, arena: Zone::Cinder, guardian: Foe::Valkyrie },
     // The skull cliff with its red spiral, the shrine in the lake and the chasm of fire.
-    Plan { rows: ["c-b-g-A-E", "|   | | |", "b-g-t-g-f", "|   |   |", "c-g-g-g-f", "|   |   |", "S-g-C-f-H"], base: Zone::Crypt, arena: Zone::Throne, guardian: Foe::Maw },
+    Plan { rows: ["c-b-g-A-E", "|   | | |", "b-g-t-g-f", "|   |   |", "c-g-g-g-f", "|   |   |", "S-g-C-f-H"], base: Zone::Heath, arena: Zone::Cinder, guardian: Foe::Maw },
     // The black throne of the last circle, the dead tree in the middle and the crystals to the south-east.
-    Plan { rows: ["A-c-c-g-S", "| |   | |", "g-g-c-c-l", "|   |   |", "g-c-c-g-l", "|   |   |", "H-g-C-l-l"], base: Zone::Crypt, arena: Zone::Glass, guardian: Foe::Executioner },
+    Plan { rows: ["A-c-c-g-S", "| |   | |", "g-g-c-c-l", "|   |   |", "g-c-c-g-l", "|   |   |", "H-g-C-l-l"], base: Zone::Heath, arena: Zone::Heath, guardian: Foe::Executioner },
 ];
 
 fn land(letter: u8) -> Option<Zone> {
     Some(match letter {
-        b'f' => Zone::Forge,
-        b'g' => Zone::Grotto,
-        b'c' => Zone::Crypt,
-        b'h' => Zone::Hall,
-        b'o' => Zone::Coast,
-        b'b' => Zone::Bone,
-        b't' => Zone::Throne,
-        b'l' => Zone::Glass,
+        b'f' => Zone::Cinder,
+        b'g' | b'o' => Zone::Mire,
+        b'c' | b'h' | b't' | b'l' => Zone::Heath,
+        b'b' => Zone::Chalk,
         _ => return None,
     })
 }
@@ -93,17 +89,15 @@ fn lay(plan: &Plan, rng: &mut Rng) -> (Vec<Room>, Vec<Passage>) {
                 Role::Shrine | Role::Vault => (11.0, 10.0, Form::Cut),
                 _ => {
                     let form = match (zone, rng.below(4)) {
-                        (Zone::Grotto | Zone::Coast, 0..=2) => Form::Cave,
-                        (Zone::Bone | Zone::Glass, 0..=1) => Form::Round,
-                        (_, 0) => Form::Cross,
-                        (_, 1) => Form::Hall,
+                        (Zone::Mire | Zone::Cinder, 0..=2) | (_, 0) => Form::Cave,
+                        (_, 1) => Form::Round,
                         _ => Form::Cut,
                     };
                     (13.0 + 2.0 * rng.below(3) as f32, 10.0 + 2.0 * rng.below(2) as f32, form)
                 }
             };
             let half = vec2(w, h) * SLAB / 2.0;
-            let inner = if form == Form::Cross { half - vec2(3.0, 2.0) * SLAB } else { vec2(0.0, 2.0) * SLAB };
+            let inner = vec2(0.0, 2.0) * SLAB;
             let mid = vec2(MARGIN as f32 + (x as f32 + 0.5) * SLOT.0, MARGIN as f32 + (y as f32 + 0.5) * SLOT.1) * SLAB;
             *slot = Some(rooms.len());
             rooms.push(Room { mid, half, inner, form, role, zone, salt: rng.below(500) as i32 });
@@ -175,6 +169,9 @@ impl Map {
         map.furnish(rng);
         // The roads are the only gates here.
         map.gate = Vec2::ZERO;
+        // No carved emblems or doorways under the open sky.
+        map.medals.clear();
+        map.arches.clear();
         let find = |role: Role| map.rooms.iter().find(|r| r.role == role).map(|r| r.mid);
         let (from, circle) = (find(Role::Start)?, find(Role::Arena)?);
         map.arena = circle;
@@ -192,7 +189,6 @@ impl Map {
         let gates: Vec<Vec2> = map.portals.iter().map(|p| p.0 + vec2(0.0, 90.0)).collect();
         map.monuments.retain(|m| gates.iter().all(|g| g.distance(m.pos) > 210.0 + m.radius) && (m.pos.distance(circle) > ARENA + 40.0 || m.pos.distance(circle) > ARENA - 130.0));
         map.pools.retain(|q| gates.iter().all(|&g| q.depth(g) < -190.0) && q.mid.distance(circle) > ARENA);
-        map.medals.retain(|m| m.0.distance(circle) > ARENA);
         let stands = map.monuments.iter().map(|m| m.pos).collect::<Vec<_>>();
         map.lamps.retain(|l| l.flame == 0.0 || map.edges.iter().any(|e| ((e.a + e.b) * 0.5).distance(l.hook) < 140.0) || stands.iter().any(|s| s.distance(l.pos) < 4.0));
         // Two bands to a hall, so that clearing them all is a fight and not a day's work.
@@ -223,7 +219,7 @@ impl Map {
         ];
         let mut rng = Rng::new(0xC00B);
         let mid = (HALF + vec2(MARGIN as f32, MARGIN as f32)) * SLAB;
-        let hall = Room { mid, half: HALF * SLAB, inner: vec2(0.0, 2.0) * SLAB, form: Form::Cut, role: Role::Start, zone: Zone::Hall, salt: 7 };
+        let hall = Room { mid, half: HALF * SLAB, inner: vec2(0.0, 2.0) * SLAB, form: Form::Cut, role: Role::Start, zone: Zone::Heath, salt: 7 };
         let (mut map, loops, rows) = Self::raise(vec![hall], Vec::new()).expect("one plain hall is closed");
         map.land = Some(0);
         map.arena = mid + vec2(0.0, 60.0);
@@ -244,7 +240,7 @@ impl Map {
     fn fire(&mut self, pos: Vec2, rng: &mut Rng) {
         let kind = Scenery::Brazier;
         self.monuments.push(Monument { pos, kind, radius: kind.girth() });
-        if let Some((high, color, radius, flame)) = kind.light(Zone::Hall) {
+        if let Some((high, color, radius, flame)) = kind.light(Zone::Heath) {
             self.lamps.push(Lamp { pos, hook: pos, high, color, radius, flame, salt: rng.below(1000) as u32 });
         }
     }
@@ -350,6 +346,10 @@ mod tests {
         through(g, out);
         };
         // The Oblivion Gate opens straight on its first map, and lets out beside itself.
+        g.site_won(crate::sites::Site::ALL[3]);
+        assert!(!g.story.open(Door::Oblivion), "shut until the fifth level is won");
+        g.site_won(crate::sites::Site::ALL[4]);
+        assert!(g.story.open(Door::Oblivion));
         g.enter_rift(Door::Region(WORLD));
         g.enter_reach(None);
         both(&mut g, WORLD, Door::Oblivion);

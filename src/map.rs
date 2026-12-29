@@ -26,6 +26,8 @@ pub mod painted;
 
 /// Side of a floor slab.
 pub const SLAB: f32 = 96.0;
+/// Slots from here on are pieces of open ground, eight across and five down.
+pub const WILD: u8 = 64;
 /// Spacing of the distance grids.
 pub const STEP: f32 = 16.0;
 /// Spacing of the path-finding grid.
@@ -989,6 +991,8 @@ impl Map {
             Zone::Shrine => Scenery::Obelisk,
             Zone::Frost | Zone::Crater | Zone::Bone | Zone::Coast => Scenery::Column,
             Zone::Throne | Zone::Glass | Zone::Sky => Scenery::Obelisk,
+            Zone::Heath | Zone::Chalk => Scenery::Column,
+            Zone::Mire | Zone::Cinder => Scenery::Stalagmite,
         };
         if role == Role::Arena || form == Form::Round {
             let n = if role == Role::Arena { 10 } else { 6 };
@@ -1022,6 +1026,10 @@ impl Map {
             Zone::Grotto => &[Scenery::Mushrooms, Scenery::Crystals, Scenery::Fern, Scenery::Fern, Scenery::Mushrooms, Scenery::Stalagmite, Scenery::Crystals],
             Zone::Frost | Zone::Crater | Zone::Throne | Zone::Bone | Zone::Coast | Zone::Glass | Zone::Sky => &[Scenery::Crystals, Scenery::Statue, Scenery::Candles],
             Zone::Shrine => &[Scenery::Font, Scenery::Candles, Scenery::Statue, Scenery::Skulls, Scenery::Candles, Scenery::Brazier],
+            Zone::Heath => &[Scenery::Tomb, Scenery::Bones, Scenery::Fern, Scenery::Statue, Scenery::Lamp, Scenery::Skulls],
+            Zone::Mire => &[Scenery::Fern, Scenery::Mushrooms, Scenery::Fern, Scenery::Bones, Scenery::Stalagmite, Scenery::Lamp],
+            Zone::Chalk => &[Scenery::Bones, Scenery::Skulls, Scenery::Bones, Scenery::Tomb, Scenery::Lamp],
+            Zone::Cinder => &[Scenery::Stalagmite, Scenery::Crystals, Scenery::Skulls, Scenery::Brazier, Scenery::Bones],
         };
         let want = (area / 26000.0) as usize + 3;
         let mut tries = 0;
@@ -1279,6 +1287,10 @@ impl Map {
                 let n = self.owner(mid);
                 let r = &self.rooms[n];
                 let zone = r.zone;
+                if zone.wild() {
+                    out.push(Some(Slab { zone, slot: WILD + (x % 8 + 8 * (y % 5)) as u8, turn: 0 }));
+                    continue;
+                }
                 let mut slot = rng.below(12) as u8;
                 let mut turn = rng.below(4) as u8;
                 let luck = rng.unit();
@@ -1329,6 +1341,7 @@ fn wall_lights(zone: Zone) -> &'static [(f32, f32, [f32; 3], f32, f32)] {
         Zone::Bone => &[(144.0, 60.0, [1.55, 0.22, 0.18], 300.0, 0.0), (384.0, 118.0, [1.70, 0.80, 0.36], 370.0, 0.9), (528.0, 90.0, [1.40, 0.18, 0.16], 260.0, 0.0), (672.0, 118.0, [1.70, 0.80, 0.36], 370.0, 0.9)],
         Zone::Coast => &[(144.0, 60.0, [0.15, 1.20, 1.35], 330.0, 0.0), (384.0, 118.0, [0.45, 1.25, 1.35], 370.0, 0.9), (528.0, 90.0, [0.15, 1.05, 1.25], 290.0, 0.0), (672.0, 118.0, [0.45, 1.25, 1.35], 370.0, 0.9)],
         Zone::Glass => &[(48.0, 90.0, [1.70, 0.95, 0.25], 330.0, 0.0), (192.0, 118.0, [1.80, 1.20, 0.45], 380.0, 0.9), (432.0, 90.0, [1.70, 0.95, 0.25], 330.0, 0.0), (576.0, 118.0, [1.80, 1.20, 0.45], 380.0, 0.9)],
+        Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder => &[],
         Zone::Sky => &[(48.0, 60.0, [1.45, 1.00, 0.70], 330.0, 0.0), (240.0, 90.0, [1.00, 0.45, 1.65], 350.0, 0.0), (480.0, 118.0, [1.50, 1.00, 0.70], 370.0, 0.9), (624.0, 60.0, [0.95, 0.42, 1.60], 320.0, 0.0)],
         Zone::Shrine | Zone::Throne => &[(48.0, 60.0, [1.60, 0.80, 0.36], 330.0, 0.0), (240.0, 90.0, [1.75, 0.22, 0.32], 350.0, 0.0), (480.0, 118.0, [1.70, 0.60, 0.30], 370.0, 0.9), (624.0, 60.0, [1.55, 0.18, 0.28], 320.0, 0.0)],
     }

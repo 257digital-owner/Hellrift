@@ -311,6 +311,8 @@ impl Game {
                 self.sfx.push(Sfx::Gate);
             }
             // From town to the first map behind it, and from there home.
+            // Shut until the fifth level is won; those already behind it can always leave.
+            Door::Oblivion if self.place == Place::Reach && !self.story.open(door) => return false,
             Door::Oblivion if through => {
                 self.diving = (self.place == Place::Reach).then_some(Door::Region(crate::map::lands::WORLD));
                 self.quest.depart = Some(crate::rift::LEAVE);

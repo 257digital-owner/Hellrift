@@ -44,6 +44,9 @@ pub fn read(text: &str) -> Vec<Visit> {
         .collect()
 }
 
+/// The level whose Guardian holds the Oblivion Gate shut, counted from 0.
+pub const FIFTH: usize = 4;
+
 impl Game {
     /// What the 3D game has to know of a hero: `Class might vigour blessings`, the first two beside a
     /// hero of the same level who has nothing. It draws them in a little, so that no level there plays
@@ -108,6 +111,10 @@ impl Game {
         *won += 1;
         let first = *won == 1;
         self.story.pilgrims_gate_defeated |= site.next().is_none();
+        if site.level() == FIFTH && !self.story.fifth_defeated {
+            self.story.fifth_defeated = true;
+            self.whispered = ("The Oblivion Gate is open, in the north-east of Lastlight.".to_owned(), 7.0);
+        }
         if first {
             // The first time teaches more than any other: a good part of a level, whatever the level.
             self.gain_xp(self.player.xp_next * 0.30);

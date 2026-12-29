@@ -81,6 +81,8 @@ impl Scenery {
             Zone::Coast => [0.22, 1.25, 1.45],
             Zone::Glass => [1.85, 1.05, 0.28],
             Zone::Sky => [1.10, 0.48, 1.80],
+            Zone::Heath | Zone::Mire | Zone::Chalk => [0.25, 1.15, 1.05],
+            Zone::Cinder => [1.90, 0.34, 0.24],
         }
     }
 }

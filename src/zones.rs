@@ -25,11 +25,17 @@ pub enum Zone {
     Glass,
     /// The islands above the storm.
     Sky,
+    /// Open ground, woven from the paintings of the maps behind the two gates: heath, marsh, white rock
+    /// and burning rock.
+    Heath,
+    Mire,
+    Chalk,
+    Cinder,
 }
 
 /// Rifts grow from the first five.
-pub const ZONES: [Zone; 12] = [
-    Zone::Hall, Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine, Zone::Frost, Zone::Crater, Zone::Throne, Zone::Bone, Zone::Coast, Zone::Glass, Zone::Sky,
+pub const ZONES: [Zone; 16] = [
+    Zone::Hall, Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine, Zone::Frost, Zone::Crater, Zone::Throne, Zone::Bone, Zone::Coast, Zone::Glass, Zone::Sky, Zone::Heath, Zone::Mire, Zone::Chalk, Zone::Cinder,
 ];
 
 /// What fills a region's pools.
@@ -63,6 +69,54 @@ pub struct Theme {
     pub mist: Color,
 }
 
+static HEATH: Theme = Theme {
+    name: "OPEN HEATH",
+    ambient: [0.40, 0.41, 0.46],
+    shade: [0.010, 0.012, 0.018],
+    flame: rgb(1.00, 0.56, 0.20),
+    light: [1.70, 0.98, 0.44],
+    stone: rgb(0.46, 0.46, 0.44),
+    liquid: Liquid::Water,
+    pool: rgb(0.10, 0.26, 0.30),
+    mote: rgb(0.92, 0.82, 0.60),
+    mist: Color::new(0.62, 0.68, 0.76, 0.10),
+};
+static MIRE: Theme = Theme {
+    name: "THE MARSH",
+    ambient: [0.33, 0.40, 0.44],
+    shade: [0.004, 0.014, 0.018],
+    flame: rgb(0.96, 0.52, 0.20),
+    light: [1.60, 0.90, 0.42],
+    stone: rgb(0.38, 0.42, 0.40),
+    liquid: Liquid::Water,
+    pool: rgb(0.03, 0.30, 0.28),
+    mote: rgb(0.50, 0.95, 0.85),
+    mist: Color::new(0.50, 0.70, 0.72, 0.16),
+};
+static CHALK: Theme = Theme {
+    name: "THE WHITE ROCK",
+    ambient: [0.42, 0.44, 0.50],
+    shade: [0.010, 0.012, 0.018],
+    flame: rgb(1.00, 0.44, 0.20),
+    light: [1.60, 0.80, 0.42],
+    stone: rgb(0.70, 0.68, 0.62),
+    liquid: Liquid::Water,
+    pool: rgb(0.05, 0.20, 0.26),
+    mote: rgb(0.95, 0.90, 0.80),
+    mist: Color::new(0.66, 0.70, 0.78, 0.11),
+};
+static CINDER: Theme = Theme {
+    name: "THE BURNING ROCK",
+    ambient: [0.38, 0.32, 0.36],
+    shade: [0.022, 0.008, 0.008],
+    flame: rgb(1.00, 0.36, 0.08),
+    light: [2.00, 0.66, 0.22],
+    stone: rgb(0.34, 0.30, 0.32),
+    liquid: Liquid::Lava,
+    pool: rgb(1.00, 0.30, 0.05),
+    mote: rgb(1.00, 0.46, 0.18),
+    mist: Color::new(0.80, 0.34, 0.26, 0.10),
+};
 static HALL: Theme = Theme {
     name: "THE SUMMONING HALL",
     ambient: [0.30, 0.22, 0.52],
@@ -225,6 +279,10 @@ pub fn theme(z: Zone) -> &'static Theme {
         Zone::Coast => &COAST,
         Zone::Glass => &GLASS,
         Zone::Sky => &SKY,
+        Zone::Heath => &HEATH,
+        Zone::Mire => &MIRE,
+        Zone::Chalk => &CHALK,
+        Zone::Cinder => &CINDER,
     }
 }
 
@@ -239,4 +297,11 @@ pub fn blend(weights: [f32; ZONES.len()], pick: impl Fn(&Theme) -> [f32; 3]) -> 
         }
     }
     out
+}
+
+impl Zone {
+    /// Open ground under the sky, which has no slabs, carpets or carved walls.
+    pub fn wild(self) -> bool {
+        matches!(self, Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder)
+    }
 }

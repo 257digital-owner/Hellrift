@@ -137,6 +137,10 @@ fn haunts(zone: Zone) -> [(Foe, f32); 4] {
         Zone::Coast => [0.10, 0.26, 0.26, 0.06],
         Zone::Glass => [0.24, 0.18, 0.12, 0.26],
         Zone::Sky => [0.34, 0.04, 0.26, 0.16],
+        Zone::Heath => [0.12, 0.10, 0.20, 0.24],
+        Zone::Mire => [0.10, 0.34, 0.18, 0.12],
+        Zone::Chalk => [0.08, 0.14, 0.24, 0.12],
+        Zone::Cinder => [0.40, 0.06, 0.18, 0.18],
     };
     [(Foe::Imp, imp), (Foe::Spider, spider), (Foe::Cultist, cultist), (Foe::Goatman, goat)]
 }
@@ -156,6 +160,7 @@ fn stain(zone: Zone) -> Color {
         Zone::Coast => Color::new(0.68, 0.96, 1.0, 1.0),
         Zone::Glass => Color::new(1.0, 0.90, 0.66, 1.0),
         Zone::Sky => Color::new(0.90, 0.82, 1.0, 1.0),
+        Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder => Color::new(0.94, 0.95, 0.98, 1.0),
     }
 }
 
