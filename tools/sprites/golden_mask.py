@@ -8,7 +8,7 @@ import numpy as np
 from scipy.interpolate import PchipInterpolator
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from solid import cone, ellipsoid, length, render, smin
+from solid import cone, ellipsoid, length, smin
 
 CLOTH, LEATHER, GOLD, DARK, GLOVE = range(5)
 unit = lambda v: np.array(v, float) / np.linalg.norm(v)
@@ -466,17 +466,21 @@ def kept(p):
 
 
 def picture(root):
-    """His picture for the talk box, and for screens that cannot draw solids."""
-    c, hit = render(world, paint, 600, 860)
+    """His picture for screens that cannot draw solids: the finished model from in front, in the game's light."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../sculpt"))
+    import look
     w, h = 300, 430
+    m = look.load(f"{root}/proto3d/models/hd/golden_mask.glb")
+    high = m[0][:, 1].max()
+    c, hit = look.game(m, np.radians(-12.), W=w * 4, H=h * 4, k=350 * 4 / high, low=250, L=(.92, .86, .74), D=(-.35, .55, .75), page=(0, 0, 0), cover=True)
     a = cv2.resize(hit.astype(np.float32), (w, h), interpolation=cv2.INTER_AREA)
-    c = cv2.resize((c * hit[..., None]).astype(np.float32), (w, h), interpolation=cv2.INTER_AREA) / np.maximum(a, 1e-3)[..., None]
+    c = cv2.resize(c.astype(np.float32) * hit[..., None], (w, h), interpolation=cv2.INTER_AREA) / np.maximum(a, 1e-3)[..., None]
     ys, xs = np.nonzero(a > .1)
     box = slice(ys.min(), ys.max() + 1), slice(xs.min(), xs.max() + 1)
-    a, c = np.pad(a[box], 3), np.pad((np.clip(c[box], 0, 1) * 255).astype(np.uint8), ((3, 3), (3, 3), (0, 0)))
+    a, c = np.pad(a[box], 3), np.pad(np.clip(c[box], 0, 255).astype(np.uint8), ((3, 3), (3, 3), (0, 0)))
     c = cv2.inpaint(c, (a < .16).astype(np.uint8), 3, cv2.INPAINT_TELEA)
     out = f"{root}/assets/sprites/golden_mask"
-    cv2.imwrite(out + ".jpg", c[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 90])
+    cv2.imwrite(out + ".jpg", c, [cv2.IMWRITE_JPEG_QUALITY, 90])
     cv2.imwrite(out + ".a.png", (a * 255).astype(np.uint8))
     with open(out + ".idx", "wb") as f:
         f.write(struct.pack("<4H", 3, 3, a.shape[1] - 6, a.shape[0] - 6))

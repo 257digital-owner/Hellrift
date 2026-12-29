@@ -88,7 +88,7 @@ class Model:
         def spine(a,t):
             d=np.r_[0,np.cumsum(np.linalg.norm(np.diff(a[:,:3 if a.shape[1]>3 else 2],axis=0),axis=1))]; return np.stack([np.interp(t*d[-1],d,a[:,i]) for i in range(a.shape[1])],1),d[-1]
         wide=max(24,int(o[:,2].max()*2)); tall=int(spine(o,np.array([1.]))[1])+2; t=np.linspace(0,1,tall); q,_=spine(o,t); e=np.gradient(q[:,:2],axis=0); e=blur(e.astype(np.float32),6) if tall>30 else e; e/=np.linalg.norm(e,axis=1,keepdims=True)+1e-9; u=np.linspace(-1,1,wide)
-        xs=(q[:,:1]-e[:,1:]*u*q[:,2:]*.94).astype(np.float32); ys=(q[:,1:2]+e[:,:1]*u*q[:,2:]*.94).astype(np.float32); own=cv2.erode(s.M[0],np.ones((3,3),np.uint8),iterations=1).astype(np.float32)
+        xs=(q[:,:1]-e[:,1:]*u*q[:,2:]*.94).astype(np.float32); ys=(q[:,1:2]+e[:,:1]*u*q[:,2:]*.94).astype(np.float32); own=cv2.erode(np.max([q for q in s.M if q is not None],0) if p.get('anywhere') else s.M[0],np.ones((3,3),np.uint8),iterations=1).astype(np.float32)
         img=cv2.remap(s.im.astype(np.float32),xs,ys,cv2.INTER_LINEAR); ok=(cv2.remap(own,xs,ys,cv2.INTER_LINEAR)>.9).astype(np.uint8); g=bleed(img,ok); rows=np.arange(tall,dtype=np.float32); img=quilt.fill(g,ok,np.ones_like(ok),[(g,ok,rows)],rows,600.)
         if p.get('uniq'): img=np.hstack([img,img[:,::-1]])  # every side with paint of its own
         k=len(s.charts); s.charts.append((img*p.get('lum',1.),np.ones(img.shape[:2],np.uint8)))
@@ -170,7 +170,7 @@ class Model:
             else:
                 k=len(s.out); s.part(p,r)
                 for i in range(k,len(s.out)): m=s.out[i]; V,N=s.stood(m[1],m[2]); s.out[i]=(m[0],V,N)+m[3:]
-        s.nod(); s.pack()
+        s.nod(); s.dome(); s.nape(); s.pack()
     def joint_at(s,n):
         ps=s.sp['pivots']; return np.array(ps[n][1],float) if ps[n][0]=='at' else s.stood([[ps[n][0]-s.fx,s.g-ps[n][1],s.side_of(ps[n][2]) if len(ps[n])>2 else 0.]])[0][0]
     def nod(s):
@@ -183,6 +183,23 @@ class Model:
             w=sum(np.where(j==J['head'],b,0.) for j,b in m[6])[:,None]
             if w.max()<=0: continue
             V=m[1]+w*((m[1]-p)@M.T+p-m[1]+up); N=m[2]+w*(m[2]@M.T-m[2]); N/=np.linalg.norm(N,axis=1,keepdims=True)+1e-9; s.out[i]=(m[0],V,N)+m[3:]
+    def dome(s):
+        """A bald head is round: what two outlines leave as a ridge along the top is smoothed over."""
+        n=s.sp.get('dome')
+        if not n: return
+        ids=[i for i,m in enumerate(s.out) if m[0]==n]; V=np.concatenate([s.out[i][1] for i in ids]); lo,hi=V[:,1].min(),V[:,1].max(); up=V[V[:,1]>(lo+hi)/2]; c=np.array([(up[:,0].min()+up[:,0].max())/2,lo+(hi-lo)*.56,(up[:,2].min()+up[:,2].max())/2]); d=V-c; r=np.linalg.norm(d,axis=1)+1e-6; d=d/r[:,None]
+        _,one=np.unique(np.round(V*2).astype(int),axis=0,return_index=True); one=one[V[one,1]>c[1]-.12*(hi-lo)]; at=0
+        for i in ids:
+            v=s.out[i][1]; q=v-c; l=np.linalg.norm(q,axis=1)+1e-6; e=q/l[:,None]; w=np.exp(16*(e@d[one].T-1)); to=(w*r[one]).sum(1)/w.sum(1); k=np.clip((v[:,1]-c[1])/((hi-lo)*.16),0,1); k=(k*k*(3-2*k))[:,None]; new=c+e*to[:,None]; nn=s.out[i][2]*(1-.8*k)+e*.8*k; nn/=np.linalg.norm(nn,axis=1,keepdims=True)+1e-9; s.out[i]=(s.out[i][0],v+(new-v)*k,nn)+s.out[i][3:]
+    def nape(s):
+        """A thick neck between a stooping head and the back behind it, for figures whose sheet leaves a gap there."""
+        q=s.sp.get('nape')
+        if not q: return
+        on=lambda j:np.concatenate([m[1][sum(np.where(a==J[j],b,0.) for a,b in m[6])>.5] for m in s.out]+[np.zeros((0,3))]); H,C=on('head'),np.concatenate([on('chest'),on('body')]); p=s.joint_at('head'); c=lambda a,n:float(np.percentile(a,n))
+        if len(H)<20 or len(C)<20: return
+        x,w=c(H[:,0],50),(c(H[:,0],85)-c(H[:,0],15))/2; back,front=c(H[:,2],15),c(H[:,2],85); near=C[np.abs(C[:,0]-p[0])<max(w,40)]; near=C if len(near)<20 else near; top=c(near[:,1],95); up=near[near[:,1]>top-90]; zc=(c(up[:,2],20)+c(up[:,2],70))/2
+        x0,y0,x1,y1=q.get('from') or s.sp['skin']; k=q.get('wide',1.); mid=c(H[:,1],45)
+        s.tube(dict(name='nape',joint='chest',uniq=True,anywhere=True,rings=(12,14),rough=.22,paint=[((x0+x1)/2,y0,(x1-x0)/2),((x0+x1)/2,y1,(x1-x0)/2)],tube=[(p[0],top-110,zc,w*1.25*k),(p[0]*.7+x*.3,top-10,zc*.8+back*.2,w*1.10*k),(p[0]*.3+x*.7,(top+mid)/2+10,zc*.35+(back*.6+front*.4)*.65,w*.90*k),(x,max(mid,top),back*.55+front*.45,w*.55*k)]))
     def mesh2d(s,r,dt,R,dens,more=None):
         pts=[]; k=dt/np.maximum(R,1)
         for lv,sp in ((None,10),(.16,13),(.45,19),(.80,26)):

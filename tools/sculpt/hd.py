@@ -202,7 +202,8 @@ class Fine(sculpt.Model):
             P, N, U = (np.concatenate([m[i] for m in s.mesh]) for i in (1, 2, 3)); T = np.concatenate([m[4] + b for m, b in zip(s.mesh, base)])
             keep = np.concatenate([np.full(len(m[1]), float(m[6] > 0)) for m in s.mesh])
             views = [(p, c) for p, c in pickle.load(open(f, 'rb'))]
-            s.tex, seen = bake.paint(P / unit, N, U, T, s.tex, views, keep=keep); print(s.n, 'painted anew: %.0f%%' % (seen * 100))
+            held = np.concatenate([sum(np.where(np.isin(a, [sculpt.J['held_l'], sculpt.J['held_r']]), b, 0.) for a, b in m[5]) * np.ones(len(m[1])) for m in s.mesh])
+            s.tex, seen = bake.paint(P / unit, N, U, T, s.tex, views, keep=keep, held=held); print(s.n, 'painted anew: %.0f%%' % (seen * 100))
 
 class Small(Fine):
     rings, face, quality = (12, 9), 1.4, 84
