@@ -595,7 +595,7 @@ impl Game {
         let o = self.online.as_ref().filter(|o| o.phase == Phase::Playing)?;
         let up = o.peers.iter().filter(|p| p.fallen <= 0.0).count() + usize::from(o.down.is_none());
         Some(match o.mode {
-            Mode::Coop => format!("Co-op   Wave {} of {}   {} players", o.wave.0.max(1), o.wave.1, o.peers.len() + 1),
+            Mode::Coop => format!("Co-op   Wave {} of {}   {} {}", o.wave.0.max(1), o.wave.1, o.peers.len() + 1, if o.peers.is_empty() { "player" } else { "players" }),
             Mode::Royale if o.ring < CIRCLE - 1.0 => format!("Battle Royale   {up} left   The circle is closing"),
             Mode::Royale => format!("Battle Royale   {up} left   The circle closes in {:.0}", (20.0 - o.time).max(0.0)),
             Mode::Versus => format!("Versus   Round {}   {} to {}", o.round, o.wins.0, o.wins.1),
