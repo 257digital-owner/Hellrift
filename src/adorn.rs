@@ -6,7 +6,7 @@ use macroquad::prelude::*;
 use crate::actors::{Cast, Marks, Stage};
 use crate::art::{alpha, bolt, decal, fire, glow, hash, mix, patch, scale, smoke, stamp, unit, Art};
 use crate::art::{draw_line, draw_triangle};
-use crate::art::{BUBBLE, DOT, EMBER, GLOW, LEAF, MIST, RAYS, RUNE, SHADE, SOLID, SPARK, STAR, WISP};
+use crate::art::{BEAM, BUBBLE, DOT, EMBER, GLOW, LEAF, MIST, RAYS, RING, RUNE, SHADE, SOLID, SPARK, STAR, WISP};
 use crate::dungeon::{Lights, View, SQUASH};
 use crate::fx::streak;
 use crate::game::{Game, TAU};
@@ -18,6 +18,130 @@ const STORM: Color = Color::new(0.62, 0.70, 1.0, 1.0);
 const GLOOM: Color = Color::new(0.58, 0.20, 0.90, 1.0);
 const PETAL: Color = Color::new(1.0, 0.52, 0.72, 1.0);
 const SUNNY: Color = Color::new(1.0, 0.82, 0.38, 1.0);
+
+const GILT: Color = Color::new(1.0, 0.74, 0.26, 1.0);
+
+/// One length of a ribbon of light, `a` wide at its start and `b` at its end.
+fn ribbon(from: Vec2, to: Vec2, a: f32, b: f32, c: Color, k: (f32, f32)) {
+    let side = (to - from).normalize_or_zero().perp();
+    patch(BEAM, [from - side * a, to - side * b, to + side * b, from + side * a], [alpha(c, k.0), alpha(c, k.1), alpha(c, k.1), alpha(c, k.0)], 1.0, 0.5);
+}
+
+/// Three lights that circle The Golden Mask at heights of their own, each drawing a ribbon after it. `front`
+/// draws what is on the near side of him, and otherwise what is behind.
+fn circling(feet: Vec2, high: f32, t: f32, front: bool, flare: f32) {
+    const LONG: usize = 22;
+    let k = high / 120.0;
+    for i in 0..3u32 {
+        let n = i as f32;
+        let way = if i == 1 { -1.0 } else { 1.0 };
+        let head = way * t * (1.55 + 0.30 * n) + n * TAU / 3.0;
+        let up = high * (0.24 + 0.27 * n + 0.09 * (t * 0.8 + n * 2.1).sin());
+        let at = |a: f32| {
+            let (s, c) = a.sin_cos();
+            let r = (57.0 - 7.0 * n + 5.0 * (a * 2.0 + t).sin()) * k;
+            // Seen from above, and each tipped its own way.
+            (feet + vec2(c * r, s * r * 0.46 - up + c * r * (0.24 - 0.24 * n)), s)
+        };
+        for j in 0..LONG {
+            let (a, b) = (head - way * j as f32 * 0.105, head - way * (j + 1) as f32 * 0.105);
+            let ((p, near), (q, _)) = (at(a), at(b));
+            if (near >= 0.0) == front {
+                let left = |j: usize| (1.0 - j as f32 / LONG as f32).powf(1.5) * flare;
+                ribbon(p, q, 13.0 * k * (0.35 + 0.65 * left(j)), 13.0 * k * (0.35 + 0.65 * left(j + 1)), GILT, (0.85 * left(j), 0.85 * left(j + 1)));
+            }
+        }
+        let (p, near) = at(head);
+        if (near >= 0.0) == front {
+            glow(p, 21.0 * k, 21.0 * k, alpha(GILT, 0.85 * flare));
+            stamp(STAR, p, vec2(17.0, 17.0) * k, t * 2.6 + n, alpha(GILT, flare), 1.0, 1.0);
+        }
+    }
+}
+
+/// The golden light about The Golden Mask, `high` pixels tall: rays that turn and a halo behind him with rings
+/// of light at his feet, lights that circle him, and sparks that rise before him. He stands at `feet`; `flare`
+/// is 1, and more while he gives.
+pub fn gilded(feet: Vec2, high: f32, t: f32, front: bool, flare: f32) {
+    let k = high / 120.0;
+    let beat = 0.5 + 0.5 * (t * 1.7).sin();
+    let mid = feet - vec2(0.0, high * 0.56);
+    if front {
+        circling(feet, high, t, true, flare);
+        for i in 0..26u32 {
+            let (a, b, c) = (unit(i, 11), unit(i, 12), unit(i, 13));
+            let age = (t * (0.18 + 0.14 * b) + a).fract();
+            let round = c * TAU + t * (0.7 + 0.5 * a);
+            let r = (30.0 + 26.0 * b) * (1.0 - 0.35 * age) * k;
+            let at = feet + vec2(round.cos() * r, round.sin() * r * SQUASH * 0.7 - age * high * 1.18);
+            let shine = (age * 7.0).min(1.0) * (1.0 - age).powf(0.7) * (0.75 + 0.25 * (t * 9.0 + a * 40.0).sin());
+            let size = (2.4 + 3.4 * c) * k;
+            stamp(SPARK, at, vec2(size, size), 0.0, alpha(GILT, shine), 1.0, 1.0);
+            if i % 4 == 0 {
+                stamp(STAR, at, vec2(size, size) * 2.6, t + a * TAU, alpha(GILT, shine * 0.8), 1.0, 1.0);
+            }
+        }
+        return;
+    }
+    decal(GLOW, feet, vec2(118.0, 118.0) * k, 0.0, alpha(GILT, (0.50 + 0.14 * beat) * flare), 1.0, 0.0);
+    decal(RING, feet, vec2(66.0, 66.0) * k, t * 0.55, alpha(GILT, 0.95), 1.0, 0.5);
+    decal(RING, feet, vec2(51.0, 51.0) * k, -t * 0.85, alpha(GILT, 0.55), 1.0, 0.3);
+    // A ring that keeps running out from him over the ground.
+    let out = (t * 0.42).fract();
+    decal(RING, feet, vec2(66.0, 66.0) * k * (1.0 + 0.75 * out), 0.0, alpha(GILT, 0.60 * (1.0 - out) * flare), 1.0, 0.0);
+    stamp(RAYS, mid, vec2(152.0, 152.0) * k * (0.95 + 0.07 * beat), t * 0.20, alpha(GILT, (0.46 + 0.12 * beat) * flare), 1.0, 0.0);
+    stamp(RAYS, mid, vec2(116.0, 116.0) * k * (1.02 - 0.05 * beat), -t * 0.31 + 0.4, alpha(GILT, 0.40 * flare), 1.0, 0.0);
+    glow(mid, 62.0 * k, 92.0 * k, alpha(GILT, (0.66 + 0.14 * beat) * flare));
+    glow(feet - vec2(0.0, high * 0.86), 40.0 * k, 40.0 * k, alpha(GILT, (0.42 + 0.16 * beat) * flare));
+    circling(feet, high, t, false, flare);
+}
+
+/// The light of his aura flowing into the golden arrow: out of `from` and over the ground to `to`. `far` is how
+/// much of the way it has come, from 0 to 1, and `k` how bright it is.
+pub fn gift(from: Vec2, to: Vec2, far: f32, k: f32, t: f32) {
+    const PARTS: usize = 28;
+    let gap = to - from;
+    let long = gap.length().max(1.0);
+    let side = gap.perp() / long;
+    let bend = from.lerp(to, 0.45) - vec2(0.0, 22.0 + long * 0.17);
+    let at = |u: f32| from * ((1.0 - u) * (1.0 - u)) + bend * (2.0 * u * (1.0 - u)) + to * (u * u);
+    let belly = |u: f32| (u * std::f32::consts::PI).sin();
+    // One broad soft beam, and two bright cords wound about each other inside it.
+    for (wide, shine, wind) in [(34.0, 0.42, 0.0), (9.5, 0.95, 1.0), (9.5, 0.95, -1.0)] {
+        let p = |u: f32| at(u) + side * (wind * (u * 13.0 - t * 6.5).sin() * 9.0 * belly(u));
+        for j in 0..PARTS {
+            let (u, v) = (j as f32 / PARTS as f32, ((j + 1) as f32 / PARTS as f32).min(far));
+            if u >= far {
+                break;
+            }
+            // Brighter waves run along it, always towards the arrow.
+            let wave = |u: f32| shine * k * (0.72 + 0.28 * (u * 16.0 - t * 9.0).sin());
+            ribbon(p(u), p(v), wide * (0.45 + 0.55 * u), wide * (0.45 + 0.55 * v), GILT, (wave(u), wave(v)));
+        }
+    }
+    for i in 0..16u32 {
+        let u = (t * 0.85 + i as f32 / 16.0).fract();
+        if u < far {
+            let p = at(u) + side * ((unit(i, 31) - 0.5) * 30.0 * belly(u)) + vec2(0.0, (t * 5.0 + i as f32).sin() * 3.0);
+            let size = 5.0 + 4.0 * unit(i, 32);
+            stamp(SPARK, p, vec2(size, size), 0.0, alpha(GILT, k), 1.0, 1.0);
+            if i % 3 == 0 {
+                stamp(STAR, p, vec2(size, size) * 2.4, t * 3.0 + i as f32, alpha(GILT, k), 1.0, 1.0);
+            }
+        }
+    }
+    // Its foremost light, until it comes to the arrow; there it spreads and shines all round it.
+    let end = at(far);
+    if far < 1.0 {
+        glow(end, 34.0, 34.0, alpha(GILT, k));
+        stamp(STAR, end, vec2(40.0, 40.0) * (0.85 + 0.15 * (t * 11.0).sin()), t * 1.8, alpha(GILT, k), 1.0, 1.0);
+    } else {
+        glow(to, 58.0, 44.0, alpha(GILT, 0.55 * k));
+        let out = (t * 0.9).fract();
+        stamp(RAYS, to, vec2(74.0, 74.0), t * 0.7, alpha(GILT, 0.55 * k), 1.0, 0.0);
+        decal(RING, to, vec2(26.0, 26.0) * (1.0 + 1.6 * out), 0.0, alpha(GILT, 0.8 * k * (1.0 - out)), 1.0, 0.3);
+    }
+}
 
 /// One footprint: place, direction and age.
 #[derive(Clone, Copy)]

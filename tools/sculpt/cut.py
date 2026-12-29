@@ -1,6 +1,7 @@
 # Cuts the three figures of a sheet out of its dark background.
 import cv2,numpy as np,sys
 B={ # figure boxes at 1920 wide: front, side, back
+'maera':[(45,22,650,1072),(612,22,1192,1072),(1262,22,1882,1072)],
 'gate_companions':[(20,30,740,1030),(740,30,1210,1030),(1215,30,1910,1030)],
 'gate_oblivion':[(35,60,800,1015),(800,60,1165,1015),(1185,60,1880,1015)],
 'oblivion1':[(85,35,740,1050),(755,45,1245,1050),(1220,30,1890,1050)],

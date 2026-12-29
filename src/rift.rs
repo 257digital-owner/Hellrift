@@ -184,8 +184,10 @@ impl Game {
         } else {
             self.populate(boss);
         }
+        self.begin_errand();
         let zone = theme(self.map.zone_at(self.player.pos));
         self.banner = match door {
+            _ if self.on_errand() => std::mem::take(&mut self.banner),
             Door::Deep => format!("RIFT {}  -  {}", self.wave, zone.name),
             Door::Map(site) => format!("{}  -  {}", site.title().to_uppercase(), site.hazard()),
             _ => self.whereabouts(),
@@ -347,6 +349,10 @@ impl Game {
         let done = if self.quest.boss { boss } else { self.quest.toll >= self.quest.goal };
         if done && self.quest.open.is_none() {
             self.quest.open = Some(0.0);
+            if self.place == Place::Rift(Door::Deep) && self.wave >= 5 && !self.story.fifth_rift {
+                self.story.fifth_rift = true;
+                self.save_wanted = true;
+            }
             self.banner = self.map.region().map_or_else(|| "THE GATE IS OPEN".to_owned(), |n| format!("MAP {} IS CLEARED", n % crate::map::lands::WORLD + 1));
             self.banner_timer = 3.0;
             self.sfx.push(Sfx::Level);
@@ -426,7 +432,7 @@ impl Game {
             let i = self.spawn_at(self.map.packs[pack].pos, false, true, pack);
             let e = &mut self.enemies[i];
             (e.kind, e.name, e.radius, e.awake) = (kind, Some(name), 40.0, false);
-            e.gait.solid = kind.modelled();
+            e.gait.solid = true;
             // Its own colours show through those of its powers.
             e.tint = mix(WHITE, e.tint, 0.25);
         }
@@ -627,10 +633,20 @@ impl Game {
         if self.place == Place::Reach {
             return self.tale_goal();
         }
+        if self.on_errand() {
+            // The Golden Mask's arrow, whatever it leads to.
+            let to = self.errand_goal().or_else(|| self.way_on().map(|g| g.0))?;
+            return Some((to, crate::gold::ARROW));
+        }
+        self.way_on()
+    }
+
+    /// Where the floor itself leads next.
+    fn way_on(&self) -> Option<(Vec2, Color)> {
         if self.map.region().is_some() {
             let road = Color::new(0.20, 0.90, 0.78, 1.0);
             if self.quest.open.is_some() {
-                return self.map.portals.last().map(|p| (p.0 + vec2(0.0, 60.0), road));
+                return self.map.portals.iter().rev().find(|p| p.1 != Door::Golden).map(|p| (p.0 + vec2(0.0, 60.0), road));
             }
             if self.waking().is_none() {
                 return Some((self.map.arena, Color::new(1.0, 0.30, 0.30, 1.0)));

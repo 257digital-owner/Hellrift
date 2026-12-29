@@ -1,0 +1,657 @@
+//! The Golden Mask's side quests. Once his Golden Gate and the Companion's Gate stand open and five levels are
+//! won, he sends the hero to each of the ten maps behind the two gates, with one thing to do there.
+
+use macroquad::prelude::*;
+
+use crate::actors::{Scenery, Stage};
+use crate::art::{alpha, decal, fire, glow, smoke, stamp, unit, Art, GOLD};
+use crate::art::{DISC, RAYS, RING, SHADE, SHAFT, SPARK, STAR};
+use crate::dungeon::{Lights, View};
+use crate::enemy::GUARDS;
+use crate::fx::{Effect, Shape};
+use crate::game::{Game, TAU};
+use crate::gold::{make_troll, open_place, Counter, GRANTED, READS, WAKES};
+use crate::loot::Rarity;
+use crate::map::{Flow, Role};
+use crate::rift::LEAVE;
+use crate::sound::Sfx;
+use crate::story::{Door, Place};
+
+/// Whoever comes to one of a side quest's places; one band to each place.
+const BANDS: usize = GUARDS * 5;
+/// How wide the golden ring is, how near a fire is lit from and how long that takes.
+const RING_WIDE: f32 = 190.0;
+const KINDLES: f32 = 92.0;
+const KINDLING: f32 = 1.3;
+
+/// What is to be done.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Task {
+    /// Golden coins, one to a hall.
+    Coins(usize),
+    /// Bands of Algorithm Trolls, each holding a hall.
+    Trolls(usize),
+    /// A riddle that Algorithm Trolls hold. One answer.
+    Riddle(usize),
+    /// Golden fires that have gone out. Whoever wakes one must first beat what comes for its light.
+    Fires(usize),
+    /// A golden ring to hold against so many waves.
+    Ring(usize),
+    /// The map's own Guardian.
+    Guardian,
+}
+
+impl Task {
+    fn places(self) -> usize {
+        match self {
+            Task::Coins(n) | Task::Trolls(n) | Task::Fires(n) => n,
+            Task::Riddle(_) | Task::Ring(_) => 1,
+            Task::Guardian => 0,
+        }
+    }
+}
+
+struct Errand {
+    region: u8,
+    task: Task,
+    says: &'static str,
+}
+
+const ERRANDS: [Errand; 10] = [
+    Errand { region: 0, task: Task::Coins(6), says: "Side quest 1 of 10. Six golden coins lie about the ruined village. Find them all." },
+    Errand { region: 1, task: Task::Trolls(3), says: "Side quest 2 of 10. Three bands of Algorithm Trolls hold the drowned towers. Break them." },
+    Errand { region: 2, task: Task::Riddle(0), says: "Side quest 3 of 10. A riddle waits by the church in the lake. You will have one answer." },
+    Errand { region: 3, task: Task::Fires(3), says: "Side quest 4 of 10. Three golden fires went out by the bridges. Light them. Something will come for the light." },
+    Errand { region: 4, task: Task::Guardian, says: "Side quest 5 of 10. A Guardian stands at the broken altar. Clear the halls, then put it down." },
+    Errand { region: 5, task: Task::Ring(3), says: "Side quest 6 of 10. A golden ring lies in the burning marsh. Hold it against three waves." },
+    Errand { region: 6, task: Task::Coins(8), says: "Side quest 7 of 10. Eight golden coins lie below the horned circle. Find them all." },
+    Errand { region: 7, task: Task::Riddle(1), says: "Side quest 8 of 10. A riddle waits by the mound of skulls. You will have one answer." },
+    Errand { region: 8, task: Task::Fires(4), says: "Side quest 9 of 10. Four golden fires went out under the skull cliff. Light them all." },
+    Errand { region: 9, task: Task::Guardian, says: "Side quest 10 of 10. One Guardian is left, at the black throne. Clear the halls, then put it down." },
+];
+
+struct Riddle {
+    asks: &'static str,
+    offers: &'static [(&'static str, usize)],
+    right: usize,
+}
+
+const RIDDLES: [Riddle; 2] = [
+    Riddle { asks: "\"I lie on the lake all day and never get wet. At dusk I am gone.\"", offers: &[("A LEAF", 0), ("SUNLIGHT", 1), ("THE MOON", 2)], right: 1 },
+    Riddle { asks: "\"No miner dug me. No smith forged me. Yet I am gold, and bears break doors for me.\"", offers: &[("AMBER", 0), ("A CROWN", 1), ("HONEY", 2)], right: 2 },
+];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Step {
+    Waiting,
+    /// Its band is up and fighting.
+    Fought,
+    /// The band has fallen: a fire may be lit, a riddle read.
+    Free,
+    /// The riddle has been put, and the hero has not walked away since.
+    Asked,
+    Done,
+}
+
+/// One of the places a side quest is about.
+#[derive(Clone, Copy)]
+struct Spot {
+    pos: Vec2,
+    step: Step,
+    /// Waves come so far, and how long the hero has stood by.
+    waves: usize,
+    held: f32,
+}
+
+/// The side quest on this floor; none of it is saved.
+#[derive(Default)]
+pub struct Job {
+    which: Option<usize>,
+    spots: Vec<Spot>,
+    over: bool,
+    /// The hero is on the way back to the Golden Mask.
+    pub homeward: bool,
+}
+
+impl Game {
+    /// Whether he has a side quest to give: both his gates open, and five levels won.
+    pub fn errands_open(&self) -> bool {
+        self.story.golden >= GRANTED && (self.story.fifth_defeated || self.story.fifth_rift) && !self.errands_done()
+    }
+    pub fn errands_done(&self) -> bool {
+        usize::from(self.story.errand) >= ERRANDS.len()
+    }
+    /// What he says of the next one.
+    pub fn errand_says(&self) -> &'static str {
+        ERRANDS.get(usize::from(self.story.errand)).map_or("", |e| e.says)
+    }
+
+    /// Whether the hero is about one of his side quests on this floor, or on the way home from it.
+    pub fn on_errand(&self) -> bool {
+        self.hunt.job.which.is_some()
+    }
+    fn errand(&self) -> Option<&'static Errand> {
+        self.hunt.job.which.map(|i| &ERRANDS[i])
+    }
+
+    /// The hero takes the next one up, and he sends them there.
+    pub fn take_errand(&mut self) {
+        let Some(e) = ERRANDS.get(usize::from(self.story.errand)) else { return };
+        self.story.errand_on = true;
+        self.save_wanted = true;
+        self.diving = Some(Door::Region(e.region));
+        self.quest.depart = Some(LEAVE);
+        let at = self.player.pos;
+        self.effects.push(Effect::new(Shape::Pillar, at, GOLD));
+        self.effects.push(Effect::new(Shape::Nova { radius: 220.0 }, at, GOLD));
+        self.sfx.push(Sfx::Gate);
+    }
+
+    /// Lays the side quest out on a floor just entered, if it is the one it is about.
+    pub fn begin_errand(&mut self) {
+        self.hunt.job = Job::default();
+        let i = usize::from(self.story.errand);
+        let Some(e) = ERRANDS.get(i).filter(|e| self.story.errand_on && self.online.is_none() && self.place == Place::Rift(Door::Region(e.region))) else { return };
+        let spots = self.errand_places(e.task.places());
+        self.hunt.job.which = Some(i);
+        self.hunt.job.spots = spots.into_iter().map(|pos| Spot { pos, step: Step::Waiting, waves: 0, held: 0.0 }).collect();
+        if let Task::Trolls(_) = e.task {
+            for k in 0..self.hunt.job.spots.len() {
+                let at = self.hunt.job.spots[k].pos;
+                let from = self.spawn_group(at, 7, true, BANDS + k);
+                for e in &mut self.enemies[from..] {
+                    make_troll(e);
+                    e.awake = false;
+                }
+            }
+        }
+        self.banner = format!("SIDE QUEST {} OF {}", i + 1, ERRANDS.len());
+        self.banner_timer = 4.0;
+        // His light comes through the gate after them, and goes to the arrow.
+        if let Some(gate) = self.map.portals.first().map(|p| p.0) {
+            self.give_arrow(gate, 96.0);
+        }
+    }
+
+    /// That many places in as many halls, from the near ones to the farthest.
+    fn errand_places(&self, n: usize) -> Vec<Vec2> {
+        let mut flow = Flow::default();
+        self.map.lead(&mut flow, self.map.start);
+        let mut halls: Vec<(f32, Vec2)> = (0..self.map.rooms.len()).filter(|&i| self.map.rooms[i].role == Role::Fight)
+            .map(|i| open_place(&self.map, i, vec2(0.0, 40.0)))
+            .filter_map(|p| self.map.trek(&flow, p).map(|far| (far, p)))
+            .collect();
+        halls.sort_by(|a, b| a.0.total_cmp(&b.0));
+        (0..n.min(halls.len())).map(|k| halls[(k + 1) * halls.len() / n - 1].1).collect()
+    }
+
+    /// Goes on with the side quest, wherever on the floor the hero is.
+    pub fn update_errand(&mut self, at: Vec2, dt: f32) {
+        self.light_arrow(at, dt);
+        let Some(e) = self.errand().filter(|_| !self.hunt.job.over) else { return };
+        if e.task == Task::Guardian {
+            if self.quest.open.is_some() {
+                self.errand_won(at);
+            }
+            return;
+        }
+        for i in 0..self.hunt.job.spots.len() {
+            let mut s = self.hunt.job.spots[i];
+            let far = s.pos.distance(at);
+            let beaten = !self.enemies.iter().any(|e| e.pack == BANDS + i && e.hp > 0.0);
+            let was = s.step;
+            match (e.task, s.step) {
+                (_, Step::Done) => continue,
+                (Task::Coins(_), _) if far < 66.0 => s.step = Step::Done,
+                (Task::Trolls(_), _) if beaten => s.step = Step::Done,
+                (Task::Fires(_) | Task::Riddle(_), Step::Waiting) if far < WAKES => {
+                    self.call_band(s.pos, i, matches!(e.task, Task::Riddle(_)));
+                    s.step = Step::Fought;
+                }
+                (Task::Fires(_) | Task::Riddle(_), Step::Fought) if beaten => {
+                    s.step = Step::Free;
+                    self.banner = if matches!(e.task, Task::Fires(_)) { "STAND BY THE FIRE AND LIGHT IT" } else { "THE WAY IS CLEAR - READ THE RIDDLE" }.to_owned();
+                    self.banner_timer = 3.0;
+                    self.sfx.push(Sfx::Quest);
+                }
+                (Task::Fires(_), Step::Free) => {
+                    s.held = if far < KINDLES { s.held + dt } else { 0.0 };
+                    if s.held >= KINDLING {
+                        s.step = Step::Done;
+                    }
+                }
+                (Task::Riddle(_), Step::Free) if far < READS && self.talk.is_none() && self.shop.is_none() => {
+                    s.step = Step::Asked;
+                    self.ask(Counter::Riddle);
+                }
+                (Task::Riddle(_), Step::Asked) if far > READS * 1.6 => s.step = Step::Free,
+                // Each wave comes once the one before it is beaten and the hero stands in the ring.
+                (Task::Ring(n), Step::Waiting | Step::Fought) if beaten && far < RING_WIDE => {
+                    if s.waves < n {
+                        s.waves += 1;
+                        s.step = Step::Fought;
+                        self.call_band(s.pos, i, s.waves == n);
+                        self.banner = format!("WAVE {} OF {n}", s.waves);
+                        self.banner_timer = 2.0;
+                    } else {
+                        s.step = Step::Done;
+                    }
+                }
+                _ => {}
+            }
+            self.hunt.job.spots[i] = s;
+            if s.step == Step::Done && was != Step::Done {
+                self.errand_place_done(s.pos);
+            }
+        }
+        if self.hunt.job.spots.iter().all(|s| s.step == Step::Done) {
+            self.errand_won(at);
+        }
+    }
+
+    /// A band rises all round a place, one of them mightier than the rest.
+    fn call_band(&mut self, at: Vec2, i: usize, trolls: bool) {
+        const MANY: usize = 7;
+        for k in 0..MANY {
+            let a = TAU * k as f32 / MANY as f32;
+            let spot = self.map.trace(at, at + vec2(a.cos() * 245.0, a.sin() * 190.0), 18.0);
+            let n = self.spawn_at(spot, false, k == 0, BANDS + i);
+            if trolls {
+                make_troll(&mut self.enemies[n]);
+            }
+            self.effects.push(Effect::new(Shape::Pillar, spot, GOLD));
+        }
+        if trolls {
+            self.banner = "ALGORITHM TROLLS!".to_owned();
+            self.banner_timer = 2.0;
+        }
+        self.sfx.push(Sfx::Roar);
+        self.feel.quake(7.0);
+    }
+
+    fn errand_place_done(&mut self, pos: Vec2) {
+        self.effects.push(Effect::new(Shape::Pillar, pos, GOLD));
+        self.effects.push(Effect::new(Shape::Nova { radius: 170.0 }, pos, GOLD));
+        self.sfx.push(Sfx::Quest);
+        self.flow_rest = 0.0;
+        let (done, all) = self.errand_count();
+        if done < all {
+            self.banner = format!("{done} OF {all}");
+            self.banner_timer = 2.0;
+        }
+    }
+
+    fn errand_count(&self) -> (usize, usize) {
+        let spots = &self.hunt.job.spots;
+        (spots.iter().filter(|s| s.step == Step::Done).count(), spots.len())
+    }
+
+    /// The side quest is done: it is paid for, and a golden gate opens for the way back to him.
+    fn errand_won(&mut self, at: Vec2) {
+        self.hunt.job.over = true;
+        self.story.errand += 1;
+        self.story.errand_on = false;
+        self.save_wanted = true;
+        self.gain_xp(self.player.xp_next * 0.25);
+        self.spill(at, 150 + 45 * self.wave, 18);
+        let spot = self.map.slide(at + vec2(70.0, 60.0), 12.0);
+        self.drop_item(spot, Rarity::Legendary, self.peril);
+        if self.story.errand.is_multiple_of(2) {
+            self.drop_stone(self.map.slide(at + vec2(-70.0, 60.0), 12.0));
+        }
+        let gate = self.gate_place(at);
+        self.map.portals.push((gate, Door::Golden));
+        self.props.retain(|p| p.pos.distance(gate) > 130.0);
+        self.effects.push(Effect::new(Shape::Pillar, gate, GOLD));
+        self.effects.push(Effect::new(Shape::Nova { radius: 280.0 }, gate, GOLD));
+        self.sfx.push(Sfx::Legendary);
+        self.feel.quake(6.0);
+        self.banner = format!("SIDE QUEST {} OF {} IS DONE", self.story.errand, ERRANDS.len());
+        self.banner_timer = 4.0;
+        self.give_arrow(gate, 96.0);
+    }
+
+    /// Room for a gate near the hero, but not on top of them.
+    fn gate_place(&self, at: Vec2) -> Vec2 {
+        let free = |p: Vec2| {
+            self.map.free(p) > 60.0 && self.map.free(p + vec2(0.0, 60.0)) > 44.0 && self.map.sight(at, p)
+                && self.map.portals.iter().all(|q| q.0.distance(p) > 330.0) && self.quest.vaults.iter().all(|v| v.pos.distance(p) > 170.0)
+        };
+        (0..10).flat_map(|ring| (0..16).map(move |k| {
+            // Up the screen first.
+            let a = -TAU / 4.0 + TAU / 16.0 * (k as f32 / 2.0).ceil() * if k % 2 == 0 { 1.0 } else { -1.0 };
+            vec2(a.cos(), a.sin()) * (210.0 + 40.0 * ring as f32)
+        }))
+        .map(|off| at + off).find(|&p| free(p))
+        .unwrap_or(self.map.start + vec2(260.0, 0.0))
+    }
+
+    /// The riddle of a side quest, and what may be answered.
+    pub fn errand_riddle(&self) -> Option<(&'static str, &'static [(&'static str, usize)])> {
+        match self.errand()?.task {
+            Task::Riddle(k) => Some((RIDDLES[k].asks, RIDDLES[k].offers)),
+            _ => None,
+        }
+    }
+
+    pub fn answer_errand(&mut self, choice: usize) {
+        let Some(Task::Riddle(k)) = self.errand().map(|e| e.task) else { return };
+        if choice == RIDDLES[k].right {
+            for s in &mut self.hunt.job.spots {
+                s.step = Step::Done;
+            }
+            let at = self.player.pos;
+            self.errand_won(at);
+        } else {
+            // One answer: he takes the hero back, and it is all to do again.
+            self.story.errand_on = false;
+            self.hunt.job.homeward = true;
+            self.hunt.job.over = true;
+            self.save_wanted = true;
+            self.banner = "WRONG - THIS SIDE QUEST BEGINS AGAIN".to_owned();
+            self.banner_timer = 4.0;
+            self.quest.depart = Some(LEAVE);
+            self.sfx.push(Sfx::Roar);
+        }
+    }
+
+    /// Where his arrow leads: to the nearest place left, or home. `None` leaves it to the floor's own way on.
+    pub fn errand_goal(&self) -> Option<Vec2> {
+        self.errand()?;
+        if self.hunt.job.over {
+            return self.map.portals.iter().find(|p| p.1 == Door::Golden).map(|p| p.0 + vec2(0.0, 60.0));
+        }
+        let far = |p: Vec2| self.map.trek(&self.flow, p).unwrap_or(f32::MAX);
+        self.hunt.job.spots.iter().filter(|s| s.step != Step::Done).map(|s| s.pos).min_by(|a, b| far(*a).total_cmp(&far(*b)))
+    }
+
+    /// The places left, for the maps.
+    pub fn errand_marks(&self) -> impl Iterator<Item = Vec2> + '_ {
+        self.hunt.job.spots.iter().filter(|s| s.step != Step::Done && !self.hunt.job.over).map(|s| s.pos)
+    }
+
+    /// The task as the screen has it, and how far along it is.
+    pub fn errand_line(&self) -> Option<(String, f32)> {
+        let i = self.hunt.job.which?;
+        let (done, all) = self.errand_count();
+        let share = done as f32 / all.max(1) as f32;
+        let (what, share) = match ERRANDS[i].task {
+            _ if self.hunt.job.over => ("done: go home through the golden gate".to_owned(), 1.0),
+            Task::Coins(_) => (format!("golden coins {done} of {all}"), share),
+            Task::Trolls(_) => (format!("Algorithm Troll bands beaten {done} of {all}"), share),
+            Task::Fires(_) => (format!("golden fires lit {done} of {all}"), share),
+            Task::Ring(n) => {
+                let waves = self.hunt.job.spots.first().map_or(0, |s| s.waves);
+                (if waves == 0 { "stand in the golden ring".to_owned() } else { format!("hold the ring, wave {waves} of {n}") }, waves as f32 / n as f32)
+            }
+            Task::Riddle(_) => ("find the riddle. One answer".to_owned(), 0.0),
+            Task::Guardian => match self.halls_left() {
+                0 => ("put the Guardian down".to_owned(), 1.0),
+                n => (format!("clear the halls, {n} left"), self.waking().unwrap_or(0.0)),
+            },
+        };
+        Some((format!("Side quest {} of {}: {what}", i + 1, ERRANDS.len()), share))
+    }
+
+    // ------------------------------------------------------------ how it looks
+
+    pub fn errand_lights(&self, lights: &mut Lights) {
+        for s in self.hunt.job.spots.iter() {
+            let k = match self.errand().map(|e| e.task) {
+                Some(Task::Trolls(_)) | None => continue,
+                Some(Task::Fires(_)) => if s.step == Step::Done { 1.25 } else { 0.35 + 0.7 * s.held / KINDLING },
+                _ if s.step == Step::Done => continue,
+                _ => 0.8,
+            };
+            let flicker = 0.94 + 0.06 * (self.time * 7.0 + s.pos.x).sin();
+            lights.lamp(s.pos, 52.0, Color::new(1.75 * k * flicker, 1.20 * k * flicker, 0.40 * k * flicker, 1.0), 250.0 + 90.0 * k);
+        }
+    }
+
+    /// The braziers of a side quest, which stand among the figures.
+    pub fn errand_fires(&self) -> impl Iterator<Item = (usize, Vec2)> + '_ {
+        let fires = matches!(self.errand().map(|e| e.task), Some(Task::Fires(_)));
+        self.hunt.job.spots.iter().enumerate().filter(move |_| fires).map(|(i, s)| (i, s.pos))
+    }
+
+    pub fn draw_fire(&self, stage: &mut Stage, art: &Art, view: &View, lights: &Lights, i: usize) {
+        let s = &self.hunt.job.spots[i];
+        let feet = view.screen(s.pos) + vec2(0.0, 10.0);
+        stage.hand = lights.lit(WHITE, s.pos);
+        stage.furniture(&art.cast, Scenery::Brazier, feet, 1.35, Color::new(1.0, 0.86, 0.55, 1.0), 1.0);
+        stage.flush();
+        let top = view.depth().raise(feet, 62.0);
+        let lit = if s.step == Step::Done { 1.0 } else { s.held / KINDLING };
+        let t = self.time + i as f32 * 3.1;
+        if lit > 0.02 {
+            let half = vec2(34.0, 68.0) * (0.35 + 0.65 * lit);
+            glow(top, 130.0 * lit, 120.0 * lit, alpha(GOLD, 0.55));
+            stamp(fire(t, i as u32), top - vec2(0.0, half.y - 14.0), half, 0.0, GOLD, 1.0, 1.0);
+            stamp(fire(t * 1.2 + 2.0, i as u32 + 5), top - vec2(0.0, half.y * 0.7 - 10.0), half * 0.7, 0.0, GOLD, 1.0, 1.0);
+        } else {
+            for k in 0..3u32 {
+                let age = (t * 0.35 + k as f32 / 3.0).fract();
+                stamp(smoke(k), top - vec2(6.0 * (t + k as f32).sin(), 14.0 + 60.0 * age), vec2(16.0, 16.0) * (0.6 + age), age * 2.0, Color::new(0.5, 0.45, 0.40, 0.35 * (1.0 - age)), 0.0, 0.0);
+            }
+            glow(top, 30.0, 18.0, Color::new(1.0, 0.35, 0.10, 0.5 + 0.2 * (t * 2.0).sin()));
+        }
+        if s.step == Step::Free {
+            decal(RING, feet, vec2(KINDLES, KINDLES), self.time * 0.6, alpha(GOLD, 0.55 + 0.3 * (self.time * 4.0).sin()), 1.0, 0.3);
+        }
+    }
+
+    /// Coins, the ring and the place of a riddle; in the open world, the riddles of his first quest.
+    pub fn draw_errand(&self, view: &View) {
+        let t = self.time;
+        if let Some(p) = self.riddle_stands().filter(|p| view.sees(*p, 300.0)) {
+            riddle_light(view, p, t);
+        }
+        let Some(e) = self.errand() else { return };
+        for (i, s) in self.hunt.job.spots.iter().enumerate().filter(|(_, s)| s.step != Step::Done && view.sees(s.pos, 320.0)) {
+            let feet = view.screen(s.pos) + vec2(0.0, 10.0);
+            match e.task {
+                Task::Coins(_) => {
+                    let at = view.depth().raise(feet, 46.0 + 6.0 * (t * 2.0 + i as f32).sin());
+                    // It turns about itself: now its face, now its edge.
+                    let turn = (t * 2.3 + i as f32 * 1.3).cos();
+                    let wide = 25.0 * turn.abs().max(0.14);
+                    stamp(SHADE, feet, vec2(26.0, 11.0), 0.0, alpha(WHITE, 0.7), 0.0, 0.0);
+                    glow(at, 74.0, 74.0, alpha(GOLD, 0.55));
+                    stamp(RAYS, at, vec2(62.0, 62.0), t * 0.5, alpha(GOLD, 0.45), 1.0, 0.0);
+                    stamp(DISC, at, vec2(wide, 25.0), 0.0, Color::new(0.45, 0.26, 0.05, 1.0), 0.0, 0.0);
+                    stamp(DISC, at - vec2(0.0, 1.0), vec2(wide * 0.92, 23.0), 0.0, Color::new(1.0, 0.76, 0.24, 1.0), 0.0, 0.0);
+                    stamp(DISC, at, vec2(wide * 0.72, 18.0), 0.0, Color::new(0.80, 0.52, 0.12, 1.0), 0.0, 0.0);
+                    glow(at - vec2(wide * 0.3, 8.0), wide * 0.5, 9.0, Color::new(1.0, 0.95, 0.75, 0.9));
+                    let wink = (t * 0.7 + i as f32 * 0.37).fract();
+                    if wink < 0.2 {
+                        stamp(STAR, at + vec2(wide * 0.6, -14.0), vec2(26.0, 26.0) * (wink / 0.2 * std::f32::consts::PI).sin(), t, alpha(GOLD, 1.0), 1.0, 1.0);
+                    }
+                }
+                Task::Riddle(_) => riddle_light(view, s.pos, t),
+                Task::Ring(_) => {
+                    let k = if s.step == Step::Fought { 1.0 } else { 0.7 + 0.2 * (t * 3.0).sin() };
+                    decal(RING, feet, vec2(RING_WIDE, RING_WIDE), t * 0.30, alpha(GOLD, k), 1.0, 0.5);
+                    decal(RING, feet, vec2(RING_WIDE, RING_WIDE) * 0.86, -t * 0.42, alpha(GOLD, 0.6 * k), 1.0, 0.2);
+                    let out = (t * 0.5).fract();
+                    decal(RING, feet, vec2(RING_WIDE, RING_WIDE) * out, 0.0, alpha(GOLD, 0.45 * (1.0 - out) * k), 1.0, 0.0);
+                    for n in 0..24u32 {
+                        let a = TAU * n as f32 / 24.0 + t * 0.2;
+                        let age = (t * 0.6 + unit(n, 5)).fract();
+                        let p = view.screen(s.pos + vec2(a.cos(), a.sin()) * RING_WIDE * 0.93);
+                        stamp(SPARK, p - vec2(0.0, 70.0 * age), vec2(5.0, 5.0), 0.0, alpha(GOLD, 1.0 - age), 1.0, 1.0);
+                    }
+                }
+                Task::Trolls(_) | Task::Fires(_) | Task::Guardian => {}
+            }
+        }
+    }
+}
+
+/// A shaft of golden light, and a ring under it, where a riddle waits.
+fn riddle_light(view: &View, p: Vec2, t: f32) {
+    let feet = view.screen(p) + vec2(0.0, 10.0);
+    let beat = 0.5 + 0.5 * (t * 1.8).sin();
+    decal(RING, feet, vec2(READS, READS) * 0.8, t * 0.4, alpha(GOLD, 0.7), 1.0, 0.4);
+    decal(RING, feet, vec2(READS, READS) * 0.55, -t * 0.6, alpha(GOLD, 0.45), 1.0, 0.2);
+    glow(feet, 90.0, 40.0, alpha(GOLD, 0.45 + 0.15 * beat));
+    stamp(SHAFT, feet - vec2(0.0, 118.0), vec2(56.0, 140.0), 0.0, alpha(GOLD, 0.50 + 0.15 * beat), 1.0, 0.0);
+    for n in 0..12u32 {
+        let age = (t * (0.25 + 0.15 * unit(n, 3)) + unit(n, 4)).fract();
+        let a = TAU * unit(n, 6) + t * 0.6;
+        stamp(SPARK, feet + vec2(a.cos() * 40.0 * (1.0 - 0.5 * age), a.sin() * 18.0 - 170.0 * age), vec2(5.0, 5.0), 0.0, alpha(GOLD, 1.0 - age), 1.0, 1.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actors::Foe;
+    use crate::map::lands::REGIONS;
+    use crate::player::Class;
+
+    /// A hero who has opened both gates and won five levels, standing in town.
+    fn seasoned() -> Game {
+        let mut g = Game::new(Class::Monk);
+        g.enter_reach(None);
+        g.story.golden = GRANTED + 1;
+        g.story.fifth_rift = true;
+        g
+    }
+
+    fn clear(g: &mut Game) {
+        (g.talk, g.shop, g.pending_talk, g.pending_cut) = (None, None, None, None);
+    }
+
+    fn stand(g: &mut Game, at: Vec2, frames: usize) {
+        for _ in 0..frames {
+            g.player.pos = at;
+            g.update_tale(1.0 / 30.0);
+        }
+    }
+
+    fn sent(g: &mut Game) {
+        g.meet_mask();
+        assert!(g.shop.is_some() && g.mask_wares().1.len() == 1, "he offers to send the hero");
+        g.answer_mask(1);
+        while g.departing(0.1) {}
+        clear(g);
+    }
+
+    fn beat(g: &mut Game) {
+        g.enemies.retain(|e| e.pack < BANDS);
+    }
+
+    #[test]
+    fn he_has_side_quests_once_both_gates_are_open_and_five_levels_are_won() {
+        let mut g = seasoned();
+        assert!(g.errands_open());
+        g.story.fifth_rift = false;
+        assert!(!g.errands_open() && g.mask_wares().1.is_empty() && g.mask_wares().0.contains("five levels"));
+        g.story.fifth_defeated = true;
+        assert!(g.errands_open());
+        g.story.golden = GRANTED - 1;
+        assert!(!g.errands_open(), "the gates come first");
+    }
+
+    #[test]
+    fn there_is_one_for_every_new_map_and_all_of_them_can_be_done() {
+        let mut maps: Vec<u8> = ERRANDS.iter().map(|e| e.region).collect();
+        maps.sort_unstable();
+        assert_eq!(maps, (0..REGIONS).collect::<Vec<_>>());
+        let mut g = seasoned();
+        for (i, e) in ERRANDS.iter().enumerate() {
+            assert!(e.says.starts_with(&format!("Side quest {} of 10.", i + 1)));
+            sent(&mut g);
+            assert_eq!(g.place, Place::Rift(Door::Region(e.region)));
+            assert!(g.on_errand() && g.errand_line().is_some_and(|l| l.0.starts_with(&format!("Side quest {} of 10", i + 1))));
+            // Every place it is about can be walked to, and no two are the same.
+            let mut flow = Flow::default();
+            g.map.lead(&mut flow, g.map.start);
+            let spots: Vec<Vec2> = g.errand_marks().collect();
+            assert_eq!(spots.len(), e.task.places());
+            for (n, p) in spots.iter().enumerate() {
+                assert!(g.map.trek(&flow, *p).is_some() && spots[..n].iter().all(|q| q.distance(*p) > 200.0), "quest {}: {p:?}", i + 1);
+            }
+            assert!(g.goal().is_some());
+            let items = g.loot.len();
+            for p in &spots {
+                match e.task {
+                    Task::Coins(_) => stand(&mut g, *p, 1),
+                    Task::Trolls(_) => {
+                        assert!(g.enemies.iter().filter(|e| e.pack >= BANDS && e.pack < BANDS + 9).all(|e| e.kind == Foe::Troll));
+                        beat(&mut g);
+                        stand(&mut g, *p, 1);
+                    }
+                    Task::Fires(_) => {
+                        stand(&mut g, *p, 2);
+                        assert!(g.enemies.iter().any(|e| e.pack >= BANDS && e.pack < BANDS + 9), "something comes for the light");
+                        beat(&mut g);
+                        stand(&mut g, *p, 60);
+                    }
+                    Task::Ring(n) => {
+                        for wave in 1..=n {
+                            stand(&mut g, *p, 2);
+                            assert_eq!(g.hunt.job.spots[0].waves, wave);
+                            beat(&mut g);
+                        }
+                        stand(&mut g, *p, 2);
+                    }
+                    Task::Riddle(k) => {
+                        stand(&mut g, *p, 2);
+                        assert!(g.shop.is_none(), "no riddle while they stand");
+                        beat(&mut g);
+                        stand(&mut g, *p, 3);
+                        assert!(g.shop.is_some() && g.mask_wares().1.len() == 3);
+                        g.answer_mask(RIDDLES[k].right);
+                    }
+                    Task::Guardian => {}
+                }
+            }
+            if e.task == Task::Guardian {
+                g.quest.open = Some(0.0);
+                let at = g.map.arena;
+                stand(&mut g, at, 1);
+            }
+            assert_eq!(usize::from(g.story.errand), i + 1, "{:?}", e.task);
+            assert!(!g.story.errand_on && g.loot.len() > items, "it is paid for");
+            // And home through the golden gate, to where he stands.
+            let gate = g.map.portals.iter().find(|p| p.1 == Door::Golden).expect("it opens").0;
+            assert!(g.map.free(gate + vec2(0.0, 44.0)) > 20.0 && g.errand_goal() == Some(gate + vec2(0.0, 60.0)));
+            stand(&mut g, gate + vec2(0.0, 44.0), 40);
+            while g.departing(0.1) {}
+            clear(&mut g);
+            assert!(g.place == Place::Reach && !g.on_errand());
+            assert!(g.mask_stands().is_some_and(|p| p.distance(g.player.pos) < 260.0), "before him");
+        }
+        assert!(g.errands_done() && !g.errands_open() && g.mask_wares().1.is_empty());
+    }
+
+    #[test]
+    fn a_wrong_answer_starts_the_side_quest_over() {
+        let mut g = seasoned();
+        g.story.errand = 2;
+        sent(&mut g);
+        let p = g.errand_marks().next().expect("the riddle has a place");
+        stand(&mut g, p, 2);
+        beat(&mut g);
+        stand(&mut g, p, 3);
+        g.answer_mask((RIDDLES[0].right + 1) % 3);
+        while g.departing(0.1) {}
+        clear(&mut g);
+        assert!(g.place == Place::Reach && g.story.errand == 2 && !g.story.errand_on && g.errands_open());
+        sent(&mut g);
+        assert_eq!(g.errand_marks().count(), 1, "and it is all to do again");
+    }
+
+    #[test]
+    fn a_map_walked_without_him_has_nothing_golden_on_it() {
+        let mut g = seasoned();
+        g.enter_rift(Door::Region(0));
+        assert!(!g.on_errand() && g.errand_line().is_none() && g.errand_marks().count() == 0);
+        g.story.errand_on = true;
+        g.enter_rift(Door::Region(1));
+        assert!(!g.on_errand(), "another map");
+        g.enter_rift(Door::Region(0));
+        assert!(g.on_errand(), "taken up, it waits there however the hero comes");
+    }
+}

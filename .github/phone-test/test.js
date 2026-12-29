@@ -111,7 +111,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   const come = () => page.evaluate(() => JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').story.golden);
   const walk = async (x, y, ms) => { await touch('touchStart', [lean(0, 0)]); await touch('touchMove', [lean(x, y)]); await page.waitForTimeout(ms); await touch('touchEnd', []); await page.waitForTimeout(1500); };
   await quest(0, 5560, 4320, 'gold-mask'); await walk(45, -75, 450); await shot(page, 'gold-talk');
-  await tap(sw / 2, sh - 120, 2600); await tap(sw / 2, sh - 120, 2600); await shot(page, 'gold-arrow');
+  await tap(sw / 2, sh - 120, 2600); await tap(sw / 2, sh - 120, 600); await shot(page, 'gold-light'); await page.waitForTimeout(2600); await shot(page, 'gold-arrow');
   await quest(1, 3312, 2940, 'gold-trolls');
   await touch('touchStart', [hit]);
   for (let i = 0; i < 4; i++) { await page.waitForTimeout(6000); await shot(page, 'gold-fight' + i); }
@@ -121,6 +121,31 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   await quest(5, 4690, 4650, 'gold-companions'); await quest(5, 4690, 4570, 'gold-modes'); await shot(page, 'gold-modes');
   console.log(`MEASURE golden quest came to: ${await come()}`);
   await quest(6, 5865, 4110, 'oblivion-gate');
+  // Both gates open and five levels won: he sends the hero on, map by map.
+  await quest(6, 5560, 4320, 'town-mask'); await walk(45, -75, 450); await shot(page, 'gold-send');
+  for (const [n, region, x, y] of [[0, 0, 5900, 5440], [3, 3, 10290, 7330], [5, 5, 1500, 1600]]) {
+    await page.evaluate(([n, region, x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
+      const h = s.heroes.find(h => h.class === 'Crusader');
+      h.story.golden = 6; h.story.fifth_rift = true; h.story.errand = n; h.story.errand_on = true;
+      h.mark = { door: { Region: region }, inn: false, measure: 2, x, y, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [n, region, x, y]);
+    await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(4000); await shot(page, `errand${n + 1}`); await page.waitForTimeout(3500); await shot(page, `errand${n + 1}-later`);
+  }
+  // Everyone in town, from close by.
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save')); s.heroes.find(h => h.class === 'Crusader').story.errand_on = false; localStorage.setItem('hellrift-save', JSON.stringify(s)); });
+  for (const [name, x, y] of [['square', 5290, 4400], ['west', 4950, 4420], ['north', 5230, 4250]]) await quest(6, x, y, 'folk-' + name);
+  // The bag, with every spare piece sold in two taps and the better one kept.
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
+    const h = s.heroes.find(h => h.class === 'Crusader'), piece = power => ({ slot: 'Weapon', rarity: 'Rare', power, name: 'Barrow Weapon of Ruin', bonuses: [['Damage', 8]] });
+    h.gear[0] = piece(48); h.bag = [piece(12), piece(20), piece(90), piece(9)];
+    localStorage.setItem('hellrift-save', JSON.stringify(s)); });
+  await quest(6, 5290, 4400, 'bag-before');
+  const gold = () => page.evaluate(() => { const h = JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader'); return [h.gold, h.bag.length, h.bag.map(i => i.power).join('+')]; });
+  const had = await gold();
+  await tap(sw - 240, 96, 2500); await tap(fx + 478 + 65, fy + 30); await tap(fx + 476, fy + 363); await shot(page, 'bag-all'); await tap(fx + 476, fy + 363, 3000); await shot(page, 'bag-done');
+  const has = await gold();
+  console.log(`MEASURE salvage all: ${JSON.stringify(had)} to ${JSON.stringify(has)}`);
+  if (has[1] !== 1 || has[2] !== '90' || has[0] <= had[0]) problems.push('salvage all: ' + JSON.stringify([had, has]));
   // The five maps behind the lobby, and the five behind the Oblivion Gate: the painting on the way in, the ground, and the map.
   for (let n = 0; n < 10; n++) {
     const [x, y] = [[5620, 7240], [5620, 7240], [3412, 7240], [5620, 7240], [5620, 7240], [10036, 7240], [10036, 7240], [3412, 7240], [1204, 7240], [10036, 1480]][n];

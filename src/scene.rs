@@ -19,7 +19,7 @@ use crate::gpu;
 use crate::loot::Rarity;
 use crate::look::Part;
 use crate::player::{class_def, Class};
-use crate::gait::Pose;
+use crate::gait::{idling, Manner, Pose};
 use crate::realm_ui::gate_color;
 use crate::rift::LEAVE;
 use crate::skills::{skills, Kind, Minion};
@@ -46,6 +46,8 @@ enum Figure {
     Portal(usize),
     Colossus,
     Mark(usize),
+    /// A golden fire of a side quest.
+    Fire(usize),
 }
 
 impl Game {
@@ -86,6 +88,15 @@ impl Game {
             lights.lamp(v.pos, 50.0, Color::new(1.3, 0.95, 0.35, 1.0), 260.0);
         }
         self.works.lights(&mut lights, self.player.color(), self.player.pos);
+        // The Golden Mask's own light falls on everything around him.
+        for (p, _) in self.map.folk.iter().zip(&self.map.who).filter(|(_, w)| **w == crate::story::Who::Mask) {
+            lights.lamp(*p, 58.0, scale(Color::new(1.9, 1.32, 0.46, 1.0), (0.92 + 0.08 * (self.time * 1.7).sin()) * self.flare()), 380.0);
+        }
+        // And on the ground about the arrow, once it has got there.
+        if let (Some(g), Some((way, _))) = (self.gift(), self.guide) {
+            lights.add(g.from.lerp(self.player.pos + way * 96.0, g.far), scale(Color::new(1.7, 1.15, 0.36, 1.0), g.k), 270.0);
+        }
+        self.errand_lights(&mut lights);
         self.adorn_lights(&mut lights);
         if self.player.ult_timer > 0.0 {
             lights.add(self.player.pos, Color::new(1.7, 1.25, 0.40, 1.0), 380.0);
@@ -226,6 +237,16 @@ impl Game {
         self.draw_figures(art, view, lights);
         dungeon::front_walls(art, &self.map, view, lights, self.player.pos.y, true);
         self.draw_friend(art, view, lights);
+        self.draw_errand(view);
+        // The Golden Mask's light, pouring into the arrow he gave.
+        if let (Some(g), Some((arrow, _))) = (self.gift(), self.arrow_at(view)) {
+            let feet = view.screen(g.from) + vec2(0.0, 18.0);
+            adorn::gift(view.depth().raise(feet, g.high), arrow, g.far, g.k, self.time);
+            // The arrow itself lies on top of all that light, plain to read.
+            if g.far >= 1.0 {
+                self.draw_chevrons(view, 1.25);
+            }
+        }
 
         for (i, m) in self.map.monuments.iter().enumerate() {
             if view.sees(m.pos, 240.0) {
@@ -404,6 +425,8 @@ impl Game {
             fallen: if self.dead { (self.fallen / 0.6).clamp(0.01, 1.0) } else { self.down_online().map_or(0.0, |t| (t / 0.6).clamp(0.01, 1.0)) },
             dash: if p.roll > 0.0 { roll.clamp(0.0, 1.0) } else { rush.clamp(0.0, 1.0) * 0.8 },
             tumble: if p.roll > 0.0 { (1.0 - p.roll / crate::player::ROLL).clamp(0.001, 1.0) } else { 0.0 },
+            // Standing still between fights, they look about them.
+            manner: idling(&[Manner::Look, Manner::Shift, Manner::Look, Manner::Raise], self.time, 7.0, p.class as u32),
             ..p.gait.pose(self.time)
         }
     }
@@ -413,7 +436,8 @@ impl Game {
         const COCK: f32 = 0.24;
         if !e.awake {
             // Asleep on their feet, swaying a little.
-            return Pose::still(e.rest, self.time * 0.5 + e.speed);
+            let manner = idling(&[Manner::Look, Manner::Shift, Manner::Look], self.time * 0.8 + e.speed, 5.0, e.speed as u32);
+            return Pose { manner, ..Pose::still(e.rest, self.time * 0.5 + e.speed) };
         }
         // An attack lasts 0.35 seconds from the moment it lands.
         let since = if e.boss { 1.8 } else { 0.85 } - e.attack_cd;
@@ -470,10 +494,11 @@ impl Game {
     /// drawn afterwards: whoever is missing here is not seen.
     fn sitters(&self, view: &View, zoom: f32, solid: bool) -> Vec<Sitting> {
         let deep = |p: Vec2| view.depth().size(view.screen(p).y) * zoom;
-        if self.mirror_open() {
+        // Solid figures need no painter.
+        if solid || self.mirror_open() {
             return Vec::new();
         }
-        let mut all: Vec<Sitting> = self.enemies.iter().filter(|e| !stands_for_hero(e) && view.sees(e.pos, 260.0) && !(solid && e.kind.modelled())).map(|e| (e.kind, self.foe_pose(e), foe_size(e.radius) * deep(e.pos))).collect();
+        let mut all: Vec<Sitting> = self.enemies.iter().filter(|e| !stands_for_hero(e) && view.sees(e.pos, 260.0)).map(|e| (e.kind, self.foe_pose(e), foe_size(e.radius) * deep(e.pos))).collect();
         all.extend(self.corpses.iter().filter_map(|c| c.sitting(view)));
         all.extend(self.works.minions.iter().map(|m| (Foe::Skeleton, m.pose(self.time), Minion::SIZE * deep(m.pos))));
         all
@@ -526,6 +551,7 @@ impl Game {
         order.extend(self.map.portals.iter().enumerate().filter(|(_, p)| seen(p.0, 330.0)).map(|(i, p)| (p.0.y, Figure::Portal(i))));
         order.extend(self.map.folk.iter().enumerate().filter(|(_, p)| !alone && seen(**p, 200.0)).map(|(i, p)| (p.y, Figure::Folk(i))));
         order.extend(self.map.stones.iter().enumerate().filter(|(_, p)| seen(**p, 250.0)).map(|(i, p)| (p.y, Figure::Stone(i))));
+        order.extend(self.errand_fires().filter(|(_, p)| seen(*p, 200.0)).map(|(i, p)| (p.y, Figure::Fire(i))));
         order.extend(self.map.altars.iter().enumerate().filter(|(_, p)| seen(**p, 200.0)).map(|(i, p)| (p.y, Figure::Altar(i))));
         if let Some(at) = self.map.colossus.filter(|p| seen(*p, 700.0)) {
             order.push((at.y, Figure::Colossus));
@@ -618,6 +644,7 @@ impl Game {
                 Figure::Folk(i) => self.draw_folk(&mut stage, art, view, lights, i),
                 Figure::Stone(i) => self.draw_waystone(&mut stage, art, view, lights, i),
                 Figure::Altar(i) => self.draw_altar(&mut stage, art, view, lights, i),
+                Figure::Fire(i) => self.draw_fire(&mut stage, art, view, lights, i),
                 Figure::Hero => self.draw_hero(&mut stage, art, view, lights, hero_feet),
                 Figure::Peer(i) => self.draw_peer(&mut stage, art, view, lights, i),
                 Figure::Foe(i) => self.draw_foe(&mut stage, art, view, lights, &self.enemies[i]),

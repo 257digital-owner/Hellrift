@@ -175,7 +175,7 @@ impl Art {
                 return false;
             }
         }
-        if self.cast.invite(map.site, map.region().map(crate::map::lands::guardian)) {
+        if self.cast.invite(map) {
             return false;
         }
         // Regions this floor does not visit are let go, to spare the phone's memory.

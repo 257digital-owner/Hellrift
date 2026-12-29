@@ -69,6 +69,7 @@ impl Game {
     /// Sets the hero in the open world: at the gate they came out of, or in the town.
     pub fn enter_reach(&mut self, from: Option<Door>) {
         self.pending = None;
+        let homeward = self.hunt.job.homeward;
         if self.story.seed == 0 {
             self.story.seed = 1 + self.rng.below(u32::MAX as usize - 1) as u64;
         }
@@ -93,8 +94,10 @@ impl Game {
             d => d,
         });
         let gate = from.and_then(|d| self.map.portals.iter().find(|p| p.1 == d));
+        // Home from one of the Golden Mask's side quests, a hero stands before him.
+        let him = self.mask_stands().filter(|_| homeward);
         // Not on top of Maera, who stands before hers.
-        let at = gate.map_or(self.map.start, |p| p.0 + vec2(if p.1 == Door::Pilgrim { 130.0 } else { 0.0 }, 180.0));
+        let at = him.map_or_else(|| gate.map_or(self.map.start, |p| p.0 + vec2(if p.1 == Door::Pilgrim { 130.0 } else { 0.0 }, 180.0)), |p| p + vec2(-40.0, 230.0));
         self.set_down(at);
 
         let shrines = self.map.shrines.iter().map(|&pos| Shrine { pos, blessing: Blessing::ALL[self.rng.below(5)], used: None }).collect();
@@ -192,7 +195,7 @@ impl Game {
         };
         let e = &mut self.enemies[i];
         e.kind = kind;
-        e.gait.solid = kind.modelled();
+        e.gait.solid = true;
         e.radius = 38.0;
         e.speed = 125.0;
         e.affixes = vec![affix];
@@ -451,6 +454,8 @@ impl Game {
             }
         }
         if self.place != Place::Reach {
+            let at = self.player.pos;
+            self.update_errand(at, dt);
             // The Hidden Gate waits in the first level, for whoever has not sworn yet; the lobby is all gates.
             if self.map.land.is_some() && !self.in_match() || self.place == Place::Rift(Door::Map(Site::Cathedral)) && self.story.side != crate::story::OCCULTI {
                 let at = self.player.pos;
@@ -506,6 +511,7 @@ impl Game {
         self.sacs(at);
         self.gates(at, dt);
         self.update_gold(at);
+        self.light_arrow(at, dt);
 
         self.greet();
     }
@@ -681,7 +687,7 @@ impl Game {
     /// Where the tale says to go next, for the arrow by the hero's feet.
     pub fn tale_goal(&self) -> Option<(Vec2, Color)> {
         let at = self.player.pos;
-        let amber = Color::new(1.0, 0.82, 0.30, 1.0);
+        let amber = crate::gold::ARROW;
         if self.golden_road() {
             return self.golden_goal().map(|p| (p, amber));
         }

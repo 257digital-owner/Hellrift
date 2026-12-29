@@ -3,6 +3,7 @@ import cv2,numpy as np,sys,json,struct,ctypes,os
 from scipy.spatial import Delaunay
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import cut as C
+import carve,quilt,cloth
 L=ctypes.CDLL(os.path.dirname(os.path.abspath(__file__))+'/help.so'); fp=lambda a:a.ctypes.data_as(ctypes.c_void_p)
 def raster(uv,at,tri,W,H,zi=-1,out=None,zb=None):
     uv=np.ascontiguousarray(uv,np.float32);at=np.ascontiguousarray(at,np.float32);tri=np.ascontiguousarray(tri,np.int32);n=at.shape[1]
@@ -50,8 +51,9 @@ def views(n):
 def other(n): return n[:-1]+{'l':'r','r':'l'}[n[-1]] if n[-2:] in('_l','_r') else n
 def smooth(e): return e*e*(3-2*e)
 class Model:
+    relief_,least_,most_=0.,4.,1.
     def __init__(s,n,spec):
-        s.n=n; s.sp=spec; s.im,s.M=views(n); s.sh=s.im.shape[:2]; s.fx,s.g=spec['f']; s.sx,s.sg,s.sk,s.sd=spec['s']; s.bx,s.bg,s.bk=spec['b']; s.flip=spec.get('bflip',False); s.out=[]; s.charts=[]
+        s.n=n; s.sp=spec; s.im,s.M=views(n); s.sh=s.im.shape[:2]; s.fx,s.g=spec['f']; s.sx,s.sg,s.sk,s.sd=spec['s']; s.bx,s.bg,s.bk=spec['b']; s.flip=spec.get('bflip',False); s.out=[]; s.charts=[]; s.worth={}
         for v,ps in spec.get('erase',{}).items():
             for p in ps: cv2.fillPoly(s.M['fsb'.index(v)],[np.array(p)],0)
         for v,ps in spec.get('fill',{}).items():
@@ -66,7 +68,43 @@ class Model:
                 for _ in range(hl): e=cv2.erode(m,np.ones((3,3),np.uint8)); ring=(m>0)&(e==0); m=np.where(ring&(g<spec.get('hl',70)),0,m).astype(np.uint8)
                 s.M[v]=cv2.morphologyEx(m,cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
         F=s.im.astype(np.float32); s.col=[bleed(F,cv2.erode(s.M[v],np.ones((3,3)),iterations=2)>0) for v in range(3)]
-        Y,X=np.mgrid[:s.sh[0],:s.sh[1]]; s.XY=(X,Y)
+        Y,X=np.mgrid[:s.sh[0],:s.sh[1]]; s.XY=(X,Y); s.sp=dict(spec,pivots=dict(spec['pivots']))
+        for p in spec['parts']:
+            if 'drop' in p: k='shin_'+p['leg']; q=s.sp['pivots'][k]; s.sp['pivots'][k]=(q[0],q[1]+s.fallen(p,np.array([q[1]],float))[0])+tuple(q[2:])
+    def stood(s,V,N=None):
+        """Out of the painting and onto the ground: `pitch` undoes how far down the painter looked (the angle,
+        and how high the ground then lies), `turn` faces the figure the way it walks."""
+        V=np.array(V,float); N=None if N is None else np.array(N,float)
+        if 'pitch' in s.sp:
+            t,base=s.sp['pitch']; c,k=np.cos(np.radians(t)),np.sin(np.radians(t)); V=np.c_[V[:,0],(V[:,1]+V[:,2]*k)/c-base,V[:,2]]
+            if N is not None: N=np.c_[N[:,0],N[:,1]*c,N[:,2]-N[:,1]*k]; N/=np.linalg.norm(N,axis=1,keepdims=True)+1e-9
+        if 'turn' in s.sp:
+            c,k=np.cos(np.radians(s.sp['turn'])),np.sin(np.radians(s.sp['turn'])); f=lambda a:np.c_[a[:,0]*c+a[:,2]*k,a[:,1],-a[:,0]*k+a[:,2]*c]; V=f(V); N=None if N is None else f(N)
+        return V,N
+    def tube(s,p):
+        """A limb laid along places in space (x, height, z, half its width), in the paint of a limb in the picture
+        (`paint`: x, y, half its width). With `mjoint` there is another on the other side."""
+        c=np.array(p['tube'],float); o=np.array(p['paint'],float); R,S=p.get('rings',(14,8)) if s.sp.get('dens',1)>.9 else (30,14)
+        def spine(a,t):
+            d=np.r_[0,np.cumsum(np.linalg.norm(np.diff(a[:,:3 if a.shape[1]>3 else 2],axis=0),axis=1))]; return np.stack([np.interp(t*d[-1],d,a[:,i]) for i in range(a.shape[1])],1),d[-1]
+        wide=max(24,int(o[:,2].max()*2)); tall=int(spine(o,np.array([1.]))[1])+2; t=np.linspace(0,1,tall); q,_=spine(o,t); e=np.gradient(q[:,:2],axis=0); e=blur(e.astype(np.float32),6) if tall>30 else e; e/=np.linalg.norm(e,axis=1,keepdims=True)+1e-9; u=np.linspace(-1,1,wide)
+        xs=(q[:,:1]-e[:,1:]*u*q[:,2:]*.94).astype(np.float32); ys=(q[:,1:2]+e[:,:1]*u*q[:,2:]*.94).astype(np.float32); own=cv2.erode(s.M[0],np.ones((3,3),np.uint8),iterations=1).astype(np.float32)
+        img=cv2.remap(s.im.astype(np.float32),xs,ys,cv2.INTER_LINEAR); ok=(cv2.remap(own,xs,ys,cv2.INTER_LINEAR)>.9).astype(np.uint8); g=bleed(img,ok); rows=np.arange(tall,dtype=np.float32); img=quilt.fill(g,ok,np.ones_like(ok),[(g,ok,rows)],rows,600.)
+        if p.get('uniq'): img=np.hstack([img,img[:,::-1]])  # every side with paint of its own
+        k=len(s.charts); s.charts.append((img*p.get('lum',1.),np.ones(img.shape[:2],np.uint8)))
+        t=np.linspace(0,1,R); q,_=spine(c,t); P,r=q[:,:3],q[:,3]; d=np.gradient(P,axis=0); d/=np.linalg.norm(d,axis=1,keepdims=True)+1e-9; up=np.array([0.,1.,0.]); a=np.cross(d,np.where(np.abs(d[:,1:2])>.97,np.array([[0.,0.,1.]]),up[None])); a/=np.linalg.norm(a,axis=1,keepdims=True)+1e-9; b=np.cross(a,d)
+        r=r*np.where(t<.04,.5,1.); th=np.linspace(0,2*np.pi,S+1); cs,sn=np.cos(th),np.sin(th)
+        lump=1.
+        if p.get('rough'):    # knocked about, like rock
+            g=np.random.default_rng(17); q=sum(cv2.resize(np.tile(g.random((n,m)).astype(np.float32)-.5,(1,1)),(S,R),interpolation=cv2.INTER_CUBIC)*w for n,m,w in ((5,6,1.),(9,11,.7),(16,18,.4))); q=np.c_[q,q[:,:1]]; lump=1+p['rough']*q*np.clip(np.sin(np.pi*np.linspace(0,1,R))*2.5,0,1)[:,None]*np.clip(.25-1.25*sn*np.sign(b[:,2].sum() or 1.),0,1)[None]
+        dirs=a[:,None]*cs[None,:,None]+b[:,None]*sn[None,:,None]; V=(P[:,None]+dirs*(r[:,None]*lump*np.ones((1,S+1)))[...,None]).reshape(-1,3); N=dirs.reshape(-1,3); uu=np.abs(((th/np.pi+.5)%2)-1)*(wide-1) if not p.get('uniq') else th/(2*np.pi)*(2*wide-1); uv=np.c_[np.tile(uu,R),np.repeat(t*(tall-1),S+1)]
+        i=np.arange(R*(S+1)).reshape(R,S+1); z=np.stack([i[:-1,:-1],i[:-1,1:],i[1:,1:],i[1:,:-1]],-1).reshape(-1,4); T=np.concatenate([z[:,[0,1,2]],z[:,[0,2,3]]]); f=np.cross(V[T[:,1]]-V[T[:,0]],V[T[:,2]]-V[T[:,0]])
+        if (f*N[T].mean(1)).sum()<0: T=T[:,::-1]
+        one=lambda j:[(np.full(len(V),J[j]),np.ones(len(V)))]
+        s.out.append((p['name'],V,N,uv,k,T,one(p['joint']),p.get('glow',0)))
+        if 'mjoint' in p: s.out.append((p['name'],V*[-1,1,1],N*[-1,1,1],uv,k,T[:,::-1],one(p['mjoint']),p.get('glow',0)))
+    def fallen(s,p,y):  # how much lower a leg's places lie than they are painted
+        a,b=p['bones'][0][1],p['bones'][-1][1]; return p['drop']*np.clip((y-a)/(b-a),0,1)
     def side_of(s,x_side): return (s.sx-np.asarray(x_side,float))*s.sd*s.sk   # side x -> z
     def zto(s,z): return s.sx-z/(s.sk*s.sd)
     def ys(s,y): return s.sg-(s.g-y)/s.sk
@@ -81,20 +119,32 @@ class Model:
         return m
     def build(s):
         sp=s.sp; claimed=np.zeros(s.sh,np.uint8); parts=sp['parts']; regs=[]; body=None
-        shine=np.zeros(s.sh,np.uint8); backclaim=np.zeros(s.sh,np.uint8); sideclaim=np.zeros(s.sh,np.uint8)
+        shine=np.zeros(s.sh,np.uint8); backclaim=np.zeros(s.sh,np.uint8); sideclaim=np.zeros(s.sh,np.uint8); s.cover=np.zeros(s.sh,np.uint8); s.cloaks=[]
         for p in parts:
             if p['name']=='body': body=p; regs.append(None); continue
+            if 'tube' in p: regs.append(None); continue
             if p.get('base')=='b':
                 r=s.shape(p,'b')&s.M[2]; p['vis']=r.copy(); regs.append(r)
                 if p.get('glow'): shine|=cv2.dilate(r,np.ones((19,19)))
+                elif 'z' in p and r.sum()>9000:  # a cloak: what it hides behind, and beside, is not the body's own
+                    s.cover|=r; d=np.array(p['z'],float); s.cloaks.append(d); at=np.interp(s.XY[1],d[:,0],d[:,1]); X_=s.XY[0]; row=(s.XY[1]>=d[0,0]-10)&(s.XY[1]<=d[-1,0]+40)
+                    sideclaim|=(row&((X_>=at-12) if s.sd>0 else (X_<=at+12))).astype(np.uint8)
                 continue
-            if p.get('blind'): p['vis']=np.zeros(s.sh,np.uint8); regs.append(s.shape(p)); continue  # wholly behind the rest, as seen from the front
+            if p.get('blind') and 'cloth' in p and 'z' in p: s.cloaks.append(np.array(p['z'],float))
+            if p.get('blind'): r=s.shape(p); p['vis']=np.zeros(s.sh,np.uint8); regs.append(cloth.tatter(r,p['cloth'].get('seed',3),p.get('tears',.6)) if 'cloth' in p and p.get('tears',.6)>0 else r); continue  # wholly behind the rest, as seen from the front
             sh=s.shape(p); r=sh&s.M[0]
+            if p.get('whole'):
+                own=r&(1-claimed)
+                if p.get('behind'):  # a cloak: the body in front of it keeps its own paint
+                    t=np.zeros(s.sh,np.uint8); cv2.fillPoly(t,[np.array(next(q for q in parts if q['name']=='body')['within'])],1); own&=1-t
+                    if 'z' in p: s.cloaks.append(np.array(p['z'],float))
+                p['vis']=own; claimed|=own; regs.append(sh); continue
             if 'visy' in p:
                 lo=s.XY[1]>p['visy']; r=np.where(lo,r,caps(s.sh,p['bones'],p.get('thin',.8))).astype(np.uint8); own=(sh&s.M[0]&lo).astype(np.uint8)
-            elif p.get('full'): own=r.copy(); r=(r|(caps(s.sh,p['bones'],.95)&cv2.dilate(claimed,np.ones((5,5))))).astype(np.uint8)
+            elif p.get('full'): own=r.copy(); r=(r|((caps(s.sh,p['bones'],.95) if 'bones' in p else sh)&cv2.dilate(claimed,np.ones((5,5))))).astype(np.uint8)
             else: own=r.copy()
             for q in p.get('cut',[]): t=np.zeros(s.sh,np.uint8); cv2.fillPoly(t,[np.array(q)],1); r&=1-t; own&=1-t
+            if 'under' in p: r=(r|caps(s.sh,p['under'])).astype(np.uint8)  # what runs on behind the rest, out of sight
             p['vis']=own&(1-claimed); claimed|=cv2.dilate(own,np.ones((13,13))) if p.get('glow') else own; regs.append(r)
             if not p.get('inside'):
                 backclaim|=s.shape(p,'b'); 
@@ -107,15 +157,33 @@ class Model:
             rem=s.M[0]&(1-claimed); 
             for q in body.get('cut',[]): t=np.zeros(s.sh,np.uint8); cv2.fillPoly(t,[np.array(q)],1); rem&=1-t
             if 'within' in body: t=np.zeros(s.sh,np.uint8); cv2.fillPoly(t,[np.array(body['within'])],1); rem&=t
-            rem=cv2.morphologyEx(rem,cv2.MORPH_OPEN,np.ones((5,5),np.uint8)); r=rem|(core&cv2.morphologyEx(s.M[0]|core,cv2.MORPH_CLOSE,np.ones((9,9),np.uint8))); nn,lb,st,_=cv2.connectedComponentsWithStats(r); keep=[i for i in range(1,nn) if st[i,4]>.15*st[1:,4].max()]; r=np.isin(lb,keep).astype(np.uint8)
+            rem=cv2.morphologyEx(rem,cv2.MORPH_OPEN,np.ones((5,5),np.uint8)); r=rem|(core&cv2.morphologyEx(s.M[0]|core,cv2.MORPH_CLOSE,np.ones((9,9),np.uint8)))
+            for q in body.get('open',[]): t=np.zeros(s.sh,np.uint8); cv2.fillPoly(t,[np.array(q)],1); r&=1-t
+            nn,lb,st,_=cv2.connectedComponentsWithStats(r); keep=[i for i in range(1,nn) if st[i,4]>.15*st[1:,4].max()]; r=np.isin(lb,keep).astype(np.uint8)
             body['vis']=r&(1-claimed)&s.M[0]; regs[parts.index(body)]=r
             bb=s.M[2]&(1-backclaim)
             for q in body.get('bcore',[]): t=np.zeros(s.sh,np.uint8); cv2.fillPoly(t,[np.array(q)],1); bb|=t
             bb&=1-shine; s.bb=cv2.morphologyEx(bb,cv2.MORPH_OPEN,np.ones((7,7),np.uint8))
         s.sidevis=blur((s.M[1]&(1-sideclaim)).astype(np.float32),3)
-        for p,r in zip(parts,regs): s.part(p,r)
-        s.pack()
-    def mesh2d(s,r,dt,R,dens):
+        for p,r in zip(parts,regs):
+            if 'tube' in p: s.tube(p)
+            else:
+                k=len(s.out); s.part(p,r)
+                for i in range(k,len(s.out)): m=s.out[i]; V,N=s.stood(m[1],m[2]); s.out[i]=(m[0],V,N)+m[3:]
+        s.nod(); s.pack()
+    def joint_at(s,n):
+        ps=s.sp['pivots']; return np.array(ps[n][1],float) if ps[n][0]=='at' else s.stood([[ps[n][0]-s.fx,s.g-ps[n][1],s.side_of(ps[n][2]) if len(ps[n])>2 else 0.]])[0][0]
+    def nod(s):
+        """Chin up by `nod` degrees: the game is seen from above, and a head painted from its own height would hide its face there."""
+        if 'head' not in s.sp['pivots']: return
+        p=s.joint_at('head'); up=np.array([0,s.sp.get('lift',0),0]) if np.isscalar(s.sp.get('lift',0)) else np.array(s.sp['lift'],float); tip={q['name']:q['tip'] for q in s.sp['parts'] if 'tip' in q}
+        for i,m in enumerate(s.out):
+            a=np.radians(s.sp.get('nod',0)+tip.get(m[0],0)); M=np.array([[1,0,0],[0,np.cos(a),np.sin(a)],[0,-np.sin(a),np.cos(a)]])
+            if not a and not up.any(): continue
+            w=sum(np.where(j==J['head'],b,0.) for j,b in m[6])[:,None]
+            if w.max()<=0: continue
+            V=m[1]+w*((m[1]-p)@M.T+p-m[1]+up); N=m[2]+w*(m[2]@M.T-m[2]); N/=np.linalg.norm(N,axis=1,keepdims=True)+1e-9; s.out[i]=(m[0],V,N)+m[3:]
+    def mesh2d(s,r,dt,R,dens,more=None):
         pts=[]; k=dt/np.maximum(R,1)
         for lv,sp in ((None,10),(.16,13),(.45,19),(.80,26)):
             mk=r if lv is None else ((k>lv)&(R>(7 if lv<.3 else 5 if lv>.5 else 11))).astype(np.uint8)
@@ -131,6 +199,8 @@ class Model:
                         d=a[(i+1)%len(a)]-a[i]; m=max(1,int(np.ceil(np.hypot(*d)/(sp*dens*1.6)))); q+=[a[i]+d*t/m for t in range(m)]
                     pts+=q
                 else: pts+=list(c[::max(2,int(step))])
+        if more is not None and len(more):  # places the surface has to follow, wherever nothing else lies close
+            q=more[(sample(dt,more)>3.5)]; o=np.array(pts); pts=list(o[[i for i in range(len(o)) if np.hypot(*(q-o[i]).T).min()>3.0 or dt[int(min(max(o[i][1],0),dt.shape[0]-1)),int(min(max(o[i][0],0),dt.shape[1]-1))]<3.5]] if len(q) else o)+list(q)
         pts=np.array(pts); pts=pts[np.unique(np.round(pts*2).astype(int),axis=0,return_index=True)[1]]; tri=Delaunay(pts).simplices
         c=pts[tri].mean(1); rr=blur(r.astype(np.float32),.8); ok=sample(rr,c)>.45
         for t in ((.5,.5,0),(0,.5,.5),(.5,0,.5)): ok&=sample(rr,np.einsum('ijk,j->ik',pts[tri],np.array(t)))>.32
@@ -146,23 +216,40 @@ class Model:
         X,Y=s.XY[0][sl].astype(float),s.XY[1][sl].astype(float); k=np.clip(dt/R,0,1); e=np.sqrt(np.clip(1-(1-k)**2,0,1)); chain=p.get('bones') if p.get('bones') and isinstance(p['bones'][0],tuple) else None
         yy=Y if base=='f' else s.g-(s.bg-Y)*s.bk
         if 'depth' in p:   # front and back edge from the side view
-            d=np.array(p['depth'],float); yq=s.ys(yy); zf=s.side_of(np.interp(yq,d[:,0],d[:,1])); zb=s.side_of(np.interp(yq,d[:,0],d[:,2])); lim=R*p.get('fat',1.6); mid=(zf+zb)/2; half=np.minimum((zf-zb)/2,lim)
+            d=np.array(p['depth'],float); yq=s.ys(yy); zf=s.side_of(np.interp(yq,d[:,0],d[:,1])); zb=s.side_of(np.interp(yq,d[:,0],d[:,2]))
+            if n=='body':  # nobody's back comes through their cloak
+                for c in s.cloaks: zb=np.where((yq>c[0,0]-6)&(yq<c[-1,0]+6),np.maximum(zb,np.minimum(s.side_of(np.interp(yq,c[:,0],c[:,1]))+20,zf-30)),zb)
+            lim=R*p.get('fat',1.6); mid=(zf+zb)/2; half=np.minimum((zf-zb)/2,lim)
             z0=mid; Hf=Hb=half*e
         else:
             if chain is not None and len(chain[0])>3: T,_,_=along(np.c_[X.ravel(),Y.ravel()],chain); z0=s.side_of(lerpchain(T,[q[3] for q in chain])).reshape(X.shape)
+            elif 'plane' in p: xc,yc,zc,kx,ky=p['plane']; z0=zc+kx*(X-xc)+ky*(Y-yc)  # a brim: a flat thing lying back from the painter
             elif 'z' in p: d=np.array(p['z'],float); z0=s.side_of(np.interp(s.ys(yy),d[:,0],d[:,1]))
             else: z0=np.zeros(X.shape)
             Hf=Hb=np.minimum(R*e*p.get('round',.95),p.get('max',1e9)*e)
             if 'bow' in p: z0=z0+p['bow']*(1-((X-X.mean())/(w/2))**2)
+        def shown(polys):  # stretches of the front view to weave from: [x0,y0,x1,y1] or outlines
+            out=[]
+            for q in polys:
+                q=[(q[0],q[1]),(q[2],q[1]),(q[2],q[3]),(q[0],q[3])] if not isinstance(q[0],(tuple,list)) else q; bx=cv2.boundingRect(np.array(q)); t=np.zeros(s.sh,np.uint8); cv2.fillPoly(t,[np.array(q)],1); t&=cv2.erode(s.M[0],np.ones((3,3),np.uint8),iterations=2); z=(slice(bx[1],bx[1]+bx[3]),slice(bx[0],bx[0]+bx[2])); out.append((s.im[z].astype(np.float32),t[z],np.arange(bx[1],bx[1]+bx[3],dtype=np.float32)))
+            return out
+        hung=None
+        if 'cloth' in p:
+            k_=dict(p['cloth']); src=shown(k_.pop('of')); deep=k_.pop('deep',7.)
+            if 'trim' in k_: q=k_['trim']; k_['trim']=(np.median(np.concatenate([a[b>0] for a,b,_ in shown([q[0]])]),0) if isinstance(q[0][0],(tuple,list)) else q[0],q[1],q[2],q[3]-y0)
+            hung,waves=cloth.hang(rr,src,**k_); z0=z0+(waves*deep if n!='body' else 0)
         W=blur(rr.astype(np.float32),2.5)+1e-3; sm=lambda a:np.where(rr>0,blur((a*rr).astype(np.float32),2.5)/W,a); Hf=sm(Hf)*np.minimum(dt/3,1); Hb=sm(Hb)*np.minimum(dt/3,1); z0=blur(z0.astype(np.float32),3)
-        pts,tri,rim=s.mesh2d(rr,dt,R,dens); H=sample(Hf.astype(np.float32),pts); Hbk=sample(Hb.astype(np.float32),pts); Z0=sample(z0,pts); H[rim]=0;Hbk[rim]=0
-        gx=cv2.Sobel(sm(Hf).astype(np.float32),cv2.CV_32F,1,0,scale=.125); gy=cv2.Sobel(sm(Hf).astype(np.float32),cv2.CV_32F,0,1,scale=.125); mx=cv2.Sobel(z0,cv2.CV_32F,1,0,scale=.125); my=cv2.Sobel(z0,cv2.CV_32F,0,1,scale=.125)
+        more=None
+        if 'feat' in p: fz,more=carve.features(X,Y,p['feat']); Hf=Hf+fz*np.clip(dt/9,0,1); more=more-[x0,y0]; more=more[(more[:,0]>1)&(more[:,1]>1)&(more[:,0]<rr.shape[1]-2)&(more[:,1]<rr.shape[0]-2)]
+        pts,tri,rim=s.mesh2d(rr,dt,R,dens,more); H=sample(Hf.astype(np.float32),pts); Hbk=sample(Hb.astype(np.float32),pts); Z0=sample(z0,pts); H[rim]=0;Hbk[rim]=0
+        gf=(Hf if 'feat' in p else sm(Hf)).astype(np.float32); gx=cv2.Sobel(gf,cv2.CV_32F,1,0,scale=.125); gy=cv2.Sobel(gf,cv2.CV_32F,0,1,scale=.125); bx_=cv2.Sobel(sm(Hb).astype(np.float32),cv2.CV_32F,1,0,scale=.125); by_=cv2.Sobel(sm(Hb).astype(np.float32),cv2.CV_32F,0,1,scale=.125); mx=cv2.Sobel(z0,cv2.CV_32F,1,0,scale=.125); my=cv2.Sobel(z0,cv2.CV_32F,0,1,scale=.125)
         wx=pts[:,0]+x0; wy=pts[:,1]+y0
         if base=='f': PX=wx-s.fx; PY=s.g-wy; mirror=1.
         else: PX=(wx-s.bx)*s.bk*(1 if s.flip else -1); PY=(s.bg-wy)*s.bk; mirror=(1. if s.flip else -1.)
-        m=len(pts); 
+        m=len(pts); PY0=PY
+        if 'drop' in p: PY=PY-s.fallen(p,wy)
         def nrm(sg):
-            a=sample(gx,pts);b=sample(gy,pts);c=sample(mx,pts);d=sample(my,pts); q=np.c_[-(c+sg*a)*sg*mirror,(d+sg*b)*sg,np.full(m,1.)*sg]; q[:,0]*=1; q=np.c_[-(c+sg*a)*mirror*sg,(d+sg*b)*sg,np.full(m,sg)]; q/=np.linalg.norm(q,axis=1,keepdims=True); return q
+            a=sample(gx if sg>0 else bx_,pts);b=sample(gy if sg>0 else by_,pts);c=sample(mx,pts);d=sample(my,pts); q=np.c_[-(c+sg*a)*sg*mirror,(d+sg*b)*sg,np.full(m,1.)*sg]; q[:,0]*=1; q=np.c_[-(c+sg*a)*mirror*sg,(d+sg*b)*sg,np.full(m,sg)]; q/=np.linalg.norm(q,axis=1,keepdims=True); return q
         V=np.concatenate([np.c_[PX,PY,Z0+H],np.c_[PX,PY,Z0-Hbk]]); Nf,Nb=nrm(1.),nrm(-1.)
         rm=np.where(rim)[0]; av=Nf[rm]+Nb[rm]; av[:,2]*=.3; av/=np.linalg.norm(av,axis=1,keepdims=True)+1e-9; Nf[rm]=av; Nb[rm]=av; N=np.concatenate([Nf,Nb])
         idx=np.arange(m)+m; idx[rm]=rm; T1=tri.copy(); T2=idx[tri][:,::-1]
@@ -181,11 +268,19 @@ class Model:
             return cv2.remap(patch,(px-s.fx).astype(np.float32),(py-s.g).astype(np.float32),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REFLECT)
         if 'skin' in s.sp and n=='body' and base=='f' and not s.sp.get('skinside'):
             hide=blur((~ok).astype(np.float32),3)[...,None]; FC=FC*(1-hide)+skin(X,Y)*hide; ok=rr>0
-        front=bleed(FC,ok)
+        front=bleed(FC,ok); rows=(Y[:,0] if base=='f' else s.g-(s.bg-Y[:,0])*s.bk).astype(np.float32); plain=p.get('glow') or s.sp.get('plain') or p.get('plain')
+        like=shown(p['like']) if 'like' in p else []; near=p.get('near',900.)
+        if not plain and base=='f': front=quilt.fill(front,ok,rr,([(FC,ok,rows)] if ok.sum()>500 or not like else [])+like,rows,near)
+        okf=(ok>0).astype(np.uint8); okb=None
         if base=='f':
-            if 'b' in p and chain is not None and isinstance(p['b'][0],tuple):
-                To,O,_=along(np.c_[X.ravel(),Y.ravel()],chain); rs=p.get('brs',np.mean([q[2] for q in p['b']])/np.mean([q[2] for q in chain])); at=onto(To,O,p['b'],1 if s.flip else -1,rs); back=sample(s.col[2],at).reshape(FC.shape)
-            elif n in('body','head') or p.get('brow'):
+            if hung is not None:  # cloth of its own, that takes on the front's colours as it comes round to them
+                k_=0. if p.get('blind') else 1-smooth(np.clip((dt-3)/p.get('fade',16),0,1)); back=hung*(1-np.asarray(k_)[...,None])+front*np.asarray(k_)[...,None]; okb=rr>0
+            elif 'wrap' in p and not plain:  # one view only: what is behind is woven from the same stuff, and meets the front at the edge
+                edge=(dt<p.get('edge',2 if n in('head','face','skull') else 5))&(rr>0)&(not p.get('blind')); src=shown(p['wrap']); mean=np.mean([a[k>0].mean(0) for a,k,_ in src if (k>0).any()],0)
+                back=quilt.fill(bleed(front,edge) if edge.any() else np.full(front.shape,mean,np.float32),edge,rr,src,rows,p.get('wnear',0.))*p.get('backlum',.92); okb=rr>0
+            elif 'b' in p and chain is not None and isinstance(p['b'][0],tuple):
+                To,O,_=along(np.c_[X.ravel(),Y.ravel()],chain); rs=p.get('brs',np.mean([q[2] for q in p['b']])/np.mean([q[2] for q in chain])); at=onto(To,O,p['b'],1 if s.flip else -1,rs); back=sample(s.col[2],at).reshape(FC.shape); okb=(sample((cv2.erode(s.M[2]&(1-s.cover) if 'leg' in p else s.M[2],np.ones((3,3)),iterations=2)>0).astype(np.float32),at).reshape(X.shape)>.9)&(rr>0)
+            elif (n in('body','head') or p.get('brow')) and s.M[2].any():
                 bm=s.bb if n=='body' else (s.shape(p,'b')&s.M[2]); B=s.yb(Y[:,0]); full=np.zeros(s.sh,np.uint8); full[sl]=rr
                 def halves(mk,ys_,c):  # how far the outline reaches to either side of the middle, without its raggedness
                     l=np.full(len(ys_),np.nan); q=l.copy()
@@ -199,11 +294,23 @@ class Model:
                 xc=X[full[sl]>0].mean() if n!='body' else s.fx; bc_=np.where(bm)[1].mean() if n!='body' else s.bx
                 fl,fr=halves(full,Y[:,0],xc); bl,br=halves(bm,B,bc_); sg=1 if s.flip else -1; bl,br=(bl,br) if s.flip else (br,bl)
                 rl=np.minimum(bl/fl,1.6)[:,None]; rr2=np.minimum(br/fr,1.6)[:,None]; dx=X-xc; at=np.c_[(bc_+sg*np.where(dx<0,dx*rl,dx*rr2)).ravel(),np.repeat(B,X.shape[1])]
-                bc=bleed(s.im.astype(np.float32),(cv2.erode(bm&s.M[2],np.ones((3,3)),iterations=2)>0)); back=sample(bc,at).reshape(FC.shape)
+                bc=bleed(s.im.astype(np.float32),(cv2.erode(bm&s.M[2],np.ones((3,3)),iterations=2)>0)); back=sample(bc,at).reshape(FC.shape); own=bm&s.M[2]
+                if n=='body': own=own&(1-s.cover)
+                okb=(sample((cv2.erode(own,np.ones((3,3)),iterations=2)>0).astype(np.float32),at).reshape(X.shape)>.9)&(rr>0)
             else: back=front*p.get('backlum',.8)
+            if okb is not None and not plain and 'wrap' not in p and hung is None:
+                got=[(back,okb,rows)] if okb.sum()>500 else []; back=quilt.fill(back,okb,rr,got+([(front,okf,rows)] if n not in('head','face','skull') else [])+like,rows,near) if got or like else back
             if p.get('blind'): front=back*.55
         else: back=front; front=back*.45
+        am=p.get('relief',s.relief_*(.55 if n in('head','face','skull') else 1.)) if not p.get('glow') else 0
+        if am:  # what the painter lit stands proud and what he darkened lies deep
+            fx_=[]
+            for q_,on in ((front,not p.get('blind') and base=='f'),(back,True)):
+                rl=carve.relief(q_,rr,R,am,s.least_) if on else np.zeros(rr.shape,np.float32); rl*=np.clip(dt/7,0,1).astype(np.float32); fx_.append((rl,cv2.Sobel(rl,cv2.CV_32F,1,0,scale=.125),cv2.Sobel(rl,cv2.CV_32F,0,1,scale=.125)))
+            for (rl,ax,ay),sl_,sg in ((fx_[0],slice(0,m),1.),(fx_[1],slice(m,2*m),-1.)):
+                V[sl_,2]+=sg*np.where(rim,0,sample(rl,pts)); q_=N[sl_]/np.maximum(np.abs(N[sl_,2:3]),.35); q_[:,0]-=sample(ax,pts)*mirror*1.25; q_[:,1]+=sample(ay,pts)*1.25; N[sl_]=q_/np.linalg.norm(q_,axis=1,keepdims=True)
         cb=len(s.charts); s.charts+= [(front,rr),(back,rr)]
+        if base=='b' or p.get('blind'): s.worth[cb]=.45
         UV=np.concatenate([pts,pts]); chart=np.r_[np.full(len(T1),0),np.full(len(T2),1)]; T=np.concatenate([T1,T2]) if base=='f' else np.concatenate([T1,T2])
         ch=[T1,T2]; uvs=[pts,pts]; own=[cb,cb+1]
         fat=(H+Hbk).max()
@@ -212,7 +319,7 @@ class Model:
             for sg in (1,-1):
                 vn=N[T].mean(1); q=(vn[:,0]*sg>.70); t=T[q]
                 if len(t)==0: continue
-                uv=np.c_[(zmx-V[:,2]) if 1 else 0,(s.g-V[:,1])-y0]; big=raster(uv,np.c_[V,N,np.r_[pts,pts]],t,ww,hh)[0]; hit=np.abs(big).sum(2)>0
+                V0=np.c_[V[:,0],np.r_[PY0,PY0],V[:,2]]; uv=np.c_[(zmx-V[:,2]) if 1 else 0,(s.g-V0[:,1])-y0]; big=raster(uv,np.c_[V0,N,np.r_[pts,pts]],t,ww,hh)[0]; hit=np.abs(big).sum(2)>0
                 px=big[...,6].ravel(),big[...,7].ravel(); fcol=sample(front,np.c_[px]).reshape(hh,ww,3); bcol=sample(back,np.c_[px]).reshape(hh,ww,3); wf=np.clip((big[...,5]+.3)/.6,0,1)[...,None]; base_c=fcol*wf+bcol*(1-wf)
                 sxy=np.c_[s.zto(big[...,2]).ravel(),s.ys(s.g-big[...,1]).ravel()]
                 if 's' in p and chain is not None and isinstance(p['s'][0],tuple):
@@ -222,10 +329,17 @@ class Model:
                 if 'skin' in s.sp and n=='body':
                     wk=smooth(np.clip((np.abs(big[...,3])-.45)/.3,0,1))[...,None]*(1-ws); tile=skin(big[...,2].astype(np.float32)+s.fx,s.g-big[...,1].astype(np.float32))
                     base_c=(base_c*(1-ws-wk)+tile*wk)/np.maximum(1-ws,1e-6)
-                c=bleed(base_c*(1-ws)+sc*ws,hit); s.charts.append((c,hit.astype(np.uint8))); ch=[c_ if i>1 else c_ for i,c_ in enumerate(ch)]
+                c=base_c*(1-ws)+sc*ws; nx_=np.abs(big[...,3]); sure=(ws[...,0]>.55)|((nx_<p.get('turn',.80))&(ws[...,0]<.25)&(np.abs(big[...,5])>.35)); sure&=cv2.erode(hit.astype(np.uint8),np.ones((3,3),np.uint8))>0; c=bleed(c,hit)
+                if not plain:
+                    ry=(np.arange(hh)+y0).astype(np.float32); face=n in('head','face','skull') and not p.get('facewrap'); src=[(c,sure,ry)] if sure.sum()>400 and not (face and 'wrap' in p) else []
+                    if not face: src+=[(front,cv2.erode(okf,np.ones((3,3),np.uint8)),rows)]+([(back,okb.astype(np.uint8),rows)] if okb is not None else [])
+                    elif 'wrap' in p: src+=shown(p.get('cheek2' if sg>0 and 'cheek2' in p else 'cheek',[])+p['wrap'])
+                    src+=like
+                    if src: c=quilt.fill(c,sure,hit,src,ry,near)
+                s.charts.append((c,hit.astype(np.uint8))); ch=[c_ if i>1 else c_ for i,c_ in enumerate(ch)]
                 kt={tuple(sorted(a)) for a in t.tolist()}; ch=[np.array([a for a in c_.tolist() if tuple(sorted(a)) not in kt],int).reshape(-1,3) if i<2 else c_ for i,c_ in enumerate(ch)]; ch.append(t); uvs.append(uv); own.append(len(s.charts)-1)
         # ---- joints
-        WT=s.weights(p,V,np.r_[wx,wx],np.r_[s.g-PY,s.g-PY],chain)
+        WT=s.weights(p,V,np.r_[wx,wx],np.r_[s.g-PY0,s.g-PY0],chain)
         for i,(t,uv,o) in enumerate(zip(ch,uvs,own)):
             if len(t)==0: continue
             u,inv=np.unique(t,return_inverse=True); q=uv[u%m] if len(uv)==m else uv[u]; w_=[(a[u],b[u]) for a,b in WT]; s.out.append((n,V[u],N[u],q,o,inv.reshape(-1,3),w_,p.get('glow',0)))
@@ -243,39 +357,33 @@ class Model:
         if 'swayt' in p:
             j,root=p['swayt']; T,_,_=along(np.c_[X,Y],chain); b=smooth(np.clip(T/.9,0,1)); return [(np.full(len(V),J[j]),b),(np.full(len(V),J[root]),1-b)]
         return one(p['joint'])
+    def polish(s,t,mask,i): return t
     def pack(s,AW=None):
-        AW=AW or s.sp.get('wide',768)
-        if AW==s.sp.get('wide',768) and 'face' in s.sp:  # the face gets more of the painting than the rest
-            part,big=s.sp['face']; ids=[i for i,m in enumerate(s.out) if m[0]==part]; was={}
-            for o in {s.out[i][4] for i in ids}:
-                c,mk=s.charts[o]; was[o]=c.shape; b=cv2.resize(c,None,fx=big,fy=big,interpolation=cv2.INTER_CUBIC); s.charts[o]=(np.clip(b,0,255),cv2.resize(mk,(b.shape[1],b.shape[0]),interpolation=cv2.INTER_NEAREST))
-            for i in ids:
-                m=s.out[i]; c=s.charts[m[4]][0]; w=was[m[4]]; s.out[i]=m[:3]+((m[3]+.5)*[c.shape[1]/w[1],c.shape[0]/w[0]]-.5,)+m[4:]
-        def lay(k):
-            order=sorted(range(len(s.charts)),key=lambda i:-s.charts[i][0].shape[0]); x=y=h=0; pos={}
-            for i in order:
-                c=s.charts[i][0]; w,hh=int(c.shape[1]*k)+5,int(c.shape[0]*k)+5
-                if x+w>AW: x=0;y+=h;h=0
-                pos[i]=(x+2,y+2); x+=w; h=max(h,hh)
-            return pos,y+h
-        lo,hi=.2,1.0
-        for _ in range(16):
-            k=(lo+hi)/2; ok=max(int(c[0].shape[1]*k) for c in s.charts)+5<=AW and lay(k)[1]<=AW; lo,hi=(k,hi) if ok else (lo,k)
-        k=lo; pos,H=lay(k); tex=np.zeros((AW,AW,3),np.float32)
+        AW=AW or s.sp.get('wide',768); use={}
+        for m in s.out: q=use.setdefault(m[4],[1e9,1e9,-1e9,-1e9]); u=m[3]; q[:]=min(q[0],u[:,0].min()),min(q[1],u[:,1].min()),max(q[2],u[:,0].max()),max(q[3],u[:,1].max())
+        ids=sorted(use); org={}; cut={}
+        for i in ids:
+            c,mk=s.charts[i]; x0,y0,x1,y1=use[i]; x0,y0=max(int(x0)-2,0),max(int(y0)-2,0); x1,y1=min(int(np.ceil(x1))+3,c.shape[1]),min(int(np.ceil(y1))+3,c.shape[0]); org[i]=(x0,y0); cut[i]=(c[y0:y1,x0:x1],mk[y0:y1,x0:x1])
+        size=lambda i,k:(max(3,int(cut[i][0].shape[1]*k)),max(3,int(cut[i][0].shape[0]*k)))
+        lo,hi=.1,s.most_
+        for _ in range(12):
+            k=(lo+hi)/2; ok=carve.lay([(a+5,b+5) for a,b in (size(i,k) for i in ids)],AW) is not None; lo,hi=(k,hi) if ok else (lo,k)
+        k=lo; at=carve.lay([(a+5,b+5) for a,b in (size(i,k) for i in ids)],AW); pos={i:(at[j][0]+2,at[j][1]+2) for j,i in enumerate(ids)}; tex=np.zeros((AW,AW,3),np.float32); s.where=pos
         for i,(px,py) in pos.items():
-            c=s.charts[i][0]; w,h=int(c.shape[1]*k),int(c.shape[0]*k); t=cv2.resize(c,(w,h),interpolation=cv2.INTER_AREA); t=cv2.copyMakeBorder(t,2,2,2,2,cv2.BORDER_REPLICATE); y0,x0=py-2,px-2; q=tex[y0:y0+h+4,x0:x0+w+4]; q[:]=t[:q.shape[0],:q.shape[1]]
+            c,mk=cut[i]; w,h=size(i,k); t=s.polish(cv2.resize(c,(w,h),interpolation=cv2.INTER_AREA if k<1 else cv2.INTER_CUBIC),cv2.resize(mk,(w,h),interpolation=cv2.INTER_NEAREST),i); t=cv2.copyMakeBorder(t,2,2,2,2,cv2.BORDER_REPLICATE); y0,x0=py-2,px-2; q=tex[y0:y0+h+4,x0:x0+w+4]; q[:]=t[:q.shape[0],:q.shape[1]]
         s.k=k; s.tex=np.clip(tex,0,255).astype(np.uint8); s.mesh=[]
         for n,V,N,uv,o,t,WT,glow in s.out:
-            c=s.charts[o][0]; kx,ky=int(c.shape[1]*k)/c.shape[1],int(c.shape[0]*k)/c.shape[0]; U=(np.c_[(uv[:,0]+.5)*kx,(uv[:,1]+.5)*ky]+pos[o])/AW; s.mesh.append((n,V,N,U,t,WT,glow))
+            c=cut[o][0]; w,h=size(o,k); kx,ky=w/c.shape[1],h/c.shape[0]; U=(np.c_[(uv[:,0]-org[o][0]+.5)*kx,(uv[:,1]-org[o][1]+.5)*ky]+pos[o])/AW; s.mesh.append((n,V,N,U,t,WT,glow))
         s.tone()
     def tone(s):  # the sheets are painted for a dark page; lift them for a dark dungeon
         g=s.sp.get('gamma',.80); f=(s.tex/255.)**g; l=f.mean(2,keepdims=True); f=l+(f-l)*s.sp.get('sat',1.08); s.tex=np.clip(f*255,0,255).astype(np.uint8)
     def save(s,path,tall):
-        U=(s.g-s.sp['top'])/1.9; ps=s.sp['pivots']; P3=lambda n:np.array([ps[n][0]-s.fx,s.g-ps[n][1],s.side_of(ps[n][2]) if len(ps[n])>2 else 0.])/U
+        U=(s.g-s.sp['top'])/1.9; ps=s.sp['pivots']; P3=lambda n:(np.array(ps[n][1],float) if ps[n][0]=='at' else s.stood([[ps[n][0]-s.fx,s.g-ps[n][1],s.side_of(ps[n][2]) if len(ps[n])>2 else 0.]])[0][0])/U
         buf=b'';bv=[];acc=[]
         def push(a,t=0):
             nonlocal buf; bv.append({'buffer':0,'byteOffset':len(buf),'byteLength':a.nbytes,**({'target':t} if t else {})}); buf+=a.tobytes(); buf+=b'\0'*(-len(buf)%4); return len(bv)-1
         jn=[n for n in JN if n in ps]; ji={J[n]:i for i,n in enumerate(jn)}; par={'chest':'body','head':'chest','arm_l':'chest','arm_r':'chest','forearm_l':'arm_l','forearm_r':'arm_r','held_l':'forearm_l','held_r':'forearm_r','leg_l':'body','leg_r':'body','shin_l':'leg_l','shin_r':'leg_r','cape':'chest','skirt':'body','tail':'body'}
+        par.update({q[k][0]:q[k][1] for q in s.sp.get('parts',[]) for k in ('sway','swayt') if k in q and q[k][0].startswith('limb') and q[k][1] in ps})   # loose cloth and hair hang from what carries them
         nodes=[{'name':s.n,'children':[]}]; at={}
         for n in jn: at[n]=len(nodes); nodes.append({'name':n})
         for n in jn:
@@ -295,7 +403,7 @@ class Model:
             acc+=[{'bufferView':push(V.astype('<f4'),34962),'componentType':5126,'count':len(V),'type':'VEC3','min':[float(v) for v in V.astype('<f4').min(0)],'max':[float(v) for v in V.astype('<f4').max(0)]},{'bufferView':push(N.astype('<f4'),34962),'componentType':5126,'count':len(V),'type':'VEC3'},{'bufferView':push(uv.astype('<f4'),34962),'componentType':5126,'count':len(V),'type':'VEC2'},{'bufferView':push(Jn.astype('u1'),34962),'componentType':5121,'count':len(V),'type':'VEC4'},{'bufferView':push(W.astype('<f4'),34962),'componentType':5126,'count':len(V),'type':'VEC4'},{'bufferView':push(T.astype('<u2').ravel(),34963),'componentType':5123,'count':T.size,'type':'SCALAR'}]
             prims.append({'attributes':{'POSITION':i,'NORMAL':i+1,'TEXCOORD_0':i+2,'JOINTS_0':i+3,'WEIGHTS_0':i+4},'indices':i+5,'material':1 if gl else 0})
         ib=len(acc); acc.append({'bufferView':push(ibm.astype('<f4')),'componentType':5126,'count':len(jn),'type':'MAT4'}); nodes.append({'name':'mesh','mesh':0,'skin':0})
-        ok,j=cv2.imencode('.jpg',s.tex,[1,90]); iv=push(j.ravel())
+        ok,j=cv2.imencode('.jpg',s.tex,[1,getattr(s,'quality',90)]); iv=push(j.ravel())
         mt=lambda n,e:{'name':n,'pbrMetallicRoughness':{'baseColorTexture':{'index':0},'metallicFactor':0,'roughnessFactor':.85},**({'emissiveTexture':{'index':0},'emissiveFactor':[1,1,1]} if e else {})}
         js=json.dumps({'asset':{'version':'2.0','generator':'Hellrift sculpt'},'scene':0,'scenes':[{'name':s.n,'nodes':[0,len(nodes)-1]}],'nodes':nodes,'meshes':[{'name':s.n,'primitives':prims}],'skins':[{'joints':[at[n] for n in jn],'inverseBindMatrices':ib}],'materials':[mt('painting',0),mt('glow',1)],'textures':[{'source':0,'sampler':0}],'samplers':[{'magFilter':9729,'minFilter':9987,'wrapS':33071,'wrapT':33071}],'images':[{'bufferView':iv,'mimeType':'image/jpeg'}],'accessors':acc,'bufferViews':bv,'buffers':[{'byteLength':len(buf)}]}).encode(); js+=b' '*(-len(js)%4)
         open(path,'wb').write(struct.pack('<III',0x46546C67,2,28+len(js)+len(buf))+struct.pack('<II',len(js),0x4E4F534A)+js+struct.pack('<II',len(buf),0x4E4942)+buf); print(s.n,'triangles',tri,'corners',pt,'KB',os.path.getsize(path)//1024,'texture scale %.2f'%s.k)

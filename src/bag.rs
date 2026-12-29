@@ -27,6 +27,8 @@ pub const DIM: Color = Color::new(0.72, 0.70, 0.80, 1.0);
 pub enum Pick {
     Worn(usize),
     Bag(usize),
+    /// Every spare piece, waiting for a second tap to be salvaged.
+    Spares,
 }
 
 pub fn frame() -> Rect {
@@ -46,11 +48,15 @@ fn close_rect() -> Rect {
 }
 fn equip_rect() -> Rect {
     let f = frame();
-    Rect::new(f.x + 344.0, f.y + 316.0, 128.0, 50.0)
+    Rect::new(f.x + 344.0, f.y + 288.0, 128.0, 46.0)
 }
 fn salvage_rect() -> Rect {
     let e = equip_rect();
-    Rect::new(e.x + 136.0, e.y, 128.0, 50.0)
+    Rect::new(e.x + 136.0, e.y, 128.0, 46.0)
+}
+fn salvage_all_rect() -> Rect {
+    let e = equip_rect();
+    Rect::new(e.x, e.y + 52.0, 264.0, 46.0)
 }
 
 fn temper_rect() -> Rect {
@@ -115,6 +121,31 @@ impl Game {
         gold
     }
 
+    /// Whether something in the bag is no better than what is worn in its place.
+    fn spare(&self, item: &Item) -> bool {
+        self.player.gear[item.slot as usize].as_ref().is_some_and(|worn| item.score() <= worn.score())
+    }
+
+    /// How many spare pieces the bag holds, and what they would fetch.
+    pub fn spares(&self) -> (usize, u32) {
+        self.player.bag.iter().filter(|i| self.spare(i)).fold((0, 0), |(n, gold), i| (n + 1, gold + i.gold()))
+    }
+
+    /// Turns every spare piece into gold at once. Whatever is better than what is worn stays.
+    pub fn salvage_all(&mut self) {
+        let (n, gold) = self.spares();
+        if n == 0 {
+            return;
+        }
+        let bag = std::mem::take(&mut self.player.bag);
+        self.player.bag = bag.into_iter().filter(|i| !self.spare(i)).collect();
+        self.player.gold += gold;
+        self.pick = None;
+        self.sfx.push(Sfx::Gold);
+        self.sfx.push(Sfx::Crunch);
+        self.save_wanted = true;
+    }
+
     /// Handles a click or tap while the character screen is open.
     pub fn click_bag(&mut self, at: Vec2) {
         let done = if self.fresh { self.begin_tapped(at) } else { close_rect().contains(at) };
@@ -139,6 +170,19 @@ impl Game {
     }
 
     fn click_gear(&mut self, at: Vec2) {
+        if salvage_all_rect().contains(at) {
+            // The first tap shows what would go, the second does it.
+            if self.pick == Some(Pick::Spares) {
+                self.salvage_all();
+            } else if self.spares().0 > 0 {
+                self.pick = Some(Pick::Spares);
+                self.sfx.push(Sfx::Click);
+            }
+            return;
+        }
+        if self.pick == Some(Pick::Spares) {
+            self.pick = None;
+        }
         for i in 0..6 {
             if worn_rect(i).contains(at) {
                 self.pick = Some(Pick::Worn(i));
@@ -196,6 +240,7 @@ impl Game {
         match self.pick? {
             Pick::Worn(i) => self.player.gear[i].as_ref(),
             Pick::Bag(i) => self.player.bag.get(i),
+            Pick::Spares => None,
         }
     }
 
@@ -205,7 +250,7 @@ impl Game {
         let item = match self.pick {
             Some(Pick::Worn(i)) => self.player.gear[i].as_mut(),
             Some(Pick::Bag(i)) => self.player.bag.get_mut(i),
-            None => None,
+            Some(Pick::Spares) | None => None,
         };
         if let Some(item) = item {
             item.plus += 1;
@@ -282,7 +327,8 @@ impl Game {
         shadow_text(&format!("Bag {}/{}     Gold {}", p.bag.len(), BAG_SIZE, p.gold), f.x + 344.0, f.y + 74.0, 18.0, DIM);
         for i in 0..BAG_SIZE {
             let r = bag_rect(i);
-            let chosen = self.pick == Some(Pick::Bag(i)) && i < p.bag.len();
+            let going = self.pick == Some(Pick::Spares) && p.bag.get(i).is_some_and(|item| self.spare(item));
+            let chosen = going || self.pick == Some(Pick::Bag(i)) && i < p.bag.len();
             plate(r, if chosen { LIT } else { alpha(EDGE, 0.7) });
             if let Some(item) = p.bag.get(i) {
                 draw_rectangle(r.x + 5.0, r.y + 5.0, r.w - 10.0, r.h - 10.0, alpha(item.rarity.color(), 0.16));
@@ -296,6 +342,13 @@ impl Game {
         let bagged = matches!(self.pick, Some(Pick::Bag(i)) if i < p.bag.len());
         button(equip_rect(), "EQUIP", bagged);
         button(salvage_rect(), "SALVAGE", bagged);
+        let (n, gold) = self.spares();
+        let all = match (n, self.pick) {
+            (0, _) => "NO SPARES TO SALVAGE".to_owned(),
+            (_, Some(Pick::Spares)) => format!("TAP AGAIN: {n} FOR {gold} GOLD"),
+            _ => format!("SALVAGE ALL {n} SPARES"),
+        };
+        button(salvage_all_rect(), &all, n > 0);
 
         // The chosen item, and what is worn in its place.
         let x = f.x + 640.0;
@@ -309,11 +362,15 @@ impl Game {
                     }
                     None => shadow_text("Nothing worn there yet", x, y + 30.0, 17.0, DIM),
                 }
-                self.difference(item, f.x + 344.0, f.y + 396.0);
+                self.difference(item, f.x + 344.0, f.y + 410.0);
             }
             Some(Pick::Worn(i)) => {
                 let y = p.gear[i].as_ref().map_or(f.y + 74.0, |item| self.describe(item, "Worn", x, f.y + 74.0));
                 self.draw_stones(i, vec2(x, y + 24.0));
+            }
+            Some(Pick::Spares) => {
+                shadow_text(&format!("{n} spare pieces will turn into {gold} gold."), x, f.y + 92.0, 18.0, WHITE);
+                shadow_text("Anything better than what you wear stays.", x, f.y + 118.0, 17.0, DIM);
             }
             _ => shadow_text("Tap an item to compare it", x, f.y + 92.0, 18.0, DIM),
         }
@@ -399,5 +456,41 @@ impl Game {
                 row += 1;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::loot::Rarity;
+    use crate::player::Class;
+    use crate::rng::Rng;
+
+    #[test]
+    fn every_spare_piece_goes_at_once_and_nothing_better_does() {
+        let mut g = Game::new(Class::Barbarian);
+        let mut rng = Rng::new(9);
+        g.player.gear = Default::default();
+        g.player.bag.clear();
+        let mut piece = |power: f32| Item::roll(&mut rng, Rarity::Rare, power);
+        let worn = piece(50.0);
+        let slot = worn.slot as usize;
+        let like = |mut i: Item| {
+            i.slot = Slot::ALL[slot];
+            i
+        };
+        let (poor, poorer, better) = (like(piece(10.0)), like(piece(8.0)), like(piece(200.0)));
+        let mut empty = piece(5.0);
+        empty.slot = Slot::ALL[(slot + 1) % 6];
+        g.player.gear[slot] = Some(worn);
+        let gold = poor.gold() + poorer.gold();
+        g.player.bag = vec![poor, better.clone(), poorer, empty.clone()];
+        let had = g.player.gold;
+        assert_eq!(g.spares(), (2, gold));
+        g.salvage_all();
+        assert_eq!(g.player.gold, had + gold);
+        assert!(g.player.bag == [better, empty], "what is better, and what nothing is worn in place of, stays");
+        g.salvage_all();
+        assert_eq!(g.player.gold, had + gold, "and once is enough");
     }
 }

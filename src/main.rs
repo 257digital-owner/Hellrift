@@ -27,8 +27,10 @@ mod cutscene;
 mod dungeon;
 mod enemy;
 mod dye;
+mod errands;
 mod evolve;
 mod fatal;
+mod flesh;
 mod foes;
 mod fx;
 mod gait;
@@ -331,7 +333,7 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize,
         let pose = card_pose(i, time);
         let look = save.hero(*class).map(|h| h.look).unwrap_or_default();
         let own = look.magic().unwrap_or(d.color);
-        let marks = art.cast.marks(*class, stand, CARD_SIZE, &pose, false);
+        let marks = art.cast.marks(*class, stand, CARD_SIZE, &pose, art.gpu.mould().is_some());
         let (wings, aura) = (look.get(Part::Wings), look.get(Part::Aura));
         // Glowing extras need the effect ink, so the layer is broken only for heroes who wear any.
         let adorned = wings + aura + look.get(Part::Weapon) > 0;

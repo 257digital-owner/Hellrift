@@ -231,6 +231,8 @@ pub struct Glb {
     pub painting: Option<Vec<u8>>,
     /// The joints of a skin: the name of each and where it is.
     pub joints: Vec<(String, V)>,
+    /// For each joint, the name of the one it hangs from.
+    pub hangs: Vec<String>,
 }
 
 struct File<'a> {
@@ -344,6 +346,11 @@ impl Glb {
             let name = file.json.get("nodes").item(n.index()?).get("name").text().to_owned();
             Some((name, [-m[12], -m[13], -m[14]]))
         }).collect();
-        Some(Self { pieces, painting, joints })
+        let nodes = file.json.get("nodes");
+        let hangs = skin.get("joints").list().iter().map(|n| {
+            let up = nodes.list().iter().find(|p| p.get("children").list().iter().any(|c| c.index() == n.index()));
+            up.map_or(String::new(), |p| p.get("name").text().to_owned())
+        }).collect();
+        Some(Self { pieces, painting, joints, hangs })
     }
 }

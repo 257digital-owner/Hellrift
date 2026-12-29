@@ -16,14 +16,19 @@ use crate::story::{Door, Line, Place, Story, Who};
 
 /// The steps of the quest, as `Story::golden` keeps them: 0 before it, then the three riddles.
 const GATE: u8 = 4;
-const GRANTED: u8 = 5;
+pub const GRANTED: u8 = 5;
 const DONE: u8 = 6;
 
 /// The trolls that hold a riddle's place.
-const KEEPERS: usize = GUARDS * 4;
+pub const KEEPERS: usize = GUARDS * 4;
 /// How near the hero comes before they wake, and before the riddle is put.
-const WAKES: f32 = 150.0;
-const READS: f32 = 95.0;
+pub const WAKES: f32 = 150.0;
+pub const READS: f32 = 95.0;
+/// How long his light takes to reach the arrow, and from how far away it still does.
+const COMES: f32 = 0.9;
+const SIGHT: f32 = 700.0;
+/// The colour of his arrow, and of the tale's.
+pub const ARROW: Color = Color::new(1.0, 0.82, 0.30, 1.0);
 /// The share of lesser monsters that are trolls: on the way to the riddles, and anywhere afterwards.
 const ON_THE_WAY: f32 = 0.40;
 const EVER_AFTER: f32 = 0.08;
@@ -69,13 +74,37 @@ const GREETING: &[Line] = &[
     (Who::Mask, "Three places. Three riddles. Follow the arrow. Algorithm Trolls hold the way."),
 ];
 
+/// What is said when an answer was wrong.
+const OVER: &[Line] = &[(Who::Mask, "That is not golden. The quest begins again. Return to me in Lastlight.")];
+/// What stands by every riddle.
+pub const ONE_ANSWER: &str = "You have one answer. A wrong one, and you begin again.";
+
 /// What a counter with the Golden Mask behind it is for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Counter {
-    /// In town, about the arrow.
+    /// In town, about the arrow and his side quests.
     #[default]
     Town,
     Riddle,
+}
+
+/// His light on its way to the golden arrow.
+#[derive(Clone, Copy)]
+struct Gift {
+    from: Vec2,
+    /// How high above the floor there it begins.
+    high: f32,
+    age: f32,
+    /// Whether he has just given the arrow, rather than the hero having come back into his light.
+    given: bool,
+}
+
+/// How that light looks just now: how much of the way it has come, and how bright it is.
+pub struct Shine {
+    pub from: Vec2,
+    pub high: f32,
+    pub far: f32,
+    pub k: f32,
 }
 
 /// What goes on at the riddle's place; none of it is saved.
@@ -86,10 +115,13 @@ pub struct Hunt {
     /// The riddle was put, and the hero has not walked away since.
     asked: bool,
     pub counter: Counter,
+    gift: Option<Gift>,
+    /// The side quest in hand.
+    pub job: crate::errands::Job,
 }
 
 /// A place in a room with space to stand all round it, looking outwards from `from`.
-fn open_place(map: &Map, room: usize, from: Vec2) -> Vec2 {
+pub fn open_place(map: &Map, room: usize, from: Vec2) -> Vec2 {
     let mid = map.rooms[room].mid + from;
     let clear = |p: Vec2| {
         map.free(p) > 70.0 && map.free(p + vec2(0.0, 60.0)) > 50.0
@@ -136,13 +168,72 @@ impl Game {
         (1..GATE).contains(&self.story.golden).then(|| usize::from(self.story.golden) - 1)
     }
 
+    /// Where the riddle in hand stands in the open world.
+    pub fn riddle_stands(&self) -> Option<Vec2> {
+        self.riddle().filter(|_| self.place == Place::Reach).map(|n| riddle_place(&self.map, n))
+    }
+
     /// Whether the arrow and the task belong to the Golden Mask just now.
     pub fn golden_road(&self) -> bool {
-        (1..DONE).contains(&self.story.golden) && !self.story.golden_aside
+        (self.story.golden_again || (1..DONE).contains(&self.story.golden)) && !self.story.golden_aside
+    }
+
+    /// Where he stands, on a map that has him.
+    pub fn mask_stands(&self) -> Option<Vec2> {
+        self.map.who.iter().position(|&w| w == Who::Mask).map(|i| self.map.folk[i])
+    }
+
+    /// Whether the arrow at the hero's feet is his.
+    pub fn golden_arrow(&self) -> bool {
+        self.guide.is_some() && if self.place == Place::Reach { self.golden_road() } else { self.on_errand() }
+    }
+
+    /// The golden arrow is given, or given anew: his light goes out to it.
+    pub fn give_arrow(&mut self, from: Vec2, high: f32) {
+        self.hunt.gift = Some(Gift { from, high, age: 0.0, given: true });
+        self.flow_rest = 0.0;
+    }
+
+    /// Keeps his light on the arrow for as long as the hero can see where it comes from.
+    pub fn light_arrow(&mut self, at: Vec2, dt: f32) {
+        if !(if self.place == Place::Reach { self.golden_road() } else { self.on_errand() }) {
+            self.hunt.gift = None;
+            return;
+        }
+        let Some(g) = &mut self.hunt.gift else {
+            if let Some(from) = self.mask_stands().filter(|p| p.distance(at) < SIGHT * 0.6) {
+                self.hunt.gift = Some(Gift { from, high: 62.0, age: 0.0, given: false });
+            }
+            return;
+        };
+        let before = g.age;
+        g.age += dt;
+        if g.given && before < COMES && g.age >= COMES {
+            self.sfx.push(Sfx::Bless);
+        }
+        if g.from.distance(at) > SIGHT {
+            self.hunt.gift = None;
+        }
+    }
+
+    /// His light on the arrow, if it is on its way or there.
+    pub fn gift(&self) -> Option<Shine> {
+        let g = self.hunt.gift.filter(|_| self.golden_arrow())?;
+        let near = ((SIGHT - g.from.distance(self.player.pos)) / 180.0).clamp(0.0, 1.0);
+        // Brightest when it is given, and afterwards a quieter stream.
+        let k = if g.given { 0.6 + 0.4 * ((8.0 - g.age) / 2.0).clamp(0.0, 1.0) } else { 0.6 };
+        let u = (g.age / COMES).min(1.0);
+        Some(Shine { from: g.from, high: g.high, far: u * u * (3.0 - 2.0 * u), k: k * near })
+    }
+
+    /// How brightly his aura burns: it flares up when he gives.
+    pub fn flare(&self) -> f32 {
+        1.0 + self.hunt.gift.filter(|g| g.given).map_or(0.0, |g| 0.75 * (-1.4 * g.age).exp())
     }
 
     pub fn golden_task(&self) -> String {
         match (self.riddle(), self.story.golden) {
+            _ if self.story.golden_again => "Return to The Golden Mask, in Lastlight, and begin again".to_owned(),
             (Some(n), _) => format!("Find what is golden: riddle {} of 3", n + 1),
             (_, GATE) => "Go to the Golden Gate, west of town".to_owned(),
             _ => "Enter the Companion's Gate, in town".to_owned(),
@@ -155,6 +246,7 @@ impl Game {
             // No arrow is wanted with his trolls all round.
             Some(_) if self.hunt.woken && !self.hunt.fallen => None,
             Some(n) => Some(riddle_place(&self.map, n)),
+            None if self.story.golden_again => self.mask_stands(),
             None if self.story.golden == GATE => gate(Door::Golden),
             None => gate(Door::Companions),
         }
@@ -176,16 +268,20 @@ impl Game {
         if self.story.golden == 0 {
             self.story.golden = 1;
             self.story.golden_aside = false;
+            self.story.golden_again = false;
             self.save_wanted = true;
             self.sfx.push(Sfx::Quest);
             self.populate_anew();
             self.open_talk(GREETING, false);
+            if let Some(from) = self.mask_stands() {
+                self.give_arrow(from, 62.0);
+            }
         } else {
             self.ask(Counter::Town);
         }
     }
 
-    fn ask(&mut self, counter: Counter) {
+    pub fn ask(&mut self, counter: Counter) {
         self.hunt.counter = counter;
         self.shop = Some(Shop { who: Who::Mask, age: 0.0, said: String::new() });
         self.player.move_target = None;
@@ -195,8 +291,11 @@ impl Game {
     /// What the Golden Mask says over his counter, and what may be answered.
     pub fn mask_wares(&self) -> (&'static str, &'static [(&'static str, usize)]) {
         match (self.hunt.counter, self.riddle()) {
+            _ if self.on_errand() => self.errand_riddle().unwrap_or(("", &[])),
             (Counter::Riddle, Some(n)) => (RIDDLES[n].asks, RIDDLES[n].offers),
-            _ if self.story.golden >= DONE => ("You found what is golden. The Companion's Gate stands open.", &[]),
+            _ if self.errands_open() => (self.errand_says(), &[("SEND ME THERE", 1)]),
+            _ if self.errands_done() => ("Every golden thing is found.", &[]),
+            _ if self.story.golden >= DONE => ("You found what is golden. Win five levels of the Rift, and I will send you further.", &[]),
             _ if self.story.golden_aside => ("Find what is golden.", &[("FOLLOW MY ARROW", 0)]),
             _ => ("Find what is golden.", &[("SET MY ARROW ASIDE FOR NOW", 0)]),
         }
@@ -204,27 +303,37 @@ impl Game {
 
     /// The hero has chosen one of them.
     pub fn answer_mask(&mut self, choice: usize) {
-        let said = match (self.hunt.counter, self.riddle()) {
-            (Counter::Riddle, Some(n)) if choice == RIDDLES[n].right => {
-                self.shop = None;
-                self.riddle_solved(n);
-                return;
-            }
-            (Counter::Riddle, _) => {
-                self.sfx.push(Sfx::Click);
-                "That is not golden. Look again."
-            }
+        self.shop = None;
+        match (self.hunt.counter, self.riddle()) {
+            _ if self.on_errand() => self.answer_errand(choice),
+            (Counter::Riddle, Some(n)) if choice == RIDDLES[n].right => self.riddle_solved(n),
+            (Counter::Riddle, _) => self.begin_again(),
+            _ if self.errands_open() => self.take_errand(),
             _ => {
                 self.story.golden_aside = !self.story.golden_aside;
                 self.save_wanted = true;
                 self.sfx.push(Sfx::Click);
-                self.shop = None;
-                return;
+                if let (false, Some(from)) = (self.story.golden_aside, self.mask_stands()) {
+                    self.give_arrow(from, 62.0);
+                }
             }
-        };
-        if let Some(shop) = &mut self.shop {
-            shop.said = said.to_owned();
         }
+    }
+
+    /// A wrong answer: every riddle is still to be found, and first the Golden Mask himself.
+    fn begin_again(&mut self) {
+        self.story.golden = 0;
+        self.story.golden_again = true;
+        self.story.golden_aside = false;
+        self.hunt = Hunt::default();
+        self.save_wanted = true;
+        self.banner = "WRONG - THE GOLDEN QUEST BEGINS AGAIN".to_owned();
+        self.banner_timer = 4.0;
+        self.sfx.push(Sfx::Roar);
+        self.feel.quake(9.0);
+        self.pending_talk = Some((1.2, OVER));
+        self.flow_rest = 0.0;
+        raise_gates(&mut self.map, &self.story);
     }
 
     fn riddle_solved(&mut self, n: usize) {
@@ -239,6 +348,8 @@ impl Game {
         self.banner_timer = 3.0;
         self.pending_talk = Some((1.2, RIDDLES[n].means));
         raise_gates(&mut self.map, &self.story);
+        // From here his light shows the way on.
+        self.give_arrow(at, 40.0);
     }
 
     /// The keepers of a riddle, and the riddle once they have fallen.
@@ -299,6 +410,12 @@ impl Game {
                 }
                 self.banner = "THE COMPANION'S GATE IS OPEN IN TOWN".to_owned();
                 self.banner_timer = 6.0;
+            }
+            // Home from a side quest, to where he stands.
+            Door::Golden if through && self.on_the_road() => {
+                self.hunt.job.homeward = true;
+                self.quest.depart = Some(crate::rift::LEAVE);
+                self.sfx.push(Sfx::Gate);
             }
             // Into the lobby, and from there through the gate of a mode, or home.
             Door::Companions if through => {
@@ -389,10 +506,8 @@ mod tests {
             g.enemies.retain(|e| e.pack != KEEPERS);
             stand(&mut g, place, 3);
             assert!(g.shop.as_ref().is_some_and(|s| s.who == Who::Mask), "then the riddle");
-            g.answer_mask((RIDDLES[n].right + 1) % 3);
-            assert!(g.shop.is_some() && g.riddle() == Some(n), "a wrong answer opens nothing");
             g.answer_mask(RIDDLES[n].right);
-            assert!(g.shop.is_none());
+            assert!(g.shop.is_none() && g.story.golden == n as u8 + 2);
         }
         assert_eq!(gates(&g), [Door::Golden]);
         clear(&mut g);
@@ -427,6 +542,50 @@ mod tests {
         g.enter_rift(Door::Deep);
         let trolls = (0..600).filter(|_| { let i = g.spawn_at(g.map.start, false, false, 0); g.enemies[i].kind == Foe::Troll }).count();
         assert!((15..100).contains(&trolls), "{trolls} trolls among 600");
+    }
+
+    #[test]
+    fn one_wrong_answer_and_the_quest_begins_again() {
+        let mut g = Game::new(Class::Monk);
+        g.enter_reach(None);
+        g.meet_mask();
+        clear(&mut g);
+        for (n, right) in [(0, true), (1, false)] {
+            let place = riddle_place(&g.map, n);
+            stand(&mut g, place, 2);
+            g.enemies.retain(|e| e.pack != KEEPERS);
+            stand(&mut g, place, 3);
+            assert!(g.shop.is_some());
+            g.answer_mask(if right { RIDDLES[n].right } else { (RIDDLES[n].right + 1) % 3 });
+            assert!(g.shop.is_none());
+            clear(&mut g);
+        }
+        assert!(g.story.golden == 0 && g.story.golden_again && g.golden_road(), "not one riddle is left solved");
+        assert_eq!(g.golden_goal(), g.mask_stands(), "the arrow leads back to him");
+        assert!(g.golden_task().contains("begin again"));
+        g.meet_mask();
+        assert!(g.story.golden == 1 && !g.story.golden_again && g.talk.is_some());
+        assert_eq!(g.golden_goal(), Some(riddle_place(&g.map, 0)), "and from him to the first of them");
+    }
+
+    #[test]
+    fn his_light_goes_to_the_arrow_and_stays_while_he_is_near() {
+        let mut g = Game::new(Class::Monk);
+        g.enter_reach(None);
+        g.guide = Some((vec2(1.0, 0.0), GOLD));
+        assert!(g.gift().is_none() && !g.golden_arrow());
+        g.meet_mask();
+        clear(&mut g);
+        let him = g.mask_stands().expect("he stands in town");
+        assert!(g.gift().is_some_and(|s| s.far < 0.05) && g.flare() > 1.6);
+        stand(&mut g, him + vec2(0.0, 90.0), 45);
+        assert!(g.gift().is_some_and(|s| s.far > 0.99 && s.k > 0.9), "it has come to the arrow");
+        stand(&mut g, him + vec2(0.0, 90.0), 300);
+        assert!(g.gift().is_some_and(|s| (0.5..0.7).contains(&s.k)) && g.flare() < 1.05, "and grows quieter");
+        g.light_arrow(him + vec2(900.0, 0.0), 0.1);
+        assert!(g.gift().is_none(), "far away it is gone");
+        g.light_arrow(him + vec2(200.0, 0.0), 0.1);
+        assert!(g.gift().is_some(), "and there again near him");
     }
 
     #[test]

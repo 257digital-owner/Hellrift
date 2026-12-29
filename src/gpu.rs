@@ -12,6 +12,7 @@
 use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Comparison, Equation};
 use macroquad::prelude::*;
 
+use crate::flesh::{Crowd, Mould, Place};
 use crate::art::{self, Batch, Ink};
 use crate::dungeon::View;
 use crate::map::Map;
@@ -137,6 +138,10 @@ pub struct Gpu {
     targets: Option<Targets>,
     grid: Option<(Texture2D, Vec4)>,
     noise: Option<[Texture2D; 2]>,
+    /// The shaders that bend solid figures, where they work.
+    mould: Option<Mould>,
+    /// Where the figures of this frame's scene are drawn.
+    scene: Option<Place>,
     pub quality: Quality,
     /// `None` lets the game choose by measuring.
     pub fixed: Option<Quality>,
@@ -419,42 +424,42 @@ void main() {
 }";
 
 const SOLID: &str = lit!("
-varying vec2 wp; uniform sampler2D Grain; uniform float Fine;
+varying vec2 wp; uniform sampler2D Grain; uniform float Fine; uniform vec4 Here;
+float bright(vec3 c) { return dot(c, vec3(0.35, 0.5, 0.15)); }
 void main() {
-  // nd: which way the surface faces on the screen, and the feet. uv: a place on the painting, or 2 and more
-  // for a plain colour with its glow and how metallic it is. Tens in uv.y are the flash of a blow.
+  // nd: which way the surface faces on the screen, and the feet. Tens in uv.y are the flash of a blow, fours
+  // in uv.x are paint that gives light.
   float flash = floor((uv.y + 0.02) / 10.0); float lamp = step(3.5, uv.x);
-  // Fours in uv.x are paint that gives light.
   vec2 t = vec2(uv.x - lamp * 4.0, uv.y - flash * 10.0);
-  float plain = step(1.5, uv.x) - lamp; float glow = plain * (uv.x - 2.0) + lamp * 0.92; float metal = plain * t.y;
-  vec3 c = tint.rgb;
-  // Paintings already hold some shade of their own.
-  float paint = 1.0 - plain;
-  if (plain < 0.5) {
-    c = min(c * texture2D(Texture, t).rgb * 1.22, 1.0);
-    // Hide, bark and rock have pores and scratches of their own.
-    float g = texture2D(Grain, fract(t * 4.3)).b;
-    c *= mix(1.0, clamp(g * 1.75 + 0.04, 0.35, 1.5), Fine * (1.0 - lamp));
-  }
-  c = mix(c * c, pow(c, vec3(1.76)), paint);
+  vec3 a = texture2D(Texture, t).rgb;
+  // The paint tells its own relief: what the painter lit stands proud, what he darkened lies deep. So every
+  // rivet, scar and fold turns the light a little, whichever way it comes.
+  vec2 e = vec2(0.0009765625, 0.0);
+  vec2 g = vec2(bright(texture2D(Texture, t + e.xy).rgb), bright(texture2D(Texture, t + e.yx).rgb)) - bright(a);
+  g = clamp(g * clamp((max(abs(g.x), abs(g.y)) - 0.008) / 0.03, 0.0, 1.0) * 1.7, -0.55, 0.55) * (1.0 - lamp);
+  vec2 f = nd.xy + vec2(-g.x, g.y); f *= min(1.0, 0.985 / max(length(f), 0.001));
   // From the screen's directions to the floor's: across, towards the viewer, and up.
-  vec3 v = vec3(nd.x, nd.y, sqrt(max(1.0 - dot(nd.xy, nd.xy), 0.0)));
-  vec3 n = normalize(vec3(v.x, v.z * 0.8253 - v.y * 0.5646, v.y * 0.8253 + v.z * 0.5646));
-  vec3 L = light(at); vec3 D = way(at);
-  float face = max(dot(n, D), 0.0);
-  vec3 eye = vec3(0.0, 0.8253, 0.5646);
-  float shine = pow(max(dot(n, normalize(D + eye)), 0.0), mix(10.0, 28.0, metal));
-  vec3 col = c * (L * mix(0.38 + 1.05 * face, 0.62 + 0.74 * face, paint) + mix(0.15, 0.19, paint));
-  col += L * mix(vec3(0.05), c * 2.6 + 0.10, metal) * shine;
+  float z = sqrt(max(1.0 - dot(f, f), 0.0));
+  vec3 n = normalize(vec3(f.x, z * 0.8253 - f.y * 0.5646, f.y * 0.8253 + z * 0.5646));
+  vec3 c = min(a * tint.rgb * 1.22, 1.0);
+  // Hide, bark and rock have pores and scratches of their own.
+  c *= mix(1.0, clamp(texture2D(Grain, fract(t * 4.3)).b * 1.75 + 0.04, 0.35, 1.5), Fine * (1.0 - lamp));
+  c = pow(c, vec3(1.76));
+  // A menu brings a light of its own.
+  vec3 L = mix(light(at), Here.rgb, Here.a); vec3 D = mix(way(at), vec3(-0.45, 0.45, 0.77), Here.a);
+  float face = max(dot(n, D), 0.0); float shine = max(dot(n, normalize(D + vec3(0.0, 0.8253, 0.5646))), 0.0); float w = bright(c);
+  // Cool from above, warm from the floor.
+  vec3 col = c * (L * (0.44 + 1.02 * face) + mix(vec3(0.115, 0.095, 0.085), vec3(0.20, 0.225, 0.29), n.z * 0.5 + 0.5));
+  // Pale metal and wet skin glint; everything has a sheen.
+  col += L * (pow(shine, 26.0) * (0.03 + 1.5 * w * w) + pow(shine, 7.0) * (0.02 + 0.22 * w));
   // Light caught along the edges.
-  float rim = pow(1.0 - v.z, 3.0);
-  col += L / (1.0 + 0.4 * L) * (0.06 + 0.9 * c) * rim * max(dot(n, D) + 0.35, 0.0);
+  float rim = pow(1.0 - z, 3.0);
+  col += L / (1.0 + 0.4 * L) * (0.05 + c) * rim * max(dot(n, D) + 0.35, 0.0);
   // Close to the ground less gets in.
   col *= mix(0.60, 1.0, smoothstep(0.0, 46.0, -wp.y));
   col = sqrt(soft(col) * 1.06);
-  float key = max(dot(n, normalize(vec3(-0.62, 0.35, 0.70))), 0.0);
-  col *= mix(0.60 + 0.64 * key, 0.86 + 0.30 * key, paint);
-  col = mix(min(col, vec3(0.94)), sqrt(c) * 1.02 + 0.05, glow);
+  col *= 0.76 + 0.46 * max(dot(n, normalize(vec3(-0.62, 0.35, 0.70))), 0.0);
+  col = mix(min(col, vec3(0.94)), sqrt(c) * 1.02 + 0.05, lamp * 0.92);
   col = mix(col, vec3(1.0, 0.95, 0.88), min(flash * 0.1, 1.0));
   gl_FragColor = vec4(col, 1.0) * tint.a;
 }");
@@ -573,7 +578,7 @@ fn compile() -> Result<(Inks, Passes), macroquad::Error> {
     let fx = build(BASE, FX, over, &[], &[])?;
     let paste = build(BASE, PASTE, over, &[], &[])?;
     let figure = build_deep(FIGURE_V, FIGURE, over, Comparison::LessOrEqual, &[("Screen", Float4, 1), ("Texel", Float4, 1), ("Fine", Float1, 1)], &["Light"])?;
-    let solid = build_deep(SOLID_V, SOLID, over, Comparison::LessOrEqual, &[("Screen", Float4, 1), ("Fine", Float1, 1)], &["Light", "Grain"])?;
+    let solid = build_deep(SOLID_V, SOLID, over, Comparison::LessOrEqual, &[("Screen", Float4, 1), ("Fine", Float1, 1), ("Here", Float4, 1)], &["Light", "Grain"])?;
     let shade = build_deep(BASE, SHADED, over, Comparison::Less, &[], &[])?;
     let ground = build(WORLD, GROUND, over, &[world, &[("Fine", Float1, 1)]].concat(), &["Light", "Grid", "Grain"])?;
     let liquid = build(WORLD, LIQUID, over, world, maps)?;
@@ -615,11 +620,13 @@ impl Gpu {
             p.ground.set_texture("Grain", rock.clone());
             p.solid.set_texture("Grain", rock.clone());
             p.ground.set_uniform("Fine", 1.0f32);
-            p.solid.set_uniform("Fine", 0.55f32);
+            p.solid.set_uniform("Fine", 0.22f32);
+            p.solid.set_uniform("Here", Vec4::ZERO);
             // Kept here: a picture nobody holds is thrown away, whoever is drawing with it.
             [t, rock]
         });
-        Self { passes, targets: None, grid: None, noise, quality: remembered(), fixed: None, spent: 0.0, frames: 0, settle: 30, crawl: 0, smooth: 0, tried: false, close: false }
+        let mould = passes.as_ref().and_then(|_| Mould::new(SOLID, SHADED));
+        Self { passes, targets: None, grid: None, noise, mould, scene: None, quality: remembered(), fixed: None, spent: 0.0, frames: 0, settle: 30, crawl: 0, smooth: 0, tried: false, close: false }
     }
 
     /// Whether the shaders work here. When they do not, callers shade by hand.
@@ -813,8 +820,34 @@ impl Gpu {
         for m in [&p.ground, &p.liquid] {
             m.set_uniform("Eye", vec4(view.cam.x, view.cam.y, view.tilt, 1.0 / view.scale));
         }
-        set_camera(&Sheet(&t.scene, window));
+        let camera = Sheet(&t.scene, window);
+        set_camera(&camera);
         clear_background(BLACK);
+        let grain = self.noise.as_ref().map(|n| n[1].raw_miniquad_id());
+        let place = grain.map(|grain| Place {
+            pass: Some(t.scene.render_pass.raw_miniquad_id()), projection: camera.matrix(), screen: screen.to_array(),
+            light: Some(t.light.texture.raw_miniquad_id()), grain, here: [0.0; 4], fresh: false,
+        });
+        self.scene = place;
+    }
+
+    /// The shaders for figures that the graphics chip bends itself.
+    pub fn mould(&self) -> Option<&Mould> {
+        self.mould.as_ref()
+    }
+
+    /// Figures to be drawn into the scene, or straight onto the screen for a menu.
+    pub fn crowd(&self, menu: bool) -> Option<Crowd> {
+        self.mould.as_ref()?;
+        if !menu {
+            return self.scene.clone().map(Crowd::new);
+        }
+        let (w, h) = (screen_width(), screen_height());
+        let grain = self.noise.as_ref()?[1].raw_miniquad_id();
+        Some(Crowd::new(Place {
+            pass: None, projection: Mat4::orthographic_rh_gl(0.0, w, h, 0.0, -1.0, 1.0), screen: [w, h, 1.0 / w, 1.0 / h],
+            light: None, grain, here: [1.05, 0.99, 0.96, 1.0], fresh: true,
+        }))
     }
 
     /// Tells the figure shader how large one pixel of the coming sheet is.
@@ -872,7 +905,7 @@ mod tests {
     use super::*;
 
     fn gpu(quality: Quality) -> Gpu {
-        Gpu { passes: None, targets: None, grid: None, noise: None, quality, fixed: None, spent: 0.0, frames: 0, settle: 0, crawl: 0, smooth: 0, tried: false, close: false }
+        Gpu { passes: None, targets: None, grid: None, noise: None, mould: None, scene: None, quality, fixed: None, spent: 0.0, frames: 0, settle: 0, crawl: 0, smooth: 0, tried: false, close: false }
     }
     fn run(g: &mut Gpu, fps: f32, frames: u32) {
         (0..frames).for_each(|_| g.measure(1.0 / fps));

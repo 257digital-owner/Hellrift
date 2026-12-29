@@ -75,6 +75,13 @@ pub struct Story {
     pub golden: u8,
     /// His arrow is set aside, and the tale's own is shown.
     pub golden_aside: bool,
+    /// A riddle was answered wrong: the quest begins over once the hero has gone back to him.
+    pub golden_again: bool,
+    /// The Guardian of the fifth floor of the Rift has fallen.
+    pub fifth_rift: bool,
+    /// How many of his side quests are done, and whether the next one has been taken up: see `errands.rs`.
+    pub errand: u8,
+    pub errand_on: bool,
 }
 
 pub const OATHKEEPER: u8 = 1;

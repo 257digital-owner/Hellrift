@@ -8,8 +8,9 @@ use macroquad::prelude::*;
 
 use crate::story::Who as Person;
 use crate::art::{picture, unit, Batch, Ink};
-use crate::gait::Pose;
+use crate::gait::{idling, Manner, Pose};
 use crate::dye;
+use crate::flesh::Crowd;
 use crate::gpu::Gpu;
 use crate::look::Look;
 use crate::player::{Class, CLASSES, HEROES};
@@ -20,6 +21,8 @@ use crate::solid::{Fight, Showing, Solid};
 pub struct Stage<'a> {
     gpu: &'a Gpu,
     batch: Batch,
+    /// Solid figures: bent by the graphics chip, or by us where it will not.
+    crowd: Option<Crowd>,
     solid: Option<Batch>,
     sheet: Option<Texture2D>,
     /// Without shaders, everything is tinted by this instead of being lit.
@@ -30,17 +33,17 @@ pub struct Stage<'a> {
 
 impl<'a> Stage<'a> {
     pub fn new(gpu: &'a Gpu) -> Self {
-        Self { gpu, batch: Batch::new(Ink::Figure, None), solid: gpu.on().then(|| Batch::new(Ink::Solid, None)), sheet: None, hand: WHITE, flat: false }
+        let crowd = gpu.crowd(false);
+        let solid = (gpu.on() && crowd.is_none()).then(|| Batch::new(Ink::Solid, None));
+        Self { gpu, batch: Batch::new(Ink::Figure, None), crowd, solid, sheet: None, hand: WHITE, flat: false }
     }
-    /// For menus: figures in their own colours, whatever the light.
+    /// For menus: figures in an even light, over whatever is there.
     pub fn plain(gpu: &'a Gpu) -> Self {
-        Self { batch: Batch::new(Ink::Plain, None), solid: None, flat: true, ..Self::new(gpu) }
+        Self { gpu, batch: Batch::new(Ink::Plain, None), crowd: gpu.crowd(true), solid: None, sheet: None, hand: WHITE, flat: true }
     }
     fn onto(&mut self, texture: &Texture2D) {
         // Pictures and solid figures keep their order.
-        if let Some(b) = &mut self.solid {
-            b.flush();
-        }
+        self.stand();
         if self.sheet.as_ref() != Some(texture) {
             self.batch.flush();
             if !self.flat {
@@ -52,24 +55,46 @@ impl<'a> Stage<'a> {
     }
     pub fn flush(&mut self) {
         self.batch.flush();
+        self.stand();
+    }
+    /// Draws the solid figures that are waiting.
+    fn stand(&mut self) {
+        if let (Some(c), Some(m)) = (&mut self.crowd, self.gpu.mould()) {
+            c.flush(m);
+        }
         if let Some(b) = &mut self.solid {
             b.flush();
         }
     }
-    /// Whether figures are solid here. Menus show them as paintings, and so does a browser without
-    /// shaders.
+    /// Whether figures are solid here. A browser without shaders shows them as paintings.
     pub fn solid(&self) -> bool {
-        self.solid.is_some()
+        self.crowd.is_some() || self.solid.is_some()
+    }
+    /// Draws a solid figure. Returns whether that can be done here.
+    fn figure(&mut self, m: &Solid, pose: &Pose, show: &Showing) -> bool {
+        self.batch.flush();
+        if let Some(c) = &mut self.crowd {
+            return m.join(c, pose, show);
+        }
+        let Some(b) = self.carve(Ink::Solid) else { return false };
+        m.draw(b, pose, show);
+        true
+    }
+    /// The shadow of one, along the floor.
+    fn shade(&mut self, m: &Solid, pose: &Pose, feet: Vec2, size: Vec2, light: (Vec2, f32)) {
+        self.batch.flush();
+        if let Some(c) = &mut self.crowd {
+            m.join_shade(c, pose, feet, size, light);
+        } else if let Some(b) = self.carve(Ink::Shade) {
+            m.shade(b, pose, feet, size, light);
+        }
     }
     /// Something of stone that stands with its foot at `feet`, turned a little so that its depth shows.
     /// Returns whether it could be drawn.
     pub fn standing(&mut self, m: &Solid, feet: Vec2, high: f32, tint: Color) -> bool {
         let pose = Pose::still(vec2(-0.24, 1.0), 0.0);
         let size = vec2(high, high) * crate::art::depth().size(feet.y);
-        let Some(b) = self.carve(Ink::Solid) else { return false };
-        m.draw(b, &pose, &Showing { feet, size, tint, flash: 0.0, behind: (1.0 - tint.a) * high });
-        b.flush();
-        true
+        self.figure(m, &pose, &Showing { feet, size, tint, flash: 0.0, behind: (1.0 - tint.a) * high })
     }
     /// The batch for solid figures, once whatever comes before them is drawn.
     fn carve(&mut self, ink: Ink) -> Option<&mut Batch> {
@@ -276,8 +301,24 @@ macro_rules! figure {
     };
 }
 
-/// The solid models: heroes in the order of their classes, then Guardians in the order of their kinds.
-pub static MODELS: [(&str, &[u8], Fight); 46] = [
+/// What each of the townsfolk does with their hands while they stand there.
+fn ways(who: Person) -> &'static [Manner] {
+    match who {
+        Person::Tovin => &[Manner::Raise, Manner::Shift, Manner::Look, Manner::Raise],
+        Person::Ysolde => &[Manner::Show, Manner::Bow, Manner::Look],
+        Person::Maren => &[Manner::Look, Manner::Shift, Manner::Look, Manner::Bow],
+        Person::Fizz => &[Manner::Show, Manner::Look, Manner::Raise, Manner::Shift],
+        Person::Silas => &[Manner::Raise, Manner::Look, Manner::Shift],
+        Person::Maera => &[Manner::Bow, Manner::Look, Manner::Show],
+        Person::Mort => &[Manner::Show, Manner::Look, Manner::Shift],
+        Person::Mask => &[Manner::Show, Manner::Bow, Manner::Show, Manner::Look],
+        Person::Tale => &[],
+    }
+}
+
+/// The solid models: heroes in the order of their classes, then monsters in the order of their kinds,
+/// then the townsfolk in the order of `FOLK`.
+pub static MODELS: [(&str, &[u8], Fight); HEROES + Foe::KINDS + FOLK.len()] = [
     ("ravager", figure!("ravager"), Fight::Strike),
     ("stormcaller", figure!("stormcaller"), Fight::Cast),
     ("sunfist", figure!("sunfist"), Fight::Strike),
@@ -290,6 +331,14 @@ pub static MODELS: [(&str, &[u8], Fight); 46] = [
     ("hexer", figure!("hexer"), Fight::Cast),
     ("huntress", figure!("huntress"), Fight::Strike),
     ("assassin", figure!("assassin"), Fight::Strike),
+    ("imp", figure!("imp"), Fight::Strike),
+    ("spider", figure!("spider"), Fight::Bite),
+    ("bonewarrior", figure!("bonewarrior"), Fight::Strike),
+    ("brute", figure!("brute"), Fight::Strike),
+    ("thief", figure!("thief"), Fight::Strike),
+    ("goatman", figure!("goatman"), Fight::Strike),
+    ("cultist", figure!("cultist"), Fight::Cast),
+    ("ironguard", figure!("ironguard"), Fight::Strike),
     ("riftbrute", figure!("riftbrute"), Fight::Strike),
     ("hag", figure!("hag"), Fight::Cast),
     ("maw", figure!("maw"), Fight::Bite),
@@ -323,20 +372,30 @@ pub static MODELS: [(&str, &[u8], Fight); 46] = [
     ("oblivion3", figure!("oblivion3"), Fight::Cast),
     ("oblivion4", figure!("oblivion4"), Fight::Strike),
     ("oblivion5", figure!("oblivion5"), Fight::Strike),
+    ("maren", figure!("maren"), Fight::Strike),
+    ("tovin", figure!("tovin"), Fight::Strike),
+    ("ysolde", figure!("ysolde"), Fight::Cast),
+    ("fizz", figure!("fizz"), Fight::Cast),
+    ("silas", figure!("silas"), Fight::Cast),
+    ("maera", figure!("maera"), Fight::Cast),
+    ("mort", figure!("mort"), Fight::Cast),
     ("golden_mask", figure!("golden_mask"), Fight::Cast),
 ];
 /// The Companion's Gate and the Oblivion Gate, which stand like figures so that others pass before and behind them.
 pub static GATES: [&[u8]; 2] = [figure!("gate_companions"), figure!("gate_oblivion")];
-/// The Golden Mask, the one townsman who is a solid figure.
-const MASK: usize = MODELS.len() - 1;
-/// How many of the models are always at hand. The rest are loaded for the levels they belong to.
-const RESIDENT: usize = HEROES + 4;
-fn great(kind: Foe) -> Option<usize> {
-    (kind as usize).checked_sub(Foe::RiftBrute as usize).map(|i| HEROES + i)
+/// The townsfolk, and how tall each is beside someone of ordinary height, with whatever they wear on their heads.
+const FOLK: [(Person, f32); 8] = [
+    (Person::Maren, 1.08), (Person::Tovin, 1.02), (Person::Ysolde, 1.04), (Person::Fizz, 1.0), (Person::Silas, 1.0), (Person::Maera, 1.08), (Person::Mort, 0.97), (Person::Mask, 1.12),
+];
+fn townsman(who: Person) -> Option<(usize, f32)> {
+    FOLK.iter().position(|f| f.0 == who).map(|i| (HEROES + Foe::KINDS + i, FOLK[i].1))
+}
+fn great(kind: Foe) -> usize {
+    HEROES + kind as usize
 }
 /// Which painting stands in for a monster that has none of its own.
 fn stand_in(kind: Foe) -> Who {
-    (0, if great(kind).is_some() { Foe::Guardian as usize } else { kind as usize })
+    (0, (kind as usize).min(Foe::Guardian as usize))
 }
 /// Where the middle of a hero's face is in their picture, up from the feet, and how much of the
 /// picture a portrait shows to each side of it.
@@ -354,10 +413,10 @@ const HERO_HIGH: f32 = 142.0;
 /// Every picture of a figure or a thing. They are loaded one at a time by `load`.
 pub struct Cast {
     studio: Studio,
-    /// Heroes and Guardians, in the order of `MODELS`.
+    /// The heroes, who are always at hand.
     solids: Vec<Solid>,
-    /// The great ones of the painted level being walked, where it has some of its own.
-    guests: [Option<Solid>; MODELS.len() - RESIDENT],
+    /// Everyone else, in the order of `MODELS`: here only while the level being walked needs them.
+    guests: [Option<Solid>; MODELS.len() - HEROES],
     /// The paintings the heroes were made from, for the menus.
     champions: Option<Album>,
     /// Which heroes wear colours other than their painter's.
@@ -420,16 +479,16 @@ fn load_props() -> Furniture {
 
 impl Cast {
     /// How many pieces of work `load` is split into.
-    pub const PIECES: usize = 20;
+    pub const PIECES: usize = 16;
 
     pub fn new() -> Self {
-        Self { studio: Studio::new(), solids: Vec::new(), guests: [const { None }; MODELS.len() - RESIDENT], champions: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, mask: None, pets: None }
+        Self { studio: Studio::new(), solids: Vec::new(), guests: [const { None }; MODELS.len() - HEROES], champions: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, mask: None, pets: None }
     }
 
     /// Loads one more picture, dressing each hero in the given look and form. Returns how many
     /// pieces are done.
     pub fn load(&mut self, looks: &[(Look, usize); HEROES]) -> usize {
-        const MODELLED: usize = 1 + RESIDENT;
+        const MODELLED: usize = 1 + HEROES;
         const FOLK: usize = MODELLED + 1;
         match self.pieces {
             0 => self.studio.add(PAINTINGS),
@@ -460,15 +519,22 @@ impl Cast {
         self.bulk[class as usize] = look.bulk() * (1.0 + 0.045 * form as f32);
     }
 
-    /// Sends for the great ones of a painted level, one at a time, and lets go of those of the last.
-    /// Returns whether that took any work.
-    pub fn invite(&mut self, site: Option<crate::sites::Site>, guardian: Option<Foe>) -> bool {
-        let mut wanted: Vec<usize> = site.iter().flat_map(|s| std::iter::once(s.guardian()).chain(s.beasts().iter().map(|b| b.1))).filter_map(great).collect();
-        wanted.extend(guardian.and_then(great));
-        // Trolls may turn up anywhere, and the Golden Mask is never far.
-        wanted.extend(great(Foe::Troll));
-        wanted.push(MASK);
-        for (i, guest) in (RESIDENT..).zip(&mut self.guests) {
+    /// Sends for everyone a level needs, one at a time, and lets go of the rest. Returns whether that
+    /// took any work.
+    pub fn invite(&mut self, map: &crate::map::Map) -> bool {
+        // The common ones may turn up anywhere, trolls too, and the Golden Mask is never far.
+        let mut wanted: Vec<usize> = (0..=Foe::Guardian as usize).map(|i| HEROES + i).collect();
+        wanted.extend([great(Foe::Troll), MODELS.len() - 1]);
+        wanted.extend(map.who.iter().filter_map(|w| townsman(*w)).map(|t| t.0));
+        match (map.site, map.region()) {
+            (Some(s), _) => wanted.extend(std::iter::once(s.guardian()).chain(s.beasts().iter().map(|b| b.1)).map(great)),
+            (_, Some(r)) => wanted.push(great(crate::map::lands::guardian(r))),
+            _ => {}
+        }
+        if map.site.is_none() {
+            wanted.extend([Foe::RiftBrute, Foe::Hag, Foe::Maw, Foe::Valkyrie].map(great));
+        }
+        for (i, guest) in (HEROES..).zip(&mut self.guests) {
             if !wanted.contains(&i) {
                 *guest = None;
             } else if guest.is_none() {
@@ -499,7 +565,7 @@ impl Cast {
         self.solids.get(class as usize)
     }
     fn beast(&self, kind: Foe) -> Option<&Solid> {
-        great(kind).and_then(|i| if i < RESIDENT { self.solids.get(i) } else { self.guests[i - RESIDENT].as_ref() })
+        self.guests[great(kind) - HEROES].as_ref()
     }
 
     /// Poses everyone who will be drawn this frame, given their heights on the screen. This has
@@ -549,19 +615,19 @@ impl Stage<'_> {
     /// One of the townsfolk, `high` screen pixels tall for someone of ordinary height. The
     /// picture is cut across into bands that sway and rise with each breath.
     #[allow(clippy::too_many_arguments)]
-    pub fn folk(&mut self, cast: &Cast, who: Person, feet: Vec2, high: f32, tint: Color, yaw: f32, time: f32) {
-        if who == Person::Mask {
-            let Some(m) = cast.guests[MASK - RESIDENT].as_ref().filter(|_| self.solid()) else {
-                let Some(album) = &cast.mask else { return };
-                let [x, y, w, h, ..] = album.boxes[0];
-                let k = high * 1.08 / h;
-                return self.breathing(&album.texture, [x, y, w, h], 0.43 * w, h * 0.985, feet, vec2(k, k), yaw < 0.0, tint, time);
-            };
-            let pose = Pose { yaw, ..Pose::still(vec2(yaw.sin(), yaw.cos()), time) };
-            if let Some(b) = self.carve(Ink::Solid) {
-                m.draw(b, &pose, &Showing { feet, size: vec2(high, high) * 1.12, tint, flash: 0.0, behind: 0.0 });
-            }
+    pub fn folk(&mut self, cast: &Cast, who: Person, feet: Vec2, high: f32, tint: Color, yaw: f32, time: f32, talks: bool) {
+        if let Some((m, tall)) = townsman(who).and_then(|(i, tall)| Some((cast.guests[i - HEROES].as_ref()?, tall))).filter(|_| self.solid()) {
+            // Whoever is speaking uses their hands more.
+            let manner = idling(ways(who), time, if talks { 3.7 } else { 6.5 }, who as u32);
+            let pose = Pose { yaw, manner, ..Pose::still(vec2(yaw.sin(), yaw.cos()), time) };
+            self.figure(m, &pose, &Showing { feet, size: vec2(high, high) * tall, tint, flash: 0.0, behind: 0.0 });
             return;
+        }
+        if who == Person::Mask {
+            let Some(album) = &cast.mask else { return };
+            let [x, y, w, h, ..] = album.boxes[0];
+            let k = high * 1.08 / h;
+            return self.breathing(&album.texture, [x, y, w, h], 0.43 * w, h * 0.985, feet, vec2(k, k), yaw < 0.0, tint, time);
         }
         let flip = yaw < 0.0;
         // In the order of `tools/sprites/folk.py`, with where the feet are across each picture. The fourth is nobody now.
@@ -618,9 +684,7 @@ impl Stage<'_> {
     pub fn hero(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, tint: Color, pose: Pose, flash: f32) {
         if let Some(m) = cast.model(class).filter(|_| self.solid()) {
             let show = Showing { feet, size: cast.solid_size(class, feet, s), tint, flash, behind: 0.0 };
-            if let Some(b) = self.carve(Ink::Solid) {
-                m.draw(b, &pose, &show);
-            }
+            self.figure(m, &pose, &show);
             return;
         }
         self.painted(cast, class as usize, feet, cast.hero_size(class, feet, s), pose.turn.left, tint, pose.time);
@@ -629,9 +693,7 @@ impl Stage<'_> {
     #[allow(clippy::too_many_arguments)]
     pub fn hero_shadow(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, pose: Pose, (lean, dark): (Vec2, f32)) {
         if let (Some(m), true) = (cast.model(class), self.solid()) {
-            if let Some(b) = self.carve(Ink::Shade) {
-                m.shade(b, &pose, feet, cast.solid_size(class, feet, s), (lean, dark));
-            }
+            self.shade(m, &pose, feet, cast.solid_size(class, feet, s), (lean, dark));
         }
     }
 
@@ -649,9 +711,7 @@ impl Stage<'_> {
             let high = kind.height(radius) * crate::art::depth().size(feet.y);
             // Someone seen through stands back, so as not to hide what is around them.
             let behind = (1.0 - tint.a) * high * 2.2;
-            if let Some(b) = self.carve(Ink::Solid) {
-                m.draw(b, &pose, &Showing { feet, size: bent * high, tint, flash, behind });
-            }
+            self.figure(m, &pose, &Showing { feet, size: bent * high, tint, flash, behind });
             return;
         }
         let who = stand_in(kind);
@@ -665,9 +725,7 @@ impl Stage<'_> {
     pub fn monster_shadow(&mut self, cast: &Cast, kind: Foe, feet: Vec2, radius: f32, pose: Pose, (lean, dark): (Vec2, f32), fade: f32) {
         if let Some(m) = cast.beast(kind).filter(|_| self.solid()) {
             let high = kind.height(radius) * crate::art::depth().size(feet.y);
-            if let Some(b) = self.carve(Ink::Shade) {
-                m.shade(b, &pose, feet, vec2(high, high), (lean, dark * fade));
-            }
+            self.shade(m, &pose, feet, vec2(high, high), (lean, dark * fade));
             return;
         }
         let who = stand_in(kind);
@@ -824,15 +882,14 @@ pub enum Foe {
 impl Foe {
     /// Everyone who may guard the way out: the great ones, and giants of the lesser kinds. No brutes:
     /// those are met on the way.
+    /// How many kinds there are.
+    pub const KINDS: usize = Foe::NorthFive as usize + 1;
     pub const GUARDIANS: [Foe; 8] = [Foe::Hag, Foe::Skeleton, Foe::Maw, Foe::Spider, Foe::Valkyrie, Foe::Goatman, Foe::Guardian, Foe::Cultist];
     /// Who guards the floor grown from this seed, so that every new attempt may meet another, and a
     /// floor come back to has the same one.
     pub fn guard_of(seed: u64) -> Self {
         let n = (seed ^ (seed >> 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40;
         Self::GUARDIANS[n as usize % Self::GUARDIANS.len()]
-    }
-    pub fn modelled(self) -> bool {
-        great(self).is_some()
     }
     /// Either kind of brute.
     pub fn brute(self) -> bool {
@@ -958,10 +1015,13 @@ mod tests {
     fn every_painting_comes_with_its_figures() {
         assert_eq!(crate::rig::tests::read(PAINTINGS[2]).len(), 8);
         assert!(MODELS[..HEROES].iter().zip(CLASSES).all(|(m, c)| !m.0.is_empty() && (c as usize) < HEROES));
-        assert_eq!(MODELS[MASK].0, "golden_mask");
-        assert_eq!(great(Foe::RiftBrute).map(|i| MODELS[i].0), Some("riftbrute"));
-        assert_eq!(great(Foe::Troll).map(|i| MODELS[i].0), Some("troll"));
-        assert_eq!(great(Foe::NorthFive).map(|i| MODELS[i].0), Some("oblivion5"));
+        for (kind, name) in [(Foe::Imp, "imp"), (Foe::Skeleton, "bonewarrior"), (Foe::Guardian, "ironguard"), (Foe::RiftBrute, "riftbrute"), (Foe::Troll, "troll"), (Foe::NorthFive, "oblivion5")] {
+            assert_eq!(MODELS[great(kind)].0, name);
+        }
+        for (who, name) in [(Person::Maren, "maren"), (Person::Mort, "mort"), (Person::Mask, "golden_mask")] {
+            assert_eq!(townsman(who).map(|t| MODELS[t.0].0), Some(name));
+        }
+        assert!(townsman(Person::Tale).is_none());
     }
 
     #[test]

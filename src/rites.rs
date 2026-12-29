@@ -82,12 +82,12 @@ impl Game {
             e.name = Some(site.warden());
             e.kind = site.guardian();
             e.radius = site.girth();
-            e.gait.solid = e.kind.modelled();
+            e.gait.solid = true;
         }
         if let Some(region) = self.map.region() {
             e.kind = crate::map::lands::guardian(region);
             e.radius = 70.0;
-            e.gait.solid = e.kind.modelled();
+            e.gait.solid = true;
         }
         let called = e.name.map_or_else(|| format!("the {}", e.kind.title()), crate::sites::called);
         self.rite = REST.0 * 0.5;

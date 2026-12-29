@@ -423,7 +423,7 @@ impl Game {
                 None => {
                     let i = self.spawn_at(at, grade == 2, grade == 1, pack);
                     let e = &mut self.enemies[i];
-                    (e.kind, e.pos, e.gait.solid) = (kind, at, kind.modelled());
+                    (e.kind, e.pos, e.gait.solid) = (kind, at, true);
                     e.affixes.clear();
                     e.shield = (0.0, 0.0);
                     e.tint = WHITE;

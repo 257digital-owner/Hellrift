@@ -124,7 +124,7 @@ impl Gait {
         (self.walk / PI - phase).floor() != was
     }
     pub fn pose(&self, time: f32) -> Pose {
-        Pose { look: self.look, turn: self.turn, yaw: self.yaw, walk: self.walk, run: self.run, swing: 0.0, step: 0, time, fallen: 0.0, dash: 0.0, reel: self.reel, tumble: 0.0, blow: Blow::Cut, surge: self.surge, bank: self.bank }
+        Pose { look: self.look, turn: self.turn, yaw: self.yaw, walk: self.walk, run: self.run, swing: 0.0, step: 0, time, fallen: 0.0, dash: 0.0, reel: self.reel, tumble: 0.0, blow: Blow::Cut, surge: self.surge, bank: self.bank, manner: (Manner::None, 0.0) }
     }
 }
 
@@ -158,11 +158,41 @@ pub struct Pose {
     pub blow: Blow,
     pub surge: f32,
     pub bank: f32,
+    /// What they do with head and hands while standing about, and how far through it they are.
+    pub manner: (Manner, f32),
+}
+
+/// What somebody does while they stand about, for solid figures.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Manner {
+    #[default]
+    None,
+    /// Looks about, one way and then the other.
+    Look,
+    /// Lifts what is in the left hand, and looks at it.
+    Show,
+    /// Lifts what is in the right hand and weighs it.
+    Raise,
+    /// Leans forward with a nod.
+    Bow,
+    /// Shifts from one leg to the other and rolls the shoulders.
+    Shift,
+}
+
+/// What somebody standing about is at just now: every so many seconds one of their own ways. `own` tells one from another.
+pub fn idling(ways: &[Manner], time: f32, every: f32, own: u32) -> (Manner, f32) {
+    const LASTS: f32 = 3.4;
+    let n = (time.max(0.0) / every).floor();
+    let p = (time.max(0.0) - n * every) / LASTS.min(every);
+    if p >= 1.0 || ways.is_empty() {
+        return (Manner::None, 0.0);
+    }
+    (ways[crate::art::hash(n as i32, own as i32) as usize % ways.len()], p)
 }
 
 impl Pose {
     pub fn still(look: Vec2, time: f32) -> Self {
-        Self { look, turn: Turn::toward(look), yaw: heading(look), walk: 0.0, run: 0.0, swing: 0.0, step: 0, time, fallen: 0.0, dash: 0.0, reel: 0.0, tumble: 0.0, blow: Blow::Cut, surge: 0.0, bank: 0.0 }
+        Self { look, turn: Turn::toward(look), yaw: heading(look), walk: 0.0, run: 0.0, swing: 0.0, step: 0, time, fallen: 0.0, dash: 0.0, reel: 0.0, tumble: 0.0, blow: Blow::Cut, surge: 0.0, bank: 0.0, manner: (Manner::None, 0.0) }
     }
     /// Two poses with the same key look the same.
     pub fn key(&self) -> [u32; 11] {

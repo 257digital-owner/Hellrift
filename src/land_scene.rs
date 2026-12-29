@@ -186,11 +186,14 @@ impl Game {
         for &(p, door) in &self.map.portals {
             mark(p, crate::realm_ui::gate_color(door), &match door {
                 Door::Region(n) => format!("To map {}", n % WORLD + 1),
-                Door::Oblivion => "To Lastlight".to_owned(),
+                Door::Oblivion | Door::Golden => "To Lastlight".to_owned(),
                 _ => "To the lobby".to_owned(),
             });
         }
         mark(self.map.arena, Color::new(1.0, 0.25, 0.22, 1.0), "Guardian");
+        for p in self.errand_marks() {
+            mark(p, crate::gold::ARROW, "Golden");
+        }
         let (me, f) = (at(self.player.pos), self.player.facing.normalize_or_zero());
         glow(me, 34.0, 34.0, Color::new(1.0, 1.0, 0.85, 0.9));
         draw_triangle(me + f * 15.0, me - f * 9.0 + f.perp() * 10.0, me - f * 9.0 - f.perp() * 10.0, WHITE);

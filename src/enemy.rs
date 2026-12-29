@@ -243,7 +243,7 @@ impl Game {
             pos: self.map.slide(pos, radius * 0.7), hp, max_hp: hp, speed, damage: dmg, radius, kind,
             elite, boss, affixes, shield: (ward, ward), thief: None, awake: true, pack, rest: vec2(a.cos(), a.sin()), tint,
             attack_cd: 0.0, knockback: Vec2::ZERO, slow: 0.0, flash: 0.0, stagger: 0.0,
-            vel: Vec2::ZERO, gait: Gait { solid: kind.modelled(), ..Gait::new(vec2(a.cos(), a.sin()), a * 5.0) }, step: pos, think: 0.0, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, affix_cd: 2.0, pattern: 0, aim: Vec2::ZERO, air: 0.0, rise: 0.0, name: None,
+            vel: Vec2::ZERO, gait: Gait { solid: true, ..Gait::new(vec2(a.cos(), a.sin()), a * 5.0) }, step: pos, think: 0.0, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, affix_cd: 2.0, pattern: 0, aim: Vec2::ZERO, air: 0.0, rise: 0.0, name: None,
             frail: 1.0, struck: (false, false), peril: self.peril,
         });
         let i = self.enemies.len() - 1;

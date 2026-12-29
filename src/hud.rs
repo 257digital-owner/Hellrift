@@ -475,6 +475,8 @@ impl Game {
         let r = Rect::new(mid - 150.0, 32.0, 300.0, 9.0);
         let (text, share, c) = if let Some(line) = self.match_line() {
             (line, 1.0, Color::new(0.36, 0.95, 0.42, 1.0))
+        } else if let Some((line, share)) = self.errand_line() {
+            (line, share, crate::gold::ARROW)
         } else if self.in_lobby() {
             ("Walk into a gate to choose".to_owned(), 1.0, Color::new(0.20, 0.85, 0.74, 1.0))
         } else if q.open.is_some() && self.on_the_road() {
@@ -543,6 +545,7 @@ impl Game {
         }
         if self.on_the_road() {
             out.push((self.map.arena, 7.0, Color::new(1.0, 0.25, 0.22, 1.0), true));
+            out.extend(self.errand_marks().map(|p| (p, 7.5, crate::gold::ARROW, true)));
         }
         // A painted place shows its circle, shrine and treasure from the start.
         if self.map.site.is_some() {
@@ -584,6 +587,9 @@ impl Game {
         }
         if let Some((p, _)) = self.tale_goal() {
             out.push((p, 7.0, Color::new(1.0, 0.92, 0.30, 1.0), true));
+        }
+        if let Some(p) = self.mask_stands().filter(|_| self.errands_open()) {
+            out.push((p, 7.0, crate::gold::ARROW, true));
         }
     }
 
@@ -774,8 +780,23 @@ impl Game {
             sw / 2.0, sh - 126.0, 16.0, Color::new(0.82, 0.80, 0.90, 0.75));
     }
 
+    /// Where the arrow that points the way lies on the screen: its middle, and which way it points.
+    pub fn arrow_at(&self, view: &View) -> Option<(Vec2, Vec2)> {
+        let (way, _) = self.guide?;
+        let d = vec2(way.x, way.y * 0.82).normalize_or_zero();
+        Some((view.screen(self.player.pos) + vec2(0.0, 14.0) + vec2(d.x, d.y * 0.82) * 96.0, d))
+    }
+
     /// The arrow by the hero's feet that points the way.
     pub fn draw_guide(&self, view: &View) {
+        if let (true, Some((at, _))) = (self.golden_arrow(), self.arrow_at(view)) {
+            // The Golden Mask's own arrow lies in a pool of his light.
+            glow(at, 62.0, 40.0, alpha(crate::gold::ARROW, 0.30));
+        }
+        self.draw_chevrons(view, 1.0);
+    }
+
+    pub fn draw_chevrons(&self, view: &View, size: f32) {
         let Some((way, c)) = self.guide else { return };
         let mid = view.screen(self.player.pos) + vec2(0.0, 14.0);
         let d = vec2(way.x, way.y * 0.82).normalize_or_zero();
@@ -784,8 +805,8 @@ impl Game {
             let far = 78.0 + 17.0 * i as f32 + 8.0 * beat;
             let p = mid + vec2(d.x, d.y * 0.82) * far;
             let a = 0.85 * (1.0 - (beat - i as f32 * 0.25).abs()).clamp(0.25, 1.0);
-            let side = d.perp() * vec2(1.0, 0.82) * 13.0;
-            let back = d * -10.0;
+            let side = d.perp() * vec2(1.0, 0.82) * 13.0 * size;
+            let back = d * -10.0 * size;
             for s in [side, -side] {
                 patch(SOLID, [p, p + back + s, p + back * 1.7 + s, p + back * 0.7], [alpha(c, a); 4], 0.6, 0.0);
             }

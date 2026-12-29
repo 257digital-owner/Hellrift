@@ -9,7 +9,8 @@ use macroquad::prelude::*;
 
 use crate::art::Batch;
 use crate::blows::Blow;
-use crate::gait::Pose;
+use crate::flesh::{Corner, Crowd, Flesh, Stand, ROWS};
+use crate::gait::{Manner, Pose};
 use crate::glb::{add, dot, sub, Glb, Place, V};
 use crate::rig::ease;
 use crate::step::{bend, Foot, Stride};
@@ -30,7 +31,7 @@ const TAIL: usize = 15;
 const CRAWL: usize = 16;
 /// The feet, which the files do not have as joints: they are cut from the shins.
 const FOOT: [usize; 2] = [24, 25];
-const JOINTS: usize = 26;
+pub const JOINTS: usize = 26;
 
 /// How high the ankle is, and how far the toes and the heel are from it, in heights of the figure.
 const ANKLE: f32 = 0.050;
@@ -85,6 +86,8 @@ pub struct Solid {
     /// The far end of what each hand holds.
     tip: [Option<V>; 2],
     texture: Option<Texture2D>,
+    /// The same as the graphics chip keeps it.
+    flesh: Option<Flesh>,
     /// It has no legs to walk on.
     crawls: bool,
     /// It has no chest to breathe with: a gate, which only stands.
@@ -95,6 +98,8 @@ pub struct Solid {
     coils: bool,
     /// It stands on its spare limbs: six legs, and two hooks before them.
     treads: bool,
+    /// What each spare limb hangs from: wings from the chest, a sleeve from its arm, hair from the head.
+    over: [usize; 8],
     /// How freely each arm swings with the step: a shield or a staff is carried.
     swings: [f32; 2],
 }
@@ -125,10 +130,10 @@ fn carry(joints: &[Place; JOINTS], at: V, binds: &[(u8, f32); 4]) -> V {
 pub fn canvas(i: &Image) -> Texture2D {
     let t = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
     t.set_filter(FilterMode::Linear);
-    // The fine paintings are drawn much smaller than they are; without smaller copies of themselves
-    // they would glitter with every step. Browsers do not make those for pictures of any size.
-    #[cfg(not(any(target_arch = "wasm32", test)))]
-    {
+    // Paintings are often drawn much smaller than they are; without smaller copies of themselves they
+    // would glitter with every step. Some browsers only make those for sides that are powers of two.
+    #[cfg(not(test))]
+    if cfg!(not(target_arch = "wasm32")) || i.width.is_power_of_two() && i.height.is_power_of_two() {
         // SAFETY: nothing else holds the drawing context here, and it is let go at once.
         let context = unsafe { macroquad::window::get_internal_gl() }.quad_context;
         let id = t.raw_miniquad_id();
@@ -180,7 +185,31 @@ impl Solid {
     pub fn new(bytes: &[u8], fight: Fight) -> Self {
         let glb = Glb::read(bytes).expect("a model is damaged");
         let texture = glb.painting.as_ref().map(|b| canvas(&crate::art::picture(b)));
-        Self::shaped(glb, fight, texture)
+        let mut whole = Self::shaped(glb, fight, texture);
+        whole.flesh = Some(whole.cast());
+        whole
+    }
+
+    /// The model in one piece, for the graphics chip.
+    fn cast(&self) -> Flesh {
+        let (corners, faces) = self.whole();
+        Flesh::new(&corners, &faces)
+    }
+
+    fn whole(&self) -> (Vec<Corner>, Vec<u16>) {
+        let (mut corners, mut faces) = (Vec::new(), Vec::new());
+        for p in &self.parts {
+            let base = corners.len() as u16;
+            faces.extend(p.faces.iter().flatten().map(|i| i + base));
+            for (i, way, uv) in &p.corners {
+                let binds = &p.binds[usize::from(*i)];
+                let mut share = binds.map(|b| (b.1 * 255.0).round() as i32);
+                // Rounded, they still have to make a whole.
+                share[0] += 255 - share.iter().sum::<i32>();
+                corners.push(Corner { place: p.points[usize::from(*i)], paint: [uv.x + if p.glow { 4.0 } else { 0.0 }, uv.y], way: *way, joint: binds.map(|b| b.0), share: share.map(|v| v.clamp(0, 255) as u8) });
+            }
+        }
+        (corners, faces)
     }
 
     /// The same with the painting ready, or without one where there is no screen to load it for.
@@ -230,7 +259,14 @@ impl Solid {
             }
         });
         let hip = if has(LEG[0]) { pivot[LEG[0]][1] } else { pivot[BODY][1] };
-        Self { parts, pivot, high: HIGH, hip, fight, tip, texture, crawls: !has(LEG[0]), stone: !has(CHEST), winged: has(LEG[0]) && has(CRAWL), coils: !has(LEG[0]) && has(TAIL) && !has(CRAWL + 7), treads: !has(LEG[0]) && has(CRAWL + 7), swings }
+        // Wings reach far out to both sides. Loose cloth and hair do not.
+        let reach = |j: usize| parts.iter().flat_map(|p| p.points.iter().zip(&p.binds)).filter(|(_, b)| usize::from(b[0].0) == j).map(|(p, _)| (p[0] - pivot[j][0]).abs()).fold(0.0, f32::max);
+        let winged = has(LEG[0]) && reach(CRAWL).min(reach(CRAWL + 1)) > 0.55;
+        let mut over = [if winged { CHEST } else { BODY }; 8];
+        for (i, up) in slot.iter().zip(&glb.hangs).filter(|(i, _)| **i >= CRAWL && **i < CRAWL + 8 && !winged) {
+            over[*i - CRAWL] = bone(up);
+        }
+        Self { parts, pivot, high: HIGH, hip, fight, tip, texture, flesh: None, crawls: !has(LEG[0]), stone: !has(CHEST), winged, over, coils: !has(LEG[0]) && has(TAIL) && !has(CRAWL + 7), treads: !has(LEG[0]) && has(CRAWL + 7), swings }
     }
 
     /// The painting in a model's file.
@@ -267,6 +303,57 @@ impl Solid {
         let mut stance = Stance { sink: (0.006 + 0.004 * (t * 1.9).sin()) * rest, ..Default::default() };
         turn[BODY][2] += 0.018 * rest * (t * 0.62).sin();
         turn[CHEST][2] -= 0.022 * rest * (t * 0.62).sin();
+        let (manner, p) = pose.manner;
+        if manner != Manner::None && pose.swing <= 0.0 {
+            // Gently into it and out again; `sway` goes one way and then the other.
+            let k = rest * ease(p * 3.2) * ease((1.0 - p) * 3.0);
+            let sway = rest * (p * TAU).sin();
+            match manner {
+                Manner::None => {}
+                Manner::Look => {
+                    turn[HEAD][1] += 0.58 * sway;
+                    turn[HEAD][0] -= 0.05 * k;
+                    turn[CHEST][1] += 0.20 * sway;
+                    turn[BODY][1] += 0.05 * sway;
+                }
+                Manner::Show => {
+                    turn[ARM[0]][0] -= 0.34 * k;
+                    turn[FORE[0]][0] -= 0.46 * k;
+                    turn[ARM[0]][2] += 0.08 * k;
+                    turn[HEAD][1] += 0.30 * k;
+                    turn[HEAD][0] += 0.12 * k;
+                    turn[CHEST][1] += 0.10 * k;
+                }
+                Manner::Raise => {
+                    let weigh = 0.10 * (p * TAU * 3.0).sin() * k;
+                    turn[ARM[1]][0] -= 0.42 * k + weigh * 0.4;
+                    turn[FORE[1]][0] -= 0.55 * k + weigh;
+                    turn[ARM[1]][2] -= 0.08 * k;
+                    turn[HEAD][1] -= 0.28 * k;
+                    turn[HEAD][0] += 0.10 * k;
+                    turn[CHEST][1] -= 0.10 * k;
+                }
+                Manner::Bow => {
+                    turn[CHEST][0] += 0.20 * k;
+                    turn[HEAD][0] += (0.16 + 0.07 * (p * TAU * 2.0).sin()) * k;
+                    stance.sink += 0.010 * k;
+                    for s in 0..2 {
+                        turn[ARM[s]][0] += 0.10 * k;
+                    }
+                }
+                Manner::Shift => {
+                    turn[BODY][2] += 0.055 * k;
+                    turn[CHEST][2] -= 0.080 * k;
+                    turn[HEAD][2] += 0.045 * k;
+                    turn[HEAD][1] += 0.22 * sway;
+                    stance.sink += 0.008 * k;
+                    for (s, side) in [(0, 1.0), (1, -1.0)] {
+                        turn[ARM[s]][2] += side * 0.06 * k;
+                        turn[ARM[s]][0] += 0.10 * (p * TAU).sin() * k;
+                    }
+                }
+            }
+        }
 
         // A walk and a run are different movements, and one turns into the other: a walk keeps a
         // foot down, stands tall and swings the arms low; a run leans in, kicks the heels up,
@@ -406,6 +493,20 @@ impl Solid {
             let calm = if pose.swing > 0.0 { 0.0 } else { 0.85 };
             turn[HELD[s]][0] -= (turn[ARM[s]][0] + turn[FORE[s]][0]) * calm;
         }
+        if !crawls && !self.winged && !self.stone {
+            // Sleeves, coat-tails and locks of hair: each moves a little after what it hangs from, and hangs
+            // down whatever its arm is doing.
+            for i in 0..8 {
+                let late = i as f32 * 0.7;
+                let held = match self.over[i] {
+                    HEAD => turn[HEAD][0] * 0.5,
+                    j => (0..2).find(|&s| j == FORE[s] || j == ARM[s]).map_or(0.0, |s| (turn[ARM[s]][0] + if j == FORE[s] { turn[FORE[s]][0] } else { 0.0 }) * 0.6),
+                };
+                let c = &mut turn[CRAWL + i];
+                c[0] += 0.022 * rest * (t * 1.9 - 0.8 - late).sin() + run * (0.13 + 0.07 * (w * 2.0 - 0.9 - late).sin()) + 0.22 * pose.surge * awake - held;
+                c[2] += (0.022 * (t * 1.3 + late).sin() + 0.05 * run * (w - 0.8 - 0.3 * late).sin() + 0.25 * pose.bank) * awake;
+            }
+        }
         let mut about = [0.0, 0.0, 0.0];
         if pose.fallen > 0.0 {
             // Over backwards, limbs loose.
@@ -468,7 +569,7 @@ impl Solid {
             out[FOOT[s]] = out[SHIN[s]].then(&own(FOOT[s]));
         }
         for i in CRAWL..CRAWL + 8 {
-            out[i] = out[if self.winged { CHEST } else { BODY }].then(&own(i));
+            out[i] = out[self.over[i - CRAWL]].then(&own(i));
         }
         // Nobody's feet go through the floor.
         if !crawls && pose.fallen <= 0.0 && pose.tumble <= 0.0 {
@@ -669,6 +770,32 @@ impl Solid {
             },
         }
         root[0] += go(-0.07, 0.13) * set * punch.max(0.4);
+    }
+
+    /// Where every joint is, as the shaders take it.
+    fn rows(&self, pose: &Pose) -> [[f32; 4]; ROWS] {
+        let joints = self.pose(pose);
+        std::array::from_fn(|i| {
+            let (j, a) = (&joints[i / 3], i % 3);
+            [j.x[a], j.y[a], j.z[a], j.at[a]]
+        })
+    }
+
+    /// Joins the crowd the graphics chip will draw. Returns whether it could.
+    pub fn join(&self, crowd: &mut Crowd, pose: &Pose, s: &Showing) -> bool {
+        let (Some(m), Some(t)) = (&self.flesh, &self.texture) else { return false };
+        let (st, ct) = TIP.sin_cos();
+        let flash = 10.0 * (s.flash.clamp(0.0, 1.0) * 10.0).round();
+        let deep = [st / ct, 1.0 / REACH, (s.feet.y * FLOOR - s.behind) / REACH, flash];
+        crowd.add(m, Some(t.raw_miniquad_id()), &Stand { joints: self.rows(pose), feet: s.feet, size: s.size / self.high, deep, tint: s.tint });
+        true
+    }
+
+    /// The same for its shadow, which lies flat along the floor, away from the light.
+    pub fn join_shade(&self, crowd: &mut Crowd, pose: &Pose, feet: Vec2, size: Vec2, (lean, dark): (Vec2, f32)) -> bool {
+        let Some(m) = &self.flesh else { return false };
+        crowd.add(m, None, &Stand { joints: self.rows(pose), feet, size: size / self.high, deep: [lean.x, lean.y * 0.82 - 0.10, UNDER, 0.0], tint: Color::new(0.0, 0.0, 0.0, dark) });
+        true
     }
 
     /// Puts it all into the batch, every point carried by up to four joints. What faces away from the

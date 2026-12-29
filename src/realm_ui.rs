@@ -144,12 +144,21 @@ impl Game {
     /// A person or monster standing still in a panel.
     fn draw_likeness(&self, art: &Art, who: Who, feet: Vec2) {
         let pose = self.likeness_pose();
+        // The Golden Mask brings his light with him. A panel is drawn flat, so its glow needs the effect ink.
+        if who == Who::Mask {
+            crate::art::flat(false);
+            crate::adorn::gilded(feet, 143.0, pose.time, false, 1.0);
+        }
         let mut stage = Stage::plain(&art.gpu);
         match who {
             Who::Tale => {}
-            _ => stage.folk(&art.cast, who, feet, 128.0, WHITE, 0.0, pose.time),
+            _ => stage.folk(&art.cast, who, feet, 128.0, WHITE, 0.0, pose.time, true),
         }
         stage.flush();
+        if who == Who::Mask {
+            crate::adorn::gilded(feet, 143.0, pose.time, true, 1.0);
+            crate::art::flat(true);
+        }
     }
 
     pub fn draw_talk(&self, art: &Art) {
@@ -195,6 +204,10 @@ impl Game {
         for (n, part) in wrap(line, 20, r.w - 170.0).into_iter().enumerate() {
             shadow_text(&part, r.x + 140.0, r.y + 80.0 + n as f32 * 24.0, 20.0, WHITE);
         }
+        if shop.who == Who::Mask && offers.len() == 3 {
+            // A riddle, and what hangs on it.
+            shadow_text(crate::gold::ONE_ANSWER, r.x + 140.0, r.y + 127.0, 16.0, Color::new(1.0, 0.55, 0.30, 1.0));
+        }
         for (i, &(name, choice)) in offers.iter().enumerate() {
             let price = self.price(shop.who, choice);
             let text = if price == 0 { name.to_owned() } else { format!("{name}  -  {price} GOLD") };
@@ -230,7 +243,7 @@ impl Game {
             }
             centered_text(who.name(), at.x, at.y, 19.0, mix(GOLD, WHITE, 0.35));
             // The tale waits on Maera until a hero has met her.
-            if who == Who::Maren && self.story.now().goal == Goal::Speak || who == Who::Maera && !self.story.name_heard || who == Who::Mask && self.story.golden == 0 {
+            if who == Who::Maren && self.story.now().goal == Goal::Speak || who == Who::Maera && !self.story.name_heard || who == Who::Mask && (self.story.golden == 0 || self.errands_open()) {
                 let bob = (self.time * 4.0).sin() * 4.0;
                 centered_text("!", at.x, at.y - 20.0 + bob, 40.0, GOLD);
             }
@@ -288,7 +301,16 @@ impl Game {
         let off = (crate::gait::heading(gap) - idle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         let yaw = idle + off * near;
         let high = FOLK_HIGH * view.depth().size(feet.y);
-        stage.folk(&art.cast, who, feet, high, WHITE, yaw, self.time + i as f32 * 1.7);
+        let golden = who == Who::Mask;
+        if golden {
+            stage.flush();
+            crate::adorn::gilded(feet, high * 1.12, self.time, false, self.flare());
+        }
+        stage.folk(&art.cast, who, feet, high, WHITE, yaw, self.time + i as f32 * 1.7, false);
+        if golden {
+            stage.flush();
+            crate::adorn::gilded(feet, high * 1.12, self.time, true, self.flare());
+        }
     }
 
     pub fn draw_waystone(&self, stage: &mut Stage, art: &Art, view: &View, lights: &Lights, i: usize) {
