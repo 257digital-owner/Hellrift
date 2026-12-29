@@ -260,6 +260,45 @@ def boss():
     loop("boss", s, -15)
 
 
+def companions():
+    """A new road taken together: lute and hand drum, then horns, bows and voices joining one by one."""
+    s = Score(100, 96)
+    Dm, Bj, Fj, Cj, Gm, Aj = (D, MINOR), (Bb - 12, MAJOR), (F, MAJOR), (C, MAJOR), (G - 12, MINOR), (A - 12, MAJOR)
+    chords = [Dm, Bj, Fj, Cj, Dm, Bj, Gm, Aj] + [Dm, Fj, Cj, Gm, Bj, Fj, Gm, Aj] + [Bj, Cj, Dm, Dm, Bj, Cj, Aj, Aj]
+    bar = 4 * s.beat
+    for i, (root, kind) in enumerate(chords):
+        at, part = i * 4, i // 8
+        up = [root, root + 7, root + 12, root + 12 + kind[1], root + 19, root + 12 + kind[1], root + 12, root + 7]
+        for k, n in enumerate(up):
+            s.put(at + k * .5 + pick(0, .015), plucked(n, 2.0, .45), (.34 if k == 0 else .19) * pick(.9, 1.08), -.35, .22, .14)
+        s.put(at, bowed(root - 12, bar, 800, .3, .8, 4), .34 + .05 * part, .05, .05, .2)
+        for k, step in enumerate(kind):
+            s.put(at, bowed(root + 12 + step, bar, 1300, .6, 1.0, 4), .07 + .02 * part, (-.45, .45, .1)[k], .05, .35)
+        for b, g in ((0, .5), (2.5, .24), (3, .34)):
+            s.put(at + b, skin(52 if b == 0 else 74, 1.1, .5, 5), g * (.55 + .28 * part), .1, .15, .2)
+        for b in (1, 1.5, 3.5):
+            s.put(at + b, frame(.3, 180), .11 if b == 1 else .07, .3, .2, .1)
+        if part >= 1:
+            for k in range(8):
+                s.put(at + k * .5, spiccato(root + (12 if k % 4 == 2 else 0), .15, 2200), .20 if k % 4 == 0 else .12, -.2, .1, .1)
+        if part == 2:
+            for k, step in enumerate(kind):
+                s.put(at, choir(root + 12 + step, bar * .9, "ah", .4, .9, 6), .14, (-.55, .55, 0)[k], .05, .6)
+        if i % 8 == 0:
+            s.put(at, bell(root + 24, 5, .8), .05, .5, 0, .9)
+    call = [(0, 1.5, 62), (1.5, .5, 65), (2, 2, 69), (4, 1.5, 70), (5.5, .5, 69), (6, 2, 65), (8, 1, 69), (9, 1, 72), (10, 2, 69), (12, 3, 67),
+            (16, 1.5, 62), (17.5, .5, 65), (18, 2, 69), (20, 1.5, 74), (21.5, .5, 72), (22, 2, 70), (24, 1.5, 70), (25.5, .5, 69), (26, 2, 67), (28, 3.5, 69)]
+    for at, long, n in call:
+        s.put(at, flute(n, long * s.beat * .94), .22, .3, .25, .4)
+        s.put(at + 32, horn(n - 12, long * s.beat * .95, 1.3, .06, .3), .30, .15, .12, .35)
+    answer = [(0, 3, 74), (3, 1, 72), (4, 3, 76), (7, 1, 72), (8, 2, 77), (10, 2, 76), (12, 4, 74), (16, 3, 74), (19, 1, 77), (20, 3, 79),
+              (23, 1, 76), (24, 4, 76), (28, 3.5, 73)]
+    for at, long, n in answer:
+        s.put(at + 64, horn(n - 12, long * s.beat * .95, 1.6, .04, .3), .30, .12, .12, .35)
+        s.put(at + 64, bowed(n, long * s.beat, 3200, .1, .3, 6), .22, -.2, .1, .35)
+    loop("companions", s, -18)
+
+
 # ------------------------------------------------------------- places
 def air(n, lo, hi):
     """Wind that meets itself again after n samples."""

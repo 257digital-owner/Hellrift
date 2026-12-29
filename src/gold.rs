@@ -300,7 +300,12 @@ impl Game {
                 let gate = self.map.rooms[WEST_ROOM + 1].mid + COMPANIONS;
                 self.props.retain(|p| p.pos.distance(gate) > 150.0);
                 self.sfx.push(Sfx::Gate);
-                self.pending_cut = Some((0.0, Cut::GoldenGate));
+                // The page plays the film of it; elsewhere it is told in still pictures.
+                if crate::phone::HAS_FILMS {
+                    crate::phone::film("08_golden_mask_grants", "");
+                } else {
+                    self.pending_cut = Some((0.0, Cut::GoldenGate));
+                }
                 self.banner = "THE COMPANION'S GATE IS OPEN IN TOWN".to_owned();
                 self.banner_timer = 6.0;
             }
