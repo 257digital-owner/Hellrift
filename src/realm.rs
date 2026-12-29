@@ -86,7 +86,12 @@ impl Game {
             crate::story::OATHKEEPER => Door::Maps,
             _ => Door::Pilgrim,
         };
-        let from = from.map(|d| if matches!(d, Door::Map(_) | Door::Maps) { banner } else { d });
+        let from = from.map(|d| match d {
+            Door::Map(_) | Door::Maps => banner,
+            Door::Region(n) if n >= crate::map::lands::WORLD => Door::Oblivion,
+            Door::Region(_) => Door::Companions,
+            d => d,
+        });
         let gate = from.and_then(|d| self.map.portals.iter().find(|p| p.1 == d));
         // Not on top of Maera, who stands before hers.
         let at = gate.map_or(self.map.start, |p| p.0 + vec2(if p.1 == Door::Pilgrim { 130.0 } else { 0.0 }, 180.0));
@@ -117,10 +122,10 @@ impl Game {
             Door::Deep | Door::Throne => self.depth,
             // Each painted level is a little harder than the one before it.
             Door::Map(site) => self.depth.max(1) + site.level() as u32,
-            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Home => self.depth.max(1),
+            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Oblivion | Door::Home => self.depth.max(1),
             Door::Furnace => self.tier(Zone::Forge),
             // Each map is a little harder than the one before it.
-            Door::Region(n) => self.depth.max(1) + u32::from(n),
+            Door::Region(n) => self.depth.max(1) + u32::from(n % crate::map::lands::WORLD),
         };
         self.enter_floor();
         if let Door::Map(site) = door {
@@ -765,7 +770,8 @@ impl Game {
             Place::Rift(Door::Shadow) => "THE HIDDEN GATE".to_owned(),
             Place::Rift(Door::Pilgrim) => "THE PILGRIM'S GATE".to_owned(),
             Place::Rift(Door::Golden) => "THE GOLDEN GATE".to_owned(),
-            Place::Rift(Door::Region(n)) => format!("MAP {} OF {}", n + 1, crate::map::lands::REGIONS),
+            Place::Rift(Door::Region(n)) => format!("MAP {} OF {}", n % crate::map::lands::WORLD + 1, crate::map::lands::WORLD),
+            Place::Rift(Door::Oblivion) => "THE OBLIVION GATE".to_owned(),
             Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "THE COMPANION'S GATE".to_owned(),
         }
     }

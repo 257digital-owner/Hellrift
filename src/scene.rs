@@ -594,7 +594,7 @@ impl Game {
                     stage.hand = lights.lit(WHITE, p);
                     let feet = view.screen(p) + vec2(0.0, 14.0);
                     stage.flush();
-                    if door == Door::Companions && self.draw_great_gate(art, lights, p, feet) {
+                    if self.draw_great_gate(art, lights, door, p, feet) {
                         continue;
                     }
                     let c = gate_color(door);

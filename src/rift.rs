@@ -164,7 +164,7 @@ impl Game {
         let only = match door {
             Door::Deep | Door::Throne => None,
             Door::Furnace => Some(Zone::Forge),
-            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Region(_) | Door::Home | Door::Map(_) => None,
+            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Region(_) | Door::Oblivion | Door::Home | Door::Map(_) => None,
         };
         self.floor_seed = seed;
         self.map = match door {
@@ -347,7 +347,7 @@ impl Game {
         let done = if self.quest.boss { boss } else { self.quest.toll >= self.quest.goal };
         if done && self.quest.open.is_none() {
             self.quest.open = Some(0.0);
-            self.banner = self.map.region().map_or_else(|| "THE GATE IS OPEN".to_owned(), |n| format!("MAP {} IS CLEARED", n + 1));
+            self.banner = self.map.region().map_or_else(|| "THE GATE IS OPEN".to_owned(), |n| format!("MAP {} IS CLEARED", n % crate::map::lands::WORLD + 1));
             self.banner_timer = 3.0;
             self.sfx.push(Sfx::Level);
             self.feel.quake(7.0);

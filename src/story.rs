@@ -26,7 +26,9 @@ pub enum Door {
     Companions,
     /// The gates of the lobby: one for each way of playing with others, and one back to town.
     Match(crate::online::Mode),
-    /// One of the five maps beyond the lobby, from 0.
+    /// The Oblivion Gate, in the north-east of the town, to a world of its own.
+    Oblivion,
+    /// One of the maps beyond the lobby or the Oblivion Gate, from 0.
     Region(u8),
     Home,
     /// One of those places.
@@ -125,7 +127,7 @@ impl Story {
             // An oath to either lodge shuts the other's gate for good.
             Door::Maps => self.side != OCCULTI,
             Door::Shadow => self.side != OATHKEEPER,
-            Door::Deep | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Region(_) | Door::Home | Door::Map(_) => true,
+            Door::Deep | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Region(_) | Door::Oblivion | Door::Home | Door::Map(_) => true,
             Door::Furnace => self.chapter >= FURNACE_CHAPTER,
             Door::Throne => false,
         }

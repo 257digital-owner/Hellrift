@@ -1,4 +1,4 @@
-//! The pictures of what lies behind the Companion's Gate: the plaza and its fountain, the circles of the
+//! The pictures of what lies behind the Companion's Gate and the Oblivion Gate: the plaza and its fountain, the circles of the
 //! five maps, each map's painting on the way in and on the map, and the great gate itself.
 
 use macroquad::prelude::*;
@@ -6,13 +6,14 @@ use macroquad::prelude::*;
 use crate::art::{self, alpha, centered_text, diamond, glow, picture, Art, GOLD};
 use crate::dungeon::{Lights, View};
 use crate::game::Game;
-use crate::map::lands::REGIONS;
+use crate::map::lands::{REGIONS, WORLD};
 use crate::map::painted::ARENA;
 use crate::site_scene::{burning_ring, soft, textured};
 use crate::story::{Door, Place};
 
 /// How wide the great gate stands, and the fountain.
 const GATE: f32 = 268.0;
+const OBLIVION: f32 = 316.0;
 const FOUNTAIN: f32 = 250.0;
 
 macro_rules! land {
@@ -20,10 +21,11 @@ macro_rules! land {
         [include_bytes!(concat!("../assets/maps/", $n, ".jpg")) as &[u8], include_bytes!(concat!("../assets/maps/", $n, "_floor.jpg"))]
     };
 }
-/// The lobby, then the five maps in their order: the painting, and what lies in its circle.
+/// The lobby, then the maps of both worlds in their order: the painting, and what lies in its circle.
 static LANDS: [[&[u8]; 2]; REGIONS as usize + 1] = [
     land!("companions_lobby"), land!("companions_world_map_01"), land!("companions_world_map_02"), land!("companions_world_map_03"),
     land!("companions_world_map_04"), land!("companions_world_map_05"),
+    land!("northeast_world_map_01"), land!("northeast_world_map_02"), land!("northeast_world_map_03"), land!("northeast_world_map_04"), land!("northeast_world_map_05"),
 ];
 
 pub struct LandArt {
@@ -49,9 +51,9 @@ impl LandArt {
     }
 }
 
-/// The Companion's Gate, cut from its painting.
-pub fn great_gate() -> Texture2D {
-    soft(picture(include_bytes!("../assets/gates/companions_gate_cut.png")))
+/// The Companion's Gate and the Oblivion Gate, cut from their paintings.
+pub fn great_gates() -> [Texture2D; 2] {
+    [soft(picture(include_bytes!("../assets/gates/companions_gate_cut.png"))), soft(picture(include_bytes!("../assets/gates/northeast_portal_small.png")))]
 }
 
 /// Draws a cut-out standing with its foot at `feet`.
@@ -97,16 +99,21 @@ impl Game {
         glow(feet - vec2(0.0, 36.0), w * 0.8, w * 0.26, teal);
     }
 
-    /// The great gate, wherever a portal of its name stands.
-    pub fn draw_great_gate(&self, art: &Art, lights: &Lights, at: Vec2, feet: Vec2) -> bool {
-        let Some(t) = &art.great_gate else { return false };
-        let w = GATE * art::depth().size(feet.y);
+    /// A great gate, wherever a portal of its name stands. Returns whether `door` has one.
+    pub fn draw_great_gate(&self, art: &Art, lights: &Lights, door: Door, at: Vec2, feet: Vec2) -> bool {
+        let (which, wide, light) = match door {
+            Door::Companions => (0, GATE, Color::new(0.12, 0.72, 0.62, 1.0)),
+            Door::Oblivion => (1, OBLIVION, Color::new(0.95, 0.36, 0.06, 1.0)),
+            _ => return false,
+        };
+        let Some(t) = art.great_gates.as_ref().map(|g| &g[which]) else { return false };
+        let w = wide * art::depth().size(feet.y);
         let c = lights.lit(WHITE, at);
         let behind = self.player.pos.y < at.y - 10.0 && self.player.pos.distance(at) < 320.0;
         let r = upright(t, feet + vec2(0.0, 16.0), w, Color::new(c.r.max(0.80), c.g.max(0.80), c.b.max(0.80), if behind { 0.5 } else { 1.0 }));
         let beat = 0.8 + 0.2 * (self.time * 1.6).sin();
-        glow(vec2(r.x + w * 0.54, r.y + r.h * 0.58), w * 0.44, r.h * 0.42, Color::new(0.12, 0.70, 0.62, 0.26 * beat));
-        glow(feet + vec2(0.0, 12.0), w * 0.55, w * 0.17, Color::new(0.10, 0.75, 0.62, 0.34 * beat));
+        glow(vec2(r.x + w * 0.52, r.y + r.h * 0.57), w * 0.42, r.h * 0.40, alpha(light, 0.26 * beat));
+        glow(feet + vec2(0.0, 12.0), w * 0.55, w * 0.17, alpha(light, 0.32 * beat));
         true
     }
 
@@ -129,8 +136,8 @@ impl Game {
         let ink = Color::new(0.01, 0.0, 0.03, 0.82 * k);
         art::patch(art::SOLID, [vec2(0.0, sh * 0.58), vec2(sw, sh * 0.58), vec2(sw, sh * 0.80), vec2(0.0, sh * 0.80)], [alpha(ink, 0.0), alpha(ink, 0.0), ink, ink], 0.0, 0.0);
         draw_rectangle(0.0, sh * 0.80, sw, sh * 0.20 + 1.0, ink);
-        centered_text("THE COMPANION'S GATE", sw / 2.0, sh * 0.82, 26.0, alpha(WHITE, k));
-        let name = if a.land == 0 { "THE LOBBY".to_owned() } else { format!("MAP {} OF {REGIONS}", a.land) };
+        centered_text(if a.land > WORLD { "THE OBLIVION GATE" } else { "THE COMPANION'S GATE" }, sw / 2.0, sh * 0.82, 26.0, alpha(WHITE, k));
+        let name = if a.land == 0 { "THE LOBBY".to_owned() } else { format!("MAP {} OF {WORLD}", (a.land - 1) % WORLD + 1) };
         centered_text(&name, sw / 2.0, sh * 0.92, 50.0, alpha(GOLD, k));
     }
 
@@ -160,7 +167,8 @@ impl Game {
         }
         for &(p, door) in &self.map.portals {
             mark(p, crate::realm_ui::gate_color(door), &match door {
-                Door::Region(n) => format!("To map {}", n + 1),
+                Door::Region(n) => format!("To map {}", n % WORLD + 1),
+                Door::Oblivion => "To Lastlight".to_owned(),
                 _ => "To the lobby".to_owned(),
             });
         }
@@ -173,7 +181,7 @@ impl Game {
         true
     }
 
-    /// Whether the hero walks one of the five maps.
+    /// Whether the hero walks one of the ten maps.
     pub fn on_the_road(&self) -> bool {
         matches!(self.place, Place::Rift(Door::Region(_)))
     }

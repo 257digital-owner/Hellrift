@@ -22,7 +22,7 @@ pub struct Art {
     pub site: Option<crate::site_scene::SiteArt>,
     /// Likewise for the lobby and the five maps, and the gate that leads to them.
     pub land: Option<crate::land_scene::LandArt>,
-    pub great_gate: Option<Texture2D>,
+    pub great_gates: Option<[Texture2D; 2]>,
     /// The painted map of the world, and the land and the walked places it was painted for.
     pub world: Option<((u64, u64), Texture2D)>,
     pub chart: Option<Chart>,
@@ -140,7 +140,7 @@ impl Art {
         let i = picture(include_bytes!("../assets/ui/icons.png"));
         let icons = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
         icons.set_filter(FilterMode::Linear);
-        Self { cast: Cast::new(), gpu, tiles: [const { None }; ZONES.len()], site: None, land: None, great_gate: None, chart: None, world: None, icons }
+        Self { cast: Cast::new(), gpu, tiles: [const { None }; ZONES.len()], site: None, land: None, great_gates: None, chart: None, world: None, icons }
     }
 
     /// The picture of one of a class's attacks: 0 to 2 for the combo, 3 to 6 for the skills.
@@ -190,9 +190,9 @@ impl Art {
             self.land = map.land.map(crate::land_scene::LandArt::load);
         }
         if map.open_world || map.land.is_some() {
-            self.great_gate.get_or_insert_with(crate::land_scene::great_gate);
+            self.great_gates.get_or_insert_with(crate::land_scene::great_gates);
         } else {
-            self.great_gate = None;
+            self.great_gates = None;
         }
         self.gpu.enter(map);
         self.chart = Some(Chart::new(map));

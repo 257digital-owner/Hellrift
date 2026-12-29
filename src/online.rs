@@ -1,6 +1,6 @@
 //! Playing with others through the Companion's Gate: Co-op, Battle Royale and Versus. The server (see
 //! `server/`) decides who stands where, who is hurt and who has won; the game sends what its own hero
-//! does and shows what it is told. Every match is held in the Guardian's circle of one of the five maps.
+//! does and shows what it is told. Every match is held in the Guardian's circle of one of the ten maps.
 
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -301,7 +301,7 @@ impl Game {
     }
 
     fn enter_match(&mut self, map: usize) {
-        // Every match is held on one of the five maps, in its Guardian's circle.
+        // Every match is held on one of the ten maps, in its Guardian's circle.
         let region = (map % usize::from(REGIONS)) as u8;
         self.place = Place::Rift(Door::Region(region));
         self.wave = self.depth.max(1);

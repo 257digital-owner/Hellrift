@@ -310,6 +310,12 @@ impl Game {
                 self.quest.depart = Some(crate::rift::LEAVE);
                 self.sfx.push(Sfx::Gate);
             }
+            // From town to the first map behind it, and from there home.
+            Door::Oblivion if through => {
+                self.diving = (self.place == Place::Reach).then_some(Door::Region(crate::map::lands::WORLD));
+                self.quest.depart = Some(crate::rift::LEAVE);
+                self.sfx.push(Sfx::Gate);
+            }
             Door::Region(_) if through => {
                 self.diving = Some(door);
                 self.quest.depart = Some(crate::rift::LEAVE);
@@ -328,7 +334,7 @@ impl Game {
                 self.quest.depart = Some(crate::rift::LEAVE);
                 self.sfx.push(Sfx::Gate);
             }
-            Door::Golden | Door::Companions | Door::Region(_) | Door::Match(_) | Door::Home => {}
+            Door::Golden | Door::Companions | Door::Region(_) | Door::Oblivion | Door::Match(_) | Door::Home => {}
             _ => return false,
         }
         true

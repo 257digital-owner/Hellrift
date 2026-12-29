@@ -16,6 +16,8 @@ pub const SIDE: i32 = 5;
 /// Half the width of a way between two places, far wider than a Rift's corridors.
 const WIDE: f32 = 200.0;
 const TOWN: (i32, i32) = (2, 2);
+/// The Oblivion Gate, from the middle of the town: in its north-east corner.
+const OBLIVION: Vec2 = Vec2::new(585.0, -235.0);
 /// The far corner of each land, where its champion waits.
 const CORNERS: [(i32, i32); 4] = [(0, 0), (4, 0), (4, 4), (0, 4)];
 /// The four places next to the town.
@@ -90,6 +92,7 @@ impl Map {
             (forge - vec2(0.0, (forge_half.y * 0.4 / 48.0).round() * 48.0), Door::Furnace),
             (self.start + crate::realm::LODGE_GATE, Door::Maps),
             (town + crate::gold::COMPANIONS, Door::Companions),
+            (town + OBLIVION, Door::Oblivion),
         ];
         let folk = [
             (Who::Maren, vec2(-156.0, -12.0)), (Who::Tovin, vec2(-312.0, 120.0)), (Who::Ysolde, vec2(312.0, 120.0)),
@@ -107,7 +110,7 @@ impl Map {
         self.shrines = self.rooms.iter().filter(|r| r.role == Role::Shrine).map(|r| r.mid).collect();
         self.vaults = self.rooms.iter().filter(|r| r.role == Role::Vault).map(|r| r.mid).collect();
         // Where the inn and the sealed gate stood.
-        for (at, kind) in [(vec2(250.0, -290.0), Scenery::Statue), (vec2(160.0, -300.0), Scenery::Candelabra), (vec2(340.0, -300.0), Scenery::Candelabra), (vec2(500.0, -230.0), Scenery::Statue)] {
+        for (at, kind) in [(vec2(250.0, -290.0), Scenery::Statue), (vec2(160.0, -300.0), Scenery::Candelabra), (vec2(340.0, -300.0), Scenery::Candelabra)] {
             self.stand(town + at, kind);
         }
         // Carpets lead out of the town along the four roads.
@@ -321,7 +324,7 @@ mod tests {
             let m = Map::world(seed * 977 + 5);
             assert!(m.joined(), "world {seed} is cut apart");
             assert_eq!(m.rooms.len(), 25);
-            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (2, 8, 3, 5, 4));
+            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (3, 8, 3, 5, 4));
             assert_eq!((m.shrines.len(), m.vaults.len()), (4, 4), "world {seed}");
             // Enough prowling each land for the chapters that count kills there.
             for zone in [Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine] {

@@ -10,6 +10,7 @@ use crate::dungeon::View;
 use crate::evolve::title;
 use crate::game::Game;
 use crate::skills::skills;
+use crate::map::lands::WORLD;
 use crate::story::{land, Door, Goal, Place};
 use crate::touch::{self, Thumbs};
 use crate::zones::theme;
@@ -711,7 +712,8 @@ impl Game {
             Place::Rift(Door::Shadow) => "The Hidden Gate".to_owned(),
             Place::Rift(Door::Pilgrim) => "The Pilgrim's Gate".to_owned(),
             Place::Rift(Door::Golden) => "The Golden Gate".to_owned(),
-            Place::Rift(Door::Region(n)) => format!("The Companion's Gate, map {}", n + 1),
+            Place::Rift(Door::Region(n)) => format!("{}, map {}", if n < WORLD { "The Companion's Gate" } else { "The Oblivion Gate" }, n % WORLD + 1),
+            Place::Rift(Door::Oblivion) => "The Oblivion Gate".to_owned(),
             Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "The Companion's Gate".to_owned(),
         };
         centered_text(&format!("{place}   Level {}   Kills {}   Gold {}", self.player.level, self.kills, self.player.gold),

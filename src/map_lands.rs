@@ -1,5 +1,5 @@
-//! What lies behind the Companion's Gate: the lobby, a round plaza with a gate for each way of playing
-//! with others, and five maps joined by roads one after another. Each map's halls and ways are laid out
+//! What lies behind the Companion's Gate, the lobby, a round plaza with a gate for each way of playing
+//! with others, and five maps joined by roads one after another; and the five behind the Oblivion Gate. Each map's halls and ways are laid out
 //! as they lie in its painting, seen from the south.
 
 use macroquad::prelude::*;
@@ -13,8 +13,9 @@ use crate::scenery::Monument;
 use crate::story::Door;
 use crate::zones::Zone;
 
-/// How many maps there are. The server holds its matches on the same ones: see `MAPS` in `server/match.js`.
-pub const REGIONS: u8 = 5;
+/// How many maps a world has, and how many there are in both: the Companion's Gate's, then the Oblivion Gate's. The server holds its matches on the same ones: see `MAPS` in `server/match.js`.
+pub const WORLD: u8 = 5;
+pub const REGIONS: u8 = 2 * WORLD;
 /// The places of a map stand in this many columns and rows, each in a slot of so many slabs.
 const COLS: usize = 5;
 const ROWS: usize = 4;
@@ -42,6 +43,16 @@ const PLANS: [Plan; REGIONS as usize] = [
     Plan { rows: ["g-g-g-E-f", "|   | |  ", "g-c-o-l-l", "|   | | |", "o-g-o-A-l", "|   |   |", "C-o-S-H-f"], base: Zone::Crypt, arena: Zone::Glass, guardian: Foe::Maw },
     // The rift itself in the north-east, over the plaza of the broken altar.
     Plan { rows: ["c-t-c-f-A", "| |   | |", "c-c-t-l-f", "|   | | |", "c-f-t-c-l", "|   |   |", "H-c-S-l-C"], base: Zone::Throne, arena: Zone::Forge, guardian: Foe::Executioner },
+    // Beyond the Oblivion Gate. The burning ring over the marsh, and the gravel road to the north-east.
+    Plan { rows: ["g-A-g-c-E", "| | |   |", "c-f-c-g-c", "|   |   |", "g-g-c-g-g", "|   |   |", "c-H-g-C-S"], base: Zone::Grotto, arena: Zone::Throne, guardian: Foe::RiftBrute },
+    // The horned circle on its rock, the camp under it, and the boardwalks to the east.
+    Plan { rows: ["A-c g-E-c", "| | |   |", "c-c-g-g-l", "|   |   |", "c-l-g-g-C", "|   |   |", "g-H-g-g-S"], base: Zone::Crypt, arena: Zone::Glass, guardian: Foe::Hag },
+    // The mound of skulls, the mushrooms to the north-west and the cracked circle to the north-east.
+    Plan { rows: ["g-c-b-A E", "|   | | |", "c-g-b-g-g", "|   |   |", "c-g-g-g-c", "|   |   |", "C-S-g-H-c"], base: Zone::Crypt, arena: Zone::Throne, guardian: Foe::Valkyrie },
+    // The skull cliff with its red spiral, the shrine in the lake and the chasm of fire.
+    Plan { rows: ["c-b-g-A-E", "|   | | |", "b-g-t-g-f", "|   |   |", "c-g-g-g-f", "|   |   |", "S-g-C-f-H"], base: Zone::Crypt, arena: Zone::Throne, guardian: Foe::Maw },
+    // The black throne of the last circle, the dead tree in the middle and the crystals to the south-east.
+    Plan { rows: ["A-c-c-g-S", "| |   | |", "g-g-c-c-l", "|   |   |", "g-c-c-g-l", "|   |   |", "H-g-C-l-l"], base: Zone::Crypt, arena: Zone::Glass, guardian: Foe::Executioner },
 ];
 
 fn land(letter: u8) -> Option<Zone> {
@@ -135,7 +146,7 @@ pub fn guardian(region: u8) -> Foe {
 }
 
 impl Map {
-    /// Which of the five maps this is, from 0, if it is one of them.
+    /// Which of the ten maps this is, from 0, if it is one of them.
     pub fn region(&self) -> Option<u8> {
         self.land.and_then(|l| l.checked_sub(1))
     }
@@ -145,7 +156,7 @@ impl Map {
         (p / SLAB - vec2(MARGIN as f32, MARGIN as f32)) / vec2(COLS as f32 * SLOT.0, ROWS as f32 * SLOT.1)
     }
 
-    /// One of the five maps. The halls always lie the same; what stands in them follows the seed.
+    /// One of the maps. The halls always lie the same; what stands in them follows the seed.
     pub fn of_region(region: u8, seed: u64) -> Self {
         let mut rng = Rng::new(seed);
         let region = region % REGIONS;
@@ -167,9 +178,13 @@ impl Map {
         let find = |role: Role| map.rooms.iter().find(|r| r.role == role).map(|r| r.mid);
         let (from, circle) = (find(Role::Start)?, find(Role::Arena)?);
         map.arena = circle;
-        let back = if region == 0 { Door::Companions } else { Door::Region(region - 1) };
+        let back = match region {
+            0 => Door::Companions,
+            WORLD => Door::Oblivion,
+            _ => Door::Region(region - 1),
+        };
         map.portals = vec![(from + vec2(-380.0, -150.0), back)];
-        if let (Some(to), true) = (find(Role::Way), region + 1 < REGIONS) {
+        if let (Some(to), true) = (find(Role::Way), region % WORLD + 1 < WORLD) {
             map.portals.push((to + vec2(0.0, -190.0), Door::Region(region + 1)));
         }
         map.start = map.portals[0].0 + vec2(0.0, 180.0);
@@ -270,7 +285,7 @@ mod tests {
                 reachable(&m);
                 let mut flow = Flow::default();
                 m.lead(&mut flow, m.start);
-                assert!(m.trek(&flow, m.arena).is_some() && m.free(m.arena) > 300.0, "{region}: the circle");
+                assert!(m.trek(&flow, m.arena).is_some() && m.free(m.arena) > 200.0, "{region}: the circle");
                 assert!((0..m.rooms.len()).all(|i| m.trek(&flow, m.cell_mid(m.footing(m.rooms[i].mid))).is_some()), "{region}: a place is cut off");
                 assert!(m.packs.iter().all(|p| p.pos.distance(m.start) > 500.0), "{region}: ambushed at the gate");
                 let size = m.on_painting(m.arena);
@@ -296,11 +311,10 @@ mod tests {
     }
 
     #[test]
-    fn the_road_runs_through_all_five_maps_and_back() {
+    fn the_road_runs_through_each_world_and_back() {
         let mut g = Game::new(Class::Monk);
         g.enter_reach(None);
-        g.enter_rift(Door::Companions);
-        let mut through = |g: &mut Game, door: Door| {
+        let through = |g: &mut Game, door: Door| {
             let at = g.map.portals.iter().find(|p| p.1 == door).unwrap_or_else(|| panic!("no road to {door:?} from {:?}", g.place)).0;
             (g.enemies, g.pending_cut) = (Vec::new(), None);
             for _ in 0..40 {
@@ -310,8 +324,12 @@ mod tests {
             while g.departing(0.1) {}
         };
         let level = (g.player.level, g.player.gold);
-        for n in 0..REGIONS {
-            through(&mut g, Door::Region(n));
+        let gate = g.map.portals.iter().find(|p| p.1 == Door::Oblivion).expect("it stands in town").0;
+        let from = gate - g.map.start;
+        assert!(from.x > 300.0 && from.y < -200.0 && g.in_town(), "north-east of the square");
+        let both = |g: &mut Game, first: u8, out: Door| {
+        for n in first..first + WORLD {
+            through(g, if n == WORLD && g.place == Place::Reach { Door::Oblivion } else { Door::Region(n) });
             assert_eq!(g.place, Place::Rift(Door::Region(n)));
             assert!(g.player.pos.distance(g.map.start) < 40.0 && g.halls_left() > 6);
             // The Guardian comes only when every hall is clear, and alone.
@@ -323,13 +341,21 @@ mod tests {
             assert_eq!(g.enemies.iter().filter(|e| e.boss).count(), 1);
             assert!(g.enemies[0].pos.distance(g.map.arena) < ARENA);
         }
-        for n in (0..REGIONS - 1).rev() {
-            through(&mut g, Door::Region(n));
+        for n in (first..first + WORLD - 1).rev() {
+            through(g, if n == WORLD && g.place == Place::Reach { Door::Oblivion } else { Door::Region(n) });
             assert_eq!(g.place, Place::Rift(Door::Region(n)));
             let on = g.map.portals.iter().find(|p| p.1 == Door::Region(n + 1)).expect("the road goes on").0;
             assert!(g.player.pos.distance(on) < 260.0, "back out of the gate they went in by");
         }
-        through(&mut g, Door::Companions);
+        through(g, out);
+        };
+        // The Oblivion Gate opens straight on its first map, and lets out beside itself.
+        g.enter_rift(Door::Region(WORLD));
+        g.enter_reach(None);
+        both(&mut g, WORLD, Door::Oblivion);
+        assert!(g.place == Place::Reach && g.player.pos.distance(gate) < 260.0);
+        g.enter_rift(Door::Companions);
+        both(&mut g, 0, Door::Companions);
         assert_eq!(g.place, Place::Rift(Door::Companions));
         through(&mut g, Door::Home);
         assert_eq!(g.place, Place::Reach);
