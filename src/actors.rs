@@ -306,7 +306,7 @@ macro_rules! figure {
 }
 
 /// The solid models: champions in the order of their classes, then Guardians in the order of their kinds.
-pub static MODELS: [(&str, &[u8], Fight); 34] = [
+pub static MODELS: [(&str, &[u8], Fight); 36] = [
     ("druid", figure!("druid"), Fight::Strike),
     ("sorceress", figure!("sorceress"), Fight::Cast),
     ("paladin", figure!("paladin"), Fight::Strike),
@@ -341,12 +341,16 @@ pub static MODELS: [(&str, &[u8], Fight); 34] = [
     ("saint", figure!("saint"), Fight::Cast),
     ("sythra", figure!("sythra"), Fight::Bite),
     ("gorath", figure!("gorath"), Fight::Bite),
+    ("troll", figure!("troll"), Fight::Strike),
+    ("golden_mask", figure!("golden_mask"), Fight::Cast),
 ];
 /// How many classes there were before the champions, and which model a champion or a Guardian has.
 const ELDERS: usize = 6;
 fn champion(class: Class) -> Option<usize> {
     (class as usize).checked_sub(ELDERS)
 }
+/// The Golden Mask, the one townsman who is a solid figure.
+const MASK: usize = MODELS.len() - 1;
 /// How many of the models are always at hand. The rest are loaded for the levels they belong to.
 const RESIDENT: usize = 10;
 fn great(kind: Foe) -> Option<usize> {
@@ -384,6 +388,8 @@ pub struct Cast {
     props: Option<Furniture>,
     /// The townsfolk and the solid furnishings, each a sheet of single pictures.
     folk: Option<Album>,
+    /// The Golden Mask's picture, for menus and where solids cannot be drawn.
+    mask: Option<Album>,
     /// Companions: five kinds with four frames each, seen from five directions.
     pets: Option<Furniture>,
 }
@@ -437,7 +443,7 @@ impl Cast {
     pub const PIECES: usize = 20;
 
     pub fn new() -> Self {
-        Self { studio: Studio::new(), solids: Vec::new(), guests: [const { None }; MODELS.len() - RESIDENT], champions: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, pets: None }
+        Self { studio: Studio::new(), solids: Vec::new(), guests: [const { None }; MODELS.len() - RESIDENT], champions: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, mask: None, pets: None }
     }
 
     /// Loads one more picture, dressing each hero in the given look and form. Returns how many
@@ -467,6 +473,7 @@ impl Cast {
             }
             FOLK => {
                 self.folk.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/folk.jpg"), include_bytes!("../assets/sprites/folk.a.png"), include_bytes!("../assets/sprites/folk.idx"), 4));
+                self.mask.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/golden_mask.jpg"), include_bytes!("../assets/sprites/golden_mask.a.png"), include_bytes!("../assets/sprites/golden_mask.idx"), 4));
             }
             _ => {
                 self.props.get_or_insert_with(load_props);
@@ -484,7 +491,12 @@ impl Cast {
     /// Sends for the great ones of a painted level, one at a time, and lets go of those of the last.
     /// Returns whether that took any work.
     pub fn invite(&mut self, site: Option<crate::sites::Site>) -> bool {
-        let wanted: Vec<usize> = site.iter().flat_map(|s| std::iter::once(s.guardian()).chain(s.beasts().iter().map(|b| b.1))).filter_map(great).collect();
+        let mut wanted: Vec<usize> = site.iter().flat_map(|s| std::iter::once(s.guardian()).chain(s.beasts().iter().map(|b| b.1))).filter_map(great).collect();
+        // Trolls may turn up anywhere; the Golden Mask stays in the open land.
+        wanted.extend(great(Foe::Troll));
+        if site.is_none() {
+            wanted.push(MASK);
+        }
         for (i, guest) in (RESIDENT..).zip(&mut self.guests) {
             if !wanted.contains(&i) {
                 *guest = None;
@@ -590,6 +602,19 @@ impl Stage<'_> {
     /// picture is cut across into bands that sway and rise with each breath.
     #[allow(clippy::too_many_arguments)]
     pub fn folk(&mut self, cast: &Cast, who: Person, feet: Vec2, high: f32, tint: Color, yaw: f32, time: f32) {
+        if who == Person::Mask {
+            let Some(m) = cast.guests[MASK - RESIDENT].as_ref().filter(|_| self.solid()) else {
+                let Some(album) = &cast.mask else { return };
+                let [x, y, w, h, ..] = album.boxes[0];
+                let k = high * 1.08 / h;
+                return self.breathing(&album.texture, [x, y, w, h], 0.43 * w, h * 0.985, feet, vec2(k, k), yaw < 0.0, tint, time);
+            };
+            let pose = Pose { yaw, ..Pose::still(vec2(yaw.sin(), yaw.cos()), time) };
+            if let Some(b) = self.carve(Ink::Solid) {
+                m.draw(b, &pose, &Showing { feet, size: vec2(high, high) * 1.12, tint, flash: 0.0, behind: 0.0 });
+            }
+            return;
+        }
         let flip = yaw < 0.0;
         // In the order of `tools/sprites/folk.py`, with where the feet are across each picture. The fourth is nobody now.
         const ORDER: [(Person, f32); 8] = [
@@ -880,6 +905,8 @@ pub enum Foe {
     /// Of the Rotwood Nest and the Red Moor.
     Sythra,
     Gorath,
+    /// Of the Golden Mask's quest, and anywhere after it.
+    Troll,
 }
 
 impl Foe {
@@ -909,6 +936,7 @@ impl Foe {
             Foe::Cultist => "High Cultist",
             Foe::RiftBrute => "Ogre",
             Foe::Brute => "Brute",
+            Foe::Troll => "Algorithm Troll",
             _ => "Champion",
         }
     }
@@ -990,6 +1018,7 @@ impl Foe {
             Foe::Saint => radius * 5.2,
             Foe::Sythra => radius * 4.6,
             Foe::Gorath => radius * 4.4,
+            Foe::Troll => radius * 5.0,
         }
     }
 }

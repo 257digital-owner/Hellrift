@@ -198,6 +198,10 @@ impl Game {
         };
         let zone = self.map.zone_at(pos);
         let mut luck = self.rng.unit();
+        // The Golden Mask's trolls take their share first, and the rest is dealt out as ever.
+        let share = if boss || elite { 0.0 } else { self.trolls() };
+        let troll = luck < share;
+        luck = (luck - share) / (1.0 - share);
         let kind = if boss {
             Foe::guard_of(self.floor_seed)
         } else if elite {
@@ -237,7 +241,11 @@ impl Game {
             vel: Vec2::ZERO, gait: Gait { solid: kind.modelled(), ..Gait::new(vec2(a.cos(), a.sin()), a * 5.0) }, step: pos, think: 0.0, mood: Mood::Chase, special_cd: if boss { 2.0 } else { 1.0 }, affix_cd: 2.0, pattern: 0, aim: Vec2::ZERO, air: 0.0, rise: 0.0, name: None,
             frail: 1.0, struck: (false, false), peril: self.peril,
         });
-        self.enemies.len() - 1
+        let i = self.enemies.len() - 1;
+        if troll {
+            crate::gold::make_troll(&mut self.enemies[i]);
+        }
+        i
     }
 
     /// `n` monsters around a place. Returns where the list of them begins.

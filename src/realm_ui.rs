@@ -23,6 +23,8 @@ pub fn gate_color(door: Door) -> Color {
         Door::Shadow => Color::new(0.62, 0.04, 0.16, 1.0),
         // The purple light behind Maera's doors.
         Door::Pilgrim => Color::new(0.72, 0.36, 1.0, 1.0),
+        Door::Golden => Color::new(1.0, 0.80, 0.26, 1.0),
+        Door::Companions => Color::new(0.36, 0.95, 0.42, 1.0),
     }
 }
 
@@ -84,6 +86,9 @@ fn leave_rect(offers: usize) -> Rect {
 impl Game {
     /// What somebody says over their counter, and what lies on it for this hero.
     fn wares(&self, who: Who) -> (&'static str, &'static [(&'static str, usize)]) {
+        if who == Who::Mask {
+            return self.mask_wares();
+        }
         if who != Who::Maera {
             return counter(who);
         }
@@ -218,7 +223,7 @@ impl Game {
             }
             centered_text(who.name(), at.x, at.y, 19.0, mix(GOLD, WHITE, 0.35));
             // The tale waits on Maera until a hero has met her.
-            if who == Who::Maren && self.story.now().goal == Goal::Speak || who == Who::Maera && !self.story.name_heard {
+            if who == Who::Maren && self.story.now().goal == Goal::Speak || who == Who::Maera && !self.story.name_heard || who == Who::Mask && self.story.golden == 0 {
                 let bob = (self.time * 4.0).sin() * 4.0;
                 centered_text("!", at.x, at.y - 20.0 + bob, 40.0, GOLD);
             }
@@ -239,6 +244,8 @@ impl Game {
                 Door::Shadow if self.story.side == crate::story::OCCULTI || self.player.pos.distance(p) < 420.0 => "The Hidden Gate".to_owned(),
                 Door::Shadow => continue,
                 Door::Pilgrim => "The Pilgrim's Gate".to_owned(),
+                Door::Golden => "The Golden Gate".to_owned(),
+                Door::Companions => "The Companion's Gate".to_owned(),
             };
             let c = gate_color(door);
             centered_text(&name, at.x, at.y, 21.0, if open { mix(c, WHITE, 0.45) } else { DIM });

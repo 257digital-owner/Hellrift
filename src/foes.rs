@@ -394,7 +394,7 @@ impl Game {
                     Foe::Furnace => (dist < 230.0).then_some((0.95, 4.2)),
                     Foe::Chained => (dist < 330.0).then_some((0.90, 4.2)),
                     // Brutes and the great skeletons bring their weight down.
-                    Foe::Brute | Foe::RiftBrute | Foe::Skeleton => (dist < 170.0).then_some((0.95, 4.2)),
+                    Foe::Brute | Foe::RiftBrute | Foe::Troll | Foe::Skeleton => (dist < 170.0).then_some((0.95, 4.2)),
                     _ => None,
                 };
                 if let Some((wind, rest)) = ready {
@@ -457,7 +457,7 @@ impl Game {
                         // The ball goes out along its chain.
                         let to = map.throw(e.pos, e.pos + dir * 370.0);
                         self.dangers.push(Danger { to: Some(to), pos: e.pos, tint: Some(SLAG), ..blow(e.pos, 54.0, wind, 1.7) });
-                    } else if kind.brute() || kind == Foe::Skeleton {
+                    } else if kind.brute() || matches!(kind, Foe::Troll | Foe::Skeleton) {
                         self.dangers.push(blow(e.pos + dir * dist.min(80.0), 105.0, wind, 1.7));
                     }
                     continue;

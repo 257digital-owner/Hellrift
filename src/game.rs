@@ -98,6 +98,8 @@ pub struct Game {
     pub lairs: Vec<f32>,
     /// The altar being fought over.
     pub altar_fight: Option<usize>,
+    /// What goes on at the riddle the hero is after.
+    pub hunt: crate::gold::Hunt,
     /// The gate being stepped through.
     pub diving: Option<Door>,
     /// The painted levels are played in 3D, and the one the hero is off to.
@@ -271,6 +273,7 @@ impl Game {
             tokens: Vec::new(),
             lairs: Vec::new(),
             altar_fight: None,
+            hunt: Default::default(),
             diving: None,
             in_3d: false,
             over_to: None,

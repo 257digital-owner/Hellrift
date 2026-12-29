@@ -34,6 +34,7 @@ mod fx;
 mod gait;
 mod game;
 mod gear;
+mod gold;
 mod gpu;
 mod hud;
 mod look;
@@ -242,6 +243,8 @@ fn cut_painting(art: cutscene::Art) -> &'static [u8] {
             cutscene::Key::SkyAnchor => include_bytes!("../assets/scenes/the_sky_anchor_bare.jpg"),
             cutscene::Key::EightNails => include_bytes!("../assets/scenes/eight_nails_bare.jpg"),
             cutscene::Key::Pilgrim => include_bytes!("../assets/scenes/pilgrims_gate.jpg"),
+            cutscene::Key::GoldenGate => include_bytes!("../assets/scenes/golden_gate.jpg"),
+            cutscene::Key::GoldenMask => include_bytes!("../assets/scenes/golden_mask.jpg"),
         },
     }
 }

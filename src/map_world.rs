@@ -89,11 +89,13 @@ impl Map {
             (self.gate, Door::Deep),
             (forge - vec2(0.0, (forge_half.y * 0.4 / 48.0).round() * 48.0), Door::Furnace),
             (self.start + crate::realm::LODGE_GATE, Door::Maps),
+            (town + crate::gold::COMPANIONS, Door::Companions),
         ];
         let folk = [
             (Who::Maren, vec2(-156.0, -12.0)), (Who::Tovin, vec2(-312.0, 120.0)), (Who::Ysolde, vec2(312.0, 120.0)),
             (Who::Fizz, vec2(-168.0, 204.0)), (Who::Silas, vec2(168.0, 204.0)),
             (Who::Maera, vec2(0.0, -72.0)), (Who::Mort, vec2(-472.0, 12.0)),
+            (Who::Mask, crate::gold::STAND),
         ];
         (self.who, self.folk) = folk.iter().map(|&(who, at)| (who, town + at)).unzip();
         self.stones = std::iter::once(town + vec2(-192.0, 312.0))
@@ -152,7 +154,7 @@ impl Map {
             }
         }
         self.world_packs(rng);
-        self.portals.retain(|p| p.1 != Door::Maps);
+        self.portals.retain(|p| !matches!(p.1, Door::Maps | Door::Companions));
     }
 
     /// Two bands of monsters in every wild place; none in the town.
@@ -319,7 +321,7 @@ mod tests {
             let m = Map::world(seed * 977 + 5);
             assert!(m.joined(), "world {seed} is cut apart");
             assert_eq!(m.rooms.len(), 25);
-            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (2, 7, 3, 5, 4));
+            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (2, 8, 3, 5, 4));
             assert_eq!((m.shrines.len(), m.vaults.len()), (4, 4), "world {seed}");
             // Enough prowling each land for the chapters that count kills there.
             for zone in [Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine] {
