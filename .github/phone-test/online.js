@@ -25,8 +25,11 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
         story: { golden: 6 }, mark: { door: null, inn: false, measure: 2, x: 4690, y: 4570, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls]);
       const p = await context.newPage();
       p.on('pageerror', e => problems.push(`online: ${e.message}`));
+      // What the server tells this phone, so that the test can see where everybody is.
+      const told = {};
+      p.on('websocket', ws => ws.on('framereceived', f => { try { const m = JSON.parse(f.payload); told[m.t] = m; } catch { /* not the game's */ } }));
       await p.goto('http://127.0.0.1:8000/?server=ws://127.0.0.1:10000'); await p.waitForTimeout(16000);
-      players.push({ p, context, name, cls, line: await context.newCDPSession(p) });
+      players.push({ p, context, name, cls, told, line: await context.newCDPSession(p) });
     }
     const at = (x, y) => [x * fit, y * fit];
     const lift = (q, points) => q.line.send('Input.dispatchTouchEvent', { type: points.length ? 'touchMove' : 'touchEnd', touchPoints: points });
@@ -41,21 +44,48 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     await players[0].p.waitForTimeout(16000);
     for (const q of players) await shot(q.p, `net-versus-${q.name}`);
     console.log('MEASURE online, fighting: ' + JSON.stringify(await now()));
-    // Up to the middle from both sides, striking all the while.
-    for (const [i, q] of players.entries()) { await down(q, [lean(0, 0)]); await down(q, [lean(0, 0), hit]); await lift(q, [lean(0, i ? 80 : -80), hit]); }
-    await players[0].p.waitForTimeout(2600);
-    for (const q of players) { await lift(q, []); await down(q, [hit]); }
-    for (let i = 0; i < 4; i++) { await players[0].p.waitForTimeout(4000); await shot(players[i % 2].p, 'net-fight' + i); }
-    for (let i = 0; i < 40 && (await now()).matches > 0; i++) await players[0].p.waitForTimeout(3000);
+    // Each makes for the other, striking all the while, through every round there is.
+    for (const q of players) { await down(q, [lean(0, 0)]); await down(q, [lean(0, 0), hit]); }
+    const seen = new Set();
+    for (let i = 0, shots = 0; i < 600 && !players[0].told.end; i++) {
+      for (const q of players) {
+        const w = q.told.w, me = w && w.p.find(x => x.id === q.told.you.id), other = w && w.p.find(x => x.id !== q.told.you.id);
+        if (!me || !other) continue;
+        const dx = other.x - me.x, dy = other.y - me.y, d = Math.hypot(dx, dy) || 1, k = d > 60 ? 80 / d : 0;
+        await lift(q, [lean(dx * k, dy * k), hit]);
+        const at = `round ${w.round}, ${w.p.map(x => x.w).join(' to ')}`;
+        if (!seen.has(at)) { seen.add(at); console.log(`MEASURE online, ${at}: apart ${d.toFixed(0)}, life ${w.p.map(x => x.l).join(' and ')}`); }
+      }
+      if (i % 25 === 12 && shots < 4) await shot(players[shots % 2].p, 'net-fight' + shots++);
+      await players[0].p.waitForTimeout(400);
+    }
+    const last = players[0].told.w;
+    console.log('MEASURE online, last word: ' + JSON.stringify(last && { round: last.round, p: last.p }));
+    console.log('MEASURE online, ending: ' + JSON.stringify(players.map(q => q.told.end || null)));
     for (const q of players) { await lift(q, []); await shot(q.p, `net-end-${q.name}`); }
     const after = await now();
     console.log('MEASURE online, afterwards: ' + JSON.stringify(after));
     if (after.matches > 0) problems.push('the match between two phones did not end');
     await players[1].context.close();
     const q = players[0];
-    await q.p.reload(); await q.p.waitForTimeout(16000); await begin(q); await choose(q, 0); await q.p.touchscreen.tap(...at(sw / 2 + 120, sh / 2 + 103)); await q.p.waitForTimeout(9000);
+    const mark = () => q.p.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Druid').mark));
+    console.log('MEASURE online, mark before coming back: ' + await mark());
+    await q.p.reload(); await q.p.waitForTimeout(16000);
+    for (const k of Object.keys(q.told)) delete q.told[k];
+    await begin(q); await choose(q, 0);
+    console.log('MEASURE online, mark after coming back: ' + await mark());
+    if (!q.told.you) {
+      problems.push('the gate did not open by itself after coming back');
+      await shot(q.p, 'net-back');
+      // Out of the gate and in again.
+      await down(q, [lean(0, 0)]); await lift(q, [lean(0, 80)]); await rest(q.p, 2500, 40); await lift(q, [lean(0, -80)]); await rest(q.p, 2500, 40); await lift(q, []);
+      await choose(q, 0);
+    }
+    await q.p.touchscreen.tap(...at(sw / 2 + 120, sh / 2 + 103)); await q.p.waitForTimeout(9000);
+    if (!q.told.you) problems.push('co-op could not be asked for');
     await down(q, [hit]);
     for (let i = 0; i < 3; i++) { await q.p.waitForTimeout(5000); await shot(q.p, 'net-coop' + i); }
+    console.log('MEASURE online, co-op last word: ' + JSON.stringify(q.told.w && { wave: q.told.w.wave, creatures: q.told.w.m.length, p: q.told.w.p }));
     console.log('MEASURE online, co-op: ' + JSON.stringify(await now()));
     if ((await now()).matches !== 1) problems.push('co-op did not begin');
     await q.context.close();
