@@ -76,13 +76,17 @@ def figure(mid, tall, turn, lift, w, h, key):
     out = mix(out, rgb("ffd98a"), step(1 - face, .74, .06) * (N[1] > -.2) * (mat != G.DARK) * .85)
     gleam = step(np.tensordot(np.array([-.35, .50, .79]), N, 1), .985, .008) * (mat == G.GOLD)
     out = mix(out, rgb("fffbe6"), gleam)
-    out[(mat == G.GOLD) & holes] = rgb("120a14")
+    # The mouth is open on a dark red, or it would look like hair on his lip.
+    mouth = holes & (P[1] < 1.72)
+    out[holes] = rgb("120a14")
+    out[mouth] = rgb("6e1a22")
     # Ink: where the depth jumps, the surface turns sharply or one thing meets another.
     dz = np.where(hit, depth, -1.5).astype(np.float32)
     jump = np.abs(cv2.Laplacian(dz, cv2.CV_32F, ksize=3)) > tall * .011
     turned = sum(np.abs(cv2.Laplacian(N[i].astype(np.float32), cv2.CV_32F, ksize=3)) for i in range(3)) > 1.7
-    seams = cv2.morphologyEx((mat + 10 * holes + 30 * ~hit).astype(np.uint8), cv2.MORPH_GRADIENT, np.ones((3, 3))) > 0
-    ink = soft(cv2.dilate((jump | seams | turned & (mat == G.GOLD)).astype(np.float32), cv2.getStructuringElement(2, (3, 3))), .8)
+    seams = cv2.morphologyEx((np.where(holes, 10, mat) + 30 * ~hit).astype(np.uint8), cv2.MORPH_GRADIENT, np.ones((3, 3))) > 0
+    within = cv2.erode(holes.astype(np.uint8), np.ones((3, 3))) > 0
+    ink = soft(cv2.dilate(((jump | seams | turned & (mat == G.GOLD)) & ~within).astype(np.float32), cv2.getStructuringElement(2, (3, 3))), .8)
     out = mix(out, rgb("0b0714"), np.clip(ink * 1.15, 0, 1))
     a = np.clip(soft(cv2.dilate(hit.astype(np.float32), np.ones((3, 3))), .7), 0, 1)
     return out, a

@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 /// Seconds of standing still that a recall takes.
 pub const RECALL: f32 = 2.0;
 
+/// Which measure the lands and floors are laid to. They were smaller before 2.
+pub const MEASURE: u8 = 2;
+
 /// Where a hero was when the game was last saved.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Mark {
@@ -18,6 +21,9 @@ pub struct Mark {
     /// Written by older versions for a hero in the inn, which is gone: they come back to the square.
     #[serde(default)]
     pub inn: bool,
+    /// The measure of the land they stood in; none in older saves.
+    #[serde(default)]
+    pub measure: u8,
     pub x: f32,
     pub y: f32,
     /// Share of life.
@@ -47,6 +53,7 @@ impl Game {
         Some(Mark {
             door,
             inn: false,
+            measure: MEASURE,
             x: self.player.pos.x,
             y: self.player.pos.y,
             life: self.player.hp / self.player.max_hp,
@@ -65,10 +72,20 @@ impl Game {
         if m.inn || m.door == Some(Door::Throne) {
             return;
         }
+        // A place in a land that has grown since is no longer the same place: they come back to
+        // the square, or to the beginning of the floor they were on.
+        let grown = m.measure != MEASURE;
+        if grown && m.door.is_none() {
+            return;
+        }
         if let Some(door) = m.door {
             self.place = Place::Rift(door);
             self.wave = m.wave;
             self.lay_floor(m.seed);
+            if grown {
+                self.returned = true;
+                return;
+            }
             self.enemies.retain(|e| !m.cleared.contains(&e.pack));
             self.quest.toll = m.toll;
             for (i, s) in self.quest.shrines.iter_mut().enumerate() {
@@ -212,5 +229,29 @@ mod tests {
         g.tick_recall(false, 1.0);
         g.tick_recall(false, 1.1);
         assert!(g.in_town());
+    }
+}
+
+#[cfg(test)]
+mod older_saves {
+    use super::*;
+    use crate::player::Class;
+    use crate::sites::Site;
+
+    #[test]
+    fn a_hero_saved_in_the_smaller_lands_wakes_somewhere_sound() {
+        let mut g = Game::new(Class::Monk);
+        g.enter_reach(None);
+        let home = g.player.pos;
+        g.set_down(g.map.stones[2]);
+        let mark = g.mark().expect("they live");
+        g.enter_reach(None);
+        g.go_back(&mark);
+        assert!(g.player.pos.distance(g.map.stones[2]) < 80.0, "one of this measure is gone back to");
+        g.enter_reach(None);
+        g.go_back(&Mark { measure: 0, ..mark.clone() });
+        assert_eq!(g.player.pos, home, "an older one leads to the square");
+        g.go_back(&Mark { measure: 0, door: Some(Door::Map(Site::Forge)), cleared: vec![0, 1, 2], ..mark });
+        assert!(g.place == Place::Rift(Door::Map(Site::Forge)) && g.player.pos.distance(g.map.start) < 1.0 && !g.enemies.is_empty());
     }
 }

@@ -99,6 +99,27 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   const woke = await page.evaluate(() => JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').mark);
   console.log(`MEASURE from the old inn to: ${JSON.stringify(woke && [woke.door, woke.inn, woke.x, woke.y])}`);
   if (!woke || woke.inn || woke.door) problems.push('a save from the old inn does not come back to town');
+  // The Golden Mask's quest, step by step, each from a save that has come that far.
+  const quest = async (golden, x, y, name) => {
+    await page.evaluate(([golden, x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
+      const h = s.heroes.find(h => h.class === 'Crusader');
+      h.level = 60; h.story.golden = golden; h.story.golden_aside = false;
+      h.mark = { door: null, inn: false, measure: 2, x, y, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [golden, x, y]);
+    await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(6000); await shot(page, name);
+  };
+  const come = () => page.evaluate(() => JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').story.golden);
+  const walk = async (x, y, ms) => { await touch('touchStart', [lean(0, 0)]); await touch('touchMove', [lean(x, y)]); await page.waitForTimeout(ms); await touch('touchEnd', []); await page.waitForTimeout(1500); };
+  await quest(0, 5530, 4320, 'gold-mask'); await walk(55, -70, 1500); await shot(page, 'gold-talk');
+  await tap(sw / 2, sh - 120, 2600); await tap(sw / 2, sh - 120, 2600); await shot(page, 'gold-arrow');
+  await quest(1, 3312, 2940, 'gold-trolls');
+  await touch('touchStart', [hit]);
+  for (let i = 0; i < 4; i++) { await page.waitForTimeout(6000); await shot(page, 'gold-fight' + i); }
+  await touch('touchEnd', []);
+  await quest(4, 3360, 4330, 'gold-gate'); await page.waitForTimeout(3000); await shot(page, 'gold-scene');
+  await tap(sw / 2, sh / 2, 2500); await shot(page, 'gold-scene2');
+  await quest(5, 4690, 4650, 'gold-companions'); await walk(0, -80, 1300); await page.waitForTimeout(1500); await shot(page, 'gold-modes');
+  console.log(`MEASURE golden quest came to: ${await come()}`);
   // Five of the painted levels, which have pictures and models of their own.
   for (const site of ['Nest', 'Moor', 'Chapel', 'Coast', 'Throne']) {
     await page.evaluate(site => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
@@ -106,7 +127,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       h.perks = ['WideReach', 'IronWill', 'Echo', 'Devout'];
       h.story.pilgrims_gate_defeated = true; // The way into 3D is shut until then.
       h.level = 60; // Nobody plays here, and the boss is near: strong enough to stand it.
-      h.mark = { door: { Map: site }, inn: false, x: 936, y: 1700, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      h.mark = { door: { Map: site }, inn: false, measure: 2, x: 936, y: 2000, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       localStorage.setItem('hellrift-save', JSON.stringify(s)); }, site);
     await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(6000); await shot(page, 'level-' + site.toLowerCase());
     const at = await page.evaluate(() => { const m = JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').mark; return JSON.stringify(m ? m.door : 'no mark: the hero fell'); });

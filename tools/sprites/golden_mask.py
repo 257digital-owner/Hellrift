@@ -1,4 +1,4 @@
-"""The Golden Mask: a hooded figure in a green cloak behind a gold mask of comedy and tragedy, described as
+"""The Golden Mask: a hooded figure in a green cloak behind a gold mask of tragedy, described as
 a solid. `figure3d.py` makes him a model. For his picture: python3 -I golden_mask.py <repo root>"""
 import os
 import struct
@@ -16,22 +16,22 @@ def face(p):
     """The mask, and how far each point is inside its eyes and its mouth."""
     x, y, z = p
     u, v = x / .150, (y - 1.735) / .205
-    side = np.tanh(u * 9)             # left of the page laughs, right of it weeps
+    a = np.abs(u)                     # the same grief on both sides
     d = ellipsoid(p, (0, 1.735, .150), (.150, .205, .130))
-    brow = np.exp(-((v - .46 - side * .16 * (np.abs(u) - .45)) / .07) ** 2) * np.exp(-((np.abs(u) - .42) / .30) ** 2)
+    brow = np.exp(-((v - .47 + .50 * (a - .42)) / .065) ** 2) * np.exp(-((a - .42) / .30) ** 2)
     nose = np.exp(-(u / .13) ** 2) * np.clip((.42 - v) / .5, 0, 1) * (v > -.22)
-    cheek = np.exp(-(((np.abs(u) - .52) / .26) ** 2 + ((v + .12) / .2) ** 2)) * (u < 0)
-    lip = -.47 + np.where(u < 0, .95, -.62) * np.abs(u) ** 1.8
-    wide = np.clip(1 - (np.abs(u) / .56) ** 4, 0, 1)
-    mouth = np.abs(v - lip) - .078 * wide + .03 * (wide <= 0)
-    eye_y = .18 + np.where(u < 0, -.55, .0) * (np.abs(u) - .42) ** 2 * -1.6 + np.where(u > 0, -.34 * (np.abs(u) - .42), 0)
+    cheek = np.exp(-(((a - .58) / .16) ** 2 + ((v + .30) / .20) ** 2))
+    lip = -.36 - .90 * a ** 1.9
+    wide = np.clip(1 - (a / .50) ** 4, 0, 1)
+    mouth = np.abs(v - lip) - .112 * wide + .03 * (wide <= 0)
+    eye_y = .19 - .46 * (a - .42)
     eyes = np.hypot((np.abs(u) - .42) / .22, (v - eye_y) / .085) - 1
     seam = np.exp(-(u / .018) ** 2) * (v > .5)
     rim = np.exp(-((np.hypot(u, v) - .90) / .05) ** 2)
     d = d - .016 * brow - .034 * nose - .014 * cheek - .010 * rim + .006 * seam
-    d = d - .012 * np.exp(-((mouth - .035) / .035) ** 2) * (np.abs(u) < .68)
+    d = d - .012 * np.exp(-((mouth - .035) / .035) ** 2) * np.clip((.60 - a) / .10, 0, 1)
     hole = np.maximum(-np.minimum(eyes * .085, mouth), 0) * (z > .15)
-    tear = np.exp(-(((u - .43) / .045) ** 2)) * (v < .06) * (v > -.42) * (u > 0)
+    tear = np.exp(-(((a - .47) / .045) ** 2)) * (v < .06) * (v > -.36) + 1.3 * np.exp(-(((a - .47) / .062) ** 2 + ((v + .36) / .075) ** 2))
     return d + np.minimum(hole * 1.6, .05) - .012 * tear, (np.minimum(eyes * .085, mouth) < .014) & (z > .15)
 
 
