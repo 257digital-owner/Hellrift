@@ -55,6 +55,9 @@ pub struct Plan {
 
 pub const LEVELS: usize = 6;
 
+/// How much wider and deeper the levels are laid than they were first drawn.
+pub const GROW: f32 = 1.22;
+
 /// The way so many degrees round from the north, clockwise as seen from above.
 fn way(degrees: f32) -> Vec2 {
     let (s, c) = degrees.to_radians().sin_cos();
@@ -164,6 +167,25 @@ fn pillars(level: usize) -> Vec<(Vec2, f32, f32)> {
 }
 
 pub fn plan(level: usize) -> Plan {
+    let mut p = drawn(level);
+    for q in p.ground.ring.iter_mut().chain(&mut p.fires).chain(&mut p.doors) {
+        *q *= GROW;
+    }
+    for solid in &mut p.ground.solids {
+        match solid {
+            Solid::Round { at, radius, .. } => (*at, *radius) = (*at * GROW, *radius * GROW),
+            Solid::Block { at, half, .. } => (*at, *half) = (*at * GROW, *half * GROW),
+        }
+    }
+    for glow in &mut p.glows {
+        (glow.0.x, glow.0.z, glow.3) = (glow.0.x * GROW, glow.0.z * GROW, glow.3 * GROW);
+    }
+    p.circle.0 *= GROW;
+    p
+}
+
+/// A level as it was first drawn, before it was grown.
+fn drawn(level: usize) -> Plan {
     let fires = match level {
         0 => [way(28.0) * 7.6, way(332.0) * 7.6, way(150.0) * 7.6, way(210.0) * 7.6, ends(0, roads(0)[3]).1],
         1 => [way(28.0) * 8.0, way(332.0) * 8.0, way(145.0) * 8.0, way(215.0) * 8.0, ends(1, roads(1)[0]).1],
@@ -403,7 +425,9 @@ fn lump(mid: Vec3, half: Vec3, seed: u32, rough: f32) -> Shape {
 }
 
 /// Everything there is to see in a level, one shape to each kind of paint.
-pub fn scenery(level: usize, plan: &Plan) -> Vec<(Paint, Shape, Vec<Transform>)> {
+pub fn scenery(level: usize) -> Vec<(Paint, Shape, Vec<Transform>)> {
+    // Laid out as first drawn, and grown all together at the end, so that nothing comes apart.
+    let plan = &drawn(level);
     let c = Color::srgb;
     let stone = [c(0.62, 0.72, 0.84), c(0.58, 0.44, 0.38), c(0.62, 0.66, 0.56), c(0.52, 0.42, 0.40), c(0.66, 0.54, 0.52), c(0.48, 0.38, 0.40)][level.min(5)];
     let mut s = Scene {
@@ -431,6 +455,14 @@ pub fn scenery(level: usize, plan: &Plan) -> Vec<(Paint, Shape, Vec<Transform>)>
     .map(|(p, s)| (p, s, vec![Transform::IDENTITY]))
     .collect();
     all.extend(s.reliefs.into_iter().map(|(which, places)| (Paint::Relief(which), Shape::default(), places)));
+    for (_, shape, places) in &mut all {
+        for p in &mut shape.at {
+            (p.x, p.z) = (p.x * GROW, p.z * GROW);
+        }
+        for place in places.iter_mut() {
+            (place.translation.x, place.translation.z) = (place.translation.x * GROW, place.translation.z * GROW);
+        }
+    }
     all
 }
 
@@ -878,7 +910,7 @@ mod tests {
     #[test]
     fn everything_in_a_level_is_whole() {
         for level in 0..LEVELS {
-            let all = scenery(level, &plan(level));
+            let all = scenery(level);
             assert!(all.len() >= 5);
             let mut faces = 0;
             for (paint, s, places) in &all {

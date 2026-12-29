@@ -2,3 +2,5 @@
 save.json
 save.json.new
 __pycache__/
+proto3d/target_view/
+tools/sculpt/help.so

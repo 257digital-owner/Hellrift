@@ -314,7 +314,7 @@ impl Game {
                 Foe::Cultist | Foe::Priest | Foe::Acolyte | Foe::Herald | Foe::Toll | Foe::Oracle | Foe::Saint => Sfx::Cultist,
                 Foe::Goatman => Sfx::Beast,
                 Foe::Skeleton | Foe::Revenant | Foe::Widow => Sfx::Bones,
-                Foe::Brute | Foe::Furnace | Foe::Chained | Foe::Executioner | Foe::Usurper | Foe::Husk | Foe::Jailer => Sfx::Brute,
+                Foe::Brute | Foe::Troll | Foe::Furnace | Foe::Chained | Foe::Executioner | Foe::Usurper | Foe::Husk | Foe::Jailer => Sfx::Brute,
                 Foe::Penitent | Foe::Reflection => Sfx::Bones,
             });
             let soul = if boss { MAGENTA } else { Color::new(1.0, 0.45, 0.25, 1.0) };
@@ -373,7 +373,7 @@ impl Game {
             Foe::Vharghul | Foe::Azhgorath | Foe::Herald | Foe::Oracle => (Color::new(0.16, 0.05, 0.30, 0.90), Color::new(0.62, 0.30, 1.0, 1.0)),
             Foe::Furnace | Foe::Chained | Foe::Malachor | Foe::Usurper | Foe::Husk | Foe::Gorath => (Color::new(0.24, 0.05, 0.01, 0.90), Color::new(1.0, 0.42, 0.10, 1.0)),
             Foe::Skeleton | Foe::Priest | Foe::Widow | Foe::Penitent | Foe::Saint => (Color::new(0.30, 0.27, 0.22, 0.55), Color::new(0.93, 0.89, 0.76, 1.0)),
-            Foe::Brute | Foe::RiftBrute | Foe::Executioner | Foe::Jailer => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
+            Foe::Brute | Foe::RiftBrute | Foe::Troll | Foe::Executioner | Foe::Jailer => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
             Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie => (Color::new(0.30, 0.00, 0.26, 0.90), Color::new(0.70, 0.12, 0.62, 1.0)),
         };
         self.add_decal(Decal { pos, size: radius * 0.85, color: stain, age: 0.0 });

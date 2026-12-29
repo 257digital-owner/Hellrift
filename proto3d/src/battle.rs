@@ -594,7 +594,7 @@ impl Battle {
         self.roll_rest = (self.roll_rest - dt).max(0.0);
         self.reel = (self.reel - dt * 3.5).max(0.0);
         // A painted level that has been held leads on to the next map by itself.
-        if self.phase == Phase::Won && self.ended > 4.0 && crate::gate::level().is_some() {
+        if self.phase == Phase::Won && self.ended > 7.0 && crate::gate::level().is_some() {
             self.ended = f32::MIN;
             crate::web::next();
         }

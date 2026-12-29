@@ -471,7 +471,9 @@ impl Game {
             return;
         }
         let r = Rect::new(mid - 150.0, 32.0, 300.0, 9.0);
-        let (text, share, c) = if q.open.is_some() {
+        let (text, share, c) = if let Some(line) = self.match_line() {
+            (line, 1.0, Color::new(0.36, 0.95, 0.42, 1.0))
+        } else if q.open.is_some() {
             (match self.map.site.map(crate::sites::Site::next) {
                 Some(Some(next)) => format!("Step through the gate: {}", next.title()),
                 Some(None) => "The last level is won: step through the gate".to_owned(),
@@ -694,6 +696,8 @@ impl Game {
             Place::Rift(Door::Maps) => "The Oathkeepers Gate".to_owned(),
             Place::Rift(Door::Shadow) => "The Hidden Gate".to_owned(),
             Place::Rift(Door::Pilgrim) => "The Pilgrim's Gate".to_owned(),
+            Place::Rift(Door::Golden) => "The Golden Gate".to_owned(),
+            Place::Rift(Door::Companions) => "The Companion's Gate".to_owned(),
         };
         centered_text(&format!("{place}   Level {}   Kills {}   Gold {}", self.player.level, self.kills, self.player.gold),
             sw / 2.0, sh / 2.0 + 4.0, 28.0, alpha(WHITE, a));

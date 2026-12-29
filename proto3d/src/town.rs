@@ -351,7 +351,7 @@ fn build_level(n: usize, mut commands: Commands, mut meshes: ResMut<Assets<Mesh>
     let (gate, plan) = (&gate::GATES[n], place::plan(n));
     let mut paint = |bytes: &[u8]| images.add(picture::read(bytes, true));
     let flames = fires(&mut commands, &plan.fires);
-    for (what, shape, places) in place::scenery(n, &plan) {
+    for (what, shape, places) in place::scenery(n) {
         let (shape, material) = match what {
             Paint::Ground => (shape, {
                 let p = paint(gate.ground);
@@ -392,8 +392,29 @@ fn build_level(n: usize, mut commands: Commands, mut meshes: ResMut<Assets<Mesh>
         commands.spawn((Mesh3d(meshes.add(shape.lit(lights, &town.ground))), MeshMaterial3d(materials.add(material))));
     }
     commands.spawn((Mesh3d(meshes.add(flames.lit(lights, &town.ground))), MeshMaterial3d(materials.add(lights.material(None, None, Kind::Lit)))));
+    // The Pilgrim's Gate, which stands up once the Guardian has fallen: the way on.
+    let rock = paint(include_bytes!("../art/maps/rock.jpg"));
+    for (shape, picture) in gate_parts(crate::arch::gate(vec3(0.0, 0.0, -4.5 * place::GROW)), rock) {
+        commands.spawn((Mesh3d(meshes.add(shape.lit(lights, &town.ground))), MeshMaterial3d(materials.add(lights.material(picture, None, Kind::Lit))), Visibility::Hidden, Risen));
+    }
     let night = Painted { paint: lights.paint(plan.night, Kind::Sky), ..lights.material(Some(paint(include_bytes!("../art/sky.jpg"))), None, Kind::Sky) };
     commands.spawn((Mesh3d(meshes.add(heavens().lit(lights, &town.ground))), MeshMaterial3d(materials.add(night))));
+}
+
+/// The gate's parts, each with the picture it is painted with.
+fn gate_parts(arch: crate::arch::Arch, rock: Handle<Image>) -> [(Shape, Option<Handle<Image>>); 3] {
+    [(arch.stone.split(0.6), Some(rock)), (arch.bone, None), (arch.rest, None)]
+}
+
+/// What is not seen until the Guardian falls.
+#[derive(Component)]
+pub struct Risen;
+
+pub fn rise(battle: Res<crate::battle::Battle>, mut gate: Query<&mut Visibility, With<Risen>>) {
+    let seen = if battle.phase == crate::battle::Phase::Won { Visibility::Inherited } else { Visibility::Hidden };
+    for mut v in &mut gate {
+        v.set_if_neq(seen);
+    }
 }
 
 /// Braziers with fire in them. Gives what they are made of.
@@ -455,6 +476,11 @@ fn build_square(
     let lit = |picture: &Handle<Image>| lights.material(Some(picture.clone()), None, Kind::Lit);
     let (rock_dye, dark_dye, tile_dye) = (Color::srgb(0.80, 0.76, 0.84), Color::srgb(0.42, 0.34, 0.36), Color::srgb(0.78, 0.22, 0.20));
     let (mut rock, mut timber, mut plain) = (Shape::default(), Shape::default(), Shape::default());
+
+    // The Pilgrim's Gate over the north road.
+    for (shape, picture) in gate_parts(crate::arch::gate(vec3(0.0, 0.0, -HALF.y)), stone.clone()) {
+        put(&mut commands, shape, lights.material(picture, None, Kind::Lit));
+    }
 
     // The floor: the square in three pieces and the four roads.
     let mut s = Shape::default();

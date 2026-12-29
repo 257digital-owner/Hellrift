@@ -16,19 +16,25 @@ const HIGH: f32 = 412.0;
 const REACH: f32 = 52.0;
 const REST: Vec2 = vec2(104.0, HIGH - 100.0);
 /// The camera button: from the right edge, and from the top.
-const BUTTON: Vec2 = vec2(62.0, 56.0);
-const BUTTON_SIZE: f32 = 58.0;
+const BUTTON: Vec2 = vec2(300.0 * FLAT, 36.0 * FLAT + 8.0);
+const BUTTON_SIZE: f32 = 44.0;
+/// The 2D game lays its screen out 720 high. Its buttons are here just where they are there.
+const FLAT: f32 = HIGH / 720.0;
+/// One of its buttons: from the right edge, from the bottom, and its radius, in its own measure.
+const fn as_flat(x: f32, y: f32, r: f32) -> Vec3 {
+    vec3(x * FLAT, y * FLAT, r * 2.0 * FLAT)
+}
 /// The fighting buttons: from the right edge, from the bottom, and how wide.
-pub const STRIKE: Vec3 = vec3(80.0, 82.0, 98.0);
-pub const ROLL: Vec3 = vec3(262.0, 43.0, 54.0);
-pub const BLOCK: Vec3 = vec3(263.0, 114.0, 54.0);
-pub const ULT: Vec3 = vec3(238.0, 181.0, 58.0);
-pub const DRINK: Vec3 = vec3(52.0, 268.0, 50.0);
-pub const FATAL: Vec3 = vec3(188.0, 236.0, 60.0);
-/// The blessing that was kept, at the end of the outer arc.
-pub const BLESS: Vec3 = vec3(122.0, 270.0, 56.0);
-/// The four skills, in an arc round the strike button.
-pub const SKILL: [Vec3; 4] = [vec3(188.0, 47.0, 58.0), vec3(188.0, 117.0, 58.0), vec3(140.0, 179.0, 58.0), vec3(60.0, 194.0, 58.0)];
+pub const STRIKE: Vec3 = as_flat(112.0, 112.0, 64.0);
+pub const ROLL: Vec3 = as_flat(298.0, 300.0, 40.0);
+pub const BLOCK: Vec3 = as_flat(182.0, 348.0, 36.0);
+pub const ULT: Vec3 = as_flat(374.0, 62.0, 44.0);
+pub const DRINK: Vec3 = as_flat(374.0, 170.0, 34.0);
+pub const FATAL: Vec3 = as_flat(488.0, 76.0, 50.0);
+/// The blessing that was kept.
+pub const BLESS: Vec3 = as_flat(488.0, 196.0, 38.0);
+/// The four skills, in an arc round the strike button, from its left to above it.
+pub const SKILL: [Vec3; 4] = [as_flat(280.0, 112.0, 40.0), as_flat(257.5, 196.0, 40.0), as_flat(196.0, 257.5, 40.0), as_flat(112.0, 280.0, 40.0)];
 
 #[derive(Resource, Default)]
 pub struct Pad {
@@ -73,7 +79,7 @@ pub struct Rate;
 
 /// Whether a place on a screen this wide is on one of the round buttons.
 fn on(button: Vec3, p: Vec2, wide: f32) -> bool {
-    p.distance(vec2(wide - button.x, HIGH - button.y)) < button.z * 0.5 + 6.0
+    p.distance(vec2(wide - button.x, HIGH - button.y)) < button.z * 0.5 + 2.0
 }
 
 pub fn read(
@@ -329,6 +335,16 @@ pub fn rate(store: &DiagnosticsStore) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_two_buttons_share_a_place() {
+        let all = [STRIKE, ROLL, BLOCK, ULT, DRINK, FATAL, BLESS, SKILL[0], SKILL[1], SKILL[2], SKILL[3]];
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
+                assert!(a.truncate().distance(b.truncate()) > (a.z + b.z) * 0.5, "{a} and {b}");
+            }
+        }
+    }
 
     #[test]
     fn a_finger_from_the_page_is_read() {

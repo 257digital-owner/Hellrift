@@ -11,12 +11,12 @@ use crate::scenery::Monument;
 use crate::sites::Site;
 
 /// World units to the metre of the plans.
-pub const METRE: f32 = 36.0;
+pub const METRE: f32 = 44.0;
 /// Radius of the Guardian's circle, and how near its middle starts the fight.
 pub const ARENA: f32 = 16.0 * METRE;
 pub const TRIGGER: f32 = 15.0 * METRE;
 /// Where the middle of the circle lies in the world.
-const MIDDLE: Vec2 = Vec2::new(2304.0, 2112.0);
+const MIDDLE: Vec2 = Vec2::new(2832.0, 2592.0);
 /// Which room is which.
 pub const ENTRY: usize = 0;
 pub const CIRCLE: usize = 1;

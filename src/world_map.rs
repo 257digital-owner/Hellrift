@@ -224,7 +224,7 @@ impl Game {
         let stone = if self.outdoors() { "Waystone: tap to travel" } else { "Waystone" };
         let mut marks = vec![(SKYBLUE, stone), (gate_color(Door::Deep), "Deep Gate"), (gate_color(Door::Furnace), "Furnace Gate")];
         // Only the gates that stand are spoken of.
-        for (door, name) in [(Door::Pilgrim, "The Pilgrim's Gate"), (Door::Maps, "The Oathkeepers Gate"), (Door::Shadow, "The Hidden Gate")] {
+        for (door, name) in [(Door::Pilgrim, "The Pilgrim's Gate"), (Door::Maps, "The Oathkeepers Gate"), (Door::Shadow, "The Hidden Gate"), (Door::Golden, "The Golden Gate"), (Door::Companions, "The Companion's Gate")] {
             if self.reach_map().portals.iter().any(|p| p.1 == door) {
                 marks.push((gate_color(door), name));
             }

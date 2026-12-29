@@ -1,6 +1,7 @@
 //! Hellrift in 3D: one complete level. The square of Lastlight, a Paladin, five waves out of the Rift
 //! and its Warden, seen through either of two cameras.
 
+mod arch;
 mod battle;
 mod camera;
 mod gate;
@@ -66,7 +67,7 @@ fn main() {
             Update,
             (
                 (pad::read, camera::toggle, camera::basis, show::fight, hero::walk, show::cast, hero::stride, camera::drive).chain(),
-                (hero::animate, town::liven, show::cues, show::motes, show::gather, pad::show, hud::show, hud::blessing, hud::float, spare, report).chain(),
+                (hero::animate, town::liven, town::rise, show::cues, show::motes, show::gather, pad::show, hud::show, hud::blessing, hud::float, spare, report).chain(),
             )
                 .chain(),
         )

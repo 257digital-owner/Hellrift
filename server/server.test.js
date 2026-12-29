@@ -1,0 +1,43 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { server, stop } = require('./server');
+const connect = port => new Promise((done, bad) => {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`), all = [];
+  ws.onmessage = e => { all.push(JSON.parse(e.data)); };
+  ws.onopen = () => done({ say: m => ws.send(typeof m === 'string' ? m : JSON.stringify(m)), all, close: () => ws.close(), ws, until: async (f, ms = 8000) => { const end = Date.now() + ms; for (;;) { const m = all.find(f); if (m) return m; assert.ok(Date.now() < end, 'waited too long'); await new Promise(r => setTimeout(r, 20)); } } });
+  ws.onerror = bad;
+});
+
+test('two games meet over the network, see each other and fight it out', async () => {
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  const a = await connect(port), b = await connect(port);
+  a.say({ t: 'join', mode: 'versus', name: 'Bobby<script>', cls: 'Druid' });
+  const me = await a.until(m => m.t === 'you');
+  b.say({ t: 'join', mode: 'versus', name: 'Joe', cls: 'Monk' });
+  const you = await b.until(m => m.t === 'you');
+  const both = await a.until(m => m.t === 'wait' && m.n === 2);
+  assert.deepEqual(both.who.map(p => p.name), ['Bobbyscript', 'Joe']);
+  assert.equal(me.map, you.map);
+  await b.until(m => m.t === 'start');
+  const seen = await a.until(m => m.t === 'w' && m.p.length === 2);
+  const spot = seen.p.find(p => p.id === you.id);
+  b.say({ t: 's', x: spot.x + 30, y: spot.y, fx: 1, fy: 0, s: 0.5, n: 1, b: 0, r: 0 });
+  await a.until(m => m.t === 'w' && m.p.some(p => p.id === you.id && Math.abs(p.x - spot.x - 30) < 0.01 && p.s === 0.5));
+  // They walk up to each other, and one strikes.
+  let k = 0;
+  const walk = setInterval(() => { const w = a.all.filter(m => m.t === 'w').pop(), p = w.p.find(p => p.id === me.id), q = w.p.find(p => p.id === you.id); if (!p || !q) return; const d = Math.hypot(q.x - p.x, q.y - p.y) || 1, s = Math.min(20, d); a.say({ t: 's', x: p.x + (q.x - p.x) / d * s, y: p.y + (q.y - p.y) / d * s, fx: 1, fy: 0 }); a.say({ t: 'h', id: -you.id, p: 2 }); k++; }, 60);
+  const end = await a.until(m => m.t === 'end', 40000);
+  clearInterval(walk);
+  assert.equal(end.won, 1);
+  assert.equal((await b.until(m => m.t === 'end')).won, 0);
+  // Nonsense shuts the door on whoever sends it, and on nobody else.
+  const c = await connect(port), shut = new Promise(r => { c.ws.onclose = r; });
+  c.say('{{{'); await shut;
+  a.say({ t: 'join', mode: 'coop', name: '', cls: 'Druid' });
+  await a.until(m => m.t === 'wait' && m.mode === 'coop' && m.who[0].name === 'Pilgrim');
+  const seenBy = await (await fetch(`http://127.0.0.1:${port}/`)).json();
+  assert.equal(seenBy.playing, 2);
+  a.close(); b.close(); stop();
+});

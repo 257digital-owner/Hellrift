@@ -32,7 +32,7 @@ async function shot(page, name) {
   const cdp = await phone.newCDPSession(page);
   const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
   const wait = ms => page.waitForTimeout(ms);
-  const change = async () => { await page.touchscreen.tap(915 - 62, 56); await wait(4500); };
+  const change = async () => { await page.touchscreen.tap(915 - 172, 29); await wait(4500); };
   const S = { id: 1, x: 110, y: 300 };
   const push = async (x, y, ms) => { await touch('touchStart', [S]); await touch('touchMove', [{ ...S, x: S.x + x * 60, y: S.y - y * 60 }]); await wait(ms); };
   const off = async () => { await touch('touchEnd', []); await wait(900); };
@@ -54,7 +54,7 @@ async function shot(page, name) {
     check('pushing up runs away from the camera', b.at[1] < a.at[1] - 0.5 && turned(b.face, b.yaw) < 0.3);
     // Change over with the thumb still down.
     await push(0, -1, 2500); a = await last(); let n = await mark();
-    await touch('touchStart', [{ ...S, y: S.y + 60 }, { id: 3, x: 915 - 62, y: 56 }]); await wait(300);
+    await touch('touchStart', [{ ...S, y: S.y + 60 }, { id: 3, x: 915 - 172, y: 29 }]); await wait(300);
     await touch('touchEnd', [{ ...S, y: S.y + 60 }]); await wait(4500); b = await last(); await shot(page, '3d-fixed');
     const over = await since(n); await off();
     say('changed over while running', b); say('frames on the way', over.filter(s => s.mix > 0 && s.mix < 1).map(s => [s.t, s.mix, s.eye, s.fov]));
@@ -84,7 +84,7 @@ async function shot(page, name) {
   try {
     await frame.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 });
     await arcade.waitForTimeout(3000);
-    await arcade.touchscreen.tap(90 + 730 - 62 * 340 / 412, 30 + 56 * 340 / 412); await arcade.waitForTimeout(4500);
+    await arcade.touchscreen.tap(90 + 730 - 172 * 340 / 412, 30 + 29 * 340 / 412); await arcade.waitForTimeout(4500);
     const s = await frame.evaluate(() => JSON.parse(hrTrace[hrTrace.length - 1]));
     check('it plays inside another page', s.fixed); await shot(arcade, '3d-arcade');
   } catch (e) { problems.push('inside another page: ' + e.message.slice(0, 200)); }
@@ -97,11 +97,11 @@ async function shot(page, name) {
     await fight.waitForTimeout(2000);
     const now = () => fight.evaluate(() => JSON.parse(hrTrace[hrTrace.length - 1]));
     check('the town is quiet at first', (await now()).phase === 'Calm');
-    await fight.touchscreen.tap(915 - 80, 412 - 82); await fight.waitForTimeout(9000);
+    await fight.touchscreen.tap(915 - 64, 412 - 64); await fight.waitForTimeout(9000);
     let s = await now(); say('after tapping the mace', s);
     check('tapping the mace opens the Rift', s.phase === 'Fight' && s.wave === 1 && s.foes > 0); await shot(fight, '3d-wave1');
     // The four skills, by their buttons: from the right edge and from the bottom.
-    for (const [i, [x, y]] of [[182, 44], [170, 112], [118, 166], [48, 180]].entries()) {
+    for (const [i, [x, y]] of [[160, 64], [147, 112], [112, 147], [64, 160]].entries()) {
       await fight.touchscreen.tap(915 - x, 412 - y); await fight.waitForTimeout(1200); await shot(fight, '3d-skill' + (i + 1));
       await fight.waitForTimeout(1500);
     }
@@ -127,7 +127,7 @@ async function shot(page, name) {
       await gate.waitForTimeout(play ? 20000 : 5000); await shot(gate, `3d-gate${n}-${hero}`);
       const s = await gate.evaluate(() => JSON.parse(hrTrace[hrTrace.length - 1]));
       check(`level ${n} opens in 3D for ${hero}`, play ? s.phase !== 'Calm' : s.phase === 'Calm');
-      if (!play) { await gate.touchscreen.tap(915 - 62, 56); await gate.waitForTimeout(4000); await shot(gate, `3d-gate${n}-wide`); }
+      if (!play) { await gate.touchscreen.tap(915 - 172, 29); await gate.waitForTimeout(4000); await shot(gate, `3d-gate${n}-wide`); }
     }
     // The six of the old company in a fight.
     for (const hero of heroes.slice(0, 6)) {
@@ -154,7 +154,7 @@ async function shot(page, name) {
   try {
     await fine.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 });
     await fine.waitForTimeout(6000); await shot(fine, '3d-fine-close');
-    await fine.touchscreen.tap(915 - 62, 56); await fine.waitForTimeout(9000); await shot(fine, '3d-fine-fixed');
+    await fine.touchscreen.tap(915 - 172, 29); await fine.waitForTimeout(9000); await shot(fine, '3d-fine-fixed');
   } catch (e) { problems.push('sharp: ' + e.message.slice(0, 200)); }
   await fine.close();
   try { await require('./bench.js')(phone, l => console.log(l)); } catch (e) { problems.push('bench: ' + e.message.slice(0, 200)); }

@@ -4,6 +4,7 @@ use std::f32::consts::PI;
 
 use macroquad::prelude::*;
 
+use crate::online::stands_for_hero;
 use crate::story::Door;
 use crate::actors::{Foe, Scenery, Sitting, Stage, PORTRAIT, PORTRAIT_SIZE};
 use crate::adorn;
@@ -29,6 +30,8 @@ use crate::zones::{self, Zone};
 #[derive(Clone, Copy)]
 enum Figure {
     Hero,
+    /// Another player's hero.
+    Peer(usize),
     Foe(usize),
     Prop(usize),
     Minion(usize),
@@ -143,6 +146,8 @@ impl Game {
             self.draw_bag(art);
         } else if self.talk.is_some() {
             self.draw_talk(art);
+        } else if self.awaiting_match() {
+            self.draw_online();
         } else if self.shop.is_some() {
             self.draw_counter(art);
         } else if self.quest.choosing() {
@@ -302,7 +307,10 @@ impl Game {
             let r = 17.0 + 3.0 * (self.time * 7.0).sin();
             decal(TARGET, view.screen(t), vec2(r, r) * 1.2, self.time * 2.0, alpha(GOLD, 0.9), 1.0, 0.4);
         }
-        self.draw_guide(view);
+        if !self.in_match() {
+            self.draw_guide(view);
+        }
+        self.draw_ring(view);
         self.draw_aim(view);
         let alone = self.mirror_open();
         for (i, e) in self.enemies.iter().enumerate().filter(|(_, e)| !alone && view.sees(e.pos, 200.0)) {
@@ -392,7 +400,7 @@ impl Game {
             swing: if p.swing > 0.0 { (1.0 - p.swing / p.swing_len).max(0.01) } else { 0.0 },
             step: p.step,
             blow: p.blow,
-            fallen: if self.dead { (self.fallen / 0.6).clamp(0.01, 1.0) } else { 0.0 },
+            fallen: if self.dead { (self.fallen / 0.6).clamp(0.01, 1.0) } else { self.down_online().map_or(0.0, |t| (t / 0.6).clamp(0.01, 1.0)) },
             dash: if p.roll > 0.0 { roll.clamp(0.0, 1.0) } else { rush.clamp(0.0, 1.0) * 0.8 },
             tumble: if p.roll > 0.0 { (1.0 - p.roll / crate::player::ROLL).clamp(0.001, 1.0) } else { 0.0 },
             ..p.gait.pose(self.time)
@@ -465,7 +473,8 @@ impl Game {
         if self.mirror_open() {
             return all;
         }
-        all.extend(self.enemies.iter().filter(|e| view.sees(e.pos, 260.0) && !(solid && e.kind.modelled())).map(|e| Sitting::Foe(e.kind, self.foe_pose(e), foe_size(e.radius) * deep(e.pos))));
+        all.extend(self.enemies.iter().filter(|e| !stands_for_hero(e) && view.sees(e.pos, 260.0) && !(solid && e.kind.modelled())).map(|e| Sitting::Foe(e.kind, self.foe_pose(e), foe_size(e.radius) * deep(e.pos))));
+        all.extend(self.peers().iter().map(|q| Sitting::Hero(q.class(), self.peer_pose(q), HERO_SIZE * deep(q.pos))));
         all.extend(self.corpses.iter().filter_map(|c| c.sitting(view)));
         all.extend(self.works.minions.iter().map(|m| Sitting::Foe(Foe::Skeleton, m.pose(self.time), Minion::SIZE * deep(m.pos))));
         all
@@ -487,7 +496,11 @@ impl Game {
         }
         // Nobody else is in the mirror.
         let alone = self.mirror_open();
-        for e in self.enemies.iter().filter(|e| !alone && seen(e.pos, 260.0)) {
+        for q in self.peers() {
+            let feet = view.screen(q.pos) + vec2(0.0, 18.0);
+            stage.hero_shadow(cast, q.class(), feet, HERO_SIZE, self.peer_pose(q), lights.away(q.pos));
+        }
+        for e in self.enemies.iter().filter(|e| !alone && !stands_for_hero(e) && seen(e.pos, 260.0)) {
             stage.monster_shadow(cast, e.kind, self.feet(view, e), foe_size(e.radius), self.foe_pose(e), lights.away(e.pos), 1.0);
         }
         stage.hero_shadow(cast, player.class, hero_feet, HERO_SIZE, self.hero_pose(), lights.away(player.pos));
@@ -496,7 +509,8 @@ impl Game {
         self.draw_ultimate(hero_feet);
 
         let mut order: Vec<(f32, Figure)> = Vec::with_capacity(96);
-        order.extend(self.enemies.iter().enumerate().filter(|(_, e)| !alone && seen(e.pos, 260.0)).map(|(i, e)| (e.pos.y, Figure::Foe(i))));
+        order.extend(self.peers().iter().enumerate().map(|(i, q)| (q.pos.y, Figure::Peer(i))));
+        order.extend(self.enemies.iter().enumerate().filter(|(_, e)| !alone && !stands_for_hero(e) && seen(e.pos, 260.0)).map(|(i, e)| (e.pos.y, Figure::Foe(i))));
         order.extend(self.props.iter().enumerate().filter(|(_, p)| !p.broken && seen(p.pos, 90.0)).map(|(i, p)| (p.pos.y, Figure::Prop(i))));
         // Flat things go under anyone standing on them.
         order.extend(self.map.monuments.iter().enumerate().filter(|(_, m)| seen(m.pos, 240.0))
@@ -603,6 +617,7 @@ impl Game {
                 Figure::Stone(i) => self.draw_waystone(&mut stage, art, view, lights, i),
                 Figure::Altar(i) => self.draw_altar(&mut stage, art, view, lights, i),
                 Figure::Hero => self.draw_hero(&mut stage, art, view, lights, hero_feet),
+                Figure::Peer(i) => self.draw_peer(&mut stage, art, view, lights, i),
                 Figure::Foe(i) => self.draw_foe(&mut stage, art, view, lights, &self.enemies[i]),
             }
         }
@@ -844,8 +859,9 @@ impl Game {
                 l.draw_label(view);
             }
         }
+        self.draw_peer_names(view);
         let mut named: Vec<Vec2> = Vec::new();
-        for e in self.enemies.iter().filter(|e| view.sees(e.pos, 200.0) && !e.boss) {
+        for e in self.enemies.iter().filter(|e| view.sees(e.pos, 200.0) && !e.boss && !stands_for_hero(e)) {
             let feet = self.feet(view, e);
             let top = feet.y - e.kind.height(foe_size(e.radius)) - 10.0;
             // A name that would lie over another is left out; the bar still shows.

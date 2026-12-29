@@ -98,6 +98,10 @@ pub struct Game {
     pub lairs: Vec<f32>,
     /// The altar being fought over.
     pub altar_fight: Option<usize>,
+    /// What goes on at the riddle the hero is after.
+    pub hunt: crate::gold::Hunt,
+    /// The match being played or waited for, with others.
+    pub online: Option<crate::online::Online>,
     /// The gate being stepped through.
     pub diving: Option<Door>,
     /// The painted levels are played in 3D, and the one the hero is off to.
@@ -271,6 +275,8 @@ impl Game {
             tokens: Vec::new(),
             lairs: Vec::new(),
             altar_fight: None,
+            hunt: Default::default(),
+            online: None,
             diving: None,
             in_3d: false,
             over_to: None,
@@ -454,6 +460,11 @@ impl Game {
 
     pub fn update(&mut self, dt: f32) {
         self.saved_for = (self.saved_for - dt).max(0.0);
+        self.update_online(dt);
+        if self.awaiting_match() {
+            self.banner_timer = (self.banner_timer - dt).max(0.0);
+            return;
+        }
         if self.dead {
             self.fallen += dt;
             return;
@@ -483,7 +494,7 @@ impl Game {
             return;
         }
         self.evolve_wait -= dt;
-        if self.evolving() {
+        if self.evolving() && !self.in_match() {
             self.evolve_age += dt;
             return;
         }
@@ -515,6 +526,16 @@ impl Game {
         let quick = if self.player.blessed(crate::boons::Blessing::Gales) { 1.4 } else { 1.0 };
         for cd in self.player.skill_cds.iter_mut() {
             *cd = (*cd - dt * quick).max(0.0);
+        }
+
+        // Whoever has fallen in a match watches the rest of it.
+        if self.down_online().is_some() {
+            self.player.vel = Vec2::ZERO;
+            self.follow_online(dt);
+            self.tick_gaits(dt);
+            self.follow_camera(dt);
+            self.age_effects(dt);
+            return;
         }
 
         // On a touch screen the "mouse" is just the last finger down, so it is ignored.
@@ -609,7 +630,9 @@ impl Game {
         }
         self.player.pos = self.map.slide(self.player.pos + self.player.vel * dt, 18.0);
         self.bump(dt);
-        self.site_hazards(dt);
+        if !self.in_match() {
+            self.site_hazards(dt);
+        }
         let pace = self.player.vel.length();
         self.player.moving = pace > 28.0 && self.player.pos != before;
         // The hero looks where they strike, and otherwise where they are going.
@@ -724,8 +747,10 @@ impl Game {
             self.effects.push(Effect::new(Shape::Pillar, self.player.pos, GREEN));
         }
 
-        self.update_quest(dt);
-        self.update_tale(dt);
+        if !self.in_match() {
+            self.update_quest(dt);
+            self.update_tale(dt);
+        }
         if self.counter_open() {
             return;
         }
@@ -802,18 +827,24 @@ impl Game {
             self.boon_hit(at);
         }
 
-        self.update_foes(dt);
+        if self.in_match() {
+            self.follow_online(dt);
+        } else {
+            self.update_foes(dt);
+            self.crowd();
+        }
         self.tick_gaits(dt);
         self.update_stones(dt);
         self.announce_peril();
-        self.crowd();
         self.update_adorn(dt);
         if self.dead {
             return;
         }
 
         // ---- deaths -> xp / loot / orbs
-        self.reap();
+        if !self.in_match() {
+            self.reap();
+        }
 
         // ---- pickups: loot auto-equips if stronger, else salvages to gold
         let mut i = 0;
@@ -859,7 +890,11 @@ impl Game {
             }
         }
 
-        // ---- fx
+        self.age_effects(dt);
+    }
+
+    /// Sparks, words, dust and the fallen fade.
+    fn age_effects(&mut self, dt: f32) {
         for p in self.particles.iter_mut() {
             p.pos += p.vel * dt;
             p.life -= dt;

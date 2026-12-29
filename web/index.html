@@ -255,6 +255,31 @@
         new Uint8Array(wasm_memory.buffer, at, len).set(spoils.subarray(0, len));
         keep("hellrift-3d-done", null);
       };
+      // The way to the online server. What is sent before it is open waits; what it says is kept until asked for.
+      var net = null, unsent = [], said = [], saidNow = new Uint8Array(0), netTimer = 0;
+      var netOpen = function (address, until) {
+        var ws, was = false;
+        try { ws = new WebSocket(address); } catch (e) { said.push("!"); return; }
+        net = ws;
+        ws.onopen = function () { was = true; unsent.forEach(function (m) { ws.send(m); }); unsent = []; };
+        ws.onmessage = function (e) { if (net === ws) { said.push(e.data); if (said.length > 200) { said.splice(0, 100); } } };
+        ws.onclose = function () {
+          if (net !== ws) { return; }
+          // Asleep: it is knocked on again until it wakes.
+          if (!was && Date.now() < until) { netTimer = setTimeout(function () { netOpen(address, until); }, 2500); return; }
+          net = null; said.push("!");
+        };
+      };
+      imports.env.hellrift_net = function (at, len) {
+        var text = new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice()), what = text.slice(1);
+        if (text[0] === "s") { if (net && net.readyState === 1) { net.send(what); } else { unsent.push(what); } return; }
+        var old = net;
+        clearTimeout(netTimer); net = null; unsent = []; said = [];
+        if (old) { old.close(); }
+        if (text[0] === "o") { var near = ask.get("server") || ""; netOpen(/^ws:\/\/127\.0\.0\.1:\d+$/.test(near) ? near : what, Date.now() + 95000); }
+      };
+      imports.env.hellrift_net_len = function () { saidNow = new TextEncoder().encode(said.join("\n")); said = []; return saidNow.length; };
+      imports.env.hellrift_net_take = function (at, len) { new Uint8Array(wasm_memory.buffer, at, len).set(saidNow.subarray(0, len)); };
       // The browser may bring this page back as it was left, in the middle of the way through the gate.
       addEventListener("pageshow", function (e) { if (e.persisted) { location.reload(); } });
       imports.env.hellrift_bot = function (which) {

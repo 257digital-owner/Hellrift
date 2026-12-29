@@ -34,6 +34,7 @@ mod fx;
 mod gait;
 mod game;
 mod gear;
+mod gold;
 mod gpu;
 mod hud;
 mod look;
@@ -43,6 +44,7 @@ mod mirror;
 mod pad;
 mod panes;
 mod glb;
+mod online;
 mod phone;
 mod pilot;
 mod site_scene;
@@ -242,6 +244,8 @@ fn cut_painting(art: cutscene::Art) -> &'static [u8] {
             cutscene::Key::SkyAnchor => include_bytes!("../assets/scenes/the_sky_anchor_bare.jpg"),
             cutscene::Key::EightNails => include_bytes!("../assets/scenes/eight_nails_bare.jpg"),
             cutscene::Key::Pilgrim => include_bytes!("../assets/scenes/pilgrims_gate.jpg"),
+            cutscene::Key::GoldenGate => include_bytes!("../assets/scenes/golden_gate.jpg"),
+            cutscene::Key::GoldenMask => include_bytes!("../assets/scenes/golden_mask.jpg"),
         },
     }
 }
@@ -679,6 +683,9 @@ async fn main() {
                 } else if g.talk.is_some() {
                     g.talk_input(tap.is_some() || thumbs.tap.is_some());
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
+                } else if g.awaiting_match() {
+                    g.online_input(tap.or(thumbs.tap));
+                    thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
                 } else if g.shop.is_some() {
                     g.counter_input(tap);
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
@@ -733,7 +740,7 @@ async fn main() {
                 }
                 // A long gap means the player was away: hold the game until they are ready. Not in the
                 // first seconds, when a slow phone takes that long just to get the game on screen.
-                if get_frame_time() > 1.0 && g.time > 3.0 && pilot.is_none() && !g.dead && !g.floor_new && !g.fresh && !g.bag_open {
+                if get_frame_time() > 1.0 && g.time > 3.0 && pilot.is_none() && g.online.is_none() && !g.dead && !g.floor_new && !g.fresh && !g.bag_open {
                     g.paused = true;
                 }
                 // A checkpoint every couple of seconds.

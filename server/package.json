@@ -1,0 +1,9 @@
+{
+  "name": "hellrift-online",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hellrift's online server: Co-op, Battle Royale and Versus.",
+  "main": "server.js",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.js", "test": "node --test" }
+}

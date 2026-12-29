@@ -15,6 +15,8 @@ pub enum Cut {
     Gate(Site),
     /// A numbered scene of the tale, for a hero of this name.
     Tale(u8, &'static str),
+    /// The Golden Mask at his gate.
+    GoldenGate,
 }
 
 impl Cut {
@@ -28,7 +30,7 @@ impl Cut {
             Cut::Gate(site) => 1 << (site.slot() + 2),
             // Bits 6 and 7 were scenes that are gone.
             // The story's own flags say which have been seen.
-            Cut::Tale(..) => 0,
+            Cut::Tale(..) | Cut::GoldenGate => 0,
         }
     }
 
@@ -58,6 +60,10 @@ impl Cut {
                     None => format!("{} stands on the road to the {} Shard.", spoken(site.warden()), site.nail_ahead()),
                 }),
             ],
+            Cut::GoldenGate => {
+                let [a, b, c] = crate::gold::SCENE;
+                vec![Shot::new(Art::Keyframe(Key::GoldenGate), a), Shot::new(Art::Keyframe(Key::GoldenMask), b), Shot::new(Art::Keyframe(Key::GoldenMask), c)]
+            }
             Cut::Tale(scene, name) => {
                 let art = if matches!(scene, 1 | 7) { Art::Keyframe(Key::Pilgrim) } else { Art::Black };
                 crate::tale::lines(scene, name).into_iter().map(|words| Shot::new(art, words)).collect()
@@ -85,6 +91,8 @@ pub enum Key {
     SkyAnchor,
     EightNails,
     Pilgrim,
+    GoldenGate,
+    GoldenMask,
 }
 
 impl Art {

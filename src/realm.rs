@@ -117,7 +117,7 @@ impl Game {
             Door::Deep | Door::Throne => self.depth,
             // Each painted level is a little harder than the one before it.
             Door::Map(site) => self.depth.max(1) + site.level() as u32,
-            Door::Maps | Door::Shadow | Door::Pilgrim => self.depth.max(1),
+            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions => self.depth.max(1),
             Door::Furnace => self.tier(Zone::Forge),
         };
         self.enter_floor();
@@ -133,6 +133,16 @@ impl Game {
         if self.seen & cut.bit() == 0 {
             self.seen |= cut.bit();
             self.pending_cut = Some((wait, cut));
+        }
+    }
+
+    /// Sends every sleeping band of the land away and raises others in their place.
+    pub fn populate_anew(&mut self) {
+        self.enemies.retain(|e| e.awake || e.pack >= self.map.packs.len());
+        for i in 0..self.map.packs.len() {
+            if !self.enemies.iter().any(|e| e.pack == i) {
+                self.raise_pack(i);
+            }
         }
     }
 
@@ -268,6 +278,10 @@ impl Game {
             self.meet_maera();
             return;
         }
+        if who == Who::Mask {
+            self.meet_mask();
+            return;
+        }
         let tale = match who {
             Who::Mort => Some(crate::story::MORT_TALE),
             _ => None,
@@ -313,6 +327,10 @@ impl Game {
     /// Takes up a trader's offer.
     pub fn buy(&mut self, choice: usize) {
         let Some(who) = self.shop.as_ref().map(|s| s.who) else { return };
+        if who == Who::Mask {
+            self.answer_mask(choice);
+            return;
+        }
         let price = self.price(who, choice);
         if self.player.gold < price {
             if let Some(shop) = &mut self.shop {
@@ -480,6 +498,7 @@ impl Game {
         self.altars(at);
         self.sacs(at);
         self.gates(at, dt);
+        self.update_gold(at);
 
         self.greet();
     }
@@ -602,7 +621,11 @@ impl Game {
             self.at_gate += dt;
             return;
         }
+        let before = self.at_gate;
         self.at_gate += dt;
+        if self.golden_gates(door, before) {
+            return;
+        }
         if !self.story.open(door) {
             if just_came {
                 self.banner = "THE GATE IS SEALED - FOR NOW".to_owned();
@@ -652,6 +675,9 @@ impl Game {
     pub fn tale_goal(&self) -> Option<(Vec2, Color)> {
         let at = self.player.pos;
         let amber = Color::new(1.0, 0.82, 0.30, 1.0);
+        if self.golden_road() {
+            return self.golden_goal().map(|p| (p, amber));
+        }
         let walk = |p: Vec2| self.map.trek(&self.flow, p).unwrap_or(f32::MAX);
         let nearest = |all: &mut dyn Iterator<Item = Vec2>| all.min_by(|a, b| walk(*a).total_cmp(&walk(*b)));
         let throne = |zone: Zone| self.map.thrones.iter().find(|t| t.1 == zone).map(|t| t.0);
@@ -703,11 +729,14 @@ impl Game {
 
     /// The title of the chapter the tale has come to.
     pub fn chapter_title(&self) -> &'static str {
-        if self.nail_step().is_some() { "The Eight Nails" } else { self.story.now().title }
+        if self.golden_road() { "What Is Golden" } else if self.nail_step().is_some() { "The Eight Nails" } else { self.story.now().title }
     }
 
     /// The task in hand, with how far along it is.
     pub fn task(&self) -> String {
+        if self.golden_road() {
+            return self.golden_task();
+        }
         if let Some(step) = self.nail_step() {
             return match step {
                 Step::Maera => "Speak with Maera Vane".to_owned(),
@@ -733,6 +762,8 @@ impl Game {
             Place::Rift(Door::Maps) => "THE OATHKEEPERS GATE".to_owned(),
             Place::Rift(Door::Shadow) => "THE HIDDEN GATE".to_owned(),
             Place::Rift(Door::Pilgrim) => "THE PILGRIM'S GATE".to_owned(),
+            Place::Rift(Door::Golden) => "THE GOLDEN GATE".to_owned(),
+            Place::Rift(Door::Companions) => "THE COMPANION'S GATE".to_owned(),
         }
     }
 }
@@ -756,6 +787,7 @@ const LODGES: &[Line] = &[(Who::Maera, "Two lodges. Two locks for the same door.
 /// Stands the gates in town that a hero's own tale has opened: Pilgrim's Gate once Maera has opened
 /// it, and the gate of their lodge once they have sworn. Until then there is no such gate at all.
 pub fn raise_town_gates(map: &mut Map, story: &Story) {
+    crate::gold::raise_gates(map, story);
     let start = map.start;
     let mut raise = |at: Vec2, door: Door| {
         if !map.portals.iter().any(|p| p.1 == door) {

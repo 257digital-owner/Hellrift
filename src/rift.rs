@@ -113,6 +113,7 @@ impl Game {
         self.tokens.clear();
         self.lairs.clear();
         self.altar_fight = None;
+        self.hunt = Default::default();
         self.diving = None;
         self.at_gate = 0.0;
         self.returned = false;
@@ -162,7 +163,7 @@ impl Game {
         let only = match door {
             Door::Deep | Door::Throne => None,
             Door::Furnace => Some(Zone::Forge),
-            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Map(_) => None,
+            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Map(_) => None,
         };
         self.floor_seed = seed;
         self.map = match door {

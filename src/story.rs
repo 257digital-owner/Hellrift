@@ -20,6 +20,10 @@ pub enum Door {
     Shadow,
     /// Pilgrim's Gate, which Maera opens: the story's own way down.
     Pilgrim,
+    /// The Golden Gate, west of town, at the end of the Golden Mask's riddles.
+    Golden,
+    /// The Companion's Gate in town, to playing with others.
+    Companions,
     /// One of those places.
     Map(Site),
 }
@@ -58,6 +62,10 @@ pub struct Story {
     pub story_complete: bool,
     /// How many times their name has been whispered; 0 until the first nail shrine.
     pub whisper: u8,
+    /// How far the hero has come with the Golden Mask: see `gold.rs`.
+    pub golden: u8,
+    /// His arrow is set aside, and the tale's own is shown.
+    pub golden_aside: bool,
 }
 
 pub const OATHKEEPER: u8 = 1;
@@ -112,7 +120,7 @@ impl Story {
             // An oath to either lodge shuts the other's gate for good.
             Door::Maps => self.side != OCCULTI,
             Door::Shadow => self.side != OATHKEEPER,
-            Door::Deep | Door::Pilgrim | Door::Map(_) => true,
+            Door::Deep | Door::Pilgrim | Door::Golden | Door::Companions | Door::Map(_) => true,
             Door::Furnace => self.chapter >= FURNACE_CHAPTER,
             Door::Throne => false,
         }
@@ -147,6 +155,8 @@ pub enum Who {
     Silas,
     Maera,
     Mort,
+    /// The Golden Mask.
+    Mask,
 }
 
 impl Who {
@@ -160,6 +170,7 @@ impl Who {
             Who::Silas => "Silas the Peddler",
             Who::Maera => "Maera Vane",
             Who::Mort => "Mort the Gravekeeper",
+            Who::Mask => "The Golden Mask",
         }
     }
 }
