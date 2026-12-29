@@ -5,7 +5,7 @@
 'use strict';
 
 const MODES = { coop: { least: 1, most: 4 }, royale: { least: 2, most: 4 }, versus: { least: 2, most: 2 } };
-const MAPS = 23;
+const MAPS = 10;                // the maps of the Companion's Gate and of the Oblivion Gate: `REGIONS` in the game
 const CIRCLE = 640;
 const TICK = 1 / 15;
 // The same guard as the game's `guard.rs`: seconds it holds, and what a blow on it costs.
