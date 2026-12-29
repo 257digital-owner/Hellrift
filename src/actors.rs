@@ -492,11 +492,9 @@ impl Cast {
     /// Returns whether that took any work.
     pub fn invite(&mut self, site: Option<crate::sites::Site>) -> bool {
         let mut wanted: Vec<usize> = site.iter().flat_map(|s| std::iter::once(s.guardian()).chain(s.beasts().iter().map(|b| b.1))).filter_map(great).collect();
-        // Trolls may turn up anywhere; the Golden Mask stays in the open land.
+        // Trolls may turn up anywhere, and the Golden Mask is never far.
         wanted.extend(great(Foe::Troll));
-        if site.is_none() {
-            wanted.push(MASK);
-        }
+        wanted.push(MASK);
         for (i, guest) in (RESIDENT..).zip(&mut self.guests) {
             if !wanted.contains(&i) {
                 *guest = None;

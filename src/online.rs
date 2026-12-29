@@ -521,6 +521,8 @@ impl Game {
 
     /// Moves everything the server has a say in between one word from it and the next.
     pub fn follow_online(&mut self, dt: f32) {
+        // The name of the place fades from the screen by this.
+        self.quest.age += dt;
         let glide = (dt * 11.0).min(1.0);
         for e in &mut self.enemies {
             let before = e.pos;

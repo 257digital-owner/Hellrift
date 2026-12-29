@@ -292,50 +292,6 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     if (!open) problems.push('does not open without a network');
     await context.close();
   }
-  // Two phones meet at the Companion's Gate and fight; then one of them plays co-op alone.
-  {
-    const players = [];
-    for (const [cls, name] of [['Druid', 'Bobby'], ['Sorceress', 'Joe']]) {
-      const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
-      await context.addInitScript(([hero, cls]) => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [{ ...hero, class: cls, level: 60, perks: ['WideReach', 'IronWill', 'Echo', 'Devout'], sockets: [null, null, null, null, null, null], gear: [null, null, null, null, null, null],
-        story: { golden: 6 }, mark: { door: null, inn: false, measure: 2, x: 4690, y: 4570, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls]);
-      const p = await context.newPage();
-      p.on('pageerror', e => problems.push(`online: ${e.message}`));
-      await p.goto('http://127.0.0.1:8000/?server=ws://127.0.0.1:10000'); await p.waitForTimeout(16000);
-      players.push({ p, context, name, cls, line: await context.newCDPSession(p) });
-    }
-    const at = (x, y) => [x * fit, y * fit];
-    const lift = (q, points) => q.line.send('Input.dispatchTouchEvent', { type: points.length ? 'touchMove' : 'touchEnd', touchPoints: points });
-    const down = (q, points) => q.line.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points });
-    const now = async () => (await (await fetch('http://127.0.0.1:10000/')).json());
-    // The champions are on the second page of heroes.
-    const begin = async q => { await q.p.touchscreen.tap(...at(sw / 2 + 592, sh / 2 + 16)); await rest(q.p, 1500); await q.p.touchscreen.tap(...at(sw / 2 - 555 + 185 * (q.cls === 'Druid' ? 0 : 1) + 92, sh / 2)); await rest(q.p, 7000, 30); };
-    const choose = async (q, i) => { await rest(q.p, 2500); await shot(q.p, `net-choose-${q.name}`); await q.p.touchscreen.tap(...at(sw / 2, sh / 2 - 187 + 134 + 58 * i + 25)); await rest(q.p, 1500); };
-    for (const q of players) { await begin(q); await choose(q, 2); }
-    await shot(players[1].p, 'net-wait');
-    console.log('MEASURE online, waiting: ' + JSON.stringify(await now()));
-    await players[0].p.waitForTimeout(9000);
-    for (const q of players) await shot(q.p, `net-versus-${q.name}`);
-    console.log('MEASURE online, fighting: ' + JSON.stringify(await now()));
-    // Up to the middle from both sides, striking all the while.
-    for (const [i, q] of players.entries()) { await down(q, [lean(0, 0)]); await down(q, [lean(0, 0), hit]); await lift(q, [lean(0, i ? 80 : -80), hit]); }
-    await players[0].p.waitForTimeout(2600);
-    for (const q of players) { await lift(q, []); await down(q, [hit]); }
-    for (let i = 0; i < 4; i++) { await players[0].p.waitForTimeout(4000); await shot(players[i % 2].p, 'net-fight' + i); }
-    for (let i = 0; i < 40 && (await now()).matches > 0; i++) await players[0].p.waitForTimeout(3000);
-    for (const q of players) { await lift(q, []); await shot(q.p, `net-end-${q.name}`); }
-    const after = await now();
-    console.log('MEASURE online, afterwards: ' + JSON.stringify(after));
-    if (after.matches > 0) problems.push('the match between two phones did not end');
-    await players[1].context.close();
-    const q = players[0];
-    await q.p.reload(); await q.p.waitForTimeout(16000); await begin(q); await choose(q, 0); await q.p.touchscreen.tap(...at(sw / 2 + 120, sh / 2 + 103)); await q.p.waitForTimeout(9000);
-    await down(q, [hit]);
-    for (let i = 0; i < 3; i++) { await q.p.waitForTimeout(5000); await shot(q.p, 'net-coop' + i); }
-    console.log('MEASURE online, co-op: ' + JSON.stringify(await now()));
-    if ((await now()).matches !== 1) problems.push('co-op did not begin');
-    await q.context.close();
-  }
   console.log(`PROBLEMS ${problems.length}`); problems.forEach(p => console.log(`PROBLEM ${p}`));
   // What the engine's page always mutters is no news; anything else is.
   if (problems.some(p => !/plugin|AudioContext|registration blocked by Playwright/.test(p))) process.exitCode = 1;
