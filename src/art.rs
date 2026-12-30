@@ -497,31 +497,38 @@ pub fn layer() {
 /// The sizes letters are kept at. The engine never forgets a letter in a size it was once written
 /// in, so numbers that swell and shrink would fill the graphics memory: they are scaled instead.
 const SIZES: [u16; 9] = [14, 17, 20, 24, 29, 36, 46, 62, 92];
-fn kept(size: f32) -> (u16, f32) {
-    let to = SIZES.into_iter().find(|&s| f32::from(s) >= size.floor()).unwrap_or(SIZES[SIZES.len() - 1]);
+/// Whether a letter is readied in a size before play begins. The largest are for titles, so only their capitals are.
+fn readied(c: char, size: u16) -> bool {
+    size < 60 || !c.is_ascii_lowercase() && (size < 90 || c.is_ascii_alphabetic() || c == ' ')
+}
+/// The size a line is written from, and how much it is stretched. A line with a letter that is not ready in the best size
+/// is written from the next smaller one: letters met first in play would have the engine throw its sheet away for a larger
+/// one in the middle of a picture.
+fn kept(size: f32, text: &str) -> (u16, f32) {
+    let best = SIZES.iter().position(|&s| f32::from(s) >= size.floor()).unwrap_or(SIZES.len() - 1);
+    let to = SIZES[..=best].iter().rev().copied().find(|&s| text.chars().all(|c| readied(c, s))).unwrap_or(SIZES[best]);
     (to, size.floor() / f32::from(to))
 }
 
 /// Readies the letters in one size, for the loading screen to do one after another. Returns false
 /// once there are none left. A letter first met in play has the engine send its whole sheet of
 /// letters to the graphics chip again, and when the sheet is full it throws it away for a larger one
-/// in the middle of a picture. The largest are for titles, so only their capitals are readied.
+/// in the middle of a picture.
 pub fn ready_letters(font: &mq::Font, i: usize) -> bool {
     let Some(&size) = SIZES.get(i) else { return false };
-    // Banners and critical hits write marks as well as capitals in the large sizes.
-    let letters: Vec<char> = (' '..='~').filter(|c| size < 60 || !c.is_ascii_lowercase() && (size < 90 || c.is_ascii_alphabetic() || *c == ' ')).collect();
+    let letters: Vec<char> = (' '..='~').filter(|c| readied(*c, size)).collect();
     font.populate_font_cache(&letters, (f32::from(size) * mq::screen_dpi_scale()).ceil() as u16);
     true
 }
 
 fn write(text: &str, x: f32, y: f32, size: f32, color: Color) {
-    let (font_size, font_scale) = kept(size);
+    let (font_size, font_scale) = kept(size, text);
     mq::draw_text_ex(text, x, y, mq::TextParams { font_size, font_scale, color, ..Default::default() });
 }
 
 /// How wide a line of text comes out.
 pub fn text_width(text: &str, size: f32) -> f32 {
-    let (font_size, font_scale) = kept(size);
+    let (font_size, font_scale) = kept(size, text);
     mq::measure_text(text, None, font_size, font_scale).width
 }
 
@@ -768,4 +775,22 @@ pub fn shadow_text(text: &str, x: f32, y: f32, size: f32, color: Color) {
 pub fn centered_text(text: &str, x: f32, y: f32, size: f32, color: Color) {
     let w = text_width(text, size);
     shadow_text(text, x - w / 2.0, y, size, color);
+}
+
+#[cfg(test)]
+mod letters {
+    use super::*;
+
+    #[test]
+    fn no_line_asks_for_a_letter_that_is_not_ready() {
+        for text in ["YOU DIED", "x48", "RIFT 5", "The Reach", "-1,204!"] {
+            for size in [12.0, 25.0, 50.0, 60.0, 84.0, 110.0] {
+                let (from, k) = kept(size, text);
+                assert!(text.chars().all(|c| readied(c, from)), "{text} at {size}");
+                assert!((f32::from(from) * k - size).abs() < 1.0);
+            }
+        }
+        assert_eq!(kept(84.0, "YOU DIED").0, 92);
+        assert_eq!(kept(110.0, "x48").0, 46);
+    }
 }
