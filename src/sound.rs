@@ -79,8 +79,8 @@ impl Sfx {
     /// A footfall on the floor of a region.
     pub fn step(zone: Zone) -> Self {
         match zone {
-            Zone::Hall | Zone::Shrine | Zone::Frost | Zone::Throne | Zone::Bone | Zone::Glass | Zone::Sky | Zone::Chalk | Zone::Cinder => Sfx::StepStone,
-            Zone::Crypt | Zone::Coast => Sfx::StepWet,
+            Zone::Hall | Zone::Shrine | Zone::Frost | Zone::Throne | Zone::Bone | Zone::Glass | Zone::Sky | Zone::Chalk | Zone::Cinder | Zone::Sand | Zone::Marrow | Zone::Mine => Sfx::StepStone,
+            Zone::Crypt | Zone::Coast | Zone::Storm | Zone::Library => Sfx::StepWet,
             Zone::Forge => Sfx::StepIron,
             Zone::Crater => Sfx::StepSoft,
             Zone::Grotto | Zone::Heath | Zone::Mire => Sfx::StepSoft,
@@ -136,11 +136,11 @@ impl Scene {
     fn wants(self, l: Loop) -> f32 {
         let home = |zone| match zone {
             Zone::Hall | Zone::Crater | Zone::Glass | Zone::Sky => Loop::InHall,
-            Zone::Crypt | Zone::Frost | Zone::Coast => Loop::InCrypt,
+            Zone::Crypt | Zone::Frost | Zone::Coast | Zone::Storm | Zone::Library => Loop::InCrypt,
             Zone::Forge | Zone::Throne => Loop::InForge,
             Zone::Grotto => Loop::InGrotto,
             Zone::Shrine | Zone::Bone => Loop::InShrine,
-            Zone::Mire | Zone::Heath | Zone::Chalk => Loop::InGrotto,
+            Zone::Mire | Zone::Heath | Zone::Chalk | Zone::Marrow | Zone::Mine | Zone::Sand => Loop::InGrotto,
             Zone::Cinder => Loop::InForge,
         };
         let on = |yes: bool| f32::from(u8::from(yes));

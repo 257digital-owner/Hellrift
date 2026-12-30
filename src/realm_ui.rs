@@ -30,6 +30,9 @@ pub fn gate_color(door: Door) -> Color {
         Door::Match(Mode::Royale) => Color::new(1.0, 0.52, 0.14, 1.0),
         Door::Match(Mode::Versus) => Color::new(1.0, 0.22, 0.26, 1.0),
         Door::Region(n) if n < WORLD => Color::new(0.18, 0.86, 0.76, 1.0),
+        Door::Region(n) if crate::map::lands::title(n).is_some() => [
+            Color::new(1.0, 0.76, 0.34, 1.0), Color::new(0.62, 0.52, 1.0, 1.0), Color::new(0.86, 0.90, 0.78, 1.0), Color::new(0.36, 0.95, 0.52, 1.0), Color::new(0.34, 0.78, 1.0, 1.0),
+        ][usize::from(n - crate::map::lands::MAPS) % 5],
         Door::Oblivion | Door::Region(_) => Color::new(1.0, 0.42, 0.10, 1.0),
         Door::Home => Color::new(0.45, 0.66, 1.0, 1.0),
     }
@@ -272,7 +275,7 @@ impl Game {
                 Door::Companions => "The Companion's Gate".to_owned(),
                 Door::Oblivion if self.on_the_road() => "Lastlight".to_owned(),
                 Door::Oblivion => "The Oblivion Gate".to_owned(),
-                Door::Region(n) => format!("Map {}", crate::map::lands::number(n).0),
+                Door::Region(n) => crate::map::lands::title(n).map_or_else(|| format!("Map {}", crate::map::lands::number(n).0), str::to_owned),
                 Door::Match(mode) => mode.sign().to_owned(),
                 Door::Home => "Lastlight".to_owned(),
             };

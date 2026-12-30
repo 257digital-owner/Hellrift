@@ -1031,7 +1031,9 @@ impl Map {
             Zone::Shrine => Scenery::Obelisk,
             Zone::Frost | Zone::Crater | Zone::Bone | Zone::Coast => Scenery::Column,
             Zone::Throne | Zone::Glass | Zone::Sky => Scenery::Obelisk,
-            Zone::Heath | Zone::Chalk => Scenery::Column,
+            Zone::Heath | Zone::Chalk | Zone::Sand | Zone::Storm | Zone::Marrow => Scenery::Column,
+            Zone::Library => Scenery::Pillar,
+            Zone::Mine => Scenery::Crystals,
             Zone::Mire | Zone::Cinder => Scenery::Stalagmite,
         };
         if role == Role::Arena || form == Form::Round {
@@ -1073,6 +1075,11 @@ impl Map {
             Zone::Shrine => &[Scenery::Font, Scenery::Candles, Scenery::Statue, Scenery::Skulls, Scenery::Candles, Scenery::Brazier],
             Zone::Heath => &[Scenery::Tomb, Scenery::Bones, Scenery::Fern, Scenery::Statue, Scenery::Lamp, Scenery::Skulls],
             Zone::Mire => &[Scenery::Fern, Scenery::Mushrooms, Scenery::Fern, Scenery::Bones, Scenery::Stalagmite, Scenery::Lamp],
+            Zone::Sand => &[Scenery::Statue, Scenery::Sarcophagus, Scenery::Bones, Scenery::Lamp, Scenery::Column, Scenery::Skulls],
+            Zone::Storm => &[Scenery::Statue, Scenery::Lamp, Scenery::Tomb, Scenery::Brazier, Scenery::Lamp],
+            Zone::Marrow => &[Scenery::Bones, Scenery::Skulls, Scenery::Bones, Scenery::Fern, Scenery::Tomb, Scenery::Lamp],
+            Zone::Library => &[Scenery::Bookshelf, Scenery::Candelabra, Scenery::Bookshelf, Scenery::Statue, Scenery::Candles, Scenery::Bookshelf],
+            Zone::Mine => &[Scenery::Crystals, Scenery::Lamp, Scenery::Anvil, Scenery::Crystals, Scenery::Rack, Scenery::Stalagmite],
             Zone::Chalk => &[Scenery::Bones, Scenery::Skulls, Scenery::Bones, Scenery::Tomb, Scenery::Lamp],
             Zone::Cinder => &[Scenery::Stalagmite, Scenery::Crystals, Scenery::Skulls, Scenery::Brazier, Scenery::Bones],
         };
@@ -1395,6 +1402,12 @@ fn wall_lights(zone: Zone) -> &'static [(f32, f32, [f32; 3], f32, f32)] {
         Zone::Chalk => &[(96.0, 118.0, [1.60, 0.80, 0.42], 380.0, 0.9), (384.0, 118.0, [1.60, 0.80, 0.42], 380.0, 0.9), (528.0, 96.0, [1.40, 0.42, 0.20], 260.0, 0.0), (672.0, 118.0, [1.60, 0.80, 0.42], 380.0, 0.9)],
         Zone::Cinder => &[(48.0, 86.0, [1.85, 0.42, 0.16], 340.0, 0.0), (288.0, 86.0, [1.85, 0.42, 0.16], 380.0, 0.0), (624.0, 86.0, [1.85, 0.42, 0.16], 340.0, 0.0), (720.0, 70.0, [2.00, 0.70, 0.18], 370.0, 0.0)],
         Zone::Sky => &[(48.0, 60.0, [1.45, 1.00, 0.70], 330.0, 0.0), (240.0, 90.0, [1.00, 0.45, 1.65], 350.0, 0.0), (480.0, 118.0, [1.50, 1.00, 0.70], 370.0, 0.9), (624.0, 60.0, [0.95, 0.42, 1.60], 320.0, 0.0)],
+        // Places on the wall painting: three quarters of a dot of the sheet.
+        Zone::Sand => &[(144.0, 118.0, [1.75, 1.00, 0.44], 380.0, 0.9), (336.0, 118.0, [1.75, 1.00, 0.44], 360.0, 0.9), (528.0, 118.0, [1.75, 1.00, 0.44], 380.0, 0.9), (720.0, 118.0, [1.75, 1.00, 0.44], 360.0, 0.9)],
+        Zone::Storm => &[(48.0, 90.0, [1.10, 0.70, 1.70], 340.0, 0.0), (240.0, 118.0, [1.70, 0.92, 0.40], 370.0, 0.9), (432.0, 90.0, [1.10, 0.70, 1.70], 340.0, 0.0), (624.0, 118.0, [1.70, 0.92, 0.40], 370.0, 0.9)],
+        Zone::Marrow => &[(96.0, 118.0, [1.65, 0.90, 0.40], 370.0, 0.9), (384.0, 118.0, [1.65, 0.90, 0.40], 370.0, 0.9), (528.0, 96.0, [1.20, 0.60, 1.40], 260.0, 0.0), (672.0, 118.0, [1.65, 0.90, 0.40], 370.0, 0.9)],
+        Zone::Library => &[(240.0, 90.0, [0.42, 1.60, 0.60], 390.0, 0.0), (432.0, 118.0, [0.50, 1.45, 0.66], 320.0, 0.9), (624.0, 90.0, [0.42, 1.60, 0.60], 390.0, 0.0), (48.0, 118.0, [0.50, 1.45, 0.66], 320.0, 0.9)],
+        Zone::Mine => &[(149.0, 50.0, [0.34, 0.95, 1.80], 360.0, 0.0), (288.0, 118.0, [1.70, 0.90, 0.38], 370.0, 0.9), (533.0, 50.0, [0.34, 0.95, 1.80], 360.0, 0.0), (672.0, 118.0, [1.70, 0.90, 0.38], 370.0, 0.9)],
         Zone::Shrine | Zone::Throne => &[(48.0, 60.0, [1.60, 0.80, 0.36], 330.0, 0.0), (240.0, 90.0, [1.75, 0.22, 0.32], 350.0, 0.0), (480.0, 118.0, [1.70, 0.60, 0.30], 370.0, 0.9), (624.0, 60.0, [1.55, 0.18, 0.28], 320.0, 0.0)],
     }
 }

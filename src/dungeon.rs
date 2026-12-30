@@ -156,6 +156,7 @@ pub fn light_scene(map: &Map, view: &View, lights: &mut Lights) {
             Liquid::Venom => 0.55,
             Liquid::Water => 0.34,
             Liquid::Blood => 0.30,
+            Liquid::Sand | Liquid::Tar => 0.05,
         };
         if view.sees(p.mid, 420.0) {
             let c = Color::new(t.pool.r * k, t.pool.g * k, t.pool.b * k, 1.0);
@@ -343,12 +344,18 @@ fn reflect(layers: &mut Layers, view: &View, e: &Edge) {
         Zone::Bone => 0.18,
         Zone::Sky => 0.24,
         Zone::Mire => 0.24,
+        Zone::Storm => 0.38,
+        Zone::Library => 0.48,
+        Zone::Marrow | Zone::Mine => 0.14,
+        Zone::Sand => 0.0,
         Zone::Heath | Zone::Chalk | Zone::Cinder => 0.08,
     };
     // Painted lights that fall through onto the floor: place, half width, top and bottom on the wall painting.
     let panes: &[(f32, f32, f32, f32)] = match e.zone {
         Zone::Hall | Zone::Glass => &[(48.0, 25.0, 45.0, 196.0), (240.0, 25.0, 45.0, 196.0), (432.0, 25.0, 45.0, 196.0), (624.0, 25.0, 45.0, 196.0)],
         Zone::Forge => &[(48.0, 27.0, 90.0, 213.0), (432.0, 27.0, 90.0, 213.0)],
+        // Its green windows.
+        Zone::Library => &[(240.0, 22.0, 60.0, 218.0), (624.0, 22.0, 60.0, 218.0)],
         Zone::Shrine | Zone::Throne | Zone::Sky => &[(240.0, 19.0, 55.0, 199.0)],
         _ => &[],
     };
@@ -394,8 +401,9 @@ pub fn pools(art: &Art, map: &Map, view: &View, lights: &Lights) {
         let kind = match t.liquid {
             Liquid::Water => 0.0,
             Liquid::Lava => 1.0,
-            Liquid::Blood => 2.0,
+            Liquid::Blood | Liquid::Tar => 2.0,
             Liquid::Venom => 3.0,
+            Liquid::Sand => 4.0,
         };
         let h = p.half * 1.18 + vec2(20.0, 20.0);
         let ring = [p.mid - h, p.mid + vec2(h.x, -h.y), p.mid + h, p.mid + vec2(-h.x, h.y)];

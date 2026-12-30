@@ -3,7 +3,7 @@
 
 use macroquad::prelude::*;
 
-use super::lands::MAPS;
+use super::lands::{EVERY, MAPS};
 use super::{lands, distances, outline, Form, Lamp, Map, Pack, Passage, Pool, Role, Room, SLAB, STEP};
 use crate::actors::Scenery;
 use crate::rng::Rng;
@@ -16,6 +16,8 @@ use crate::zones::Zone;
 mod others;
 #[path = "map_fortress.rs"]
 mod fortress;
+#[path = "map_storylands.rs"]
+mod tale;
 
 /// The least half width and height of a hall, and of the Guardian's circle, in dots: as in `tools/maps/plan.py`.
 const HALL: (f32, f32) = (88.0, 60.0);
@@ -85,12 +87,12 @@ static RING: Canvas = Canvas {
 
 /// The painting of a land, if it has one to walk on.
 fn painted(land: u8) -> Option<&'static Canvas> {
-    [&RING, &fortress::FORTRESS].into_iter().chain(&others::OTHERS).find(|c| c.land == land)
+    [&RING, &fortress::FORTRESS].into_iter().chain(&others::OTHERS).chain(&tale::STORYLANDS).find(|c| c.land == land)
 }
 
 /// Lays out one of the maps, or nothing if chance has shut a place off.
 pub(super) fn region(region: u8, rng: &mut Rng) -> Option<Map> {
-    painted(region % MAPS + 1)?.grow(rng)
+    painted(region % EVERY + 1)?.grow(rng)
 }
 pub(super) fn lobby(rng: &mut Rng) -> Option<Map> {
     painted(0)?.grow(rng)
@@ -199,6 +201,13 @@ impl Canvas {
         if self.land == lands::FORTRESS + 1 {
             for &(x, y, w, h) in &fortress::LAKES {
                 map.pools.push(Pool { mid: at((x, y)), half: at((w, h)), square: false, zone: Zone::Cinder });
+            }
+        }
+        if let Some(open) = usize::from(self.land).checked_sub(usize::from(MAPS) + 1).and_then(|i| tale::HOLLOWS.get(i)) {
+            for &(x, y, w, h) in *open {
+                let mid = at((x, y));
+                let zone = map.zone_at(mid);
+                map.pools.push(Pool { mid, half: at((w, h)), square: false, zone });
             }
         }
         self.raise_wonders(map, rng);
@@ -315,7 +324,7 @@ mod tests {
 
     #[test]
     fn every_plan_can_be_built() {
-        for land in 0..=MAPS {
+        for land in 0..=EVERY {
             for seed in 0..4 {
                 let map = painted(land).expect("every land has its plan").grow(&mut Rng::new(seed));
                 let Some(map) = map else { panic!("land {land}: a place is cut off or its outline crosses itself") };

@@ -61,7 +61,7 @@ impl Game {
             Zone::Hall | Zone::Crypt => 1,
             Zone::Grotto => 2,
             Zone::Forge => 3,
-            Zone::Shrine | Zone::Frost | Zone::Crater | Zone::Throne | Zone::Bone | Zone::Coast | Zone::Glass | Zone::Sky | Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder => 4,
+            Zone::Shrine | Zone::Frost | Zone::Crater | Zone::Throne | Zone::Bone | Zone::Coast | Zone::Glass | Zone::Sky | Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder | Zone::Sand | Zone::Storm | Zone::Marrow | Zone::Library | Zone::Mine => 4,
         };
         base + self.depth.saturating_sub(3)
     }
@@ -81,6 +81,9 @@ impl Game {
         self.map.leave_open(self.story.secrets);
         self.props = self.map.clutter(&mut self.rng);
         self.props.extend(self.map.hoards());
+        if let Some(Door::Region(n)) = from.filter(|d| matches!(d, Door::Region(n) if crate::map::lands::title(*n).is_some())) {
+            self.story.trod = n - crate::map::lands::MAPS;
+        }
         raise_town_gates(&mut self.map, &self.story);
         // Out of a level, a hero comes up by the gate of their lodge, or by Pilgrim's Gate.
         let banner = match self.story.side {
@@ -90,6 +93,7 @@ impl Game {
         };
         let from = from.map(|d| match d {
             Door::Map(_) | Door::Maps => banner,
+            Door::Region(n) if crate::map::lands::title(n).is_some() => self.story.tale_land().map_or(Door::Oblivion, Door::Region),
             Door::Region(n) if n >= crate::map::lands::WORLD => Door::Oblivion,
             Door::Region(_) => Door::Companions,
             // Out of the lobby.
@@ -129,6 +133,7 @@ impl Game {
             Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Oblivion | Door::Home => self.depth.max(1),
             Door::Furnace => self.tier(Zone::Forge),
             // Each map is a little harder than the one before it.
+            Door::Region(n) if crate::map::lands::title(n).is_some() => self.depth.max(1) + 1 + u32::from(n - crate::map::lands::MAPS),
             Door::Region(n) => self.depth.max(1) + u32::from(crate::map::lands::number(n).0 - 1),
         };
         self.enter_floor();
@@ -235,6 +240,37 @@ impl Game {
         self.gain_xp(60.0 + 25.0 * wave as f32);
         self.spill(self.player.pos, 80 + 40 * wave, 14);
         self.post_champion();
+        if self.place == Place::Reach {
+            self.turn_tale_gate();
+        }
+    }
+
+    /// Raises the gate of the tale, or turns it to the land the tale has come to.
+    fn turn_tale_gate(&mut self) {
+        let was = self.map.portals.iter().find(|p| matches!(p.1, Door::Region(_))).map(|p| p.1);
+        raise_town_gates(&mut self.map, &self.story);
+        let Some(&(at, door)) = self.map.portals.iter().find(|p| matches!(p.1, Door::Region(_))) else { return };
+        if was != Some(door) {
+            self.props.retain(|p| p.pos.distance(at) > 150.0);
+            self.effects.push(Effect::new(Shape::Pillar, at, crate::realm_ui::gate_color(door)));
+            self.sfx.push(Sfx::Gate);
+        }
+    }
+
+    /// Whether what a chapter of the nails asks for has been done, whenever that was.
+    fn chapter_met(&self) -> bool {
+        let s = &self.story;
+        match s.now().goal {
+            Goal::Named => s.name_heard,
+            Goal::Win(site) => self.sites_won.get(site.slot()).is_some_and(|&w| w > 0),
+            Goal::Road(n) => s.roads & (1 << n) != 0,
+            Goal::Sworn => s.side != 0,
+            Goal::Storms(n) => s.storm >= n,
+            Goal::Quests(n) => s.errand >= n,
+            Goal::Golden => s.golden >= crate::gold::GRANTED,
+            Goal::Secret(n) => s.secrets & (1 << n) != 0,
+            Goal::Speak | Goal::Slay(..) | Goal::Gather(..) | Goal::Champion(_) | Goal::Delve(_) | Goal::Cleanse(_) | Goal::Meet(_) | Goal::Free => false,
+        }
     }
 
     pub fn open_talk(&mut self, lines: &'static [Line], ends: bool) {
@@ -285,6 +321,11 @@ impl Game {
 
     /// The hero has walked up to one of the townsfolk.
     fn meet(&mut self, who: Who) {
+        if self.story.now().goal == Goal::Meet(who) {
+            self.story.storm_met |= who == Who::Dea;
+            self.open_talk(self.story.now().after, true);
+            return;
+        }
         if who == Who::Maera {
             self.meet_maera();
             return;
@@ -318,12 +359,12 @@ impl Game {
         if chapter.goal == Goal::Speak {
             self.open_talk(chapter.after, true);
         } else {
-            if self.nail_step().is_some() {
+            if chapter.goal == Goal::Free && self.nail_step().is_some() {
                 self.open_talk(NAILS_HINT, false);
                 return;
             }
             // One line of advice, fitted to where the tale stands.
-            self.open_talk(hint_lines(self.story.chapter as usize), false);
+            self.open_talk(hint_lines(self.story.chapter as usize, Who::Maren), false);
         }
     }
 
@@ -464,6 +505,9 @@ impl Game {
                 self.pending_talk = None;
                 self.open_talk(lines, false);
             }
+        } else if self.talk.is_none() && self.shop.is_none() && self.pending_cut.is_none() && self.quest.depart.is_none() && !self.in_match()
+            && self.chapter_met() && !self.enemies.iter().any(|e| e.awake && e.hp > 0.0 && e.pos.distance(self.player.pos) < 700.0) {
+            self.finish_chapter();
         }
         if self.place == Place::Reach {
             self.update_secrets(dt);
@@ -719,6 +763,8 @@ impl Game {
             let near = self.enemies.iter().filter(|e| self.map.zone_at(e.pos) == zone).map(|e| e.pos);
             nearest(&mut near.into_iter()).or_else(|| throne(zone).or_else(|| self.map.altars.first().copied()))
         };
+        let gate = |door: Door| self.map.portals.iter().find(|p| p.1 == door).map(|p| p.0 + vec2(0.0, 60.0));
+        let person = |who: Who| self.map.who.iter().position(|&w| w == who).map(|i| self.map.folk[i]);
         let to = match self.story.now().goal {
             Goal::Speak => self.map.folk.first().copied(),
             Goal::Slay(z, _) => if busy && self.land == z { None } else { prey(z) },
@@ -729,7 +775,12 @@ impl Game {
                 let left = self.map.altars.iter().enumerate().filter(|a| !self.story.altar_done(a.0)).map(|a| *a.1);
                 if self.altar_fight.is_some() { None } else { nearest(&mut left.into_iter()) }
             }
-            Goal::Free => {
+            Goal::Road(n) => gate(if n >= crate::map::lands::MAPS { Door::Region(n) } else { Door::Oblivion }),
+            Goal::Storms(_) => person(Who::Dea),
+            Goal::Meet(who) => person(who).or_else(|| gate(Door::Golden)),
+            Goal::Golden | Goal::Quests(_) => person(Who::Mask).or_else(|| gate(Door::Golden)),
+            Goal::Secret(n) => self.map.secrets.iter().find(|d| d.which == usize::from(n)).map(|d| d.shelf + vec2(0.0, 52.0)),
+            Goal::Free | Goal::Named | Goal::Win(_) | Goal::Sworn => {
                 let maera = || self.map.who.iter().position(|&w| w == Who::Maera).map(|i| self.map.folk[i]);
                 match self.nail_step() {
                     Some(Step::Maera | Step::Lodge) => maera(),
@@ -748,11 +799,16 @@ impl Game {
 
     /// The next step of the tale of the nails, once the captain has nothing more to ask.
     fn nail_step(&self) -> Option<Step> {
-        if self.story.now().goal != Goal::Free || self.story.story_complete {
+        let nails = match self.story.now().goal {
+            Goal::Free => !self.story.story_complete,
+            Goal::Named | Goal::Win(_) | Goal::Sworn => true,
+            _ => false,
+        };
+        if !nails {
             None
         } else if !self.story.name_heard {
             Some(Step::Maera)
-        } else if self.story.side == 0 && self.next_site() == Site::Chapel {
+        } else if self.story.side == 0 && (self.next_site() == Site::Chapel || self.story.now().goal == Goal::Sworn) {
             Some(Step::Lodge)
         } else {
             Some(Step::Gate(self.next_site()))
@@ -761,7 +817,7 @@ impl Game {
 
     /// The title of the chapter the tale has come to.
     pub fn chapter_title(&self) -> &'static str {
-        if self.golden_road() { "What Is Golden" } else if self.nail_step().is_some() { "The Eight Nails" } else { self.story.now().title }
+        if self.golden_road() { "What Is Golden" } else if self.story.now().goal == Goal::Free && self.nail_step().is_some() { "The Eight Nails" } else { self.story.now().title }
     }
 
     /// The task in hand, with how far along it is.
@@ -779,6 +835,8 @@ impl Game {
         let c = self.story.now();
         match c.goal {
             Goal::Slay(_, n) | Goal::Gather(_, n) | Goal::Cleanse(n) => format!("{}  {}/{n}", c.task, self.story.count),
+            Goal::Storms(n) => format!("{}  {}/{n}", c.task, self.story.storm.min(n)),
+            Goal::Quests(n) => format!("{}  {}/{n}", c.task, self.story.errand.min(n)),
             _ => c.task.to_owned(),
         }
     }
@@ -795,7 +853,7 @@ impl Game {
             Place::Rift(Door::Shadow) => "THE HIDDEN GATE".to_owned(),
             Place::Rift(Door::Pilgrim) => "THE PILGRIM'S GATE".to_owned(),
             Place::Rift(Door::Golden) => "THE GOLDEN GATE".to_owned(),
-            Place::Rift(Door::Region(n)) => self.errand_title().unwrap_or_else(|| { let (n, of) = crate::map::lands::number(n); format!("MAP {n} OF {of}") }),
+            Place::Rift(Door::Region(n)) => self.errand_title().unwrap_or_else(|| crate::map::lands::called(n).to_uppercase()),
             Place::Rift(Door::Oblivion) => "THE OBLIVION GATE".to_owned(),
             Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "THE LOBBY".to_owned(),
         }
@@ -809,7 +867,9 @@ enum Step {
     Gate(Site),
 }
 
-/// Where a lodge's gate stands in town, from where a hero arrives.
+/// Where the gate to the lands of the tale stands in town, from where a hero arrives.
+pub const TALE_GATE: Vec2 = Vec2::new(550.0, 400.0);
+/// Where a lodge's gate stands, from the same place.
 pub const LODGE_GATE: Vec2 = Vec2::new(900.0, 334.0);
 
 /// The captain's advice while the nails still stand.
@@ -823,11 +883,15 @@ const LODGES: &[Line] = &[(Who::Maera, "Two lodges. Two locks for the same door.
 pub fn raise_town_gates(map: &mut Map, story: &Story) {
     crate::gold::raise_gates(map, story);
     let start = map.start;
+    map.portals.retain(|p| !matches!(p.1, Door::Region(_)));
     let mut raise = |at: Vec2, door: Door| {
         if !map.portals.iter().any(|p| p.1 == door) {
             map.portals.push((at, door));
         }
     };
+    if let Some(n) = story.tale_land() {
+        raise(start + TALE_GATE, Door::Region(n));
+    }
     if story.name_heard {
         // Behind Maera.
         raise(start - vec2(380.0, 640.0), Door::Pilgrim);
@@ -843,17 +907,70 @@ pub fn raise_town_gates(map: &mut Map, story: &Story) {
 const LODGES_SEEN: u32 = 1 << 29;
 
 /// The captain's advice for a chapter, as something that can be said.
-fn hint_lines(chapter: usize) -> &'static [Line] {
+pub fn hint_lines(chapter: usize, who: Who) -> &'static [Line] {
     use std::sync::OnceLock;
-    static HINTS: OnceLock<Vec<[Line; 1]>> = OnceLock::new();
-    let all = HINTS.get_or_init(|| crate::story::CHAPTERS.iter().map(|c| [(Who::Maren, c.hint)]).collect());
-    &all[chapter.min(all.len() - 1)]
+    static HINTS: OnceLock<Vec<[[Line; 1]; 2]>> = OnceLock::new();
+    let all = HINTS.get_or_init(|| crate::story::CHAPTERS.iter().map(|c| [[(Who::Maren, c.hint)], [(Who::Mask, c.hint)]]).collect());
+    &all[chapter.min(all.len() - 1)][usize::from(who == Who::Mask)]
 }
 
 #[cfg(test)]
 mod hidden_gate {
     use super::*;
     use crate::player::Class;
+
+    #[test]
+    fn the_tale_of_the_nails_moves_on_by_what_has_been_done() {
+        let mut g = Game::new(Class::Monk);
+        g.enter_reach(None);
+        g.story.chapter = crate::story::NAILS;
+        let steps = |g: &mut Game| {
+            for _ in 0..120 {
+                (g.talk, g.pending_cut) = (None, None);
+                g.enemies.clear();
+                g.update_tale(1.0 / 20.0);
+            }
+        };
+        steps(&mut g);
+        assert_eq!(g.story.chapter, 9, "nothing done, nothing told");
+        g.story.name_heard = true;
+        steps(&mut g);
+        assert_eq!(g.story.now().goal, Goal::Win(Site::Forge));
+        // Nails already won are told of one after another, and the gate of the tale rises.
+        g.sites_won = vec![1; Site::ALL.len()];
+        steps(&mut g);
+        steps(&mut g);
+        assert_eq!(g.story.now().goal, Goal::Road(11));
+        let gate = |g: &Game| g.map.portals.iter().find(|p| matches!(p.1, Door::Region(_))).copied();
+        let (at, door) = gate(&g).expect("it stands in town");
+        assert_eq!(door, Door::Region(11));
+        assert!(g.tale_goal().is_some_and(|p| p.0.distance(at) < 100.0));
+        g.enter_rift(door);
+        assert!(g.map.region() == Some(11) && g.whereabouts() == "THE BURIED DESERT CITY");
+        g.enemies.clear();
+        g.quest.toll = g.quest.whole();
+        g.raise_warden();
+        assert!(g.enemies.iter().any(|e| e.boss && e.kind == crate::actors::Foe::Revenant));
+        g.pay_toll(1.0, true);
+        assert!(g.banner.contains("STORY LANDS 1 OF 5"));
+        g.enter_reach(Some(door));
+        assert!(g.player.pos.distance(at) < 300.0, "back by the gate they left by");
+        steps(&mut g);
+        steps(&mut g);
+        assert_eq!(g.story.now().goal, Goal::Road(12), "the stone, chain and sky nails were won before");
+        assert_eq!(gate(&g).map(|p| p.1), Some(Door::Region(12)));
+    }
+
+    #[test]
+    fn there_is_room_for_the_gate_of_the_tale() {
+        for seed in 1..12 {
+            let mut m = Map::world(seed);
+            raise_town_gates(&mut m, &Story { chapter: 13, ..Default::default() });
+            let at = m.portals.iter().find(|p| p.1 == Door::Region(11)).expect("the tale is at the desert").0;
+            assert!(m.free(at + vec2(0.0, 44.0)) > 20.0 && m.free(at + vec2(0.0, 180.0)) > 20.0, "{seed}: {}", m.free(at + vec2(0.0, 44.0)));
+            assert!(m.folk.iter().chain(&m.stones).all(|p| p.distance(at) > 190.0), "{seed}: too close to somebody");
+        }
+    }
 
     #[test]
     fn a_lodge_has_no_gate_in_town_until_the_hero_swears_to_it() {

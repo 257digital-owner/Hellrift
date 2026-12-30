@@ -16,16 +16,38 @@ pub const FORTRESS: u8 = REGIONS;
 /// Every map behind the two gates.
 pub const MAPS: u8 = REGIONS + 1;
 
+/// All of them, with the five lands the tale itself crosses, which are never numbered.
+pub const EVERY: u8 = MAPS + 5;
+const TALE_LANDS: [&str; 5] = ["The Buried Desert City", "The Storm Coast", "The Valley of the Dead Giant", "The Drowned Library", "The Crystal Mine"];
+
+/// The name of a land of the tale, if this is one.
+pub fn title(region: u8) -> Option<&'static str> {
+    TALE_LANDS.get(usize::from(region.checked_sub(MAPS)?)).copied()
+}
+
+/// What a map is called wherever it is spoken of.
+pub fn called(region: u8) -> String {
+    title(region).map_or_else(|| { let (n, of) = number(region); format!("Map {n} of {of}") }, str::to_owned)
+}
+
+/// Which painted level's Guardian the one of a land of the tale fights like.
+pub fn manner(region: u8) -> Option<crate::sites::Site> {
+    use crate::sites::Site;
+    [Site::Glass, Site::Coast, Site::Catacombs, Site::Temple, Site::Crater].get(usize::from(region.checked_sub(MAPS)?)).copied()
+}
+
 /// Which map of its gate this is, from 1, and how many that gate has.
 pub fn number(region: u8) -> (u8, u8) {
     if region < WORLD { (region + 1, WORLD) } else { (region - WORLD + 1, MAPS - WORLD) }
 }
 
 /// The Guardian of each map.
-const GUARDIANS: [Foe; MAPS as usize] = [
+const GUARDIANS: [Foe; EVERY as usize] = [
     Foe::RiftBrute, Foe::Hag, Foe::Valkyrie, Foe::Maw, Foe::Executioner,
     Foe::NorthOne, Foe::Hag, Foe::NorthThree, Foe::NorthFour, Foe::NorthFive,
     Foe::Giant,
+    // Those of the tale.
+    Foe::Revenant, Foe::Oracle, Foe::Skeleton, Foe::Priest, Foe::Jailer,
 ];
 
 /// The Guardian of a map.
@@ -98,7 +120,7 @@ mod tests {
 
     #[test]
     fn each_map_can_be_walked_from_end_to_end() {
-        for region in 0..REGIONS {
+        for region in 0..EVERY {
             for seed in 0..10 {
                 let m = Map::of_region(region, seed * 977 + 5);
                 reachable(&m);
@@ -118,7 +140,7 @@ mod tests {
 
     #[test]
     fn walls_never_hide_floor_behind_them() {
-        for region in 0..REGIONS {
+        for region in 0..EVERY {
             let m = Map::of_region(region, 3);
             for e in m.edges.iter().filter(|e| e.high.0 == crate::map::TALL && e.high.1 == crate::map::TALL && e.faces()) {
                 let mid = (e.a + e.b) * 0.5;

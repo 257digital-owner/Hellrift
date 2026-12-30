@@ -358,7 +358,7 @@ impl Game {
                 self.save_wanted = true;
             }
             // The map is remembered as cleared, for the hero's journey.
-            if let Some(n) = self.map.region().filter(|&n| u32::from(n) < crate::journey::ROADS && self.online.is_none()) {
+            if let Some(n) = self.map.region().filter(|&n| n < crate::map::lands::EVERY && self.online.is_none()) {
                 // The first time the giant falls, the tale says what it was.
                 if n == crate::map::lands::FORTRESS && self.story.roads & (1 << n) == 0 {
                     self.pending_talk = Some((2.6, crate::story::GIANT_FELL));
@@ -366,7 +366,9 @@ impl Game {
                 self.story.roads |= 1 << n;
                 self.save_wanted = true;
             }
-            self.banner = self.map.region().map_or_else(|| "THE GATE IS OPEN".to_owned(), |n| if n == crate::map::lands::FORTRESS { "THE GIANT IS DOWN".to_owned() } else { format!("MAP {} IS CLEARED", crate::map::lands::number(n).0) });
+            self.banner = self.map.region().map_or_else(|| "THE GATE IS OPEN".to_owned(), |n| if n == crate::map::lands::FORTRESS { "THE GIANT IS DOWN".to_owned() } else if crate::map::lands::title(n).is_some() {
+                format!("{} IS CLEARED - STORY LANDS {} OF 5", crate::map::lands::called(n).to_uppercase(), crate::journey::story_lands(&self.story))
+            } else { format!("MAP {} IS CLEARED", crate::map::lands::number(n).0) });
             self.banner_timer = 3.0;
             self.sfx.push(Sfx::Level);
             self.feel.quake(7.0);

@@ -25,7 +25,7 @@ const OUT: f32 = 22.0;
 const SLIDE: f32 = 84.0;
 const STAND: f32 = 0.7;
 /// The chapters that must be over before each door will give: the last one speaks of what is known only near the end.
-const AFTER: [u8; 3] = [1, 1, 9];
+const AFTER: [u8; 3] = [1, 1, 34];
 
 /// One of the doors.
 pub struct Door {

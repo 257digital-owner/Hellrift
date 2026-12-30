@@ -36,7 +36,7 @@ impl Game {
         add((1..GRANTED).contains(&s.golden), says!("My riddles come first. Follow the golden arrow at your feet. Silence, then dawn, then friendship."));
         let tale = usize::from(s.chapter);
         if tale < CHAPTERS.len() - 1 {
-            add(true, TALE[tale]);
+            add(true, TALE.get(tale).copied().unwrap_or_else(|| crate::realm::hint_lines(tale, Who::Mask)));
         }
         let fifth = s.fifth_defeated || s.fifth_rift;
         add(!fifth, says!("Win five levels behind the Pilgrim's Gate, or go down the Deep Gate past its fifth floor. Then the Oblivion Gate opens, and my Golden Quests with it."));
@@ -46,10 +46,10 @@ impl Game {
         add(part("Levels"), says!("There are levels left behind the Pilgrim's Gate. Each opens when the one before it is won."));
         add(fifth && part("Gate maps"), says!("There are gate maps left. Five lie behind the Companion's Gate, and the rest behind the Oblivion Gate, north-east of the circle. Each is sealed until the Guardian before it falls, and a giant stands at the end."));
         add(part("Rift Guardians"), says!("Rift Guardians stand on every fifth floor under the Deep Gate, north-west in Lastlight. Go down past the twentieth."));
-        add(part("Secrets"), says!("Some shelves in Lastlight are doors. Walk along the north wall, look for a thin blue light under one, and stand before it. One stays shut until the tale is done."));
-        add(part("Altars"), says!("The three altars are on the Red Moor, south-east of Lastlight."));
-        add(part("Vaults"), says!("Four treasure vaults lie in the lands around Lastlight. Open each and beat what guards it."));
-        add(part("Waystones"), says!("Each of the four lands has a waystone. Walk up to it and it wakes. Then the map will carry you there."));
+        add(part("Secrets"), says!("Some shelves in Lastlight are doors. Walk along the north wall, look for a thin blue light under one, and stand before it. One stays shut until the tale is nearly told."));
+        add((0..3).any(|i| !s.altar_done(i)), says!("The three altars are on the Red Moor, south-east of Lastlight."));
+        add((0..4).any(|i| !s.chest_open(i)), says!("Four treasure vaults lie in the lands around Lastlight. Open each and beat what guards it."));
+        add((1..5).any(|i| !s.stone_woken(i)), says!("Each of the four lands has a waystone. Walk up to it and it wakes. Then the map will carry you there."));
         out
     }
 
@@ -83,8 +83,8 @@ mod tests {
         g.give_hint();
         assert_eq!(g.talk.as_ref().expect("he speaks").lines, first[1], "the next one when asked again");
         // With everything done there is nothing left to say.
-        g.story.chapter = 9;
-        (g.story.golden, g.story.errand, g.story.storm, g.story.secrets, g.story.roads) = (6, 10, 6, 7, u16::MAX);
+        g.story.chapter = 36;
+        (g.story.golden, g.story.errand, g.story.storm, g.story.secrets, g.story.roads) = (6, 10, 6, 7, u32::MAX);
         (g.story.fifth_rift, g.depth, g.sites_won) = (true, 21, vec![1; crate::sites::Site::ALL.len()]);
         g.story.done = u32::MAX;
         assert!(g.still_hidden().is_empty());

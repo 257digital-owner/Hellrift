@@ -75,8 +75,8 @@ pub struct Story {
     pub golden: u8,
     /// The hidden ways of Lastlight: the low bits are doors opened, the high ones what was heard behind them.
     pub secrets: u8,
-    /// The maps behind the two gates that have been cleared, one bit each.
-    pub roads: u16,
+    /// The maps behind the two gates, and then the lands of the tale, that have been cleared, one bit each.
+    pub roads: u32,
     /// His arrow is set aside, and the tale's own is shown.
     pub golden_aside: bool,
     /// A riddle was answered wrong: the quest begins over once the hero has gone back to him.
@@ -90,6 +90,8 @@ pub struct Story {
     pub storm: u8,
     pub storm_on: bool,
     pub storm_met: bool,
+    /// The land of the tale the hero was last in, from 0.
+    pub trod: u8,
 }
 
 pub const OATHKEEPER: u8 = 1;
@@ -162,6 +164,18 @@ impl Story {
         }
         self.side = side;
         Some(if side == OCCULTI { "YOU ARE OCCULTI OPUS DEI - THERE IS NO TURNING BACK" } else { "YOU STAND WITH THE OATHKEEPERS - THERE IS NO TURNING BACK" })
+    }
+    /// Where the gate of the tale leads: to the land the tale is at, and once that is won, round the ones already won.
+    pub fn tale_land(&self) -> Option<u8> {
+        use crate::map::lands::{EVERY, MAPS};
+        let won = |n: u8| self.roads & (1 << n) != 0;
+        match self.now().goal {
+            Goal::Road(n) if n >= MAPS && !won(n) => Some(n),
+            _ => {
+                let lands = EVERY - MAPS;
+                (1..=lands).map(|k| MAPS + (self.trod + k) % lands).find(|&n| won(n))
+            }
+        }
     }
     /// The seals in hand, of four.
     pub fn seals(&self) -> u32 {
@@ -265,6 +279,23 @@ pub enum Goal {
     Delve(Door),
     /// Cleanse this many altars.
     Cleanse(u32),
+    /// Hear Maera out.
+    Named,
+    /// Win a painted level.
+    Win(Site),
+    /// Clear a map, by its number among all of them.
+    Road(u8),
+    /// Talk to somebody.
+    Meet(Who),
+    /// Swear to a lodge.
+    Sworn,
+    /// Finish this many of Dea O'Duble's quests, or of the Golden Mask's.
+    Storms(u8),
+    Quests(u8),
+    /// Answer the Golden Mask's riddles.
+    Golden,
+    /// Find a hidden room.
+    Secret(u8),
     /// The tale is told.
     Free,
 }
@@ -296,14 +327,17 @@ pub fn land(zone: Zone) -> &'static str {
         Zone::Glass => "THE GLASSWASTE",
         Zone::Sky => "THE SHATTERED SKY",
         Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder => "",
+        Zone::Sand | Zone::Storm | Zone::Marrow | Zone::Library | Zone::Mine => "",
     }
 }
 
+/// The chapter the tale of the nails begins with.
+pub const NAILS: u8 = 9;
 const FURNACE_CHAPTER: u8 = 5;
 /// The chapters whose end puts a seal in the hero's hand.
 const SEALED_AFTER: [u8; 4] = [2, 4, 5, 7];
 
-pub static CHAPTERS: [Chapter; 10] = [
+pub static CHAPTERS: [Chapter; 37] = [
     Chapter {
         title: "The Last Lit Town",
         task: "Speak with Captain Maren",
@@ -397,6 +431,284 @@ pub static CHAPTERS: [Chapter; 10] = [
         hint: "You have them. Come here and let me see.",
     },
     Chapter {
+        title: "The Keeper of Bells",
+        task: "Speak with Maera Vane, above the circle",
+        goal: Goal::Named,
+        after: &[
+            (Who::Maera, "The Church drove eight nails into the Reach, and told everyone they were holding something shut."),
+            (Who::Maera, "Each nail lay so long in the dark that it grew a body to defend itself. Those are the Guardians. Kill the body, take the shard."),
+            (Who::Maera, "Begin behind my gate. The furnace nail burns nearest."),
+        ],
+        hint: "Maera Vane keeps the bell above the circle in Lastlight. It has been ringing by itself. Speak with her.",
+    },
+    Chapter {
+        title: "The Furnace Nail",
+        task: "Win the Ashen Muspelheim Forge",
+        goal: Goal::Win(Site::Forge),
+        after: &[
+            (Who::Tovin, "That shard is Church iron. I know the stamp. My grandfather had the same one on his hammer."),
+            (Who::Tovin, "He made four seals for the door, and never said a word about nails. Now I know why he drank."),
+        ],
+        hint: "The furnace nail is buried in the Ashen Muspelheim Forge, behind the Pilgrim's Gate.",
+    },
+    Chapter {
+        title: "The Root Nail",
+        task: "Win the Rotwood Nest",
+        goal: Goal::Win(Site::Nest),
+        after: &[
+            (Who::Ysolde, "The trees are quieter. I had taken that sound for wind all my life."),
+            (Who::Ysolde, "It was breathing. Not the tree. Something much further down, and it has only now noticed us."),
+        ],
+        hint: "The root nail hatched in the Rotwood Nest. The Pilgrim's Gate leads there, one level after another.",
+    },
+    Chapter {
+        title: "The Tide Nail",
+        task: "Win the Obsidian Coast",
+        goal: Goal::Win(Site::Coast),
+        after: &[
+            (Who::Maera, "Three shards. Put them side by side and they point the same way, to a road nobody has walked since the nails were driven."),
+            (Who::Maera, "The Church built five places along that road. A city, a harbour, a grave, a library and a mine. I can open the way to the first."),
+            (Who::Tale, "South of the circle, a gate stands where there was only grass. Sand is running out of it."),
+        ],
+        hint: "The tide nail sank a temple on the Obsidian Coast. Keep on through the Pilgrim's Gate.",
+    },
+    Chapter {
+        title: "The Buried Desert City",
+        task: "Cross the Buried Desert City and fell its Guardian",
+        goal: Goal::Road(11),
+        after: &[
+            (Who::Tale, "Under the sand of the great circle there are names, thousands of them, cut small. All but one have been scraped away."),
+            (Who::Maera, "Those were the people who paid for the nails. And the one name left?"),
+            (Who::Tale, "It is yours."),
+        ],
+        hint: "Take the story gate, south-east of the circle. It opens on the Buried Desert City. Clear the halls and its Guardian will wake.",
+    },
+    Chapter {
+        title: "The Stone Nail",
+        task: "Win the Cinderlands Crater",
+        goal: Goal::Win(Site::Crater),
+        after: &[
+            (Who::Tovin, "This one was broken before it was buried. Somebody hit it from below."),
+            (Who::Maren, "From below. I would like to go back to not knowing that."),
+        ],
+        hint: "The stone nail was split in the Cinderlands Crater. The Pilgrim's Gate leads there.",
+    },
+    Chapter {
+        title: "The Chain Nail",
+        task: "Win the Red Moor behind the Pilgrim's Gate",
+        goal: Goal::Win(Site::Moor),
+        after: &[
+            (Who::Ysolde, "He begged, between the roars. The moor villages chained that nail to a living man, and called him a giant so they could sleep."),
+            (Who::Ysolde, "Leave him to me. Even Mort will not make a joke of this one."),
+        ],
+        hint: "A giant is chained to the next nail on the Red Moor, behind the Pilgrim's Gate.",
+    },
+    Chapter {
+        title: "The Sky Nail",
+        task: "Win the Shattered Sky Bridges",
+        goal: Goal::Win(Site::Sky),
+        after: &[
+            (Who::Fizz, "You brought a piece of the sky into my shop. Do not put it near the blue bottles."),
+            (Who::Maera, "Six shards. The road has moved on to the sea. The gate will take you to the Storm Coast."),
+        ],
+        hint: "The sky nail holds up the Shattered Sky Bridges. Keep on through the Pilgrim's Gate.",
+    },
+    Chapter {
+        title: "The Storm Coast",
+        task: "Cross the Storm Coast and fell its Guardian",
+        goal: Goal::Road(12),
+        after: &[
+            (Who::Tale, "In the lamp room of the lighthouse lies the harbour book. Eight ships came in, each with one nail aboard and forty men to carry it."),
+            (Who::Tale, "Eight ships went out again. Nobody was aboard any of them."),
+        ],
+        hint: "The story gate south-east of the circle opens on the Storm Coast now. The great circle lies past the last broken bridge.",
+    },
+    Chapter {
+        title: "The Valley of the Dead Giant",
+        task: "Climb the Valley of the Dead Giant and fell its Guardian",
+        goal: Goal::Road(13),
+        after: &[
+            (Who::Tale, "The bones are older than the Church. A hammer lies in the ribs, and the hole it made is the size of a nail."),
+            (Who::Maera, "So they had practice. This one they killed. The other would not die, so they nailed him down."),
+            (Who::Mort, "Two giants. I am going to need a bigger spade."),
+        ],
+        hint: "The story gate leads to the Valley of the Dead Giant. Climb the long stair, and mind the tar.",
+    },
+    Chapter {
+        title: "The Drowned Library",
+        task: "Search the Drowned Library and fell its Guardian",
+        goal: Goal::Road(14),
+        after: &[
+            (Who::Tale, "One book is dry. It lists the lodge that was sworn to guard the nails, and everyone in it who asked to stop."),
+            (Who::Tale, "The last entry is a pilgrim with no name written, only a drawing: a face, and beside it, a mask."),
+        ],
+        hint: "The story gate leads to the Drowned Library. The great circle is at the far end, across the flooded courts.",
+    },
+    Chapter {
+        title: "The Crystal Mine",
+        task: "Go down the Crystal Mine and fell its Guardian",
+        goal: Goal::Road(15),
+        after: &[
+            (Who::Tale, "The crystal hums when you stand near it. It has the same beat as the breathing under the Rift."),
+            (Who::Tovin, "They dug the iron for the nails out of him. His own blood, set hard. No wonder it kept a grudge."),
+            (Who::Maera, "Then there is only the chapel and the throne. Nobody may walk into that chapel alone. You will need a lodge."),
+        ],
+        hint: "The story gate leads to the Crystal Mine, the last of the five. Follow the old rails.",
+    },
+    Chapter {
+        title: "Two Lodges",
+        task: "Swear to a lodge: The Oathkeepers, or The Hidden Gate",
+        goal: Goal::Sworn,
+        after: &[
+            (Who::Maera, "It is done. When the Prince calls your name, somebody else is holding it."),
+        ],
+        hint: "You must swear to a lodge before the Ashen Chapel lets you in. Maera Vane will tell you of both. Choose well, for neither lets go.",
+    },
+    Chapter {
+        title: "The Candle Nail",
+        task: "Win the Ashen Chapel",
+        goal: Goal::Win(Site::Chapel),
+        after: &[
+            (Who::Maera, "Seven. He drove the first of them himself, the Hollow Saint, and he has been sorry ever since."),
+            (Who::Maera, "One is left, and Malachor wears it. Do not give him your name. If he has to have one, give him mine."),
+        ],
+        hint: "The candle nail burns in the Ashen Chapel, close to the end of the Pilgrim's Gate.",
+    },
+    Chapter {
+        title: "The Throne Nail",
+        task: "Win the Rift Throne Arena",
+        goal: Goal::Win(Site::Throne),
+        after: &[
+            (Who::Tale, "Eight shards lie on Maera's table, and the bell above the circle stops in the middle of a stroke."),
+            (Who::Maera, "Listen. You can hear it plainly now. That is not the bell. That is him, waking up."),
+            (Who::Maren, "There is a man with a staff shouting at the north-east gate. He says he knows what it is."),
+        ],
+        hint: "Malachor is the throne nail. He waits in the Rift Throne Arena, at the end of the Pilgrim's Gate.",
+    },
+    Chapter {
+        title: "The Great Stormcaller",
+        task: "Speak with Dea O'Duble, by the Oblivion Gate",
+        goal: Goal::Meet(Who::Dea),
+        after: &[
+            (Who::Dea, "You drew all eight? Good. Terrible, but good. While they held him nobody could reach him, and he was never going to stop breathing."),
+            (Who::Dea, "The giant is at the end of the road behind this gate. The nails kept him asleep. Now he can wake, and what can wake can die."),
+            (Who::Dea, "But not today. You have never been hit by lightning on purpose. Take two of my storm quests, and we will fix that."),
+        ],
+        hint: "Dea O'Duble stands before the Oblivion Gate, north-east of the circle in Lastlight.",
+    },
+    Chapter {
+        title: "Hold the Sky",
+        task: "Finish two of Dea O'Duble's storm quests",
+        goal: Goal::Storms(2),
+        after: &[
+            (Who::Dea, "You are getting used to it. Your hair is not, but you are."),
+            (Who::Dea, "Now the road. Through the Oblivion Gate, and clear the first land you come to."),
+        ],
+        hint: "Dea O'Duble gives out storm quests, before the Oblivion Gate. Two of them will do for now.",
+    },
+    Chapter {
+        title: "Behind the Oblivion Gate",
+        task: "Clear the first land behind the Oblivion Gate",
+        goal: Goal::Road(5),
+        after: &[
+            (Who::Tale, "There are footprints in the ash ahead of you, a pair of heavy boots, all going one way."),
+            (Who::Maren, "Those are a Warden's boots. Ours. He did not go over to them. He went in after it, alone."),
+        ],
+        hint: "The Oblivion Gate stands north-east of the circle. Clear the halls of its first land, and slay the Guardian.",
+    },
+    Chapter {
+        title: "The Warden's Road",
+        task: "Clear the third land behind the Oblivion Gate",
+        goal: Goal::Road(7),
+        after: &[
+            (Who::Tale, "A red coat hangs from a thorn tree, folded over neatly. It was never red. It was only burning."),
+            (Who::Tale, "The boots go on without it."),
+        ],
+        hint: "Follow the Warden through the Oblivion Gate, to the third land and past it.",
+    },
+    Chapter {
+        title: "The Second Storm",
+        task: "Finish four of Dea O'Duble's storm quests",
+        goal: Goal::Storms(4),
+        after: &[
+            (Who::Dea, "I will tell you something for that. I stood at that fortress once. I threw everything I had, and he looked up. That was all. He looked up."),
+            (Who::Dea, "He had no name to call me by, or I would still be there. Guard yours."),
+        ],
+        hint: "Go back to Dea O'Duble, before the Oblivion Gate. He wants four storm quests done in all.",
+    },
+    Chapter {
+        title: "The Last Camp",
+        task: "Clear the fifth land behind the Oblivion Gate",
+        goal: Goal::Road(9),
+        after: &[
+            (Who::Tale, "A camp, long cold. Filings of seal iron lie round the fire, where the Warden sat and made himself a blade."),
+            (Who::Tale, "The blade is not here. Neither is he. The next gate is already hot to the touch."),
+        ],
+        hint: "One more land lies before the fortress behind the Oblivion Gate. Its Guardian holds the bridge.",
+    },
+    Chapter {
+        title: "What Was Nailed Down",
+        task: "Slay the giant in the last fortress of the Oblivion Gate",
+        goal: Goal::Road(10),
+        after: &[
+            (Who::Tale, "In the ash where he stood there is a blade of seal iron, driven in to the hilt. The Warden got that far."),
+            (Who::Maren, "Then he held it as long as he could, and we called him a traitor for it. I will see that it is put right."),
+            (Who::Dea, "It is quiet. Do you hear how quiet it is? Now go and ask your golden friend how he knew the way."),
+        ],
+        hint: "The giant stands in the last fortress behind the Oblivion Gate. Bring potions, and never stop moving.",
+    },
+    Chapter {
+        title: "What Is Golden",
+        task: "Answer the three riddles of The Golden Mask",
+        goal: Goal::Golden,
+        after: &[
+            (Who::Mask, "Silence, dawn and friendship. Three things that cannot be taken from you by calling your name."),
+            (Who::Mask, "You want to know who I am. I would like that too. Do some golden things with me, and I may remember."),
+        ],
+        hint: "The Golden Mask asks three riddles. Speak to him and follow his arrow.",
+    },
+    Chapter {
+        title: "A Face to Remember",
+        task: "Finish five Golden Quests",
+        goal: Goal::Quests(5),
+        after: &[
+            (Who::Mask, "I had boots like yours. I had a town with its lamps lit, and a gate, and a friend who kept the bell."),
+            (Who::Mask, "And I turned back. I remember that now. I saw him look up, and I turned back."),
+        ],
+        hint: "The Golden Mask stands beyond the Golden Gate. Finish five of his Golden Quests.",
+    },
+    Chapter {
+        title: "Everything Golden",
+        task: "Finish all ten Golden Quests",
+        goal: Goal::Quests(10),
+        after: &[
+            (Who::Mask, "He had begun to say my name. If he had finished it, he would have had me, and every lamp in Lastlight after me."),
+            (Who::Mask, "So my friends hid it. They took my name out of every book, and gave me a face with nothing written on it. There is a room in Lastlight where they did it."),
+        ],
+        hint: "The Golden Mask has ten Golden Quests in all. Finish every one of them.",
+    },
+    Chapter {
+        title: "Where He Was Made",
+        task: "Find the last hidden room behind the shelves of Lastlight",
+        goal: Goal::Secret(2),
+        after: &[
+            (Who::Tale, "On the back of the mould, very small, someone has scratched a line: he may have it back when it is safe."),
+            (Who::Tale, "It is safe."),
+        ],
+        hint: "One shelf on the north wall of Lastlight has stayed shut until now. Stand before it, east of the middle, where the thin blue light is.",
+    },
+    Chapter {
+        title: "Somebody Again",
+        task: "Go back to The Golden Mask",
+        goal: Goal::Meet(Who::Mask),
+        after: &[
+            (Who::Mask, "You read it, then. Do not say it. Not yet. I have waited a long time, and I should like to hear it from somebody who has done all of it."),
+            (Who::Mask, "I was the first pilgrim to walk that road, and you are the first to come back from the end of it."),
+            (Who::Mask, "When there is nothing left undone in the Reach, my face is yours. Wear it, walk in the sun, and tell them who I was."),
+        ],
+        hint: "The Golden Mask is waiting for you beyond the Golden Gate.",
+    },
+    Chapter {
         title: "The Reach Endures",
         task: "Hunt the four lands, or go deeper through the western gate",
         goal: Goal::Free,
@@ -413,12 +725,37 @@ mod tests {
     fn the_tale_runs_to_its_end_and_stops() {
         let mut s = Story::default();
         assert!(!s.open(Door::Furnace) && s.open(Door::Deep));
-        for _ in 0..20 {
+        for _ in 0..60 {
             s.advance();
         }
         assert_eq!(s.now().goal, Goal::Free);
         assert_eq!(s.seals(), 4);
         assert!(s.open(Door::Furnace));
+    }
+
+    #[test]
+    fn the_gate_of_the_tale_leads_where_the_tale_is() {
+        let at = |n: u8| CHAPTERS.iter().position(|c| c.goal == Goal::Road(n)).expect("a chapter for every land") as u8;
+        let mut s = Story::default();
+        assert_eq!(s.tale_land(), None);
+        for n in 11..16 {
+            s.chapter = at(n);
+            assert_eq!(s.tale_land(), Some(n));
+            s.roads |= 1 << n;
+        }
+        // Afterwards it goes round all five.
+        s.chapter = 36;
+        s.trod = 4;
+        assert_eq!(s.tale_land(), Some(11));
+        s.trod = 0;
+        assert_eq!(s.tale_land(), Some(12));
+    }
+
+    #[test]
+    fn every_nail_has_its_chapter_in_the_order_of_the_levels() {
+        let won: Vec<Site> = CHAPTERS.iter().filter_map(|c| if let Goal::Win(s) = c.goal { Some(s) } else { None }).collect();
+        assert_eq!(won, Site::ALL.iter().copied().filter(|s| s.nail().is_some()).collect::<Vec<_>>());
+        assert!(CHAPTERS.iter().all(|c| !c.hint.is_empty() && (c.goal == Goal::Free || !c.after.is_empty())));
     }
 
     #[test]

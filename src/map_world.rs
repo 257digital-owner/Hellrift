@@ -115,6 +115,8 @@ impl Map {
             (self.start + crate::realm::LODGE_GATE, Door::Maps),
             (town + crate::gold::COMPANIONS, Door::Companions),
             (town + OBLIVION, Door::Oblivion),
+            // Its place is kept clear, as the lodge gate's is.
+            (self.start + crate::realm::TALE_GATE, Door::Region(crate::map::lands::MAPS)),
         ];
         let folk = [
             (Who::Maren, vec2(-250.0, -190.0)), (Who::Tovin, vec2(-560.0, 230.0)), (Who::Ysolde, vec2(570.0, 230.0)),

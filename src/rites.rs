@@ -7,7 +7,7 @@ use crate::enemy::LONE;
 use crate::fx::{Effect, Shape};
 use crate::foes::{Danger, WORST_HIT};
 use crate::game::{Game, TAU};
-use crate::map::lands::FORTRESS;
+use crate::map::lands::{manner, title, FORTRESS};
 use crate::map::painted::ARENA;
 use crate::sites::Site;
 use crate::story::Place;
@@ -92,6 +92,11 @@ impl Game {
             e.kind = crate::map::lands::guardian(region);
             e.radius = 70.0;
             e.gait.solid = true;
+            if title(region).is_some() {
+                // Those of the tale are half as strong again as a gate's.
+                e.max_hp *= 1.5;
+                e.hp = e.max_hp;
+            }
             if region == FORTRESS {
                 // The hardest fight in the game: a giant twice as large, and slow, with three times the life.
                 e.radius = 100.0;
@@ -122,7 +127,7 @@ impl Game {
         if self.map.region() == Some(FORTRESS) && self.sealed {
             return self.giant_rites(dt);
         }
-        let Some(site) = self.map.site.filter(|_| self.sealed) else { return };
+        let Some(site) = self.map.site.or_else(|| self.map.region().and_then(manner)).filter(|_| self.sealed) else { return };
         let Some((at, harm, life)) = self.enemies.iter().find(|e| e.boss && e.hp > 0.0).map(|e| (e.pos, e.damage, e.hp / e.max_hp)) else { return };
         self.rite -= dt;
         if self.rite > 0.0 {

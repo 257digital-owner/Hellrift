@@ -535,7 +535,7 @@ impl Game {
             label(self.chapter_title(), vec2(mid, 38.0), 17.0, mix(GOLD, WHITE, 0.55));
             label(&self.task(), vec2(mid, 58.0), 17.0, Color::new(0.90, 0.86, 0.96, 1.0));
             // The four seals, filled as they are won; then the eight nails.
-            let (won, all) = if self.story.now().goal == Goal::Free { (self.shards(), 8) } else { (self.story.seals() as usize, 4) };
+            let (won, all) = if self.story.chapter >= crate::story::NAILS { (self.shards(), 8) } else { (self.story.seals() as usize, 4) };
             for n in 0..all {
                 let x = mid - 9.0 * (all as f32 - 1.0) + n as f32 * 18.0;
                 diamond(x, 77.0, 7.0, BRONZE);
@@ -789,6 +789,7 @@ impl Game {
             Place::Rift(Door::Shadow) => "The Hidden Gate".to_owned(),
             Place::Rift(Door::Pilgrim) => "The Pilgrim's Gate".to_owned(),
             Place::Rift(Door::Golden) => "The Golden Gate".to_owned(),
+            Place::Rift(Door::Region(n)) if crate::map::lands::title(n).is_some() => crate::map::lands::called(n),
             Place::Rift(Door::Region(n)) => format!("{}, map {}", if n < WORLD { "The Companion's Gate" } else { "The Oblivion Gate" }, crate::map::lands::number(n).0),
             Place::Rift(Door::Oblivion) => "The Oblivion Gate".to_owned(),
             Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "The Lobby".to_owned(),

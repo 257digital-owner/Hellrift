@@ -338,6 +338,16 @@ void main() {
     c = mix(crust * (1.0 + 1.2 * L), fire, smoothstep(0.04, 0.60, hot));
     gl_FragColor = vec4(sqrt(c), 1.0); return;
   }
+  if (nd.x > 3.5) {
+    // Sand that runs inwards and down: ridges drawn to the middle, darker the deeper they go.
+    float slope = smoothstep(0.0, 78.0, dn); float grain = N(q / 46.0).b; float blow = N(q / 210.0 + vec2(t * 0.010, 0.0)).r;
+    float r = dn / 7.5 - t * 0.85 + blow * 3.2 + N(q / 120.0).g * 0.7; float ridge = sin(r * 1.9); float fall = cos(r * 1.9);
+    vec2 g = normalize(vec2(pool(q + vec2(9.0, 0.0)) - pool(q - vec2(9.0, 0.0)), pool(q + vec2(0.0, 9.0)) - pool(q - vec2(0.0, 9.0))) + 1e-4);
+    vec3 n = normalize(vec3(g * (0.75 * (1.0 - slope * 0.5) + fall * 0.42) + (vec2(grain, blow) - 0.5) * 0.30, 1.0));
+    vec3 st = deep * (0.72 + 0.30 * grain + 0.10 * ridge); c = st * st * (L * (0.30 + 1.15 * max(dot(n, Dn), 0.0)) + 0.16);
+    c *= mix(1.0, 0.16, slope * slope) * mix(0.55, 1.0, smoothstep(0.0, 12.0, dn));
+    gl_FragColor = vec4(sqrt(soft(c)), 1.0); return;
+  }
   vec2 f = q / 240.0;
   vec3 a = N(f + vec2(t * 0.016, t * 0.011)); vec3 b = N(f * 1.7 + vec2(-t * 0.013, t * 0.019));
   vec2 w = vec2(a.r + b.b, b.r + a.b) - 1.0;

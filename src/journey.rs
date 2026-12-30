@@ -18,6 +18,11 @@ const ALTARS: u32 = 3;
 const VAULTS: u32 = 4;
 const WAYSTONES: u32 = 4;
 
+/// How many of the five lands of the tale have been won.
+pub fn story_lands(story: &Story) -> u32 {
+    (crate::map::lands::MAPS..crate::map::lands::EVERY).filter(|n| story.roads & (1 << n) != 0).count() as u32
+}
+
 /// One hero's own way through it. `depth` is the floor of the Rift they have reached.
 pub fn parts(story: &Story, sites: &[u32], depth: u32) -> Vec<Part> {
     let tale = CHAPTERS.len() as u32 - 1;
@@ -33,15 +38,15 @@ pub fn parts(story: &Story, sites: &[u32], depth: u32) -> Vec<Part> {
     let doors = (story.secrets & 0b111).count_ones();
     vec![
         ("Story", u32::from(story.chapter).min(tale), tale, 25.0),
+        ("Story lands", story_lands(story), 5, 8.0),
         ("Levels", won, Site::ALL.len() as u32, 25.0),
         ("Gate maps", roads, ROADS, 12.0),
         ("Rift Guardians", guardians, GUARDIANS, 8.0),
         ("Golden Mask", mask, u32::from(crate::gold::GRANTED), 6.0),
         ("Golden Quests", quests, crate::errands::COUNT, 10.0),
         ("Storm Quests", u32::from(story.storm).min(crate::errands::STORMS), crate::errands::STORMS, 6.0),
-        ("Altars", altars, ALTARS, 3.0),
-        ("Vaults", vaults, VAULTS, 2.0),
-        ("Waystones", stones, WAYSTONES, 2.0),
+        // Its altars, vaults and waystones.
+        ("The Reach", altars + vaults + stones, ALTARS + VAULTS + WAYSTONES, 7.0),
         ("Secrets", doors, crate::secrets::DOORS.len() as u32, 3.0),
     ]
 }
@@ -99,7 +104,7 @@ mod tests {
         let new = Story::default();
         assert_eq!(percent(&parts(&new, &[], 1)), 0);
         assert_eq!(percent(&whole(&[])), 0);
-        let mut done = Story { chapter: 9, golden: 6, errand: 10, storm: 6, secrets: 7, roads: 0x7ff, ..Default::default() };
+        let mut done = Story { chapter: 36, golden: 6, errand: 10, storm: 6, secrets: 7, roads: 0xffff, ..Default::default() };
         for i in 0..4 {
             done.open_chest(i);
             done.wake_stone(i + 1);
