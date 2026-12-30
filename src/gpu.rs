@@ -40,6 +40,7 @@ pub struct Inks {
     shade: Material,
     ground: Material,
     liquid: Material,
+    water: Material,
 }
 
 impl Inks {
@@ -53,6 +54,7 @@ impl Inks {
             Ink::Shade => Some(&self.shade),
             Ink::Ground => Some(&self.ground),
             Ink::Liquid => Some(&self.liquid),
+            Ink::Water => Some(&self.water),
         }
     }
 }
@@ -67,6 +69,7 @@ struct Passes {
     solid: Material,
     ground: Material,
     liquid: Material,
+    water: Material,
 }
 
 struct Targets {
@@ -369,6 +372,84 @@ void main() {
   gl_FragColor = vec4(sqrt(soft(c) * 1.05), 1.0);
 }");
 
+/// The fountain's water (see `basin.rs`). nd: 0 for the pool, where uv is the place in the measure of the model, across and
+/// towards the viewer; or 1 for a fall, where uv is across it and down it, with the number of the fall.
+const WATER: &str = lit!("
+vec3 N(vec2 p) { return texture2D(Noise, fract(p)).rgb; }
+void main() {
+  float t = _Time.x; vec3 L = light(at); vec3 D = way(at); vec3 Dn = normalize(D + vec3(0.0, 0.0, 0.02));
+  vec3 eye = vec3(0.0, 0.8253, 0.5646); vec3 teal = vec3(0.05, 0.62, 0.54);
+  if (nd.x > 1.5) {
+    // The bowl: water welling out from the foot of the spire and sliding over the lip.
+    float r0 = length(uv); vec2 o = uv / r0; vec3 m1 = N(uv * 1.7 - o * t * 0.05); vec3 m2 = N(uv * 3.1 - o * t * 0.09 + 0.4);
+    vec2 h = o * (cos(r0 * 96.0 - t * 9.0) * 0.16 + cos(r0 * 151.0 - t * 12.0 + m1.r * 5.0) * 0.10) + (vec2(m1.r + m2.b, m2.r + m1.b) - 1.0) * 0.55;
+    vec3 w = normalize(vec3(-h, 1.0)); vec3 half_ = normalize(Dn + eye); float hot = max(dot(w, half_), 0.0);
+    float worn2 = N(uv * 1.3 + h * 0.03).b; vec3 bed = vec3(0.13, 0.15, 0.135) * (0.5 + 0.9 * worn2) * exp(-vec3(1.0, 0.25, 0.22));
+    float bare2 = 0.05 + 0.9 * pow(1.0 - max(dot(w, eye), 0.0), 5.0);
+    vec3 e = mix(bed * (L * (0.8 + 1.4 * m2.g) + teal * 0.5), vec3(0.05, 0.08, 0.11) + L * 0.45, min(bare2 * 2.0, 0.7)) + teal * 0.06;
+    e += L * (pow(hot, 120.0) * 3.6 + pow(hot, 20.0) * 0.28);
+    gl_FragColor = vec4(sqrt(soft(e) * 1.05), 1.0) * 0.94; return;
+  }
+  if (nd.x > 0.5) {
+    // Falling water runs faster the farther it has come, tears into threads, and catches the light on their edges.
+    float s = uv.y; float own = nd.y * 0.37;
+float rill = step(19.5, nd.y);
+    float a = N(vec2(uv.x * 0.10 + own, s * 0.24 - t * 0.60)).b; float b = N(vec2(uv.x * 0.24 + own * 1.7, s * 0.13 - t * 0.44)).r;
+    float fine = N(vec2(uv.x * 0.42 + own * 0.6, s * 0.40 - t * 0.95)).b;
+    float thread = a * 0.55 + b * 0.35 + fine * 0.35; float side = 1.0 - uv.x * uv.x;
+    // Whole at the lip, and torn into threads by the time it lands.
+    float sheet = smoothstep(0.10 + 0.34 * s, 0.50 + 0.30 * s, thread + 0.30 * side);
+    float body = smoothstep(0.0, 0.40, side) * sheet * smoothstep(0.0, 0.03, s);
+    float lit = smoothstep(0.52, 0.92, thread); float edge = smoothstep(0.75, 0.30, side) * 0.35;
+    vec3 c = vec3(0.10, 0.17, 0.18) * (L + 0.20) + vec3(0.80, 0.92, 0.94) * (lit * lit * 1.25 + edge * 0.45) * (L * 0.95 + 0.26) + teal * (0.10 + 0.16 * rill);
+    float k = clamp(body * (0.54 + 0.46 * lit + edge) * (1.0 - 0.25 * rill), 0.0, 0.95);
+    gl_FragColor = vec4(sqrt(soft(c)) * k, k); return;
+  }
+  vec2 p = uv; float r = length(p); vec2 out_ = p / r;
+  // The lean of the surface: small waves crossing each other, ripples off the wall, and rings where each fall lands.
+  vec2 g = vec2(0.0);
+  g += vec2(0.80, 0.60) * cos(dot(p, vec2(0.80, 0.60)) * 31.0 + t * 2.1) * 0.050;
+  g += vec2(-0.55, 0.83) * cos(dot(p, vec2(-0.55, 0.83)) * 43.0 + t * 2.7) * 0.045;
+  g += vec2(0.98, -0.20) * cos(dot(p, vec2(0.98, -0.20)) * 67.0 - t * 3.6) * 0.035;
+  vec3 n1 = N(p * 0.95 + vec2(t * 0.020, -t * 0.013)); vec3 n2 = N(p * 1.9 + vec2(-t * 0.024, t * 0.031));
+  g += (vec2(n1.r + n2.b, n2.r + n1.b) - 1.0) * 0.30;
+  g += out_ * cos((0.61 - r) * 88.0 - t * 5.2) * exp(-(0.61 - r) * 15.0) * 0.10;
+  float seg = 0.7853982; float ang = atan(p.x, p.y) + 0.24; float near = floor(ang / seg + 0.5) * seg; float da = ang - near;
+  vec2 q = vec2(sin(da), cos(da)) * r - vec2(0.0, 0.425); float d = length(q); float beat = near * 1.7;
+  float sn = sin(near - 0.24); float cs = cos(near - 0.24); vec2 from = vec2(q.x * cs + q.y * sn, q.y * cs - q.x * sn) / max(d, 0.004);
+  g += from * cos(d * 118.0 - t * 11.0 + beat) * exp(-d * 11.0) * 0.52 * smoothstep(0.0, 0.02, d);
+  vec3 n = normalize(vec3(-g, 1.0));
+  // What lies under it, bent by the surface: worn stone in rings of blocks, going down into the dark.
+  vec2 b = p - vec2(0.0, 0.085) + g * 0.055; float rb = length(b);
+  float ring = rb * 11.5; float row = floor(ring); float blocks = (atan(b.x, b.y) / 6.2831853 + 0.5) * floor(row * 5.0 + 3.0) + row * 0.37;
+  float joint = smoothstep(0.0, 0.10, abs(fract(ring) - 0.5) * -1.0 + 0.5) * smoothstep(0.0, 0.09, 0.5 - abs(fract(blocks) - 0.5));
+  float worn = N(b * 0.9).b; vec3 stone = vec3(0.150, 0.155, 0.135) * (0.45 + 0.95 * worn) * mix(0.35, 1.0, joint) * (0.80 + 0.35 * fract(sin(floor(blocks) * 12.9 + row * 78.2) * 437.5));
+  // Moss in the corners, and the light the waves gather into a net that moves over it.
+  stone = mix(stone, vec3(0.045, 0.080, 0.030), smoothstep(0.50, 0.80, N(b * 1.7 + 0.3).r) * 0.6);
+  float net = min(N(b * 1.55 + g * 0.05 + vec2(t * 0.021, t * 0.012)).g, N(b * 1.35 - g * 0.05 + vec2(-t * 0.016, t * 0.020)).g); net = net * net * 2.4 + 0.25 * (n1.r - 0.4);
+  // The windows of the shrine shine into it.
+  float hall = exp(-(r - 0.26) * 8.0); float pane = 0.55 + 0.45 * cos((ang - seg * 0.5) * 8.0); vec3 inner = teal * hall * (0.35 + 0.75 * pane);
+  float deep = smoothstep(0.62, 0.40, r) * 0.55 + 0.45;
+  vec3 through = exp(-vec3(1.9, 0.52, 0.46) * (0.4 + 0.9 * deep));
+  vec3 c = stone * (L * (0.55 + 1.7 * max(net, 0.0)) + inner * 1.5 + 0.05) * through;
+  c += vec3(0.004, 0.030, 0.032) * (L * 0.9 + 0.35) * deep + inner * vec3(0.05, 0.11, 0.11);
+  // What it mirrors: the night sky, and before the shrine its dark stone with the light in its windows, drawn out by the waves.
+  float bare = 0.030 + 0.97 * pow(1.0 - max(dot(n, eye), 0.0), 5.0); vec3 back = reflect(-eye, n);
+  float shrine = smoothstep(0.30, 0.16, abs(p.x + back.x * 0.35)) * smoothstep(0.10, 0.26, p.y);
+  float window = smoothstep(0.55, 0.95, cos((p.x + back.x * 0.42) * 27.0 + 1.6)) * shrine * smoothstep(0.62, 0.30, p.y);
+  vec3 sky = mix(vec3(0.045, 0.070, 0.105) + L * 0.22, vec3(0.012, 0.016, 0.016) + teal * window * 1.5, shrine * 0.85);
+  c = mix(c, sky, min(bare * 2.2 + 0.04, 0.75));
+  vec3 H = normalize(Dn + eye); float hit = max(dot(n, H), 0.0);
+  c += L * (pow(hit, 160.0) * 4.0 + pow(hit, 28.0) * 0.20) * length(D);
+  // Foam where a fall comes down, and a bright line where the water touches stone.
+  float froth = N(p * 5.0 + vec2(t * 0.11, -t * 0.09)).b; float foam = smoothstep(0.055, 0.004, d + (froth - 0.5) * 0.045) * 0.75;
+  foam += smoothstep(0.022, 0.0, 0.612 - r + (froth - 0.5) * 0.020) * 0.16;
+  c = mix(c, vec3(0.50, 0.58, 0.58) * (L * 0.9 + 0.10), clamp(foam, 0.0, 0.8));
+  // The rim throws its shadow on it, and so does the shrine.
+  c *= mix(0.45, 1.0, smoothstep(0.0, 0.055, 0.622 - r)) * mix(0.50, 1.0, smoothstep(0.0, 0.05, r - 0.268));
+  gl_FragColor = vec4(sqrt(soft(c) * 1.05), 1.0);
+}");
+
 const FIGURE_V: &str = "#version 100
 attribute vec3 position; attribute vec2 texcoord; attribute vec4 color0; attribute vec4 normal;
 uniform mat4 Model; uniform mat4 Projection; uniform highp vec4 Screen;
@@ -611,13 +692,14 @@ fn compile() -> Result<(Inks, Passes), macroquad::Error> {
     let shade = build_deep(BASE, SHADED, over, Comparison::Less, &[], &[])?;
     let ground = build(WORLD, GROUND, over, &[world, &[("Fine", Float1, 1)]].concat(), &["Light", "Grid", "Grain"])?;
     let liquid = build(WORLD, LIQUID, over, world, maps)?;
+    let water = build_deep(WORLD, WATER, over, Comparison::LessOrEqual, world, maps)?;
     let light = build(BASE, LIGHT, None, &[("Field", Float4, 1), ("Count", Float1, 1), ("Place", Float4, LAMPS), ("Glow", Float4, LAMPS)], &[])?;
     let bright = build(BASE, BRIGHT, None, &[], &[])?;
     let down = build(BASE, SPREAD, None, &[], &[])?;
     let up = build(BASE, SPREAD, add, &[], &[])?;
     let finish = build(BASE, FINISH, None, &[("Tone", Float4, 1), ("Extra", Float4, 1), ("Warm", Float4, 1), ("Haze", Float4, 1), ("Rush", Float4, 1)], &["Bloom"])?;
-    let passes = Passes { light, bright, down, up, finish, figure: figure.clone(), solid: solid.clone(), ground: ground.clone(), liquid: liquid.clone() };
-    Ok((Inks { paste, fx, figure, solid, shade, ground, liquid }, passes))
+    let passes = Passes { light, bright, down, up, finish, figure: figure.clone(), solid: solid.clone(), ground: ground.clone(), liquid: liquid.clone(), water: water.clone() };
+    Ok((Inks { paste, fx, figure, solid, shade, ground, liquid, water }, passes))
 }
 
 /// What this phone settled on the last time, so that it does not have to stutter to find out again.
@@ -643,6 +725,7 @@ impl Gpu {
             let i = art::picture(include_bytes!("../assets/fx/noise.jpg"));
             let t = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
             p.liquid.set_texture("Noise", t.clone());
+            p.water.set_texture("Noise", t.clone());
             let i = art::picture(include_bytes!("../assets/fx/grain.jpg"));
             let rock = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
             rock.set_filter(FilterMode::Linear);
@@ -842,7 +925,7 @@ impl Gpu {
         b.draw_now();
 
         let screen = vec4(w, h, 1.0 / w, 1.0 / h);
-        for m in [&p.ground, &p.figure, &p.solid, &p.liquid] {
+        for m in [&p.ground, &p.figure, &p.solid, &p.liquid, &p.water] {
             m.set_texture("Light", t.light.texture.clone());
             m.set_uniform("Screen", screen);
         }

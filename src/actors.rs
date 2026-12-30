@@ -70,6 +70,10 @@ impl<'a> Stage<'a> {
     pub fn solid(&self) -> bool {
         self.crowd.is_some() || self.solid.is_some()
     }
+    /// Whether what is drawn has shaders of its own.
+    pub fn living(&self) -> bool {
+        self.gpu.on() && !self.flat && self.solid()
+    }
     /// Draws a solid figure. Returns whether that can be done here.
     fn figure(&mut self, m: &Solid, pose: &Pose, show: &Showing) -> bool {
         self.batch.flush();
