@@ -16,8 +16,10 @@ pub const SIDE: i32 = 5;
 /// Half the width of a way between two places, far wider than a Rift's corridors.
 const WIDE: f32 = 200.0;
 const TOWN: (i32, i32) = (2, 2);
+/// How much wider and deeper than the others the middle column and row are, in slabs: the town fills them.
+const MORE: (i32, i32) = (12, 8);
 /// The Oblivion Gate, from the middle of the town: in its north-east corner.
-const OBLIVION: Vec2 = Vec2::new(585.0, -235.0);
+const OBLIVION: Vec2 = Vec2::new(1010.0, -480.0);
 /// The far corner of each land, where its champion waits.
 const CORNERS: [(i32, i32); 4] = [(0, 0), (4, 0), (4, 4), (0, 4)];
 /// The four places next to the town.
@@ -37,6 +39,21 @@ pub fn region(x: i32, y: i32) -> Zone {
         (3..=4, 2..=4) => Zone::Shrine,
         _ => Zone::Grotto,
     }
+}
+
+/// Where the column or the row `n` begins and how long it is, in slabs.
+fn span(n: i32, slot: i32, more: i32) -> (i32, i32) {
+    (MARGIN + n * slot + if n > 2 { more } else { 0 }, slot + if n == 2 { more } else { 0 })
+}
+
+/// Which slot of the land `p` lies in, as fractions: whole numbers are its corners.
+pub fn slot_at(p: Vec2) -> Vec2 {
+    let along = |v: f32, slot: i32, more: i32| {
+        let n = (0..SIDE).rev().find(|&n| v >= span(n, slot, more).0 as f32).unwrap_or(0);
+        let (from, long) = span(n, slot, more);
+        n as f32 + (v - from as f32) / long as f32
+    };
+    vec2(along(p.x / SLAB, SLOT.0, MORE.0), along(p.y / SLAB, SLOT.1, MORE.1))
 }
 
 fn index(at: (i32, i32)) -> usize {
@@ -85,7 +102,7 @@ impl Map {
         self.start = town + vec2(0.0, 96.0);
         // The deep gate under the old Hall. The lodge gate's place is kept clear, but it stands only
         // for a hero who has sworn: see `raise_town_gates`.
-        self.gate = town + vec2(-480.0, -192.0);
+        self.gate = town + vec2(-760.0, -420.0);
         let (forge, forge_half) = self.slot(FURNACE);
         self.portals = vec![
             (self.gate, Door::Deep),
@@ -95,13 +112,13 @@ impl Map {
             (town + OBLIVION, Door::Oblivion),
         ];
         let folk = [
-            (Who::Maren, vec2(-156.0, -12.0)), (Who::Tovin, vec2(-312.0, 120.0)), (Who::Ysolde, vec2(456.0, 156.0)),
-            (Who::Fizz, vec2(-168.0, 204.0)), (Who::Silas, vec2(168.0, 204.0)),
-            (Who::Maera, vec2(0.0, -72.0)), (Who::Mort, vec2(-472.0, 12.0)),
+            (Who::Maren, vec2(-250.0, -190.0)), (Who::Tovin, vec2(-560.0, 230.0)), (Who::Ysolde, vec2(570.0, 230.0)),
+            (Who::Fizz, vec2(-290.0, 390.0)), (Who::Silas, vec2(290.0, 390.0)),
+            (Who::Maera, vec2(-380.0, -360.0)), (Who::Mort, vec2(-820.0, -200.0)),
             (Who::Mask, crate::gold::STAND),
         ];
         (self.who, self.folk) = folk.iter().map(|&(who, at)| (who, town + at)).unzip();
-        self.stones = std::iter::once(town + vec2(-192.0, 312.0))
+        self.stones = std::iter::once(town + vec2(-330.0, 640.0))
             // Set back from the middle, which a shrine or a chest may want.
             .chain(STONES.iter().map(|&s| self.slot(s).0 - vec2(0.0, 192.0)))
             .collect();
@@ -110,7 +127,11 @@ impl Map {
         self.shrines = self.rooms.iter().filter(|r| r.role == Role::Shrine).map(|r| r.mid).collect();
         self.vaults = self.rooms.iter().filter(|r| r.role == Role::Vault).map(|r| r.mid).collect();
         // Where the inn and the sealed gate stood.
-        for (at, kind) in [(vec2(250.0, -290.0), Scenery::Statue), (vec2(160.0, -300.0), Scenery::Candelabra), (vec2(340.0, -300.0), Scenery::Candelabra)] {
+        for (at, kind) in [(vec2(300.0, -640.0), Scenery::Statue), (vec2(205.0, -650.0), Scenery::Candelabra), (vec2(395.0, -650.0), Scenery::Candelabra),
+            // Columns along both sides of the four roads.
+            (vec2(-470.0, -165.0), Scenery::Column), (vec2(470.0, -165.0), Scenery::Column), (vec2(-820.0, 165.0), Scenery::Column), (vec2(820.0, 165.0), Scenery::Column),
+            (vec2(820.0, -165.0), Scenery::Column), (vec2(-170.0, -430.0), Scenery::Column), (vec2(170.0, -430.0), Scenery::Column),
+            (vec2(-170.0, 560.0), Scenery::Column), (vec2(170.0, 560.0), Scenery::Column)] {
             self.stand(town + at, kind);
         }
         // Carpets lead out of the town along the four roads.
@@ -141,7 +162,8 @@ impl Map {
             // Fires in the open, so the wide places are not left in the dark.
             let half = self.rooms[i].half;
             let spots = if i == town_room {
-                vec![vec2(-168.0, -300.0), vec2(-480.0, 120.0), vec2(480.0, 120.0), vec2(-168.0, 312.0), vec2(168.0, 312.0)]
+                [(-170.0, -640.0), (170.0, -300.0), (-1080.0, 170.0), (1080.0, 170.0), (-1080.0, -190.0), (1080.0, -190.0), (-190.0, 700.0), (190.0, 700.0), (-640.0, 610.0), (640.0, 610.0), (-420.0, 170.0), (420.0, 170.0), (780.0, -640.0)]
+                    .map(|(x, y)| vec2(x, y)).to_vec()
             } else {
                 [(-0.45, -0.3), (0.45, -0.3), (-0.4, 0.45), (0.4, 0.45)].map(|(x, y)| half * vec2(x, y)).to_vec()
             };
@@ -217,7 +239,7 @@ fn lay_world(rng: &mut Rng) -> (Vec<Room>, Vec<Passage>) {
             let role = if (x, y) == TOWN { Role::Start } else { special.iter().find(|s| s.0 == (x, y)).map_or(Role::Fight, |s| s.1) };
             let pick = |rng: &mut Rng, lo: i32, hi: i32| lo + rng.below((hi - lo + 1) as usize) as i32;
             let (w, h, form) = if role == Role::Start {
-                (16, 11, Form::Cut)
+                (26, 18, Form::Cut)
             } else if CORNERS.contains(&(x, y)) {
                 (16, 13, Form::Round)
             } else if (x, y) == FURNACE || STONES.contains(&(x, y)) || ALTARS.contains(&(x, y)) {
@@ -235,8 +257,11 @@ fn lay_world(rng: &mut Rng) -> (Vec<Room>, Vec<Passage>) {
                 let h = if form == Form::Cave { 10 } else { pick(rng, 10, 12) };
                 (pick(rng, 14, 16), h, form)
             };
-            let left = MARGIN + x * SLOT.0 + (SLOT.0 - w) / 2;
-            let top = MARGIN + y * SLOT.1 + (SLOT.1 - h) / 2;
+            // The places beside the town grow with it.
+            let (w, h) = if role == Role::Start { (w, h) } else { (w + if x == TOWN.0 { 6 } else { 0 }, h + if y == TOWN.1 { 3 } else { 0 }) };
+            let ((from, wide), (over, deep)) = (span(x, SLOT.0, MORE.0), span(y, SLOT.1, MORE.1));
+            let left = from + (wide - w) / 2;
+            let top = over + (deep - h) / 2;
             let half = vec2(w as f32, h as f32) * SLAB / 2.0;
             let inner = match form {
                 Form::Cross => half - vec2(3.0, 2.0) * SLAB,

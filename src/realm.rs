@@ -794,7 +794,7 @@ enum Step {
 }
 
 /// Where a lodge's gate stands in town, from where a hero arrives.
-pub const LODGE_GATE: Vec2 = Vec2::new(384.0, 120.0);
+pub const LODGE_GATE: Vec2 = Vec2::new(900.0, 334.0);
 
 /// The captain's advice while the nails still stand.
 const NAILS_HINT: &[Line] = &[(Who::Maren, "The seals only ever held a door. It is the eight nails that hold the Rift. Speak with Maera Vane.")];
@@ -814,7 +814,7 @@ pub fn raise_town_gates(map: &mut Map, story: &Story) {
     };
     if story.name_heard {
         // Behind Maera.
-        raise(start - vec2(0.0, 348.0), Door::Pilgrim);
+        raise(start - vec2(380.0, 640.0), Door::Pilgrim);
     }
     match story.side {
         crate::story::OATHKEEPER => raise(start + LODGE_GATE, Door::Maps),

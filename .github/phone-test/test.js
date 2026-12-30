@@ -110,25 +110,25 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   };
   const come = () => page.evaluate(() => JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader').story.golden);
   const walk = async (x, y, ms) => { await touch('touchStart', [lean(0, 0)]); await touch('touchMove', [lean(x, y)]); await page.waitForTimeout(ms); await touch('touchEnd', []); await page.waitForTimeout(1500); };
-  await quest(0, 5560, 4320, 'gold-mask'); await walk(45, -75, 450); await shot(page, 'gold-talk');
+  await quest(0, 6406, 4294, 'gold-mask'); await walk(45, -75, 450); await shot(page, 'gold-talk');
   await tap(sw / 2, sh - 120, 2600); await tap(sw / 2, sh - 120, 600); await shot(page, 'gold-light'); await page.waitForTimeout(2600); await shot(page, 'gold-arrow');
   await quest(1, 3312, 2940, 'gold-trolls');
   await touch('touchStart', [hit]);
   for (let i = 0; i < 4; i++) { await page.waitForTimeout(6000); await shot(page, 'gold-fight' + i); }
   await touch('touchEnd', []);
-  await quest(4, 3360, 4330, 'gold-gate'); await page.waitForTimeout(3000); await shot(page, 'gold-scene');
+  await quest(4, 3360, 4714, 'gold-gate'); await page.waitForTimeout(3000); await shot(page, 'gold-scene');
   await tap(sw / 2, sh / 2, 2500); await shot(page, 'gold-scene2'); await tap(sw - 70, 35, 6000); await shot(page, 'gold-lobby');
   // The Golden Gate stands in town now, and leads to the lobby.
-  await quest(5, 5610, 4420, 'gold-town'); await quest(5, 5610, 4246, 'gold-in'); await page.waitForTimeout(9000); await tap(sw - 70, 35, 6000); await shot(page, 'gold-lobby2');
-  await quest(6, 4690, 4650, 'gold-companions');
+  await quest(5, 6456, 4394, 'gold-town'); await quest(5, 6456, 4220, 'gold-in'); await page.waitForTimeout(9000); await tap(sw - 70, 35, 6000); await shot(page, 'gold-lobby2');
+  await quest(6, 4956, 5214, 'gold-companions');
   console.log(`MEASURE golden quest came to: ${await come()}`);
-  await quest(6, 5865, 4110, 'oblivion-gate');
+  await quest(6, 6866, 4249, 'oblivion-gate');
   // Both gates open and five levels won: he sends the hero on, map by map.
-  await quest(6, 5560, 4320, 'town-mask');
+  await quest(6, 6406, 4294, 'town-mask');
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save')); const h = s.heroes.find(h => h.class === 'Crusader');
-    h.mark = { door: 'Companions', inn: false, measure: 2, x: 2436, y: 2347, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] }; localStorage.setItem('hellrift-save', JSON.stringify(s)); });
+    h.mark = { door: 'Companions', inn: false, measure: 2, x: 3045, y: 2932, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] }; localStorage.setItem('hellrift-save', JSON.stringify(s)); });
   await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(4000); await shot(page, 'lobby-mask'); await walk(0, -85, 450); await shot(page, 'gold-send');
-  for (const [n, region, x, y] of [[0, 0, 2890, 2160], [3, 3, 3196, 3525], [5, 5, 4862, 3690]]) {
+  for (const [n, region, x, y] of [[0, 0, 4080, 3050], [3, 3, 4512, 4976], [5, 5, 6864, 5210]]) {
     await page.evaluate(([n, region, x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
       h.story.golden = 6; h.story.fifth_rift = true; h.story.errand = n; h.story.errand_on = true;
@@ -141,7 +141,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   for (const [i, cls, outfit] of [[0, 'Barbarian', 4], [2, 'Monk', 0], [3, 'Necromancer', 0], [4, 'DemonHunter', 0], [1, 'Wizard', 0]]) {
     await page.evaluate(([kept, cls, outfit]) => { const s = JSON.parse(kept); const h = s.heroes.find(h => h.class === 'Crusader');
       h.class = cls; h.level = 28; h.look = { ...h.look, outfit, wings: 0, aura: 0, build: 0 }; h.story.errand_on = false;
-      h.mark = { door: null, inn: false, measure: 2, x: 5290, y: 4250, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      h.mark = { door: null, inn: false, measure: 2, x: 5866, y: 4634, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       s.heroes = [h]; localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [kept, cls, outfit]);
     await page.reload(); await page.waitForTimeout(15000); await card(i); await page.waitForTimeout(5000);
     await walk(8, 85, 700); await shot(page, `close-${cls}`); 
@@ -151,7 +151,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   for (const [name, x, y] of [['gate', 1720, 1080], ['house', 830, 372], ['arch', 1730, 372], ['lake', 1230, 560], ['bridge', 740, 830], ['ring', 610, 200], ['chasm', 330, 530]]) {
     await page.evaluate(([x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader'); h.story.errand_on = false;
-      h.mark = { door: { Region: 5 }, inn: false, measure: 2, x: x * 3.4, y: y * 3.4 / 0.82, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      h.mark = { door: { Region: 5 }, inn: false, measure: 2, x: x * 4.8, y: y * 4.8 / 0.82, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [x, y]);
     await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(5500); await shot(page, `canvas-${name}`);
   }
@@ -159,19 +159,19 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   for (const [name, x, y] of [['plaza', 1000, 560], ['horns', 690, 740], ['north', 1200, 250], ['east', 1440, 385]]) {
     await page.evaluate(([x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader'); h.story.errand_on = false;
-      h.mark = { door: 'Companions', inn: false, measure: 2, x: x * 3.2, y: y * 3.2 / 0.82, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      h.mark = { door: 'Companions', inn: false, measure: 2, x: x * 4.0, y: y * 4.0 / 0.82, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [x, y]);
     await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(5500); await shot(page, `lobby-${name}`);
   }
   // Everyone in town, from close by.
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save')); s.heroes.find(h => h.class === 'Crusader').story.errand_on = false; localStorage.setItem('hellrift-save', JSON.stringify(s)); });
-  for (const [name, x, y] of [['square', 5290, 4400], ['west', 4950, 4420], ['north', 5230, 4250]]) await quest(6, x, y, 'folk-' + name);
+  for (const [name, x, y] of [['square', 5866, 4790], ['west', 5296, 5010], ['north', 5476, 4430]]) await quest(6, x, y, 'folk-' + name);
   // The bag, with every spare piece sold in two taps and the better one kept.
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
     const h = s.heroes.find(h => h.class === 'Crusader'), piece = power => ({ slot: 'Weapon', rarity: 'Rare', power, name: 'Barrow Weapon of Ruin', bonuses: [['Damage', 8]] });
     h.gear[0] = piece(48); h.bag = [piece(12), piece(20), piece(90), piece(9)];
     localStorage.setItem('hellrift-save', JSON.stringify(s)); });
-  await quest(6, 5290, 4400, 'bag-before');
+  await quest(6, 5866, 4790, 'bag-before');
   const gold = () => page.evaluate(() => { const h = JSON.parse(localStorage.getItem('hellrift-save')).heroes.find(h => h.class === 'Crusader'); return [h.gold, h.bag.length, h.bag.map(i => i.power).join('+')]; });
   const had = await gold();
   await tap(sw - 240, 96, 2500); await tap(fx + 478 + 65, fy + 30); await tap(fx + 476, fy + 363); await shot(page, 'bag-all'); await tap(fx + 476, fy + 363, 3000); await shot(page, 'bag-done');
@@ -180,7 +180,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   if (has[1] !== 1 || has[2] !== '90' || has[0] <= had[0]) problems.push('salvage all: ' + JSON.stringify([had, has]));
   // The five maps behind the lobby, and the five behind the Oblivion Gate: the painting on the way in, the ground, and the map.
   for (let n = 0; n < 10; n++) {
-    const [x, y] = [[840, 520], [885, 890], [820, 740], [940, 850], [1060, 560], [1720, 1080], [1200, 760], [830, 760], [560, 740], [1120, 580]][n].map((v, i) => i ? v * 3.4 / 0.82 : v * 3.4);
+    const [x, y] = [[840, 520], [885, 890], [820, 740], [940, 850], [1060, 560], [1720, 1080], [1200, 760], [830, 760], [560, 740], [1120, 580]][n].map((v, i) => i ? v * 4.8 / 0.82 : v * 4.8);
     await page.evaluate(([n, x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
       h.mark = { door: { Region: n }, inn: false, measure: 2, x, y, life: 1, wave: 5 + n, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
@@ -192,7 +192,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     if (!at || !at.door || at.door.Region !== n) problems.push(`map ${n + 1} behind the lobby did not open`);
   }
   // The Guardians beyond the Oblivion Gate, each met in its circle with every hall behind the hero cleared.
-  for (const [n, x, y] of [[5, 610, 163], [7, 1370, 165], [8, 1390, 100], [9, 310, 262]].map(([n, x, y]) => [n, x * 3.4, y * 3.4 / 0.82])) {
+  for (const [n, x, y] of [[5, 610, 163], [7, 1370, 165], [8, 1390, 100], [9, 310, 262]].map(([n, x, y]) => [n, x * 4.8, y * 4.8 / 0.82])) {
     await page.evaluate(([n, x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
       h.mark = { door: { Region: n }, inn: false, measure: 2, x, y: y + 60, life: 1, wave: 5 + n, seed: 7, toll: 0, open: false, cleared: [...Array(60).keys()], shrines: [], vaults: [] };

@@ -4,7 +4,7 @@ use macroquad::prelude::{Color, Vec2, Vec4, WHITE, screen_height, screen_width, 
 
 use crate::art::{Depth, alpha, decal, fire, glow, hash, noise, patch, scale, stamp, unit, Art, Batch, Ink, Region, draw_line, draw_rectangle, draw_triangle, BUBBLE, EMBER, GLOW, LEAF, MIST, RUNE, SHAFT, WISP};
 use crate::gpu::{Light, LAMPS};
-use crate::map::{WILD, Edge, Map, LOW, REPEAT, SLAB, TALL};
+use crate::map::{Edge, Map, LOW, REPEAT, SLAB, TALL};
 use crate::zones::{theme, Liquid, Zone};
 
 /// Slight vertical squash = cheap isometric feel without breaking WASD.
@@ -242,11 +242,7 @@ pub fn floor(art: &Art, map: &Map, view: &View, lights: &Lights) {
                 Color::new(k, k, k, 1.0)
             });
             let slot = f32::from(s.slot);
-            let uv = if s.slot >= WILD {
-                // Open ground is one great picture that repeats, and is never turned.
-                let k = slot - f32::from(WILD);
-                cutout((k % 8.0) * 128.0, 384.0 + (k / 8.0).floor() * 128.0, 128.0, 128.0)
-            } else if s.slot < 16 {
+            let uv = if s.slot < 16 {
                 cutout((slot % 8.0) * 128.0, 384.0 + (slot / 8.0).floor() * 128.0, 128.0, 128.0)
             } else {
                 cutout(384.0 + ((slot - 16.0) % 5.0) * 128.0, 640.0 + ((slot - 16.0) / 5.0).floor() * 128.0, 128.0, 128.0)
@@ -346,7 +342,8 @@ fn reflect(layers: &mut Layers, view: &View, e: &Edge) {
         Zone::Glass => 0.46,
         Zone::Bone => 0.18,
         Zone::Sky => 0.24,
-        Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder => 0.0,
+        Zone::Mire => 0.24,
+        Zone::Heath | Zone::Chalk | Zone::Cinder => 0.08,
     };
     // Painted lights that fall through onto the floor: place, half width, top and bottom on the wall painting.
     let panes: &[(f32, f32, f32, f32)] = match e.zone {

@@ -34,8 +34,8 @@ const ON_THE_WAY: f32 = 0.40;
 const EVER_AFTER: f32 = 0.08;
 
 /// Where the Golden Mask stands, and the gate he opens, from the middle of the town.
-pub const STAND: Vec2 = Vec2::new(330.0, -70.0);
-pub const COMPANIONS: Vec2 = Vec2::new(-590.0, 250.0);
+pub const STAND: Vec2 = Vec2::new(600.0, -480.0);
+pub const COMPANIONS: Vec2 = Vec2::new(-900.0, 430.0);
 /// Which waystone each riddle lies by.
 const PLACES: [usize; 3] = [1, 2, 3];
 /// The place next to the town on its west side.

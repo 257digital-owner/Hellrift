@@ -170,7 +170,6 @@ impl Game {
         self.map = match door {
             Door::Map(site) => Map::site(site, seed),
             Door::Companions => Map::lobby(),
-            Door::Region(n) if self.online.is_some() => Map::of_match(n, seed),
             Door::Region(n) => Map::of_region(n, seed),
             _ => Map::floor(seed, self.wave, boss, only),
         };
@@ -313,9 +312,10 @@ impl Game {
                 let (from, homeward) = (self.place, self.hunt.job.homeward);
                 self.enter_rift(door);
                 // Out of the gate that leads back to where they were.
-                let back = self.map.portals.iter().find(|p| from == Place::Rift(p.1)).map(|p| p.0);
+                // By the first of them one stands on the road already.
+                let back = self.map.portals.iter().skip(1).find(|p| from == Place::Rift(p.1)).map(|p| p.0);
                 if let (Some(at), true) = (back, self.map.land.is_some() && !homeward) {
-                    self.set_down(at + vec2(0.0, 180.0));
+                    self.set_down(at + vec2(0.0, 150.0));
                 }
                 return true;
             }

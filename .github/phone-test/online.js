@@ -20,7 +20,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   {
     const players = [];
     // Each phone wakes in the lobby, standing in the gate of its mode.
-    const GATES = { coop: [2048, 944], royale: [4704, 1452], versus: [4390, 2595] };
+    const GATES = { coop: [2784, 909], royale: [5760, 1509], versus: [5736, 3128] };
     const enter = async (cls, name, mode) => {
       const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
       // Kept in reach, so that a line can be cut.

@@ -73,6 +73,7 @@ mod stones;
 mod story;
 mod tale;
 mod touch;
+mod wonders;
 mod world_map;
 mod zones;
 

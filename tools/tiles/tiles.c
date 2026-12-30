@@ -4,8 +4,9 @@
 // Writes, per region, raw 1024x1024 images: colour (RGB), relief (x, y, shine) and glow (grey).
 #include "paint.h"
 
-enum { HALL, CRYPT, FORGE, GROTTO, SHRINE };
-static const char *NAME[5] = {"hall", "crypt", "forge", "grotto", "shrine"};
+// The last four are the lands behind the two great gates.
+enum { HALL, CRYPT, FORGE, GROTTO, SHRINE, HEATH, MIRE, CHALK, CINDER, REGIONS };
+static const char *NAME[REGIONS] = {"hall", "crypt", "forge", "grotto", "shrine", "heath", "mire", "chalk", "cinder"};
 
 typedef struct {
     C a, b, vein, joint;              // two slab tones, vein colour, mortar
@@ -14,13 +15,17 @@ typedef struct {
     C hot; float lava;                // what glows inside cracks
 } Stone;
 
-static Stone STONES[5];
+static Stone STONES[REGIONS];
 
 static void setup(void) {
     STONES[HALL] = (Stone){hex(0x5b3f8f), hex(0x3f3474), hex(0xc9a6e8), hex(0x1b1230), 0.86f, 0.35f, 0.5f, 1.3f, 3.0f, 2.f, 0.9f, hex(0x2a1c48), 0, hex(0xd878ff), 0};
     STONES[CRYPT] = (Stone){hex(0x4a7f8c), hex(0x355f78), hex(0x8fd0cc), hex(0x0c2229), 0.66f, 1.0f, 2.2f, 2.4f, 6.0f, 9.f, 1.6f, hex(0x3fa07a), 0.52f, hex(0x4dffe0), 0};
     STONES[FORGE] = (Stone){hex(0x5a4348), hex(0x3c3038), hex(0x7a5648), hex(0x160a08), 0.5f, 1.2f, 1.8f, 2.4f, 5.0f, 5.f, 1.7f, hex(0x120a0a), 0.2f, hex(0xff8a1e), 0.8f};
     STONES[GROTTO] = (Stone){hex(0x7f9470), hex(0x587a6a), hex(0xb4c890), hex(0x16301f), 0.36f, 1.2f, 4.0f, 3.4f, 10.f, 22.f, 1.8f, hex(0x4c9238), 0.92f, hex(0x7dffb0), 0};
+    STONES[HEATH] = (Stone){hex(0x6f675a), hex(0x4f4a44), hex(0xa8997c), hex(0x15110c), 0.42f, 1.3f, 3.0f, 2.6f, 7.0f, 10.f, 1.9f, hex(0x6a5a24), 0.50f, hex(0xffa040), 0};
+    STONES[MIRE] = (Stone){hex(0x4c5f60), hex(0x34474c), hex(0x86a39c), hex(0x071315), 0.74f, 1.1f, 2.6f, 2.6f, 7.0f, 10.f, 1.7f, hex(0x3b5c3c), 0.60f, hex(0x4dffe0), 0};
+    STONES[CHALK] = (Stone){hex(0x938b7c), hex(0x6f6a62), hex(0xc4b9a2), hex(0x171412), 0.40f, 1.3f, 2.8f, 2.4f, 7.0f, 8.f, 1.9f, hex(0x5a5640), 0.22f, hex(0xff5a30), 0};
+    STONES[CINDER] = (Stone){hex(0x4a4046), hex(0x2e282e), hex(0x7c5a58), hex(0x0c0606), 0.62f, 1.4f, 3.0f, 2.6f, 6.0f, 5.f, 2.1f, hex(0x100808), 0.10f, hex(0xff5a1e), 0.8f};
     STONES[SHRINE] = (Stone){hex(0x7d1f30), hex(0x4c1626), hex(0xe0a08c), hex(0x1a0509), 0.84f, 0.35f, 0.6f, 1.4f, 3.0f, 2.f, 0.9f, hex(0x2a060c), 0.1f, hex(0xff2a3c), 0};
 }
 static const C GOLD = {0.93f, 0.68f, 0.26f}, IRON = {0.42f, 0.40f, 0.44f}, BONE = {0.87f, 0.80f, 0.64f};
@@ -91,9 +96,9 @@ static void inlay(Px *p, float d, float w, C c, float up, float gl, float e) {
     float round = sqrtf(sat(1 - (d / w) * (d / w)));
     p->c = mixc(p->c, mulc(c, 0.86f + 0.2f * round), k); p->h = mixf(p->h, p->h * 0.25f + up * round, k); p->gl = mixf(p->gl, gl, k); p->e = fmaxf(p->e, e * k);
 }
-static C glowc(int b) { return b == HALL ? hex(0xc66bff) : b == CRYPT ? hex(0x3dffe2) : b == FORGE ? hex(0xffa02a) : b == GROTTO ? hex(0x86ff7a) : hex(0xff2f48); }
+static C glowc(int b) { return b == HALL ? hex(0xc66bff) : b == CRYPT ? hex(0x3dffe2) : b == FORGE ? hex(0xffa02a) : b == GROTTO ? hex(0x86ff7a) : b == HEATH ? hex(0xffa03a) : b == MIRE ? hex(0x3df0dc) : b == CHALK ? hex(0xff6a3a) : b == CINDER ? hex(0xff4420) : hex(0xff2f48); }
 static C metal(int b, float x, float y) {
-    float t = vn(x * 0.06f, y * 0.06f, 301, 0), u = vn(x * 0.5f, y * 0.5f, 302, 0); C m = b == FORGE ? hex(0x9a7a5a) : b == CRYPT ? hex(0x6f9a86) : b == GROTTO ? hex(0x9ab06a) : GOLD;
+    float t = vn(x * 0.06f, y * 0.06f, 301, 0), u = vn(x * 0.5f, y * 0.5f, 302, 0); C m = b == FORGE ? hex(0x9a7a5a) : b == CRYPT ? hex(0x6f9a86) : b == GROTTO ? hex(0x9ab06a) : b == HEATH ? hex(0x8a7450) : b == MIRE ? hex(0x5f8078) : b == CHALK ? hex(0xc4b088) : b == CINDER ? hex(0x7a4a40) : GOLD;
     return mulc(m, 0.78f + 0.3f * t + 0.12f * u);
 }
 
@@ -106,8 +111,8 @@ static Px floor_tile(int b, int slot, float x, float y) {
     if (slot == 20 || slot == 22) { a = mixc(s->a, s->vein, 0.42f); c = mixc(s->a, s->vein, 0.30f); }
     if (slot == 21 || slot == 23) { a = mixc(s->b, s->joint, 0.48f); c = mixc(s->b, s->joint, 0.36f); }
     if (slot == 27) { t.lava = 1; t.hot = glowc(b); }
-    Px p = slab(x, y, seed, CUT[slot], &t, a, c, slot >= 12 && slot < 16 ? 0.7f : slot == 27 ? 1.6f : (b == FORGE && slot < 12 && slot % 3 == 1) ? 0.55f : 0);
-    if (slot == 27 && b != FORGE && p.e > 0) { float k = sat(p.e); p.c = mixc(p.c, mixc(glowc(b), hex(0xffffff), 0.35f * k * k), sat(k * 1.6f)); }
+    Px p = slab(x, y, seed, CUT[slot], &t, a, c, slot >= 12 && slot < 16 ? 0.7f : slot == 27 ? 1.6f : ((b == FORGE || b == CINDER) && slot < 12 && slot % 3 == 1) ? 0.55f : 0);
+    if (slot == 27 && b != FORGE && b != CINDER && p.e > 0) { float k = sat(p.e); p.c = mixc(p.c, mixc(glowc(b), hex(0xffffff), 0.35f * k * k), sat(k * 1.6f)); }
     C m = metal(b, x, y);
     if (slot == 16 || slot == 18) { inlay(&p, v + 30, 3.2f, m, 1.6f, 0.95f, 0); inlay(&p, v - 34, 2.2f, m, 1.2f, 0.95f, 0); if (slot == 18) { float d = fabsf(fabsf(u) + fabsf(v - 2)) - 17; inlay(&p, d, 2, m, 1.2f, 0.95f, 0); } }
     if (slot == 17) { float d1 = -box(u - 60, v - 60, 90, 90), d2 = -box(u - 60, v - 60, 26, 26); inlay(&p, d1, 3.2f, m, 1.6f, 0.95f, 0); inlay(&p, d2, 2.2f, m, 1.2f, 0.95f, 0); inlay(&p, circ(u + 6, v + 6, 13), 2, m, 1.2f, 0.95f, 0); }
@@ -119,11 +124,12 @@ static Px floor_tile(int b, int slot, float x, float y) {
             if (in > 0) p = q; inlay(&p, d - 2.5f, 3.4f, mulc(IRON, 0.8f), 3, 0.7f, 0); }
         for (int i = 0; i < 4; i++) { float bx = u - (i & 1 ? 46.5f : -46.5f), by = v - (i & 2 ? 46.5f : -46.5f), k = circ(bx, by, 3.4f); if (k < 0) { p.h = 5 + sqrtf(-k) * 1.5f; p.c = mulc(IRON, 1.1f); p.gl = 0.8f; p.e = 0; } }
     }
-    if (slot == 25) { // carved letters that glow
+    if (slot == 25 && b >= HEATH) inlay(&p, circ(u, v, 45), 2.2f, m, 1.6f, 0.8f, 0);
+    if (slot == 25 && b < HEATH) { // carved letters that glow
         float d = circ(u, v, 45); inlay(&p, d, 2.2f, glowc(b), -2, 0.3f, 0.85f); inlay(&p, d + 7, 1.2f, m, 1, 0.9f, 0);
         float g = 99; for (int i = 0; i < 3; i++) g = fminf(g, glyph(u - 24 * (i - 1), v, 15, b * 9 + i)); inlay(&p, g, 2.3f, mixc(glowc(b), hex(0xffffff), 0.25f), -2, 0.3f, 1);
     }
-    if (slot == 26) { // a skull set into the floor
+    if (slot == 26 && (b < HEATH || b == CHALK)) { // a skull set into the floor
         float e, k = skull(u, v + 4, 38, &e), ring = circ(u, v, 50); inlay(&p, ring, 3, m, 1.5f, 0.9f, 0);
         if (k < 0) { float up = sqrtf(sat(-k / 16)); p.h = 9 * up; p.c = mulc(mixc(BONE, s->a, 0.25f), 0.72f + 0.32f * up + 0.1f * fb(x * .1f, y * .1f, 3, 3, 0)); p.gl = 0.4f; p.e = 0; if (e < 0) { p.h -= 7 * ss(0, -3, e); p.c = mulc(p.c, 0.25f); if (e < -2.5f && v + 4 < 16) { p.c = glowc(b); p.e = 0.85f; } } }
     }
@@ -131,7 +137,7 @@ static Px floor_tile(int b, int slot, float x, float y) {
     if (b == GROTTO) { // specks of light and little mushrooms in the moss
         float id, kd = dots(x * 0.07f, y * 0.07f, seed + 60, 0, &id), r = 0.06f + 0.10f * (id - 0.7f), bed = ss(0.1f, 0.5f, fb(x * 0.018f + seed, y * 0.018f, 62, 2, 0)); if (id > 0.7f && kd < r * 1.6f) { float q = (1 - ss(r * 0.6f, r * 1.6f, kd)) * bed; p.c = mixc(p.c, mixc(hex(0x35ffd0), hex(0xc8ff5a), id * 3.3f - 2.3f), q); p.e = fmaxf(p.e, q * 0.9f); p.h += 4 * q; }
     }
-    if (b == CRYPT) { float w = ss(0.12f, 0.42f, fb(x * 0.013f + slot * 5, y * 0.013f, 401, 3, 0)); p.gl = mixf(p.gl, 1, w * 0.85f); p.c = mulc(p.c, 1 - 0.26f * w); p.h *= 1 - 0.6f * w; }
+    if (b == CRYPT || b == MIRE) { float w = ss(0.12f, 0.42f, fb(x * 0.013f + slot * 5, y * 0.013f, 401, 3, 0)); p.gl = mixf(p.gl, 1, w * 0.85f); p.c = mulc(p.c, 1 - 0.26f * w); p.h *= 1 - 0.6f * w; }
     return p;
 }
 
@@ -288,15 +294,87 @@ static Px wall_shrine(float x, float y) {
     if (y > 224) { p = mould(hex(0x54182a), 19, 0.85f, x, y, 101); inlay(&p, y - 229, 1.8f, gold, 21, 0.95f, 0); float gx = fmodf(x, 32) - 16; inlay(&p, glyph(gx, y - 243, 8, 60 + ((int)(x / 32) & 31)), 1.1f, glowc(SHRINE), 17, 0.4f, 0.9f); }
     return p;
 }
-static Px wall(int b, float x, float y) { switch (b) { case HALL: return wall_hall(x, y); case CRYPT: return wall_crypt(x, y); case FORGE: return wall_forge(x, y); case GROTTO: return wall_grotto(x, y); default: return wall_shrine(x, y); } }
+
+// The ruins of the open lands. One builder, four hands: leaning masonry between buttresses, and in every bay something else.
+static void rib(Px *p, float u, float y, float side, float lean, float s0) {
+    // A great rib bone, bent up along the wall.
+    float t = sat((236 - y) / 214), cx = side * (34 * sinf(t * 2.3f) + lean * t), w = 6.2f - 4.0f * t + 1.0f * sinf(y * 0.05f + s0), d = fabsf(u - cx) - w; if (y < 24) return;
+    if (d < 1) { float up = sqrtf(sat(1 - (u - cx) * (u - cx) / (w * w))); over(p, d, (Px){14 + 9 * up, mulc(BONE, 0.42f + 0.56f * up + 0.08f * fb(u * 0.2f, y * 0.12f, 612, 3, 0)), 0.42f, 0}, 0.8f); }
+}
+static Px wall_ruin(int b, float x, float y) {
+    static const char *BAYS[4] = {"arlwavlc", "cratcvar", "brnbksbn", "gkagvkgh"};
+    static const unsigned TA[4] = {0x7a7060, 0x51686a, 0x968e7e, 0x4e444a}, TB[4] = {0x544d44, 0x3a4e54, 0x6c665c, 0x2f282e}, MOULD[4] = {0x8a7f6c, 0x688482, 0xa99f8a, 0x62545a};
+    const Stone *s = &STONES[b]; int i = b - HEATH, bay = (int)(x / 128) & 7; float u = x - bay * 128 - 64; char kind = BAYS[i][bay]; C gc = glowc(b), trim = hex(MOULD[i]);
+    Px p = blocks(x, y, 600 + b * 11, s, hex(TA[i]), hex(TB[i]), b == CINDER ? 51.2f : 32, b == CINDER ? 85.3333f : 64, 4);
+    // Whole courses have slipped or fallen out.
+    { int row = (int)(y / 32), col = (int)(x / 64); float k = hsh(row * 31 + col, b, 601); if (b != CINDER && k > 0.86f) { p.h -= 7; p.c = mulc(p.c, 0.62f); } }
+    float heat = 0;
+    if (kind == 'a' || kind == 'g') { // a tall window with fire somewhere behind it
+        float d = arch(u, y, 34, 100, 206); if (d < 0) {
+            float fl = fb(x * 0.045f, y * 0.03f, 602 + b, 4, 0), t = sat((y - 40) / 190 + 0.40f * fl), mull = fminf(fminf(fabsf(u) - 2.6f, fabsf(y - 128) - 2.2f), fabsf(circ(u, y - 78, 15)) - 2.2f);
+            C deep = b == MIRE ? hex(0x032a30) : b == CINDER ? hex(0x4a0602) : hex(0x2a0c02);
+            p = (Px){-18, mixc(deep, mixc(gc, hex(0xfff0c0), ss(0.72f, 1.1f, t) * 0.7f), ss(0.12f, 0.9f, t)), 0.2f, 0.18f + 0.72f * t};
+            // Half of the tracery is broken away.
+            float lost = fb(x * 0.03f, y * 0.03f, 603 + bay, 2, 0); if (mull < 0 && lost < 0.16f) p = (Px){-2 + 2 * sqrtf(-mull), mulc(trim, 0.55f), 0.4f, 0};
+        }
+        over(&p, fabsf(d - 5.5f) - 5.5f, mould(trim, 11 + 4 * sqrtf(sat(1 - fabsf(d - 5.5f) / 5.5f)), 0.5f, x, y, 604), 0.9f); inlay(&p, d - 13, 1.6f, mulc(trim, 0.8f), 9, 0.4f, 0);
+        over(&p, rbox(u, y - 211, 45, 5, 2), mould(trim, 15, 0.5f, x, y, 605), 0.8f); heat = 1 - ss(0, 52, d);
+    } else if (kind == 'l' || kind == 'n') { // a niche: lamps in the village, skulls in the white rock
+        for (int k = 0; k < (kind == 'l' ? 1 : 2); k++) {
+            float cy = kind == 'l' ? 142 : 100 + k * 76, w = 38, hh = kind == 'l' ? 46 : 26, d = kind == 'l' ? arch(u, y, 34, 110, 190) : rbox(u, y - cy, w, hh, 10) + 1.4f * fb(x * 0.0625f, y * 0.0625f, 606, 2, 64);
+            hole(&p, d, 18, hex(0x140d08)); over(&p, fabsf(d - 4) - 4, mould(trim, 10, 0.5f, x, y, 607), 0.9f);
+            if (d < 0 && kind == 'n') for (int q = 0; q < 3; q++) { float e, sx = -24 + q * 24, rr = 12.5f + 1.5f * hsh(q, k, 608), sk = skull(u - sx, y - cy - 8 + 2 * hsh(q, k, 609), rr, &e); if (sk < 0) { float up = sqrtf(sat(-sk / 6)); Px z = {-4 + 9 * up, mulc(BONE, 0.58f + 0.44f * up), 0.4f, 0}; if (e < 0) { z.h -= 6; z.c = hex(0x120a06); } over(&p, sk, z, 0.7f); } }
+            if (d < 0 && kind == 'l') { // an iron lantern on a chain
+                float ch = fabsf(u) - 1.3f, body = rbox(u, y - 146, 14, 19, 4), roof = fmaxf(fabsf(u) - (y - 112) * 1.3f, fmaxf(112 - y, y - 127)); if (y > 78 && y < 114) over(&p, ch, (Px){0, hex(0x2c241e), 0.6f, 0}, 0.6f);
+                if (body < 0) { float bar = fminf(fabsf(fabsf(u) - 7) - 1.2f, fabsf(y - 146) - 1.2f), g = ss(26, 2, circ(u, y - 150, 0)); Px z = {2, mixc(gc, hex(0xfff2c4), g), 0.4f, 0.55f + 0.45f * g}; if (bar < 0 || body > -2.6f) z = (Px){8, hex(0x3a2e26), 0.7f, 0}; over(&p, body, z, 0.6f); } over(&p, roof, (Px){9, hex(0x3a2e26), 0.7f, 0}, 0.6f); heat = 1 - ss(4, 60, circ(u, y - 146, 14)); }
+        }
+    } else if (kind == 'c') { // a barred drain
+        float d = arch(u, y, 40, 126, 226); if (d < 0) { float w = vn(x * 0.08f, y * 0.5f, 610, 0); p = (Px){-18, mulc(mixc(hex(0x03181a), gc, ss(120, 226, y) * (0.42f + 0.45f * w)), b == MIRE ? 1 : 0.6f), 0.7f, (b == MIRE ? 0.8f : 0.5f) * ss(116, 220, y)}; float bar = fminf(fabsf(fmodf(u + 390, 13) - 6.5f) - 2.2f, fabsf(y - 162) - 2.8f); if (bar < 0 && hsh((int)((u + 390) / 13), bay, 611) > 0.18f) p = (Px){-2 + 2 * sqrtf(-bar), mulc(hex(0x4c4c44), 0.7f + 0.4f * vn(x * .2f, y * .2f, 36, 0)), 0.5f, 0}; }
+        over(&p, fabsf(d - 6) - 6, mould(trim, 11 + 3 * sqrtf(sat(1 - fabsf(d - 6) / 6)) - (fmodf(atan2f(u, 126 - y) * 5 + 40, 1.0f) < 0.12f && y < 126 ? 5 : 0), 0.5f, x, y, 613), 0.9f); if (b == MIRE) heat = 0.7f * (1 - ss(0, 40, d));
+    } else if (kind == 'r' && b == CHALK) { for (int k = 0; k < 2; k++) rib(&p, u, y, k ? 1 : -1, 12, bay); rib(&p, u - 4, y, -0.35f, 4, bay + 3);
+    } else if (kind == 'b') { hole(&p, elli(u, y - 150, 44, 74) + 5 * fb(x * 0.0625f, y * 0.05f, 614, 3, 64), 14, hex(0x241d18)); for (int k = 0; k < 2; k++) rib(&p, u, y, k ? 1 : -1, 6, bay); float e, sk = skull(u, y - 176, 27, &e); if (sk < 0) { float up = sqrtf(sat(-sk / 12)); Px q = {6 + 15 * up, mulc(BONE, 0.5f + 0.5f * up), 0.4f, 0}; if (e < 0) { q.h -= 14; q.c = hex(0x1a0f0a); } over(&p, sk, q, 0.9f); }
+    } else if (kind == 's') { // a skull taller than a man, half sunk in the wall
+        float e, sk = skull(u, y - 128, 62, &e); if (sk < 0) { float up = sqrtf(sat(-sk / 28)); Px q = {4 + 20 * up, mulc(b == CHALK ? BONE : trim, 0.52f + 0.42f * up + 0.12f * fb(x * .08f, y * .08f, 615, 4, 0)), 0.42f, 0}; if (e < 0) { float k = ss(0, -6, e); q.h -= 24 * k; q.c = mulc(q.c, 1 - 0.88f * k); if (e < -5 && y < 146) { q.c = gc; q.e = 0.85f; } } float ck = crack(u + 64, y - 60, 128, 120, 9); q.c = mulc(q.c, 1 - 0.6f * (1 - ss(0.6f, 2.4f, ck))); over(&p, sk, q, 1); }
+    } else if (kind == 'k') { // spikes of rock grown through the masonry
+        for (int k = 0; k < 7; k++) { float bx = -48 + k * 16 + 7 * (hsh(k, bay, 616) - 0.5f), top = 40 + 100 * hsh(k, bay, 617), le = 14 * (hsh(k, bay, 618) - 0.5f), t = (236 - y) / (236 - top), w = 11 * (1 - t), dx = u - bx - le * t, d = fmaxf(fabsf(dx) - w, top - y); if (d < 0 && t < 1) { float f = dx > w * 0.1f ? 0.55f : 1.0f; Px q = {12 + 9 * (1 - fabsf(dx) / (w + 0.1f)) + k % 3 * 2, mulc(mixc(hex(0x3c343c), hex(0x74626a), hsh(k, bay, 619)), f * (0.75f + 0.35f * t) * (0.9f + 0.4f * fb(x * .1f, y * .06f, 620, 3, 0))), 0.6f, 0}; over(&p, d, q, 0.9f); } } heat = 0.5f * ss(150, 236, y);
+    } else if (kind == 'v') { // a wall split from top to bottom
+        float mid = 9 * fb(3.1f, y * 0.03f, 621 + bay, 3, 0) * 2, w = 5 + 8 * fabsf(fb(7.7f, y * 0.02f, 622 + bay, 3, 0)) + 9 * ss(90, 230, y), d = fabsf(u - mid) - w; if (d < 0) { float g = ss(0, -9, d); p = (Px){-16 * g, mixc(hex(0x0a0606), gc, g * ss(20, 200, y) * (b == HEATH ? 0.35f : 0.9f)), 0.2f, g * ss(20, 200, y) * (b == HEATH ? 0.3f : 0.9f)}; } else { p.h += 4 * ss(12, 0, d); } heat = 0.7f * (1 - ss(0, 46, d));
+    } else if (kind == 'h') { // fire running down out of the rock
+        float w = 15 + 3 * fb(0.3f, y * 0.03f, 623, 2, 0), d = fabsf(u) - w; if (d < 0) { float fl = fb(u * 0.09f, y * 0.018f, 624, 4, 0), t = sat(0.62f + 0.55f * fl - 0.5f * ss(-6, 0, d)); p = (Px){-9 + 4 * fl, mixc(mixc(hex(0x6c0e02), hex(0xff5210), ss(0.1f, 0.55f, t)), hex(0xffd85a), ss(0.62f, 0.95f, t)), 0.3f, 0.4f + 0.6f * t}; } over(&p, fabsf(d - 6) - 6, mould(hex(0x40363c), 12, 0.4f, x, y, 625), 1); heat = 1 - ss(0, 50, d);
+    } else if (kind == 'w') { // boards nailed over a doorway
+        float d = arch(u, y, 38, 104, 226); hole(&p, d, 16, hex(0x100b08)); over(&p, fabsf(d - 5) - 5, mould(trim, 11, 0.5f, x, y, 626), 0.9f); if (d < -1) for (int k = 0; k < 5; k++) { float yy = y - 92 - k * 28 - u * (hsh(k, 2, 627) - 0.5f) * 0.28f, bd = fabsf(yy) - 9.5f; if (bd < 0) { float gr = fb(x * 0.03f, yy * 0.5f + k * 9, 628, 4, 0); Px q = {2 + 1.5f * gr, mulc(mixc(hex(0x6a4e34), hex(0x48341f), hsh(k, 3, 627)), 0.8f + 0.5f * gr), 0.25f, 0}; if (circ(fabsf(u) - 27, yy, 1.8f) < 0) { q.c = hex(0x221a16); q.gl = 0.8f; } over(&p, bd, q, 0.7f); } }
+    } else { float k = crack(u + 64, y - 34, 128, 180, bay * 7 + b * 3), g = 1 - ss(0.8f, 3.8f, k); p.h -= 9 * g; p.c = mulc(p.c, 1 - 0.75f * g); }
+    // Buttresses, stepped, narrower towards the top, with a cap stone; bones stand in for them in the white rock now and then.
+    float q = 64 - fabsf(u), w = 13 + (y > 96 ? 3.5f : 0) + (y > 186 ? 4.5f : 0) + 1.2f * fb(x * 0.0625f, y * 0.0625f, 629, 2, 64); if (b == CINDER) w += 3 * fabsf(fb(x * 0.0625f, y * 0.04f, 630, 3, 64));
+    if (q < w) { Px k = blocks(x + 64, y, 640 + b, s, mixc(hex(TA[i]), trim, 0.6f), hex(TA[i]), 32, 64, 12); k.h += 9 + (y > 96 ? 2 : 0) + (y > 186 ? 2.5f : 0); float ed = ss(w, w - 5, q); k.h = mixf(p.h, k.h, ed); over(&p, q - w, k, 0.8f); }
+    for (int k = 0; k < 2; k++) { float yy = y - (k ? 186 : 96), ww = w + 4; if (q < ww && fabsf(yy) < 5) { Px z = mould(trim, 26 + 3 * k - fabsf(yy) * 0.4f, 0.5f, x, y, 631); over(&p, fmaxf(q - ww, fabsf(yy) - 5), z, 0.8f); } }
+    if (y < 20) { Px k = mould(trim, 17 - fabsf(y - 9) * 0.3f, 0.45f, x, y, 632); float j = fabsf(fmodf(x + 20, 51.2f) - 25.6f); if (j < 1.4f) { k.h -= 5; k.c = mulc(k.c, 0.4f); } if (hsh((int)((x + 20) / 51.2f) % 20, b, 633) > 0.74f) { k.h -= 9; k.c = mulc(k.c, 0.5f); } p = k; }
+    if (y > 228) { Px k = mould(mulc(trim, 0.82f), 18, 0.5f, x, y, 634); float j = fabsf(fmodf(x, 64) - 32); if (j < 1.4f) { k.h -= 5; k.c = mulc(k.c, 0.4f); } p = k; }
+    // Fire in the cracks of the burning rock.
+    if (b == CINDER && kind != 'h' && kind != 'g') { float k = crack(u + 64, y - 30, 128, 190, bay * 3 + 71) + 1.3f * fb(x * .1f, y * .1f, 635, 2, 0), hot = 1 - ss(0.2f, 3.0f, k); if (p.h < 14) { p.c = mixc(p.c, mixc(hex(0xa81a04), hex(0xffa83a), hot * hot), ss(0.05f, 0.6f, hot)); p.e = fmaxf(p.e, hot); p.h -= 5 * hot; heat = fmaxf(heat, 0.6f * (1 - ss(0, 16, k))); } }
+    if (p.e < 0.25f) p.c = addc(p.c, gc, 0.20f * heat * heat);
+    // What grows on it: withered ivy on the heath, weed and slime in the marsh, a little lichen on the chalk, soot on the rest.
+    float id, n = fb(x * 0.03125f, y * 0.02f, 636 + b, 4, 32), f = leaf(x * 0.28125f, y * 0.28f, 637, 288, &id), drip = ss(0.35f, 0.75f, fb(x * 0.0625f, y * 0.006f, 638, 3, 64)) * ss(220, 30, y), damp = ss(150, 236, y);
+    if (p.e < 0.3f) {
+        float reach = b == HEATH ? 0.52f : b == MIRE ? 0.72f : 0.10f, top = ss(0.05f, 0.5f, n * 1.1f + reach - y / 110.f + 0.25f * f); C lf = b == HEATH ? mixc(hex(0x6e5a22), hex(0x8a4420), id) : b == MIRE ? mixc(hex(0x2f5a44), hex(0x4a6a34), id) : hex(0x6a6a48);
+        if (b != CINDER) { p.c = mixc(p.c, mulc(lf, 0.40f + 0.85f * f), top * 0.92f); p.h += 5 * top * f; p.gl = mixf(p.gl, 0.1f, top); }
+        p.c = mulc(p.c, 1 - 0.40f * drip); p.gl = mixf(p.gl, 0.9f, drip * (b == MIRE ? 0.8f : 0.3f)); p.c = mixc(p.c, mulc(b == MIRE ? hex(0x16302a) : hex(0x16120e), 1), 0.45f * damp * sat(0.6f + n));
+        if (b == MIRE) { float al = ss(0.45f, 0.7f, fb(x * 0.03125f, y * 0.03125f, 639, 3, 32)) * ss(130, 235, y) * ss(0.5f, 0.75f, f); p.c = mixc(p.c, hex(0x38f0d0), al * 0.7f); p.e = fmaxf(p.e, al * 0.6f); }
+    }
+    // Roots hanging from the top.
+    if (b == HEATH || b == MIRE) for (int k = 0; k < 18; k++) { float vx = (k + 0.2f + 0.6f * hsh(k, b, 641)) * 1024 / 18, len = 50 + 150 * hsh(k, b, 642) * hsh(k, b, 643), dx = x - vx - 9 * sinf(y * 0.04f + k) - 3 * sinf(y * 0.11f + k * 2), t = y / len; if (dx > 512) dx -= 1024; if (dx < -512) dx += 1024; float rw = 3.2f * (1 - t); if (t < 1 && fabsf(dx) < rw + 1) over(&p, fabsf(dx) - rw, (Px){22, mulc(b == HEATH ? hex(0x5a4630) : hex(0x46513c), 0.6f + 0.5f * (dx < 0)), 0.25f, 0}, 0.8f); }
+    return p;
+}
+static Px wall(int b, float x, float y) { if (b >= HEATH) return wall_ruin(b, x, y); switch (b) { case HALL: return wall_hall(x, y); case CRYPT: return wall_crypt(x, y); case FORGE: return wall_forge(x, y); case GROTTO: return wall_grotto(x, y); default: return wall_shrine(x, y); } }
 
 // The coping along the top of every wall, 32 px deep.
 static Px cap(int b, float x, float y) {
-    static const unsigned A[5] = {0x9a86c8, 0x7fb0a0, 0x857478, 0x7f945f, 0x8a3044}; const Stone *s = &STONES[b]; C a = hex(A[b]);
+    static const unsigned A[REGIONS] = {0x9a86c8, 0x7fb0a0, 0x857478, 0x7f945f, 0x8a3044, 0x8a7f6c, 0x6a8684, 0xa39a86, 0x5c5056}; const Stone *s = &STONES[b]; C a = hex(A[b]);
     if (b == GROTTO) { float id, n = fb(x / 64, y / 32, 121, 4, 16), f = leaf(x * 0.28125f, y * 0.28f, 122, 288, &id), g = ss(-0.1f, 0.45f, fb(x / 32, y / 32, 123, 3, 32) + 0.2f); Px p = {8 + 7 * n - fabsf(y - 15) * 0.4f, mulc(a, 0.8f + 0.4f * n), 0.3f, 0}; p.c = mixc(p.c, mulc(hex(0x4f9a35), 0.36f + 0.85f * f), g); p.h += 5 * g * f; return p; }
     float bw = b == FORGE ? 128 : 64, lx = fmodf(x, bw) - bw / 2, d = -rbox(lx, y - 16, bw / 2 - 1.2f, 15, 3) + s->wob * 0.5f * fb(x / 16, y / 16, 124, 2, 64); int sd = (int)(x / bw) * 7 + b;
     Px p = {9, mulc(a, 0.85f + 0.3f * hsh(sd, 1, 3)), s->gloss, 0}; skin(&p, x, y, sd + 900, s, 0.8f); float bev = ss(0, 5, d); p.h *= bev; p.c = mixc(s->joint, p.c, bev);
     if (b == HALL || b == SHRINE) inlay(&p, y - 24, 1.8f, metal(b, x, y), 11, 0.95f, 0); if (b == FORGE) { float rv = circ(fabsf(lx) - 52, y - 16, 3); if (rv < 0) { p.h += 3; p.c = hex(0xb0a29c); p.gl = 0.9f; } }
+    if (b == HEATH || b == MIRE) { float id, f = leaf(x * 0.28125f, y * 0.28f, 127, 288, &id), g = ss(0.05f, 0.5f, fb(x / 32, y / 32, 128, 3, 32) + 0.1f); p.c = mixc(p.c, mulc(b == HEATH ? mixc(hex(0x6e5a22), hex(0x5a6428), id) : hex(0x3a6248), 0.42f + 0.8f * f), g); p.h += 4 * g * f; p.gl *= 1 - g; }
     if (b == CRYPT) { float id, f = leaf(x * 0.28125f, y * 0.28f, 125, 288, &id), g = ss(0.1f, 0.6f, fb(x / 32, y / 32, 126, 3, 32) + 0.1f); p.c = mixc(p.c, mulc(hex(0x3f9c74), 0.42f + 0.75f * f), g); p.h += 3 * g; p.gl *= 1 - g; }
     return p;
 }
@@ -310,6 +388,9 @@ static Px runner(int b, float x, float y) {
     }
     if (b == FORGE) { float a = fmodf(x + y, 16) - 8, c = fmodf(x - y + 1024, 16) - 8, rod = fminf(fabsf(a), fabsf(c)) - 2.2f; Px p = {-10, mulc(mixc(hex(0xb82a06), hex(0xffa030), vn(x * 0.03125f, y * 0.05f, 134, 32)), 0.9f), 0.1f, 0.6f}; if (rod < 0) p = (Px){2 + 1.5f * sqrtf(-rod), mulc(hex(0x7c7074), 0.8f + 0.3f * vn(x * .25f, y * .25f, 135, 0)), 0.7f, 0}; if (k > 38) { p = mould(hex(0x83767a), 5, 0.7f, x, y, 136); float rv = circ(fmodf(x, 32) - 16, k - 43, 2.6f); if (rv < 0) { p.h += 3; p.c = hex(0xb9aaa4); } } return p; }
     if (b == GROTTO) { float px = fmodf(x, 42.6667f) - 21.3f; int i = (int)(x / 42.6667f); float d = -rbox(px, v, 18.5f, 42 - 5 * hsh(i, 1, 137), 4) + 1.5f * fb(x / 32, y / 32, 138, 2, 32), gr = fb(x / 8 + i * 9, y / 64, 139, 4, 0); Px p = {4, mulc(mixc(hex(0x8a6238), hex(0x6a4a30), hsh(i, 2, 137)), 0.9f + 0.3f * gr), 0.3f, 0}; p.h += 1.2f * gr; float id, lf = leaf(x * 0.28125f, y * 0.28f, 140, 288, &id); Px q = {-5 + 4 * lf, mulc(hex(0x4c9238), 0.34f + 0.75f * lf), 0.05f, 0}; float t = ss(0, 4, d); p.h = mixf(q.h, p.h, t); p.c = mixc(q.c, p.c, t); if (k > 24 && k < 30 && circ(fabsf(px) - 10, k - 27, 2) < 0) { p.c = hex(0x3a3030); p.gl = 0.8f; p.h += 1; } return p; }
+    if (b >= HEATH) { // a road of worn stones, its edges lost in the ground
+        Stone s = STONES[b]; s.grown *= 1.2f; int i = (int)(x / 128); Px p = slab(fmodf(x, 128), y + 16, 1700 + b * 20 + i, (i * 3 + 3) % 7, &s, mixc(s.a, s.vein, 0.40f), mixc(s.a, s.vein, 0.16f), i % 3 == 1 ? 0.6f : 0); p.e = b == CINDER ? p.e : 0; return p;
+    }
     Stone s = STONES[CRYPT]; s.grown = 0.3f; Px p = slab(fmodf(x, 128), y + 16, 1500 + (int)(x / 128), (int)(x / 128) & 1 ? 0 : 1, &s, hex(0x86bcc0), hex(0x6a9cab), 0); inlay(&p, k - 40, 2.4f, gold, 2, 0.8f, 0); return p;
 }
 
@@ -320,7 +401,8 @@ static Px medal(int b, float x, float y) {
         Stone t = *s; t.grown *= 0.35f; int ring = l < 62 ? 0 : l < 118 ? 1 : 2; float n = ring == 0 ? 1 : ring == 1 ? 14 : 24, sec = fmodf((a + PI) / (2 * PI) * n, 1), dj = ring ? fminf(sec, 1 - sec) * 2 * PI * l / n : 99; int id = ring * 40 + (int)((a + PI) / (2 * PI) * n);
         C ca = ring == 1 ? mixc(s->a, s->vein, 0.34f) : ring == 0 ? mixc(s->b, s->joint, 0.4f) : mixc(s->b, s->joint, 0.22f); p = (Px){3, mulc(ca, 0.86f + 0.3f * hsh(id, b, 5)), s->gloss, 0}; skin(&p, x, y, 700 + id + b * 50, &t, 1); float bv = ss(0.4f, 3.4f, dj); p.h *= bv; p.c = mixc(s->joint, p.c, bv);
         inlay(&p, l - 180, 4, gold, 3.4f, 0.95f, 0); inlay(&p, l - 118, 3.2f, gold, 3, 0.95f, 0); inlay(&p, l - 62, 3.2f, gold, 3, 0.95f, 0); inlay(&p, l - 172, 1.2f, gold, 2, 0.95f, 0); inlay(&p, l - 126, 1.2f, gold, 2, 0.95f, 0);
-        for (int i = 0; i < 24; i++) { float q = (i + 0.5f) * 2 * PI / 24 - PI, gx = u * cosf(q) + v * sinf(q), gy = v * cosf(q) - u * sinf(q) + 149; if (fabsf(gx) < 16 && fabsf(gy) < 20) inlay(&p, glyph(gx, gy, 13, b * 31 + i), 1.9f, mixc(gc, hex(0xffffff), 0.2f), -2, 0.3f, 1); }
+        if (b >= HEATH) { inlay(&p, l - 149, 2.2f, gc, -2, 0.3f, 0.9f); inlay(&p, l - 90, 2.0f, gold, 2, 0.8f, 0); inlay(&p, l - 34, 2.6f, gc, -2, 0.3f, 1); }
+        else for (int i = 0; i < 24; i++) { float q = (i + 0.5f) * 2 * PI / 24 - PI, gx = u * cosf(q) + v * sinf(q), gy = v * cosf(q) - u * sinf(q) + 149; if (fabsf(gx) < 16 && fabsf(gy) < 20) inlay(&p, glyph(gx, gy, 13, b * 31 + i), 1.9f, mixc(gc, hex(0xffffff), 0.2f), -2, 0.3f, 1); }
         if (b == HALL || b == SHRINE) { int m = b == HALL ? 8 : 7, st = 3; float d = 99; for (int i = 0; i < m; i++) { float q0 = i * 2 * PI / m, q1 = (i + st) * 2 * PI / m; d = fminf(d, seg(u, v, 114 * sinf(q0), -114 * cosf(q0), 114 * sinf(q1), -114 * cosf(q1))); } inlay(&p, d, 2.4f, gold, 2.6f, 0.95f, 0); inlay(&p, d, 0.9f, gc, 1, 0.4f, 0.9f); }
         if (b == FORGE) { float d = fabsf(star(u, v, 112, 12, 0.70f)); inlay(&p, d, 3.2f, mixc(hex(0xff6a10), hex(0xffd860), 1 - ss(0, 2.4f, d)), -4, 0.1f, 1); }
         if (b == CRYPT) for (int i = 0; i < 7; i++) { float q = i * 2 * PI / 7, gx = u * cosf(q) + v * sinf(q), gy = v * cosf(q) - u * sinf(q) + 90, e, sk = skull(gx, gy, 19, &e); if (sk < 0) { float up = sqrtf(sat(-sk / 8)); p.h = 3 + 7 * up; p.c = mulc(BONE, 0.6f + 0.4f * up); p.gl = 0.4f; if (e < 0) { p.h -= 5; p.c = e < -1.2f ? gc : hex(0x0c2020); p.e = e < -1.2f ? 1 : 0; } } }
@@ -381,7 +463,7 @@ static void region(Paint f, int b, int slot, int x0, int y0, int w0, int h0, int
 
 int main(int n, char **v) {
     setup(); char f[512];
-    for (int b = 0; b < 5; b++) {
+    for (int b = 0; b < REGIONS; b++) {
         if (n > 2 && strcmp(v[2], NAME[b])) continue;
         region(pw, b, 0, 0, 0, 1024, 256, 1, 0.42f); region(pc, b, 0, 0, 256, 1024, 32, 1, 0.4f); region(pr, b, 0, 0, 288, 1024, 96, 1, 0.45f);
         for (int i = 0; i < 16; i++) region(floor_tile, b, i, i % 8 * 128, 384 + i / 8 * 128, 128, 128, 0, 0.5f);

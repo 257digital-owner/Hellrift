@@ -99,6 +99,8 @@ impl Monument {
             (Scenery::Statue | Scenery::Column, Zone::Throne) => [0.62, 0.50, 0.50],
             (Scenery::Statue | Scenery::Column | Scenery::Sarcophagus | Scenery::Tomb, Zone::Bone) => [0.96, 0.80, 0.70],
             (Scenery::Statue | Scenery::Column, Zone::Coast) => [0.56, 0.72, 0.80],
+            (Scenery::Fern, Zone::Heath | Zone::Cinder) => [0.80, 0.50, 0.32],
+            (Scenery::Fern, Zone::Mire | Zone::Chalk) => [0.52, 0.52, 0.48],
             (Scenery::Stalagmite, _) => [0.84, 1.0, 0.86],
             _ => [1.0; 3],
         };
