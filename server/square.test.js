@@ -77,3 +77,37 @@ test('only friends in the same place hear a voice, and only friends see a name o
   s.hear(b, { t: 'voice', on: 0 }); s.speak(a, sound); assert.equal(b.heard.length, 2); a.match = null; s.hear(a, { t: 'out' }); s.hear(b, { t: 'voice', on: 1 }); b.match = null; s.speak(a, sound); assert.equal(b.heard.length, 2, 'nowhere but behind the gate');
   assert.deepEqual(['x', 'java script', 'https://evil.example/abc', 'discord.gg/<b>', 'Name_1'].map(discord), ['', '', '', '', 'name_1']);
 });
+
+test('what is written goes to friends, a phrase to everybody, and whoever is blocked is gone', () => {
+  let time = 1e9; const notes = [], s = new Squares(() => time += 1000, x => notes.push(x));
+  const come = (name, m = {}) => { const who = { match: null, soul: null, got: [], send: x => who.got.push(x), speak() {} }; s.hello(who, { name, ...m }, { name, cls: 'Monk', level: 1 }); s.hear(who, { t: 'at', x: 0, y: 0 }); return who; };
+  const last = (w, t) => w.got.filter(m => m.t === t).pop();
+  const a = come('A'), b = come('B'), c = come('C');
+  s.hear(a, { t: 'ask', soul: b.soul.id }); s.hear(b, { t: 'yes', soul: a.soul.id });
+  s.hear(a, { t: 'say', text: ' hello   there ' }); assert.equal(last(b, 'say').text, 'hello there'); assert.equal(last(c, 'say'), undefined); assert.equal(last(a, 'said').n, 1);
+  s.hear(a, { t: 'say', text: 'go to evil.example.com now' }); assert.equal(last(b, 'say').text, 'hello there'); assert.ok(last(a, 'unsaid'));
+  s.hear(c, { t: 'phrase', n: 2 }); assert.equal(last(a, 'phrase').n, 2); assert.equal(last(a, 'phrase').name, 'C'); s.hear(c, { t: 'phrase', n: 99 }); assert.equal(a.got.filter(m => m.t === 'phrase').length, 1);
+  s.hear(b, { t: 'report', soul: a.soul.id, why: 1 }); assert.match(notes[0], /"why":"words".*"said":\["hello there"\]/);
+  assert.deepEqual(last(b, 'crowd').who.map(w => w.name), ['B', 'C']); assert.deepEqual(last(a, 'crowd').who.map(w => w.name), ['A', 'C']); assert.deepEqual(last(c, 'crowd').who.length, 3);
+  s.step(6); assert.equal(last(b, 'sq').p.length, 2); assert.deepEqual(last(a, 'pals').who, []);
+  s.hear(a, { t: 'say', text: 'still there?' }); s.hear(a, { t: 'ask', soul: b.soul.id }); s.hear(a, { t: 'phrase', n: 1 }); assert.equal(last(b, 'say').text, 'hello there'); assert.equal(b.got.filter(m => m.t === 'ask').length, 1, 'only the first, from before'); assert.equal(last(b, 'phrase').name, 'C');
+  // Another day the block still holds, and they are put into different lobbies.
+  s.gone(a); const again = come('A', { blocked: [b.soul.id] }); assert.notEqual(again.soul.square, b.soul.square);
+  s.hear(b, { t: 'unblock', soul: a.soul && a.soul.id });
+});
+test('names and words are fit to be shown', () => {
+  const w = require('./words');
+  assert.deepEqual(['Bobby Joe', '  Zoë-7 ', 'Sh1tHead', 'F u c k', '<b>Ann</b>', 'Dick', 'Dickens', 'Cassandra', ''].map(w.name), ['Bobby Joe', 'Zoë-7', '', '', 'bAnnb', '', 'Dickens', 'Cassandra', '']);
+  assert.equal(w.text('what the f**k'), 'what the f**k'); assert.equal(w.text('you SHIIIT now'), 'you **** now'); assert.equal(w.text('call 555 123 4567'), ''); assert.equal(w.text('wave 3 of 6'), 'wave 3 of 6'); assert.equal(w.text('x'.repeat(500)).length, 120);
+});
+
+test('a status is seen over a head in the lobby, and blows there are only shown', () => {
+  const s = new Squares(), come = (name, m = {}) => { const who = { match: null, soul: null, got: [], send: x => who.got.push(x) }; s.hello(who, m, { name, cls: 'Monk', level: 1 }); s.hear(who, { t: 'at', x: 0, y: 0 }); return who; };
+  const last = (w, t) => w.got.filter(m => m.t === t).pop(), a = come('A', { status: 'looking for co-op!' }), b = come('B');
+  assert.equal(last(b, 'crowd').who[0].status, 'looking for co-op!');
+  s.hear(a, { t: 'status', text: 'one two three four five six' }); assert.equal(last(a, 'status').text, 'one two three four'); assert.equal(last(b, 'crowd').who[0].status.length, 18);
+  s.hear(a, { t: 'status', text: 'discord.gg/abc' }); assert.equal(last(b, 'crowd').who[0].status, ''); s.hear(a, { t: 'status', text: 'sh1t' }); assert.ok(!last(a, 'status').text.includes('sh1t'));
+  s.hear(a, { t: 'at', x: 1, y: 2, s: 0.4, n: 2, b: 1, c: 3 }); s.step(2); let p = last(b, 'sq').p.find(q => q.x === 1); assert.deepEqual([p.s, p.n, p.b, p.k], [0.4, 2, 1, 3]);
+  s.hear(a, { t: 'at', x: 1, y: 2, s: 9, n: 'x', c: 99 }); s.step(2); p = last(b, 'sq').p.find(q => q.x === 1); assert.deepEqual([p.s, p.n, p.b, p.k], [1, 0, 0, 5]);
+  s.hear(a, { t: 'h', id: -2, p: 10 }); assert.ok(!('l' in p), 'nobody has a life to lose there');
+});

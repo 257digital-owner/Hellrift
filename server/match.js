@@ -32,8 +32,15 @@ const KINDS = ['Skeleton', 'Imp', 'Goatman', 'Troll'];
 const FOES = {
   lesser: { life: 4, speed: 125, size: 20, reach: 78, wind: 0.85, rest: 2.0, wide: 72, harm: 0.06, blows: 1 },
   elite: { life: 34, speed: 120, size: 28, reach: 120, wind: 1.0, rest: 2.6, wide: 112, harm: 0.12, blows: 1 },
+  thief: { life: 16, speed: 330, size: 20 },
   boss: { life: 120, speed: 95, size: 58, reach: 330, wind: 1.0, rest: 3.0, wide: 118, harm: 0.17, blows: 3 },
 };
+// What the treasure chests of Battle Royale and Versus hold for whoever reaches it first, and for how many seconds it lasts:
+// harder blows, quicker feet, a shell that takes harm in one's place, and life at once.
+const POWERS = ['rage', 'swift', 'ward', 'mend'];
+const OPENS = 0.7;              // seconds beside a chest until its lid is up
+const THIEF = 14;               // how long the thief stays, in Battle Royale
+const LASTS = 8, REACH = 52, RAGE = 1.4, SWIFT = 1.3, SHELL = 0.35, MEND = 0.35;
 const number = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -41,7 +48,7 @@ const short = v => Math.round(v * 1000) / 1000;
 
 class Match {
   constructor(mode, luck = Math.random, oval = false) {
-    Object.assign(this, { mode, luck, players: new Map(), phase: 'wait', time: 0, start: null, foes: [], falls: [], news: [], wave: 0, rest: 0, ring: CIRCLE, round: 0, map: Math.floor(luck() * MAPS), ids: 1, winners: null, oval, room: '' });
+    Object.assign(this, { mode, luck, players: new Map(), phase: 'wait', time: 0, start: null, foes: [], falls: [], powers: [], chests: [], next: 4, prowl: 14, news: [], wave: 0, rest: 0, ring: CIRCLE, round: 0, map: Math.floor(luck() * MAPS), ids: 1, winners: null, oval, room: '' });
     this.rim = oval ? RIMS[this.map] : [CIRCLE, CIRCLE];
   }
   // How far out something is: 1 at the edge.
@@ -58,7 +65,7 @@ class Match {
     // Two of one name are told apart.
     const others = [...this.players.values()].map(p => p.name), plain = name;
     for (let n = 2; others.includes(name); n++) name = `${plain} ${n}`;
-    this.players.set(id, { id, name, cls, level, away: 0, lift: 0, x: 0, y: 0, fx: 0, fy: 1, swing: 0, step: 0, blocking: false, life: 1, alive: true, guard: GUARD, broken: 0, roll: 0, rollRest: 0, potions: 3, sip: 0, wins: 0, power: 14, stride: 300, fixes: 0, felled: 0 });
+    this.players.set(id, { id, name, cls, level, away: 0, lift: 0, x: 0, y: 0, fx: 0, fy: 1, swing: 0, step: 0, blocking: false, life: 1, alive: true, guard: GUARD, broken: 0, roll: 0, rollRest: 0, potions: 3, sip: 0, wins: 0, power: 14, stride: 300, fixes: 0, felled: 0, rage: 0, swift: 0, ward: 0, shell: 0 });
     if (this.players.size >= this.most) this.start = Math.min(this.start ?? 3, 3);
     // Friends in a room of their own say themselves when to begin.
     else if (!this.room && this.players.size >= 2 && this.start === null) this.start = 15;
@@ -81,10 +88,12 @@ class Match {
     this.round += 1;
     this.ring = CIRCLE;
     this.falls = [];
+    this.powers = []; this.chests = []; this.next = 4; this.prowl = 12 + this.luck() * 10;
+    if (this.mode !== 'coop') this.foes = [];
     const all = [...this.players.values()];
     all.forEach((p, i) => {
       const a = Math.PI / 2 + i * 2 * Math.PI / all.length, far = this.mode === 'coop' ? 110 : 420, at = this.mode === 'coop' ? { x: Math.cos(a) * far, y: Math.sin(a) * far } : this.at(a, far);
-      Object.assign(p, { ...at, life: 1, alive: true, lift: 0, guard: GUARD, broken: 0, roll: 0, potions: this.round === 1 ? 3 : p.potions, stride: 300, fixes: p.fixes + 1 });
+      Object.assign(p, { ...at, life: 1, alive: true, lift: 0, guard: GUARD, broken: 0, roll: 0, potions: this.round === 1 ? 3 : p.potions, stride: 300, rage: 0, swift: 0, ward: 0, shell: 0, fixes: p.fixes + 1 });
     });
     if (this.mode === 'coop') { this.wave = 0; this.rest = 3; }
   }
@@ -131,9 +140,9 @@ class Match {
     p.power -= power;
     if (foe) {
       foe.life -= power;
-      if (foe.life <= 0) { this.foes = this.foes.filter(f => f !== foe); p.felled += 1; }
+      if (foe.life <= 0) { this.foes = this.foes.filter(f => f !== foe); if (foe.grade === 'thief') this.caught(foe, p); else p.felled += 1; }
     } else if (other.alive) {
-      this.hurt(other, power * BLOW, p);
+      this.hurt(other, power * BLOW * (p.rage > 0 ? RAGE : 1), p);
     }
   }
   // Harm to a player: none in a roll, none on a guard that holds, all of it otherwise.
@@ -148,6 +157,7 @@ class Match {
       Object.assign(p, { guard: 0, broken: BROKEN, blocking: false });
       this.news.push({ e: 'broken', id: p.id });
     }
+    if (p.ward > 0) { const kept = Math.min(p.shell, harm); p.shell -= kept; harm -= kept; if (p.shell <= 0) p.ward = 0; }
     p.life -= harm;
     if (p.life <= 0) {
       p.life = 0; p.alive = false; p.blocking = false;
@@ -171,7 +181,8 @@ class Match {
     if (this.phase !== 'play') return;
     for (const p of this.players.values()) {
       p.power = Math.min(14, p.power + 5.5 * dt);
-      p.stride = Math.min(420, p.stride + 620 * dt);
+      p.stride = Math.min(420, p.stride + 620 * (p.swift > 0 ? SWIFT : 1) * dt);
+      p.rage = Math.max(0, p.rage - dt); p.swift = Math.max(0, p.swift - dt); p.ward = Math.max(0, p.ward - dt);
       p.roll = Math.max(0, p.roll - dt); p.rollRest = Math.max(0, p.rollRest - dt);
       p.sip = Math.max(0, p.sip - dt); p.broken = Math.max(0, p.broken - dt);
       if (p.blocking) { p.guard -= dt; if (p.guard <= 0) Object.assign(p, { guard: 0, broken: BROKEN, blocking: false }); }
@@ -179,6 +190,7 @@ class Match {
     }
     if (this.mode === 'coop') { this.lifting(dt); this.creatures(dt); }
     if (this.mode === 'royale') this.closing(dt);
+    if (this.mode !== 'coop') this.finding(dt);
     this.landing(dt);
     this.judge(dt);
   }
@@ -196,6 +208,76 @@ class Match {
   closing(dt) {
     if (this.time > 20) this.ring = Math.max(this.oval ? 260 : 150, CIRCLE - (this.time - 20) * 7);
     for (const p of this.standing()) if (this.out(p) * CIRCLE > this.ring) { p.roll = 0; const b = p.blocking; p.blocking = false; this.hurt(p, 0.07 * dt, null); p.blocking = b && p.alive; }
+  }
+  // Lets a power-up lie at a place, or as near to it as the ring allows.
+  spill(at, kind = POWERS[Math.floor(this.luck() * POWERS.length)]) {
+    const out = this.out(at) * CIRCLE, most = Math.max(60, this.ring - 40), k = out > most ? most / out : 1;
+    this.powers.push({ id: this.ids++, kind, x: at.x * k, y: at.y * k, fresh: 0.5 });
+  }
+  // Every few seconds another chest stands somewhere, away from everybody and inside the ring. Whoever stays by one
+  // opens it, and what was in it lies beside it for the quickest.
+  finding(dt) {
+    const up = this.standing(), most = this.mode === 'royale' ? 3 : 2;
+    this.next -= dt;
+    if (this.next <= 0) {
+      this.next = 6 + this.luck() * 4;
+      for (let i = 0; i < 12 && this.chests.length < most; i++) {
+        const at = this.at(this.luck() * 2 * Math.PI, this.luck() * Math.min(this.ring - 70, 470));
+        if (up.some(p => apart(p, at) < 150) || this.chests.some(o => apart(o, at) < 140)) continue;
+        this.chests.push({ id: this.ids++, ...at, open: 0 });
+        break;
+      }
+    }
+    for (const c of this.chests) {
+      const by = up.find(p => apart(p, c) < REACH + 14);
+      c.open = by ? c.open + dt / OPENS : Math.max(0, c.open - dt);
+      if (c.open < 1) continue;
+      c.gone = true;
+      const a = this.luck() * 2 * Math.PI;
+      this.spill({ x: c.x + Math.cos(a) * 70, y: c.y + Math.sin(a) * 55 });
+      this.news.push({ e: 'chest', id: by.id });
+    }
+    this.chests = this.chests.filter(c => !c.gone && this.out(c) * CIRCLE <= this.ring);
+    for (const o of this.powers) o.fresh -= dt;
+    if (this.mode === 'royale') this.stealing(dt, up);
+    for (const o of this.powers) {
+      const p = o.fresh <= 0 && up.filter(q => apart(q, o) < REACH).sort((a, b) => apart(a, o) - apart(b, o))[0];
+      if (!p) continue;
+      o.gone = true;
+      if (o.kind === 'mend') p.life = Math.min(1, p.life + MEND);
+      else p[o.kind] = LASTS;
+      if (o.kind === 'ward') p.shell = SHELL;
+      this.news.push({ e: 'power', id: p.id, kind: o.kind });
+    }
+    this.powers = this.powers.filter(o => !o.gone && this.out(o) * CIRCLE <= this.ring);
+  }
+  // The thief comes at odd moments with a sack full of power-ups, runs from everybody, and is gone again if nobody fells them.
+  stealing(dt, up) {
+    const t = this.foes.find(f => f.grade === 'thief');
+    if (!t) {
+      this.prowl -= dt;
+      if (this.prowl > 0 || this.ring < 300) return;
+      this.prowl = 18 + this.luck() * 14;
+      const life = FOES.thief.life;
+      this.foes.push({ id: 1000 + this.ids++, kind: 'Thief', grade: 'thief', ...this.at(this.luck() * 2 * Math.PI, 200), life, full: life, wind: 0, rest: 0, stays: THIEF, turn: this.luck() < 0.5 ? 1 : -1 });
+      this.news.push({ e: 'thief', id: 0 });
+      return;
+    }
+    t.stays -= dt;
+    if (t.stays <= 0) { this.foes = this.foes.filter(f => f !== t); this.news.push({ e: 'fled', id: 0 }); return; }
+    // Away from whoever is near, and along the edge rather than over it.
+    let x = 0, y = 0;
+    for (const p of up) { const far = apart(p, t) || 1; if (far < 330) { const k = (330 - far) / 330 / far; x += (t.x - p.x) * k; y += (t.y - p.y) * k; } }
+    const out = this.out(t) * CIRCLE / this.ring, r = Math.hypot(t.x, t.y) || 1;
+    if (out > 0.62) { const k = (out - 0.62) * 4; x += -t.x / r * k - t.y / r * t.turn * k; y += -t.y / r * k + t.x / r * t.turn * k; }
+    const long = Math.hypot(x, y);
+    if (long > 0.02) { t.fx = x / long; t.fy = y / long; t.x += t.fx * FOES.thief.speed * dt; t.y += t.fy * FOES.thief.speed * dt; }
+    const over = this.out(t) * CIRCLE / this.ring;
+    if (over > 0.95) { t.x *= 0.95 / over; t.y *= 0.95 / over; }
+  }
+  caught(t, by) {
+    for (let i = 0; i < 3; i++) { const a = i * 2 * Math.PI / 3 + this.luck(); this.spill({ x: t.x + Math.cos(a) * 60, y: t.y + Math.sin(a) * 48 }); }
+    this.news.push({ e: 'caught', id: by.id });
   }
   raise(kind, grade) {
     const n = this.players.size, a = this.luck() * 2 * Math.PI, far = grade === 'boss' ? 200 : 380 + this.luck() * 200;
@@ -274,7 +356,9 @@ class Match {
     const news = this.news; this.news = [];
     return {
       t: 'w', time: short(this.time), wave: this.wave, ring: Math.round(this.ring), round: this.round, news,
-      p: [...this.players.values()].map(p => ({ id: p.id, x: short(p.x), y: short(p.y), fx: short(p.fx), fy: short(p.fy), s: short(p.swing), n: p.step, b: p.blocking ? 1 : 0, r: p.roll > 0 ? 1 : 0, l: short(p.life), g: short(p.guard), k: p.broken > 0 ? 1 : 0, d: p.potions, f: p.fixes, w: p.wins, h: short(p.lift), a: p.away > 0 ? 1 : 0, up: p.alive ? 1 : 0 })),
+      p: [...this.players.values()].map(p => ({ id: p.id, x: short(p.x), y: short(p.y), fx: short(p.fx), fy: short(p.fy), s: short(p.swing), n: p.step, b: p.blocking ? 1 : 0, r: p.roll > 0 ? 1 : 0, l: short(p.life), g: short(p.guard), k: p.broken > 0 ? 1 : 0, d: p.potions, f: p.fixes, w: p.wins, h: short(p.lift), a: p.away > 0 ? 1 : 0, q: [short(p.rage), short(p.swift), short(p.ward)], up: p.alive ? 1 : 0 })),
+      c: this.chests.map(c => ({ id: c.id, x: short(c.x), y: short(c.y), k: short(Math.min(1, c.open)) })),
+      o: this.powers.map(o => ({ id: o.id, kind: o.kind, x: short(o.x), y: short(o.y) })),
       m: this.foes.map(f => ({ id: f.id, kind: f.kind, grade: f.grade, x: short(f.x), y: short(f.y), fx: short(f.fx || 0), fy: short(f.fy || 1), l: short(f.life / f.full), c: f.wind > 0 ? short(1 - f.wind / FOES[f.grade].wind) : 0 })),
       z: this.falls.map(d => ({ id: d.id, x: short(d.x), y: short(d.y), wide: d.wide, left: short(d.left), delay: short(d.delay) })),
     };
