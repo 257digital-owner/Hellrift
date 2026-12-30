@@ -551,7 +551,7 @@ impl Game {
 
         // ---- movement: WASD overrides click-to-move
         let def = class_def(self.player.class);
-        let speed = self.player.speed();
+        let speed = self.player.speed() * self.quickened();
         let before = self.player.pos;
         let mut dir = Vec2::ZERO;
         if is_key_down(KeyCode::W) { dir.y -= 1.0; }

@@ -317,9 +317,10 @@ mod machine {
     pub fn rumble(millis: u32) {
         LIBRARY.with(|l| {
             if let Some(Library { which: Some(which), set: Some(set), shaking, .. }) = l.borrow_mut().as_mut() {
-                let hard = if millis > 40 { 42000 } else { 22000 };
+                // The harder the blow, the more of both motors: a handheld's are small.
+                let hard = (15000 + 520 * millis.min(90)) as u16;
                 unsafe { set(*which, &[hard, hard / 2]) };
-                *shaking = (millis as f32 / 1000.0).max(0.06);
+                *shaking = (millis as f32 / 1000.0 * 1.6).clamp(0.06, 0.3);
             }
         });
     }

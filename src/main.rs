@@ -20,6 +20,7 @@ mod blessings;
 mod blows;
 mod boons;
 mod camera;
+mod chat_box;
 mod checkpoint;
 mod guard;
 mod combat;
@@ -790,6 +791,7 @@ async fn main() {
                     audio.play(s);
                     shake = shake.max(phone::weight(s));
                 }
+                shake = shake.max(std::mem::take(&mut g.feel.felt));
                 if !save.still && pilot.is_none() {
                     phone::buzz(shake);
                     pad::rumble(shake);

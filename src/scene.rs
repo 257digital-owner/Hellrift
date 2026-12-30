@@ -46,6 +46,8 @@ enum Figure {
     Portal(usize),
     Colossus,
     Wonder(usize),
+    /// A chest in a match.
+    Treasure(usize),
     Mark(usize),
     /// Something of a painted ground that one can pass behind.
     /// A golden fire of a side quest.
@@ -565,6 +567,7 @@ impl Game {
         order.extend(self.works.minions.iter().enumerate().map(|(i, m)| (m.pos.y, Figure::Minion(i))));
         order.extend(self.quest.shrines.iter().enumerate().filter(|(_, s)| seen(s.pos, 200.0)).map(|(i, s)| (s.pos.y, Figure::Shrine(i))));
         order.extend(self.quest.vaults.iter().enumerate().filter(|(_, v)| seen(v.pos, 200.0)).map(|(i, v)| (v.pos.y, Figure::Vault(i))));
+        order.extend(self.chests().into_iter().enumerate().map(|(i, (p, _))| (p.y, Figure::Treasure(i))));
         for &p in self.map.arches.iter().filter(|p| seen(**p, 330.0)) {
             order.push((p.y, Figure::Arch(p)));
         }
@@ -640,6 +643,20 @@ impl Game {
                         stage.flush();
                         let c = if v.waves.is_some() { Color::new(0.85, 0.30, 1.0, 1.0) } else { GOLD };
                         glow(feet - vec2(0.0, 34.0), 90.0, 66.0, alpha(c, 0.40 + 0.15 * (self.time * 2.6).sin()));
+                    }
+                }
+                Figure::Treasure(i) => {
+                    let (p, k) = self.chests()[i];
+                    stage.hand = lights.lit(WHITE, p);
+                    let feet = view.screen(p) + vec2(0.0, 12.0);
+                    stage.furniture(cast, Scenery::Chest, feet, 1.35, WHITE, 1.0);
+                    stage.flush();
+                    glow(feet - vec2(0.0, 30.0), 84.0, 62.0, alpha(GOLD, 0.45 + 0.15 * (self.time * 3.0).sin()));
+                    if k > 0.0 {
+                        // How far the lid has got.
+                        let at = art::depth().raise(feet, 84.0);
+                        art::arc(at, 13.0, 18.0, 0.0, TAU, Color::new(0.03, 0.02, 0.05, 0.8));
+                        art::arc(at, 13.5, 17.5, 0.0, TAU * k, GOLD);
                     }
                 }
                 Figure::Portal(i) => {
@@ -922,7 +939,12 @@ impl Game {
                 l.draw_label(view);
             }
         }
-        self.draw_peer_names(view);
+        // Seen through the lens: where on the screen a place of the picture comes to lie, and whether a button is there.
+        let clear = |at: Vec2| {
+            let (sw, p) = (screen_width(), (at - vec2(window.x, window.y)) * screen_width() / window.w);
+            !(p.x < 235.0 && p.y < if self.square_strip() { 312.0 } else { 182.0 } || p.x > sw - 330.0 && p.y < 186.0 || (p.x - sw / 2.0).abs() < 235.0 && p.y < 74.0)
+        };
+        self.draw_peer_names(view, &clear);
         let mut named: Vec<Vec2> = Vec::new();
         for e in self.enemies.iter().filter(|e| view.sees(e.pos, 200.0) && !e.boss && !stands_for_hero(e)) {
             let feet = self.feet(view, e);

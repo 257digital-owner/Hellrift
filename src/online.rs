@@ -99,6 +99,8 @@ pub struct Told {
     pub news: Vec<News>,
     pub p: Vec<There>,
     pub m: Vec<Creature>,
+    pub o: Vec<Power>,
+    pub c: Vec<Lid>,
     pub z: Vec<Falling>,
 }
 
@@ -137,7 +139,37 @@ pub struct News {
     id: i64,
     n: u32,
     of: u32,
+    kind: String,
 }
+
+/// Something to be picked up in Battle Royale and Versus.
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+pub struct Power {
+    pub kind: String,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// A treasure chest, and how far somebody has got with its lid.
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+pub struct Lid {
+    pub x: f32,
+    pub y: f32,
+    pub k: f32,
+}
+
+/// What a power-up is called and does, and its colour.
+fn power(kind: &str) -> (&'static str, Color) {
+    match kind {
+        "rage" => ("RAGE", Color::new(1.0, 0.30, 0.18, 1.0)),
+        "swift" => ("SWIFT", Color::new(0.30, 0.85, 1.0, 1.0)),
+        "ward" => ("WARD", Color::new(0.95, 0.82, 0.35, 1.0)),
+        _ => ("MEND", Color::new(0.40, 1.0, 0.48, 1.0)),
+    }
+}
+const LASTING: [&str; 3] = ["rage", "swift", "ward"];
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -158,6 +190,8 @@ pub struct There {
     w: u32,
     h: f32,
     a: u8,
+    /// Seconds left of rage, swiftness and ward.
+    q: [f32; 3],
     up: u8,
 }
 
@@ -198,6 +232,7 @@ pub struct Peer {
     /// Their line is broken; and how far a friend has got with lifting them.
     away: bool,
     lift: f32,
+    powers: [f32; 3],
     facing: Vec2,
     gait: Gait,
     swing: f32,
@@ -268,6 +303,10 @@ pub struct Online {
     ring: f32,
     rim: Vec2,
     round: u32,
+    /// What lies on the platform, and what this hero has picked up.
+    lying: Vec<Power>,
+    chests: Vec<Lid>,
+    powers: [f32; 3],
     wins: (u32, u32),
     time: f32,
 }
@@ -278,7 +317,7 @@ impl Online {
             mode, phase: Phase::Choosing, called: false, age: 0.0, room: String::new(), code: String::new(), wrong: "", key: String::new(), lost: None,
             knock: 0.0, ping: None, here: 0, wish: None, fought: false, spoils: 0, board: Vec::new(), earned: (false, 0.0), again: (0, 0, false),
             me: 0, map: 0, names: Vec::new(), crowd: (1, 0, -1), peers: Vec::new(), beat: 0.0, rolled: false, lives: Vec::new(),
-            falls: Vec::new(), fixes: 0, potions: 0, down: None, lift: 0.0, wave: (0, 6), ring: CIRCLE, rim: vec2(CIRCLE, CIRCLE), round: 1, wins: (0, 0), time: 0.0,
+            falls: Vec::new(), fixes: 0, potions: 0, down: None, lift: 0.0, wave: (0, 6), ring: CIRCLE, rim: vec2(CIRCLE, CIRCLE), round: 1, lying: Vec::new(), chests: Vec::new(), powers: [0.0; 3], wins: (0, 0), time: 0.0,
         }
     }
 }
@@ -575,6 +614,9 @@ impl Game {
         let Some(o) = &mut self.online else { return };
         (o.phase, o.fixes, o.potions, o.fought, o.lost) = (Phase::Playing, 0, 3, true, None);
         (o.down, o.lift, o.wave, o.ring, o.round, o.wins, o.time) = (None, 0.0, (0, 6), CIRCLE, 1, (0, 0), 0.0);
+        o.lying.clear();
+        o.chests.clear();
+        o.powers = [0.0; 3];
         o.peers.clear();
         o.lives.clear();
         o.falls.clear();
@@ -593,6 +635,8 @@ impl Game {
         o.ring = m.ring;
         o.round = m.round;
         o.wave.0 = m.wave;
+        o.lying.clone_from(&m.o);
+        o.chests.clone_from(&m.c);
         let fight = o.mode != Mode::Coop;
         o.peers.retain(|q| m.p.iter().any(|p| p.id == q.id));
         for p in &m.p {
@@ -616,6 +660,7 @@ impl Game {
                 self.player.potions = p.d;
                 o.potions = p.d;
                 o.lift = p.h;
+                o.powers = p.q;
                 if p.k > 0 {
                     (self.player.guard.up, self.player.guard.left) = (false, 0.0);
                     self.player.guard.lock = self.player.guard.lock.max(0.3);
@@ -637,7 +682,7 @@ impl Game {
             }
             let Some(q) = o.peers.iter_mut().find(|q| q.id == p.id) else { continue };
             q.heard(at, gap, vec2(p.fx, p.fy), p.r > 0);
-            (q.away, q.lift) = (p.a > 0, p.h);
+            (q.away, q.lift, q.powers) = (p.a > 0, p.h, p.q);
             q.act(p.s, p.n, p.b > 0);
             q.life = p.l;
             if p.up == 0 {
@@ -653,6 +698,7 @@ impl Game {
                 "Imp" => Foe::Imp,
                 "Goatman" => Foe::Goatman,
                 "Troll" => Foe::Troll,
+                "Thief" => Foe::Thief,
                 "Guardian" => self.map.region().map_or(Foe::Guardian, guardian),
                 _ => Foe::Skeleton,
             };
@@ -678,6 +724,8 @@ impl Game {
                     e.affixes.clear();
                     e.shield = (0.0, 0.0);
                     e.tint = WHITE;
+                    // It glitters with what it carries.
+                    e.thief = (kind == Foe::Thief).then_some(1.0);
                     i
                 }
             };
@@ -735,6 +783,43 @@ impl Game {
             "fell" => {
                 self.banner = if mine { "YOU HAVE FALLEN".to_owned() } else { format!("{} HAS FALLEN", o.peers.iter().find(|p| p.id == n.id).map_or("SOMEBODY", |p| &p.name).to_uppercase()) };
                 self.banner_timer = 2.5;
+            }
+            "chest" => {
+                say("OPENED", GOLD);
+                self.sfx.push(Sfx::Gold);
+                if mine {
+                    self.feel.touch(30);
+                }
+            }
+            "thief" => {
+                self.banner = "A THIEF WITH A SACK FULL OF POWER".to_owned();
+                self.banner_timer = 2.5;
+                self.sfx.push(Sfx::Gold);
+                self.feel.touch(40);
+            }
+            "fled" => {
+                self.banner = "THE THIEF GOT AWAY".to_owned();
+                self.banner_timer = 2.0;
+            }
+            "caught" => {
+                self.banner = if mine { "YOU CAUGHT THE THIEF!".to_owned() } else { format!("{} CAUGHT THE THIEF", o.peers.iter().find(|p| p.id == n.id).map_or("SOMEBODY", |p| &p.name).to_uppercase()) };
+                self.banner_timer = 2.0;
+                self.sfx.push(Sfx::Legendary);
+                if mine {
+                    self.feel.touch(80);
+                }
+            }
+            "power" => {
+                let (name, c) = power(&n.kind);
+                say(name, c);
+                if let Some(at) = at {
+                    self.effects.push(Effect::new(Shape::Pillar, at, c));
+                    burst(&mut self.particles, at, c, 34, 240.0);
+                }
+                if mine {
+                    self.feel.touch(45);
+                }
+                self.sfx.push(Sfx::Bless);
             }
             "lifted" => {
                 self.banner = if mine { "YOU ARE BACK ON YOUR FEET".to_owned() } else { format!("{} IS BACK ON THEIR FEET", o.peers.iter().find(|p| p.id == n.id).map_or("SOMEBODY", |p| &p.name).to_uppercase()) };
@@ -860,6 +945,8 @@ impl Game {
             Mode::Royale => format!("Battle Royale   {up} left   The circle closes in {:.0}", (20.0 - o.time).max(0.0)),
             Mode::Versus => format!("Versus   Round {}   {} to {}", o.round, o.wins.0, o.wins.1),
         };
+        let own: String = LASTING.iter().zip(o.powers).filter(|(_, left)| *left > 0.0).map(|(k, left)| format!("   {} {:.0}", power(k).0, left.ceil())).collect();
+        let line = format!("{line}{own}");
         Some(o.ping.map_or(line.clone(), |p| format!("{line}   {:.0} ms", p * 1000.0)))
     }
 
@@ -946,7 +1033,45 @@ impl Game {
     // ------------------------------------------------------------ the other heroes on the screen
 
     /// The circle closing in, on the floor.
+    /// How much quicker this hero is on their feet for what they have picked up. The server allows as much.
+    pub fn quickened(&self) -> f32 {
+        self.online.as_ref().filter(|o| o.phase == Phase::Playing && o.powers[1] > 0.0).map_or(1.0, |_| 1.3)
+    }
+    /// The chests of a match, and how far each is open.
+    pub fn chests(&self) -> Vec<(Vec2, f32)> {
+        self.online.as_ref().filter(|o| o.phase == Phase::Playing).map_or(Vec::new(), |o| o.chests.iter().map(|c| (self.map.arena + vec2(c.x, c.y), c.k)).collect())
+    }
+    /// What lies about to be picked up, and what shines about those who have.
+    fn draw_powers_lying(&self, view: &View, o: &Online) {
+        let mid = self.map.arena;
+        for (i, p) in o.lying.iter().enumerate() {
+            let at = mid + vec2(p.x, p.y);
+            if !view.sees(at, 120.0) {
+                continue;
+            }
+            let (name, c) = power(&p.kind);
+            let feet = view.screen(at);
+            let size = crate::art::depth().size(feet.y);
+            let beat = (self.time * 2.6 + i as f32 * 1.7).sin();
+            decal(RING, feet, vec2(46.0, 46.0) * size, self.time * 0.9, alpha(c, 0.85), 1.0, 0.4);
+            decal(GLOW, feet, vec2(64.0, 64.0) * size, 0.0, alpha(c, 0.45), 1.0, 0.2);
+            let orb = feet - vec2(0.0, (44.0 + 6.0 * beat) * size);
+            glow(orb, 46.0 * size, 46.0 * size, alpha(c, 0.75));
+            stamp(crate::art::STAR, orb, vec2(44.0, 44.0) * size, self.time * 0.8, c, 1.0, 1.0);
+            centered_text(name, orb.x, orb.y - 32.0 * size, 17.0, mix(c, WHITE, 0.4));
+        }
+        let all = std::iter::once((self.player.pos, o.powers)).chain(o.peers.iter().filter(|q| q.fallen <= 0.0).map(|q| (q.pos, q.powers)));
+        for (at, powers) in all.filter(|(at, _)| view.sees(*at, 100.0)) {
+            for (k, (kind, left)) in LASTING.iter().zip(powers).enumerate().filter(|(_, (_, left))| *left > 0.0) {
+                let wide = 44.0 + 11.0 * k as f32;
+                decal(RING, view.screen(at) + vec2(0.0, 12.0), vec2(wide, wide), self.time * (1.2 - 0.5 * k as f32), alpha(power(kind).1, 0.9 * left.min(1.0)), 1.0, 0.5);
+            }
+        }
+    }
     pub fn draw_ring(&self, view: &View) {
+        if let Some(o) = self.online.as_ref().filter(|o| o.phase == Phase::Playing) {
+            self.draw_powers_lying(view, o);
+        }
         let Some(o) = self.online.as_ref().filter(|o| o.phase == Phase::Playing && o.mode == Mode::Royale) else { return };
         for k in 0..72 {
             let a = crate::game::TAU * k as f32 / 72.0;
@@ -987,14 +1112,17 @@ impl Game {
             glow(shell, 60.0, 70.0, alpha(SKYBLUE, 0.25));
         }
     }
-    pub fn draw_peer_names(&self, view: &View) {
+    pub fn draw_peer_names(&self, view: &View, clear: &dyn Fn(Vec2) -> bool) {
         if !self.in_match() {
-            self.draw_square_names(view);
+            self.draw_square_names(view, clear);
             return;
         }
         let friends = self.online.as_ref().is_some_and(|o| o.mode == Mode::Coop);
         for q in self.peers().iter().filter(|q| view.sees(q.pos, 200.0)) {
             let at = view.screen(q.pos) - vec2(0.0, 118.0);
+            if !clear(at) {
+                continue;
+            }
             let c = if friends { Color::new(0.45, 0.95, 0.52, 1.0) } else { Color::new(1.0, 0.42, 0.36, 1.0) };
             let bar = |at: Vec2, full: f32, c: Color| {
                 draw_rectangle(at.x - 37.5, at.y - 1.5, 75.0, 9.0, Color::new(0.02, 0.0, 0.03, 0.88));
@@ -1023,10 +1151,13 @@ impl Peer {
     pub fn new(who: &Named, at: Vec2) -> Self {
         let class = CLASSES.into_iter().find(|c| format!("{c:?}") == who.cls).unwrap_or(Class::Barbarian);
         let down = vec2(0.0, 1.0);
-        Self { id: who.id, name: who.name.clone(), class, level: who.level, pos: at, to: at, vel: Vec2::ZERO, since: 0.0, away: false, lift: 0.0, facing: down, gait: Gait::new(down, 0.0), swing: 0.0, step: 0, blocking: false, roll: 0.0, life: 1.0, fallen: 0.0 }
+        Self { id: who.id, name: who.name.clone(), class, level: who.level, pos: at, to: at, vel: Vec2::ZERO, since: 0.0, away: false, lift: 0.0, powers: [0.0; 3], facing: down, gait: Gait::new(down, 0.0), swing: 0.0, step: 0, blocking: false, roll: 0.0, life: 1.0, fallen: 0.0 }
     }
     pub fn id(&self) -> i64 {
         self.id
+    }
+    pub fn moving(&self) -> Vec2 {
+        self.vel
     }
     pub fn title(&self) -> String {
         format!("{}  {}", self.name, self.level.max(1))

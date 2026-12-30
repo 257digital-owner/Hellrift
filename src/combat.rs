@@ -62,9 +62,15 @@ pub struct Feel {
     pub streak_left: f32,
     /// Real seconds of slow motion left after a perfect dodge.
     pub crawl: f32,
+    /// How hard the phone or the controller is to shake just now, in milliseconds.
+    pub felt: u32,
 }
 
 impl Feel {
+    /// Lets the player feel something in their hands.
+    pub fn touch(&mut self, millis: u32) {
+        self.felt = self.felt.max(millis);
+    }
     /// Advances by a real frame and returns how much game time passes.
     pub fn tick(&mut self, dt: f32) -> f32 {
         self.clock += dt;
@@ -278,6 +284,9 @@ impl Game {
             .collect();
         for e in dead {
             self.fatal.landed += u32::from(e.struck.0);
+            if e.struck.0 {
+                self.feel.touch(if e.boss { 120 } else if e.elite { 55 } else { 30 });
+            }
             let (pos, elite, boss, knock, kind, radius) = (e.pos, e.elite, e.boss, e.knockback, e.kind, e.radius);
             self.pay_toll(e.worth(), boss);
             self.tale_kill(&e);

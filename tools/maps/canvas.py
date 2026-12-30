@@ -155,7 +155,7 @@ def table():
         hs=[l.split(',') for l in q['halls'].split()]; pt=np.array([[float(h[1]),float(h[2])] for h in hs]); done=[0]; rd=[]
         while len(done)<len(hs): d=min((np.hypot(*(pt[i]-pt[j])),i,j) for i in done for j in range(len(hs)) if j not in done); rd.append(d[1:]); done.append(d[2])
         f=lambda v:f'{float(v):.1f}'
-        o+=['    Canvas {',f"        land: {q['land']},",f"        walk: include_bytes!(\"../assets/maps/{n}.plan.png\"),",'        size: (2048.0, 1152.0),',f"        dot: {f(q.get('dot',4.8))},",'        halls: &[']
+        o+=['    Canvas {',f"        land: {q['land']},",f"        walk: include_bytes!(\"../assets/maps/{n}.plan.png\"),",'        size: (2048.0, 1152.0),',f"        dot: {f(q.get('dot',6.0))},",'        halls: &[']
         o+=[f"            (Role::{R_[h[0]]}, {f(h[1])}, {f(h[2])}, {f(h[3])}, {f(h[4])}, Zone::{Z[h[5]]})," for h in hs]
         o+=['        ],','        roads: &['+', '.join(f'({a}, {b})' for a,b in rd)+'],','        gates: &['+', '.join(f'(Door::{d}, {f(x)}, {f(y)})' for d,x,y in q['gates'])+'],']
         o+=['        wonders: &['+', '.join(f'(Wonder::{a.capitalize()}, {f(x)}, {f(y)})' for a,x,y in (l.split() for l in q['wonders'].split(';')))+'],']

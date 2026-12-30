@@ -237,6 +237,7 @@ impl Game {
             self.player.skill_cds[idx] = 0.4;
             self.texts.push(FloatText { pos: self.player.pos + vec2(0.0, -76.0), text: "ECHO".to_owned(), life: 0.8, color: self.player.color() });
         }
+        self.feel.touch(20);
         let area = if self.player.has(Perk::WideReach) { 1.2 } else { 1.0 };
         let hit = self.player.damage() * def.mult;
         let crit = self.player.crit();

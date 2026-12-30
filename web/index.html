@@ -455,7 +455,7 @@
         if (navigator.vibrate && !(navigator.userActivation && !navigator.userActivation.hasBeenActive)) { try { navigator.vibrate(millis); } catch (e) { } }
         var motor = hrPad && hrPad.vibrationActuator;
         if (motor && motor.playEffect && millis > 0) {
-          try { motor.playEffect("dual-rumble", { duration: Math.max(60, millis * 2), strongMagnitude: millis > 40 ? 0.8 : 0.4, weakMagnitude: 0.4 }).catch(function () { }); } catch (e) { }
+          try { motor.playEffect("dual-rumble", { duration: Math.max(60, Math.min(300, millis * 2)), strongMagnitude: Math.min(1, 0.22 + millis / 90), weakMagnitude: Math.min(1, 0.35 + millis / 120) }).catch(function () { }); } catch (e) { }
         }
       };
     } });

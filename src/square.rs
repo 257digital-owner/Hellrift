@@ -105,12 +105,16 @@ pub struct Square {
     waits: [f32; 5],
     cast: u8,
     swung: bool,
+    /// Until bumping into somebody is felt again.
+    bumped: f32,
     blocked_last: bool,
     blocked: Vec<Friend>,
     /// The latest last.
     talk: Vec<Said>,
     /// How much has been said since the player last looked.
     unread: usize,
+    /// The chat is folded into its strip at the edge of the screen.
+    docked: bool,
     /// There is a line to the server, or one is being tried; the server has answered on it; and it is not to be tried
     /// again, because the same player is there from another window.
     line: bool,
@@ -168,6 +172,19 @@ fn around(x: f32) -> Rect {
 }
 fn middle(r: Rect) -> Vec2 {
     vec2(r.x + r.w / 2.0, 130.0)
+}
+/// Beside the button that closes the chat: the one that folds it.
+fn fold_rect() -> Rect {
+    let r = close_rect();
+    Rect::new(r.x - 150.0, r.y, 142.0, r.h)
+}
+/// The folded chat, and its small buttons from the right: close, open, write.
+fn strip_rect() -> Rect {
+    Rect::new(12.0, 182.0, 316.0, 122.0)
+}
+fn strip_key(i: usize) -> Rect {
+    let r = strip_rect();
+    Rect::new(r.x + r.w - 38.0 * (i + 1) as f32, r.y, 38.0, 32.0)
 }
 fn friends_rect() -> Rect {
     around(46.0)
@@ -333,6 +350,10 @@ impl Square {
             tell(&format!("{{\"t\":\"call\",\"soul\":\"{soul}\"}}"));
         }
     }
+    /// The last few things that were said.
+    fn last(&self, n: usize) -> Vec<crate::chat_box::Line<'_>> {
+        self.talk.iter().skip(self.talk.len().saturating_sub(n)).map(|t| crate::chat_box::Line { who: &t.name, text: &t.text, hue: if t.id == 0 { GOLD } else if t.friend { GREEN } else { WHITE } }).collect()
+    }
     fn set_voice(&mut self, to: Voice) {
         if to == self.voice {
             return;
@@ -412,6 +433,11 @@ impl Game {
         } else if q.known && q.speaks && q.voice == Voice::Off {
             q.set_voice(Voice::Asking);
         }
+        q.bumped -= dt;
+        if here && self.online.is_none() {
+            self.jostle();
+        }
+        let q = &mut self.square;
         if here && !q.line && !q.twin && q.rest <= 0.0 && self.online.is_none() && !self.fresh {
             self.step_onto_square();
             return;
@@ -610,6 +636,34 @@ impl Game {
         true
     }
 
+    /// Nobody in the lobby stands inside anybody: they are eased apart, and walking into somebody is felt by both.
+    fn jostle(&mut self) {
+        const ROOM: f32 = 38.0;
+        let me = self.player.pos;
+        let mut off = Vec2::ZERO;
+        let mut hard = 0.0f32;
+        for p in &self.square.peers {
+            let gap = me - p.pos;
+            let far = gap.length();
+            if far < ROOM {
+                let way = if far > 0.5 { gap / far } else { vec2(if p.id() % 2 == 0 { 1.0 } else { -1.0 }, 0.0) };
+                // Half each: the other's own game does the other half.
+                off += way * (ROOM - far) * 0.5;
+                hard = hard.max((p.moving() - self.player.vel).dot(way));
+            }
+        }
+        if off == Vec2::ZERO {
+            return;
+        }
+        self.player.pos = self.map.slide(me + off.clamp_length_max(14.0), 18.0);
+        if hard > 60.0 && self.square.bumped <= 0.0 {
+            self.square.bumped = 0.45;
+            self.feel.touch(24);
+            self.feel.quake(1.5);
+            burst(&mut self.particles, me - off, Color::new(0.75, 0.68, 0.58, 1.0), 9, 90.0);
+        }
+    }
+
     /// The light of somebody else's spell in the lobby, in the colour of their class. It hurts nobody.
     fn show_spell(&mut self, class: Class, slot: usize, at: Vec2, way: Vec2) {
         use crate::skills::Kind;
@@ -650,6 +704,20 @@ impl Game {
                 return true;
             }
         }
+        if self.square.docked && (self.in_lobby() || self.in_match()) && on(strip_rect()) {
+            if on(strip_key(0)) {
+                self.square.docked = false;
+            } else if on(strip_key(1)) && !self.in_match() {
+                (self.square.sheet, self.square.docked) = (Some(Sheet::Chat), false);
+            } else if on(strip_key(if self.in_match() { 1 } else { 2 })) {
+                crate::phone::net("dt");
+            } else {
+                return true;
+            }
+            self.square.unread = 0;
+            self.sfx.push(Sfx::Click);
+            return true;
+        }
         if (self.in_lobby() || self.in_match()) && self.square.known && (on(voice_rect()) || key(KeyCode::K)) {
             let next = match self.square.voice { Voice::Off => Voice::Asking, Voice::On => Voice::Muted, Voice::Asking | Voice::Muted => Voice::Off };
             // Remembered for the next time online.
@@ -660,8 +728,8 @@ impl Game {
         }
         if (self.in_lobby() || self.in_match()) && self.square.known && (on(chat_rect()) || key(KeyCode::L)) {
             self.square.unread = 0;
-            // Nothing covers a fight: there the words are written straight away.
-            if self.in_match() { crate::phone::net("dt") } else { self.square.sheet = Some(Sheet::Chat) }
+            // Nothing covers a fight: there it is only ever the strip.
+            if self.in_match() { self.square.docked = !self.square.docked } else { (self.square.sheet, self.square.docked) = (Some(Sheet::Chat), false) }
             self.sfx.push(Sfx::Click);
             return true;
         }
@@ -791,6 +859,9 @@ impl Game {
                 } else if on(own_rect(1)) {
                     crate::phone::net(&format!("dh{}", self.square.status));
                     Some(Sheet::Chat)
+                } else if on(fold_rect()) {
+                    self.square.docked = true;
+                    None
                 } else if back || on(close_rect()) {
                     None
                 } else {
@@ -899,12 +970,27 @@ impl Game {
         }
     }
 
+    /// Whether the folded chat lies at the edge of the screen.
+    pub fn square_strip(&self) -> bool {
+        self.square.docked && (self.in_lobby() || self.in_match())
+    }
     /// The button for speaking, and who is heard just now. In matches too.
     pub fn draw_voice(&self) {
         let q = &self.square;
         let live = matches!(q.voice, Voice::On | Voice::Asking);
         crate::hud::social(middle(voice_rect()), ROUND, live, q.voice_sign(), 0, |p| crate::hud::mic_icon(p, live));
         crate::hud::social(middle(chat_rect()), ROUND, false, "CHAT", q.unread, crate::hud::chat_icon);
+        if q.docked {
+            let heard = q.heard.first().and_then(|h| q.friends.iter().find(|f| f.soul == h.0)).map(|f| f.name.as_str());
+            use crate::chat_box::Mark;
+            let mut keys = vec![(strip_key(0), Mark::Cross)];
+            if !self.in_match() {
+                keys.push((strip_key(1), Mark::Grow));
+            }
+            keys.push((strip_key(keys.len()), Mark::Quill));
+            crate::chat_box::strip(strip_rect(), &keys, &q.last(4), heard);
+            return;
+        }
         // Whoever is heard, and under them what has just been written: small, along the left edge between these buttons
         // and the stick, so that nothing of it lies over the fight.
         let mut y = 184.0;
@@ -912,7 +998,7 @@ impl Game {
             const MOST: f32 = 316.0;
             let who = if text.is_empty() { name.to_owned() } else { format!("{name}:") };
             let size = 18.0;
-            let wide = measure_text(&who, None, size as u16, 1.0).width * 1.1 + 8.0;
+            let wide = crate::art::text_width(&who, size) + 8.0;
             let rows = folded(text, ((MOST - wide - 24.0) / (size * 0.45)) as usize);
             let long = rows.iter().map(|r| r.chars().count()).max().unwrap_or(0) as f32 * size * 0.45;
             let high = 9.0 + 20.0 * rows.len().max(1) as f32;
@@ -941,7 +1027,9 @@ impl Game {
         draw_rectangle(0.0, 0.0, screen().x, screen().y, Color::new(0.02, 0.0, 0.05, 0.55));
         let r = sheet_rect();
         let mid = r.x + r.w / 2.0;
-        panel(r.x, r.y, r.w, r.h, mix(BRONZE, GOLD, 0.4));
+        if *sheet != Sheet::Chat {
+            panel(r.x, r.y, r.w, r.h, mix(BRONZE, GOLD, 0.4));
+        }
         let q = &self.square;
         match sheet {
             Sheet::List(tab, page) => {
@@ -1012,21 +1100,12 @@ impl Game {
                 }
             }
             Sheet::Chat => {
-                button(close_rect(), "CLOSE", true);
-                shadow_title("CHAT", r.x + 24.0, r.y + 48.0);
-                for (i, t) in q.talk.iter().skip(q.talk.len().saturating_sub(5)).enumerate() {
-                    let c = if t.id == 0 { GOLD } else if t.friend { GREEN } else { WHITE };
-                    draw_text_fit(&format!("{}: {}", t.name, t.text), r.x + 24.0, r.y + 92.0 + 25.0 * i as f32, 20.0, r.w - 48.0, c);
-                }
-                if q.talk.is_empty() {
-                    centered_text("Nothing has been said yet", mid, r.y + 140.0, 24.0, LIGHTGRAY);
-                }
-                centered_text("Everybody here sees these. What you write yourself goes to friends only.", mid, r.y + 222.0, 17.0, LIGHTGRAY);
-                for (i, text) in PHRASES.into_iter().enumerate() {
-                    button(phrase_rect(i), text, true);
-                }
-                button(own_rect(0), "WRITE", true);
-                button(own_rect(1), &if q.status.is_empty() { "SET A STATUS".to_owned() } else { format!("STATUS: {}", q.status) }, true);
+                let places = crate::chat_box::Places {
+                    sheet: r, close: close_rect(), fold: fold_rect(), write: own_rect(0), status: own_rect(1),
+                    phrases: std::array::from_fn(phrase_rect),
+                };
+                let status = if q.status.is_empty() { "SET A STATUS".to_owned() } else { format!("STATUS: {}", q.status) };
+                crate::chat_box::window(&places, &q.last(4), &PHRASES, &status);
             }
             Sheet::Block(_, name) => {
                 centered_text(&format!("BLOCK {}?", name.to_uppercase()), mid, r.y + 60.0, 32.0, GOLD);
@@ -1057,8 +1136,8 @@ impl Game {
     fn status_shown(&self) -> bool {
         self.in_lobby() && !self.in_match()
     }
-    /// The names of the others in the lobby, over their heads.
-    pub fn draw_square_names(&self, view: &View) {
+    /// The names of the others in the lobby, over their heads, wherever they do not lie under a button.
+    pub fn draw_square_names(&self, view: &View, clear: &dyn Fn(Vec2) -> bool) {
         // The hero's own, as the others see it.
         if self.status_shown() && !self.square.status.is_empty() {
             let at = overhead(view, self.player.pos, 6.0);
@@ -1066,6 +1145,9 @@ impl Game {
         }
         for p in self.square.peers.iter().filter(|p| self.status_shown() && view.sees(p.pos, 200.0)) {
             let at = overhead(view, p.pos, 0.0);
+            if !clear(at) {
+                continue;
+            }
             let friend = self.square.crowd.iter().any(|w| w.id == p.id() && self.square.is_friend(&w.soul));
             centered_text(&p.title(), at.x, at.y, 19.0, if friend { GREEN } else { WHITE });
             if let Some(w) = self.square.crowd.iter().find(|w| w.id == p.id() && !w.status.is_empty()) {
@@ -1099,10 +1181,6 @@ fn folded(text: &str, most: usize) -> Vec<String> {
         }
     }
     rows
-}
-
-fn shadow_title(text: &str, x: f32, y: f32) {
-    crate::art::shadow_text(text, x, y, 32.0, GOLD);
 }
 
 /// Text from the left, no wider than `most`.
@@ -1233,6 +1311,16 @@ mod tests {
         assert!(g.square.name == "Bobby Joe" && g.square.named && g.square.known);
         heard(&mut g, "soul", |m| m.key = "0f".to_owned());
         assert!(g.square.name.is_empty(), "the server would not have it");
+        // Folded away, the chat stays at the edge; from there it is opened again, or closed.
+        g.square.sheet = Some(Sheet::Chat);
+        g.square_input(Some(fold_rect().center()));
+        assert!(!g.square.open() && g.square.docked);
+        assert!(g.touch_square(Some(strip_key(1).center()), |p| p) && g.square.open() && !g.square.docked);
+        g.square_input(Some(fold_rect().center()));
+        assert!(g.touch_square(Some(strip_key(0).center()), |p| p) && !g.square.docked && !g.square.open());
+        g.square.sheet = Some(Sheet::Chat);
+        g.square_input(Some(close_rect().center()));
+        assert!(!g.square.open() && !g.square.docked);
         // A status, and blows and spells that are seen and hurt nobody.
         heard(&mut g, "mood", |m| m.name = "looking for a co-op game".to_owned());
         assert_eq!(g.square.status, "looking for a co-o");
@@ -1257,6 +1345,14 @@ mod tests {
         g.update_square(0.001);
         assert!(g.square.cast > 0 || g.square.waits.iter().any(|w| *w > 0.0), "the hero's own spells are told");
         assert!(g.enemies.is_empty() && g.dangers.is_empty() && g.player.hp == life);
+        // Two who walk into each other are eased apart, and it is felt.
+        let (here, was) = (g.player.pos, g.player.vel);
+        g.square.peers[0].pos = here + vec2(20.0, 0.0);
+        g.player.vel = vec2(200.0, 0.0);
+        g.feel.felt = 0;
+        g.jostle();
+        assert!(g.feel.felt > 0 && g.player.pos.distance(g.square.peers[0].pos) > 24.0);
+        (g.player.pos, g.player.vel) = (here, was);
         // Blocked: gone from the friends, from the lobby and from the talk, until they are let back in.
         heard(&mut g, "crowd", |m| (m.id, m.who) = (1, vec![one(1, "aaaaaaaaaaaa", "Bobby", "Druid"), one(2, JOE, "Joe", "Monk")]));
         g.square.sheet = Some(Sheet::List(Tab::Here, 0));
