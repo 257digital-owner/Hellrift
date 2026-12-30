@@ -16,7 +16,7 @@ pub fn parts(story: &Story, sites: &[u32]) -> [Part; 5] {
         ("Story", u32::from(story.chapter).min(tale), tale, 40.0),
         ("Levels", won, Site::ALL.len() as u32, 35.0),
         ("Golden Mask", mask, u32::from(crate::gold::GRANTED), 10.0),
-        ("Side quests", u32::from(story.errand).min(crate::errands::COUNT), crate::errands::COUNT, 10.0),
+        ("Golden Quests", u32::from(story.errand).min(crate::errands::COUNT), crate::errands::COUNT, 10.0),
         ("Secrets", doors, crate::secrets::DOORS.len() as u32, 5.0),
     ]
 }

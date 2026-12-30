@@ -784,7 +784,7 @@ impl Game {
             Place::Rift(Door::Shadow) => "THE HIDDEN GATE".to_owned(),
             Place::Rift(Door::Pilgrim) => "THE PILGRIM'S GATE".to_owned(),
             Place::Rift(Door::Golden) => "THE GOLDEN GATE".to_owned(),
-            Place::Rift(Door::Region(n)) => format!("MAP {} OF {}", n % crate::map::lands::WORLD + 1, crate::map::lands::WORLD),
+            Place::Rift(Door::Region(n)) => self.errand_title().unwrap_or_else(|| format!("MAP {} OF {}", n % crate::map::lands::WORLD + 1, crate::map::lands::WORLD)),
             Place::Rift(Door::Oblivion) => "THE OBLIVION GATE".to_owned(),
             Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "THE LOBBY".to_owned(),
         }
