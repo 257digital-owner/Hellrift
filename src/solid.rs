@@ -868,6 +868,13 @@ impl Solid {
         }
     }
 
+    /// Where a place of the model is on the screen when it stands still at `feet`, `high` pixels tall, and how near.
+    pub fn onto(&self, feet: Vec2, high: f32) -> impl Fn(Vec3) -> Vec3 {
+        let (st, ct) = TIP.sin_cos();
+        let (k, slope) = (high / self.high, st / ct);
+        move |v| vec3(feet.x + v.x * k, feet.y + (v.z * slope - v.y) * k, (feet.y * FLOOR + (v.y * slope + v.z) * k) / REACH)
+    }
+
     /// Lays it flat along the floor, away from the light.
     pub fn shade(&self, out: &mut Batch, pose: &Pose, feet: Vec2, size: Vec2, (lean, dark): (Vec2, f32)) {
         let joints = self.pose(pose);

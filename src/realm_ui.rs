@@ -160,6 +160,10 @@ impl Game {
             crate::art::flat(false);
             crate::adorn::gilded(feet, 143.0, pose.time, false, 1.0);
         }
+        if who == Who::Duce {
+            crate::art::flat(false);
+            crate::adorn::forged(feet, 128.0, pose.time, false);
+        }
         let mut stage = Stage::plain(&art.gpu);
         match who {
             Who::Tale => {}
@@ -168,6 +172,10 @@ impl Game {
         stage.flush();
         if who == Who::Mask {
             crate::adorn::gilded(feet, 143.0, pose.time, true, 1.0);
+            crate::art::flat(true);
+        }
+        if who == Who::Duce {
+            crate::adorn::forged(feet, 128.0, pose.time, true);
             crate::art::flat(true);
         }
     }
@@ -212,8 +220,15 @@ impl Game {
         self.draw_likeness(art, shop.who, vec2(r.x + 70.0, r.y + 128.0));
         shadow_text(shop.who.name(), r.x + 140.0, r.y + 46.0, 32.0, GOLD);
         let line = if shop.said.is_empty() { hello } else { &shop.said };
-        for (n, part) in wrap(line, 20, r.w - 170.0).into_iter().enumerate() {
-            shadow_text(&part, r.x + 140.0, r.y + 80.0 + n as f32 * 24.0, 20.0, WHITE);
+        // More than fits above the offers is written smaller.
+        let mut parts = wrap(line, 20, r.w - 170.0);
+        let (mut size, mut top, mut step) = (20.0, 80.0, 24.0);
+        if parts.len() > 2 {
+            (size, top, step) = (17.0, 72.0, 19.0);
+            parts = wrap(line, 17, r.w - 170.0);
+        }
+        for (n, part) in parts.into_iter().enumerate() {
+            shadow_text(&part, r.x + 140.0, r.y + top + n as f32 * step, size, WHITE);
         }
         if shop.who == Who::Mask && offers.len() == 3 {
             // A riddle, and what hangs on it.
@@ -330,6 +345,10 @@ impl Game {
             stage.flush();
             crate::adorn::gilded(feet, high * 1.12, self.time, false, self.flare());
         }
+        if who == Who::Duce {
+            stage.flush();
+            crate::adorn::forged(feet, high * 1.10, self.time, false);
+        }
         stage.folk(&art.cast, who, feet, high, WHITE, yaw, self.time + i as f32 * 1.7, false);
         if who == Who::Dea {
             // The crystal on his staff lights the air about him.
@@ -342,6 +361,10 @@ impl Game {
         if golden {
             stage.flush();
             crate::adorn::gilded(feet, high * 1.12, self.time, true, self.flare());
+        }
+        if who == Who::Duce {
+            stage.flush();
+            crate::adorn::forged(feet, high * 1.10, self.time, true);
         }
     }
 

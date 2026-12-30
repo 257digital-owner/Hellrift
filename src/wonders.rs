@@ -187,14 +187,27 @@ impl WonderArt {
         stamp(SHADE, feet, vec2(wide * 1.12, wide * 0.62), 0.0, alpha(WHITE, 0.55), 0.0, 0.0);
         // The fountain stays stone: whoever it hides is shown over it instead (see `Game::draw_through`).
         let behind = which != Wonder::Fountain && (hero.x - at.x).abs() < wide * 0.9 && hero.y < at.y - 12.0 && hero.y > at.y - high * 1.05;
+        if which == Wonder::Fountain {
+            crate::basin::aura(feet, wide * art::depth().size(feet.y), view.time, false);
+        }
         let c = lights.lit(WHITE, at);
         let tint = Color::new(c.r.max(0.62), c.g.max(0.62), c.b.max(0.62), if behind { 0.5 } else { 1.0 });
         stage.standing(solid, feet, high, tint);
+        if which == Wonder::Fountain && stage.living() {
+            stage.flush();
+            let size = art::depth().size(feet.y);
+            crate::basin::draw(solid.onto(feet, high * size), feet, WHITE);
+            crate::basin::spray(solid.onto(feet, high * size), size, view.time);
+        }
         if let Some((up, c, _)) = which.light() {
             stage.flush();
             let size = art::depth().size(feet.y);
             let beat = 0.85 + 0.15 * (view.time * 1.7 + at.x).sin();
             glow(feet - vec2(0.0, up * size), wide * 0.95 * size, up * 1.5 * size, alpha(Color::new(c.r.min(1.0), c.g.min(1.0), c.b.min(1.0), 1.0), 0.20 * beat));
+        }
+        if which == Wonder::Fountain {
+            stage.flush();
+            crate::basin::aura(feet, wide * art::depth().size(feet.y), view.time, true);
         }
     }
 }

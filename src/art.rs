@@ -294,6 +294,8 @@ pub enum Ink {
     Shade,
     Ground,
     Liquid,
+    /// The water of the fountain, which keeps a depth like the stone about it.
+    Water,
 }
 
 /// Collects quads and draws them in as few calls as possible.

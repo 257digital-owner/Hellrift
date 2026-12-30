@@ -850,6 +850,10 @@ impl Game {
         }
         stage.flush();
         self.draw_aura(feet, false);
+        let forged = player.class == Class::Duce && !self.dead;
+        if forged {
+            adorn::forged(feet, 118.0, self.time, false);
+        }
         self.draw_blessed(feet, false);
         let size = HERO_SIZE;
         let stand = feet + lean - vec2(0.0, player.lift());
@@ -878,6 +882,9 @@ impl Game {
             adorn::aura(look.get(Part::Aura), feet, 1.0, own, t, true);
         }
         self.draw_aura(feet, true);
+        if forged {
+            adorn::forged(feet, 118.0, self.time, true);
+        }
         self.draw_blessed(feet, true);
         self.draw_guard(view);
         if player.ward > 0.0 || player.blessed(crate::boons::Blessing::Stone) {

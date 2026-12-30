@@ -1185,7 +1185,16 @@ impl Game {
         let q = &self.peers()[i];
         let feet = view.screen(q.pos) + vec2(0.0, 18.0);
         stage.hand = lights.lit(WHITE, q.pos);
+        let forged = q.class == Class::Duce;
+        if forged {
+            stage.flush();
+            crate::adorn::forged(feet, 118.0, self.time, false);
+        }
         stage.hero(&art.cast, q.class, feet, HERO_SIZE, WHITE, self.peer_pose(q), 0.0);
+        if forged {
+            stage.flush();
+            crate::adorn::forged(feet, 118.0, self.time, true);
+        }
         if q.blocking {
             stage.flush();
             let shell = feet - vec2(0.0, 50.0);

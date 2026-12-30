@@ -32,6 +32,7 @@ mod cutscene;
 mod dungeon;
 mod enemy;
 mod dye;
+mod basin;
 mod errands;
 mod evolve;
 mod fatal;
@@ -343,10 +344,14 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
         let marks = art.cast.marks(*class, stand, CARD_SIZE, &pose, art.gpu.mould().is_some());
         let (wings, aura) = (look.get(Part::Wings), look.get(Part::Aura));
         // Glowing extras need the effect ink, so the layer is broken only for heroes who wear any.
-        let adorned = wings + aura + look.get(Part::Weapon) > 0;
+        let forged = *class == Class::Duce && !shut;
+        let adorned = wings + aura + look.get(Part::Weapon) > 0 || forged;
         if adorned {
             art::flat(false);
             adorn::aura(aura, stand, 0.9, own, time, false);
+            if forged {
+                adorn::forged(stand, 104.0, time, false);
+            }
             adorn::wings(wings, &marks, own, WHITE, time, false);
         }
         let mut stage = Stage::plain(&art.gpu);
@@ -357,6 +362,9 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
             adorn::weapon(look.get(Part::Weapon), &marks, *class == Class::Monk, own, time);
             adorn::wings(wings, &marks, own, WHITE, time, true);
             adorn::aura(aura, stand, 0.9, own, time, true);
+            if forged {
+                adorn::forged(stand, 104.0, time, true);
+            }
             art::flat(true);
         }
         centered_text(d.name, r.x + r.w / 2.0, r.y + 200.0, 24.0, if on { GOLD } else { WHITE });

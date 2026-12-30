@@ -87,11 +87,11 @@ const STORM_QUESTS: [Errand; STORMS as usize] = [
 /// How many quests Duce The Maker has, and what they are.
 pub const DUCES: u32 = 5;
 const DUCE_QUESTS: [Errand; DUCES as usize] = [
-    Errand { region: 1, task: Task::Coins(6), says: "Duce's Quest 1 of 5. Six lumps of my iron were lost in the drowned towers. Find them all." },
-    Errand { region: 3, task: Task::Trolls(3), says: "Duce's Quest 2 of 5. Three packs robbed my cart by the bridges. Put them down." },
-    Errand { region: 5, task: Task::Fires(3), says: "Duce's Quest 3 of 5. Three of my forges went cold in the burning marsh. Light them. Something will come for the light." },
-    Errand { region: 7, task: Task::Ring(4), says: "Duce's Quest 4 of 5. My anvil stood by the mound of skulls. Hold the place against four waves." },
-    Errand { region: 9, task: Task::Guardian, says: "Duce's Quest 5 of 5. Something strong waits at the black throne. Clear the halls, then bring it down." },
+    Errand { region: 1, task: Task::Coins(6), says: "Duce's Quest 1 of 5. Six lumps of my iron were lost in the drowned towers. Find them all. Eat The Dark, Bring Forth The Light." },
+    Errand { region: 3, task: Task::Trolls(3), says: "Duce's Quest 2 of 5. Three packs robbed my cart by the bridges. Put them down. Eat The Dark, Bring Forth The Light." },
+    Errand { region: 5, task: Task::Fires(3), says: "Duce's Quest 3 of 5. Three of my forges went cold in the burning marsh. Light them. Something will come for the light. Eat The Dark, Bring Forth The Light." },
+    Errand { region: 7, task: Task::Ring(4), says: "Duce's Quest 4 of 5. My anvil stood by the mound of skulls. Hold the place against four waves. Eat The Dark, Bring Forth The Light." },
+    Errand { region: 9, task: Task::Guardian, says: "Duce's Quest 5 of 5. Something strong waits at the black throne. Clear the halls, then bring it down. Eat The Dark, Bring Forth The Light." },
 ];
 /// The orange of his forge.
 pub const FORGE: Color = Color::new(1.0, 0.50, 0.16, 1.0);

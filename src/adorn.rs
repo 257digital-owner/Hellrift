@@ -96,6 +96,58 @@ pub fn gilded(feet: Vec2, high: f32, t: f32, front: bool, flare: f32) {
     circling(feet, high, t, false, flare);
 }
 
+const JADE: Color = Color::new(0.16, 0.95, 0.34, 1.0);
+const PITCH: Color = Color::new(0.004, 0.010, 0.006, 1.0);
+
+/// The aura of Duce The Maker, `high` pixels tall: black smoke and black flames that rise about him, edged in green, with
+/// gold sparks blown up through them. `front` draws what is before him, and otherwise what is behind.
+pub fn forged(feet: Vec2, high: f32, t: f32, front: bool) {
+    let k = high / 120.0;
+    let beat = 0.5 + 0.5 * (t * 1.5).sin();
+    let mid = feet - vec2(0.0, high * 0.52);
+    if !front {
+        decal(GLOW, feet, vec2(98.0, 98.0) * k, 0.0, alpha(JADE, 0.46 + 0.10 * beat), 1.0, 0.0);
+        decal(SHADE, feet, vec2(62.0, 62.0) * k, 0.0, alpha(WHITE, 0.85), 0.0, 0.0);
+        decal(RING, feet, vec2(64.0, 64.0) * k, t * 0.45, alpha(GILT, 0.90), 1.0, 0.4);
+        decal(RING, feet, vec2(52.0, 52.0) * k, -t * 0.70, alpha(JADE, 0.80), 1.0, 0.3);
+        // Green light first and the dark over it, so that the black has an edge to be seen by.
+        glow(mid, 60.0 * k, 88.0 * k, alpha(JADE, 0.50 + 0.10 * beat));
+        stamp(RAYS, mid, vec2(112.0, 112.0) * k * (0.96 + 0.06 * beat), t * 0.16, alpha(GILT, 0.40), 1.0, 0.0);
+    }
+    // Tongues of black all round him, each with a green one a little larger behind it.
+    let many = if front { 6 } else { 13 };
+    for i in 0..many {
+        let n = i + if front { 40 } else { 0 };
+        let a = if front { 0.35 + (TAU / 2.0 - 0.7) * (i as f32 + 0.5) / many as f32 } else { -0.35 - (TAU / 2.0 - 0.7) * (i as f32 + 0.5) / many as f32 };
+        let sway = (t * (1.3 + unit(n, 3)) + unit(n, 4) * TAU).sin();
+        let foot = feet + vec2(a.cos() * 41.0, a.sin() * 41.0 * SQUASH) * k;
+        let tall = if front { 15.0 + 8.0 * unit(n, 5) } else { 38.0 + 22.0 * unit(n, 5) } * (0.88 + 0.12 * sway) * k;
+        let wide = if front { 11.0 } else { 17.0 } * k;
+        let at = foot + vec2(sway * 3.0 * k, -tall * 0.72);
+        stamp(fire(t * 0.8, n * 3), at, vec2(wide * 1.35, tall * 1.14), 0.0, alpha(if n.is_multiple_of(3) { GILT } else { JADE }, 0.80), 1.0, 0.2);
+        stamp(fire(t * 0.8, n * 3), at + vec2(0.0, tall * 0.08), vec2(wide, tall), 0.0, alpha(PITCH, 0.95), 0.0, 0.0);
+    }
+    // Smoke that climbs past his shoulders and thins out.
+    for i in 0..if front { 3 } else { 9u32 } {
+        let n = i + if front { 60 } else { 20 };
+        let age = (t * (0.20 + 0.10 * unit(n, 1)) + unit(n, 2)).fract();
+        let x = ((unit(n, 3) - 0.5) * 78.0 + 7.0 * (t * 0.9 + unit(n, 4) * TAU).sin()) * k;
+        let at = feet + vec2(x, -age * high * if front { 0.45 } else { 1.12 });
+        let r = (13.0 + 17.0 * age) * k;
+        stamp(smoke(n), at, vec2(r, r), t * 0.4 + n as f32, alpha(PITCH, if front { 0.34 } else { 0.62 } * (1.0 - age) * (age * 6.0).min(1.0)), 0.0, 0.0);
+    }
+    // Sparks off the anvil: gold and green by turns.
+    for i in 0..if front { 12 } else { 14u32 } {
+        let n = i + if front { 80 } else { 100 };
+        let age = (t * (0.32 + 0.26 * unit(n, 1)) + unit(n, 2)).fract();
+        let a = unit(n, 3) * TAU / 2.0 * if front { 1.0 } else { -1.0 } + 0.5 * (t * 0.6).sin();
+        let r = (30.0 + 22.0 * unit(n, 4)) * (1.0 - 0.3 * age) * k;
+        let at = feet + vec2(a.cos() * r + 5.0 * k * (t * 3.0 + n as f32).sin(), a.sin() * r * SQUASH * 0.7 - age * high * (0.7 + 0.5 * unit(n, 5)));
+        let size = (2.0 + 2.4 * unit(n, 6)) * k;
+        stamp(SPARK, at, vec2(size, size), 0.0, alpha(if i.is_multiple_of(3) { JADE } else { GILT }, (age * 8.0).min(1.0) * (1.0 - age)), 1.0, 1.0);
+    }
+}
+
 /// The light of his aura flowing into the golden arrow: out of `from` and over the ground to `to`. `far` is how
 /// much of the way it has come, from 0 to 1, and `k` how bright it is.
 pub fn gift(from: Vec2, to: Vec2, far: f32, k: f32, t: f32) {
