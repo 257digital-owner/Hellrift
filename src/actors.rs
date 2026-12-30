@@ -86,7 +86,7 @@ impl<'a> Stage<'a> {
     }
     /// Light that lies close about a figure and follows its shape: green against it, and gold outside that. The shape is
     /// drawn into a small picture of its own, and the light worked out from how far each spot is from it.
-    fn halo(&mut self, m: &Solid, pose: &Pose, feet: Vec2, size: Vec2, k: f32) {
+    fn halo(&mut self, m: &Solid, pose: &Pose, feet: Vec2, size: Vec2, k: f32, tone: f32) {
         self.flush();
         if !self.gpu.on() {
             return;
@@ -99,13 +99,19 @@ impl<'a> Stage<'a> {
         });
         let (l, t, r, b) = (window.x, window.y, window.x + window.w, window.y + window.h);
         let mut light = Batch::new(Ink::Halo, Some(picture));
-        light.quad([vec2(l, t), vec2(r, t), vec2(r, b), vec2(l, b)], [Color::new(1.0, 1.0, 1.0, k); 4], (0.0, 0.0, 1.0, 1.0), [vec4(1.0 / window.w, 1.0 / window.h, size.y / 142.0, 0.0); 4]);
+        light.quad([vec2(l, t), vec2(r, t), vec2(r, b), vec2(l, b)], [Color::new(1.0, 1.0, 1.0, k); 4], (0.0, 0.0, 1.0, 1.0), [vec4(1.0 / window.w, 1.0 / window.h, size.y / 142.0, tone); 4]);
         light.flush();
     }
     /// That light about a hero, to be drawn before them.
     pub fn hero_halo(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, pose: Pose, k: f32) {
         if let (Some(m), true) = (cast.model(class), self.solid()) {
-            self.halo(m, &pose, feet, cast.solid_size(class, feet, s), k);
+            self.halo(m, &pose, feet, cast.solid_size(class, feet, s), k, 0.0);
+        }
+    }
+    /// The same in blue and violet, for a caster's own power.
+    pub fn hero_shell(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, pose: Pose, k: f32) {
+        if let (Some(m), true) = (cast.model(class), self.solid()) {
+            self.halo(m, &pose, feet, cast.solid_size(class, feet, s), k, 1.0);
         }
     }
     /// The same about one of the townsfolk.
@@ -114,7 +120,7 @@ impl<'a> Stage<'a> {
         if let Some((m, tall)) = townsman(who).and_then(|(i, tall)| Some((cast.guests[i - HEROES].as_ref()?, tall))).filter(|_| self.solid()) {
             let manner = idling(ways(who), time, if talks { 3.7 } else { 6.5 }, who as u32);
             let pose = Pose { yaw, manner, ..Pose::still(vec2(yaw.sin(), yaw.cos()), time) };
-            self.halo(m, &pose, feet, vec2(high, high) * tall, k);
+            self.halo(m, &pose, feet, vec2(high, high) * tall, k, 0.0);
         }
     }
     /// The shadow of one, along the floor.

@@ -168,10 +168,10 @@ static FORGE: Theme = Theme {
 };
 static GROTTO: Theme = Theme {
     name: "THE VENOM GROTTO",
-    ambient: [0.18, 0.36, 0.26],
-    shade: [0.004, 0.034, 0.022],
+    ambient: [0.23, 0.30, 0.33],
+    shade: [0.004, 0.022, 0.030],
     flame: rgb(0.50, 1.00, 0.24),
-    light: [0.55, 1.45, 0.50],
+    light: [0.62, 1.22, 0.66],
     stone: rgb(0.50, 0.62, 0.44),
     liquid: Liquid::Venom,
     pool: rgb(0.40, 0.92, 0.10),

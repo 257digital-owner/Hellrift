@@ -66,6 +66,11 @@ impl Game {
         let mut lights = Lights::new(&self.map);
         let bright = |c: Color, k: f32| Color::new(c.r * k, c.g * k, c.b * k, 1.0);
         dungeon::light_scene(&self.map, view, &mut lights);
+        if self.player.class == Class::Wizard && !self.dead {
+            // The flame held in their hand lights the floor and whatever stands near.
+            let beat = 1.0 + 0.10 * (self.time * 7.0).sin();
+            lights.add(self.player.pos + self.player.facing * 24.0, Color::new(0.80 * beat, 0.42 * beat, 1.45 * beat, 1.0), 190.0);
+        }
         for p in self.shots.iter().take(10) {
             lights.add(p.pos, Color::new(1.7, 0.70, 0.18, 1.0), 170.0);
         }
@@ -863,6 +868,11 @@ impl Game {
             adorn::settled(feet, 118.0, self.time, aura);
         }
         self.draw_blessed(feet, false);
+        if !self.dead && !duce {
+            // Tight under the boots, loose and faint while head over heels.
+            let air = (player.roll / crate::player::ROLL).clamp(0.0, 1.0);
+            adorn::footing(feet, player.color(), self.time, air);
+        }
         let size = HERO_SIZE;
         let stand = feet + lean - vec2(0.0, player.lift());
         let marks = art.cast.marks(player.class, stand, size, &pose, art.gpu.on());
@@ -879,6 +889,11 @@ impl Game {
         }
         if aura > 0.0 {
             stage.hero_halo(&art.cast, player.class, stand, size, pose, aura);
+        }
+        if player.class == Class::Wizard && !self.dead {
+            // Always about them, and brighter for a fight.
+            let k = 0.45 + 0.45 * (self.fight / FIGHT_FADES).min(1.0);
+            stage.hero_shell(&art.cast, player.class, stand, size, pose, k);
         }
         stage.hero(&art.cast, player.class, stand, size, WHITE, pose, if player.sure_crit > 0.0 { 0.22 } else { 0.0 });
         stage.flush();

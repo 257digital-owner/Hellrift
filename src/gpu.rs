@@ -472,7 +472,8 @@ void main() {
   float h4 = max(h3, ring(8.6, 0.44)); float h5 = max(h4, ring(11.4, 0.21)); float h6 = max(h5, ring(14.6, 0.52)); float h7 = max(h6, ring(18.0, 0.0));
   float d = (1.0 - h1) * 2.6 + (1.0 - h2) * 2.2 + (1.0 - h3) * 2.5 + (1.0 - h4) * 2.7 + (1.0 - h5) * 3.0 + (1.0 - h6) * 3.3 + (1.0 - h7) * 3.0;
   float green = exp(-pow(max(d - 1.2, 0.0) / 2.7, 2.0)) * 0.74; float gold = exp(-pow((d - 9.6) / 3.0, 2.0)) * 0.60;
-  vec3 c = vec3(0.16, 0.92, 0.46) * green + vec3(0.96, 0.80, 0.16) * gold; c *= step(0.02, h7);
+  float cold = step(0.5, nd.w);
+  vec3 c = mix(vec3(0.16, 0.92, 0.46), vec3(0.30, 0.62, 1.0), cold) * green + mix(vec3(0.96, 0.80, 0.16), vec3(0.68, 0.30, 1.0), cold) * gold; c *= step(0.02, h7);
   gl_FragColor = vec4(c, max(green, gold) * 0.45) * tint.a;
 }";
 

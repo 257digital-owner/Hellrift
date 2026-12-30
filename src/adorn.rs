@@ -96,6 +96,28 @@ pub fn gilded(feet: Vec2, high: f32, t: f32, front: bool, flare: f32) {
     circling(feet, high, t, false, flare);
 }
 
+/// What a hero stands on: a shadow close under them, a pool of their own colour and a ring in four
+/// parts, all flat on the floor. `air` is how far off the ground they are, from 0 to 1.
+pub fn footing(feet: Vec2, hue: Color, t: f32, air: f32) {
+    let down = 1.0 - 0.6 * air;
+    decal(SHADE, feet, vec2(30.0, 30.0) * (1.0 + 0.5 * air), 0.0, alpha(WHITE, 0.75 * down), 0.0, 0.0);
+    decal(GLOW, feet, vec2(78.0, 78.0), 0.0, alpha(hue, 0.20 * down), 1.0, 0.0);
+    let spin = t * 0.5;
+    for part in 0..4 {
+        for i in 0..5 {
+            let a = spin + part as f32 * 1.5708 + i as f32 * 0.21;
+            let at = |a: f32, r: f32| feet + floor_way(vec2(a.cos(), a.sin()) * r, feet);
+            patch(SOLID, [at(a, 52.0), at(a + 0.21, 52.0), at(a + 0.21, 46.0), at(a, 46.0)], [alpha(hue, 0.85 * down); 4], 1.0, 0.3);
+        }
+    }
+}
+
+/// A step along the floor as it shows on the screen: foreshortened like every ring and rune.
+fn floor_way(v: Vec2, at: Vec2) -> Vec2 {
+    let depth = crate::art::depth();
+    vec2(v.x, v.y * SQUASH) * depth.size(at.y)
+}
+
 /// The blue circle a played Duce always stands in, flat on the ground.
 pub fn circle(feet: Vec2, t: f32) {
     let c = Color::new(0.45, 0.72, 1.0, 1.0);
