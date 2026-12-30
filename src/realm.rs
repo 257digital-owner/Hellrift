@@ -321,6 +321,11 @@ impl Game {
         }
     }
 
+    /// How far his aura has gone from the black flames he waits in to the light he wears once spoken to, from 0 to 1.
+    pub fn duce_calm(&self) -> f32 {
+        self.duce_heard.map_or(0.0, |t| ((self.time - t - 0.2) / 1.2).clamp(0.0, 1.0))
+    }
+
     #[cfg(test)]
     pub fn walk_up_to(&mut self, who: Who) {
         self.meet(who);
@@ -347,6 +352,9 @@ impl Game {
             self.save_wanted = true;
             self.open_talk(crate::story::DEA_GREETS, false);
             return;
+        }
+        if who == Who::Duce && self.duce_heard.is_none() {
+            self.duce_heard = Some(self.time);
         }
         // Duce The Maker shows a hero round the lobby once, and then has quests. The last one makes him theirs to play.
         if who == Who::Duce && !self.story.duce_met {

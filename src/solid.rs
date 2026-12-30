@@ -187,6 +187,8 @@ pub struct Showing {
     pub flash: f32,
     /// Moves it away from the viewer, for ghosts of where it was.
     pub behind: f32,
+    /// Only its shape, all in one colour.
+    pub shape: bool,
 }
 
 impl Solid {
@@ -822,7 +824,7 @@ impl Solid {
         let (Some(m), Some(t)) = (&self.flesh, &self.texture) else { return false };
         let (st, ct) = TIP.sin_cos();
         let flash = 10.0 * (s.flash.clamp(0.0, 1.0) * 10.0).round();
-        let deep = [st / ct, 1.0 / REACH, (s.feet.y * FLOOR - s.behind) / REACH, flash];
+        let deep = [st / ct, 1.0 / REACH, (s.feet.y * FLOOR - s.behind) / REACH, if s.shape { 200.0 } else { flash }];
         crowd.add(m, Some(t.raw_miniquad_id()), &Stand { joints: self.rows(pose), feet: s.feet, size: s.size / self.high, deep, tint: s.tint });
         true
     }
@@ -843,7 +845,7 @@ impl Solid {
         if let Some(t) = &self.texture {
             out.onto(t);
         }
-        let flash = 10.0 * (s.flash.clamp(0.0, 1.0) * 10.0).round();
+        let flash = if s.shape { 200.0 } else { 10.0 * (s.flash.clamp(0.0, 1.0) * 10.0).round() };
         let (slope, base) = (st / ct, (s.feet.y * FLOOR - s.behind) / REACH);
         let color: [u8; 4] = s.tint.into();
         // Straight from the model's own terms to the screen's, in one step.

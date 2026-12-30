@@ -41,6 +41,7 @@ pub struct Inks {
     ground: Material,
     liquid: Material,
     water: Material,
+    halo: Material,
 }
 
 impl Inks {
@@ -55,6 +56,7 @@ impl Inks {
             Ink::Ground => Some(&self.ground),
             Ink::Liquid => Some(&self.liquid),
             Ink::Water => Some(&self.water),
+            Ink::Halo => Some(&self.halo),
         }
     }
 }
@@ -149,6 +151,10 @@ pub struct Gpu {
     noise: Option<[Texture2D; 2]>,
     /// The shaders that bend solid figures, where they work.
     mould: Option<Mould>,
+    /// A small picture for the shape of one figure at a time.
+    shape: std::cell::OnceCell<RenderTarget>,
+    /// The part of the picture the scene is drawn for.
+    window: Rect,
     /// Where the figures of this frame's scene are drawn.
     scene: Option<Place>,
     pub quality: Quality,
@@ -450,6 +456,26 @@ float rill = step(19.5, nd.y);
   gl_FragColor = vec4(sqrt(soft(c) * 1.05), 1.0);
 }");
 
+/// Light about a shape. nd: one pixel in the measure of the picture, across and down, and how large the figure is.
+const HALO: &str = "#version 100
+precision highp float;
+varying vec2 uv; varying vec4 tint; varying vec4 nd; uniform sampler2D Texture;
+// How much of a ring that far off touches the shape.
+float ring(float r, float turn) {
+  vec2 k = nd.xy * nd.z * r; float s = 0.0;
+  for (int i = 0; i < 10; i++) { float a = float(i) * 0.6283185 + turn; s += texture2D(Texture, uv + vec2(cos(a), sin(a)) * k).r; }
+  return min(s * 0.36, 1.0);
+}
+void main() {
+  // How far off the shape is, in pixels: every ring that misses it adds the way to the next.
+  float h1 = max(texture2D(Texture, uv).r, ring(1.6, 0.0)); float h2 = max(h1, ring(3.6, 0.31)); float h3 = max(h2, ring(6.0, 0.13));
+  float h4 = max(h3, ring(8.6, 0.44)); float h5 = max(h4, ring(11.4, 0.21)); float h6 = max(h5, ring(14.6, 0.52)); float h7 = max(h6, ring(18.0, 0.0));
+  float d = (1.0 - h1) * 2.6 + (1.0 - h2) * 2.2 + (1.0 - h3) * 2.5 + (1.0 - h4) * 2.7 + (1.0 - h5) * 3.0 + (1.0 - h6) * 3.3 + (1.0 - h7) * 3.0;
+  float green = exp(-pow(max(d - 1.2, 0.0) / 2.7, 2.0)) * 0.74; float gold = exp(-pow((d - 9.6) / 3.0, 2.0)) * 0.60;
+  vec3 c = vec3(0.16, 0.92, 0.46) * green + vec3(0.96, 0.80, 0.16) * gold; c *= step(0.02, h7);
+  gl_FragColor = vec4(c, max(green, gold) * 0.45) * tint.a;
+}";
+
 const FIGURE_V: &str = "#version 100
 attribute vec3 position; attribute vec2 texcoord; attribute vec4 color0; attribute vec4 normal;
 uniform mat4 Model; uniform mat4 Projection; uniform highp vec4 Screen;
@@ -526,7 +552,9 @@ float bright(vec3 c) { return dot(c, vec3(0.35, 0.5, 0.15)); }
 void main() {
   // nd: which way the surface faces on the screen, and the feet. Tens in uv.y are the flash of a blow, fours
   // in uv.x are paint that gives light, twos are faces, hair and boots, which are painted finely already.
-  float flash = floor((uv.y + 0.02) / 10.0); float lamp = step(3.5, uv.x); float own = step(1.5, uv.x) * (1.0 - lamp);
+  float flash = floor((uv.y + 0.02) / 10.0); 
+  if (flash > 15.0) { gl_FragColor = vec4(tint.rgb * tint.a, tint.a * 0.72); return; }
+  float lamp = step(3.5, uv.x); float own = step(1.5, uv.x) * (1.0 - lamp);
   vec2 t = vec2(uv.x - lamp * 4.0 - own * 2.0, uv.y - flash * 10.0);
   vec3 a = texture2D(Texture, t).rgb;
   // The paint tells its own relief: what the painter lit stands proud, what he darkened lies deep. So every
@@ -693,13 +721,14 @@ fn compile() -> Result<(Inks, Passes), macroquad::Error> {
     let ground = build(WORLD, GROUND, over, &[world, &[("Fine", Float1, 1)]].concat(), &["Light", "Grid", "Grain"])?;
     let liquid = build(WORLD, LIQUID, over, world, maps)?;
     let water = build_deep(WORLD, WATER, over, Comparison::LessOrEqual, world, maps)?;
+    let halo = build(BASE, HALO, over, &[], &[])?;
     let light = build(BASE, LIGHT, None, &[("Field", Float4, 1), ("Count", Float1, 1), ("Place", Float4, LAMPS), ("Glow", Float4, LAMPS)], &[])?;
     let bright = build(BASE, BRIGHT, None, &[], &[])?;
     let down = build(BASE, SPREAD, None, &[], &[])?;
     let up = build(BASE, SPREAD, add, &[], &[])?;
     let finish = build(BASE, FINISH, None, &[("Tone", Float4, 1), ("Extra", Float4, 1), ("Warm", Float4, 1), ("Haze", Float4, 1), ("Rush", Float4, 1)], &["Bloom"])?;
     let passes = Passes { light, bright, down, up, finish, figure: figure.clone(), solid: solid.clone(), ground: ground.clone(), liquid: liquid.clone(), water: water.clone() };
-    Ok((Inks { paste, fx, figure, solid, shade, ground, liquid, water }, passes))
+    Ok((Inks { paste, fx, figure, solid, shade, ground, liquid, water, halo }, passes))
 }
 
 /// What this phone settled on the last time, so that it does not have to stutter to find out again.
@@ -738,7 +767,7 @@ impl Gpu {
             [t, rock]
         });
         let mould = passes.as_ref().and_then(|_| Mould::new(SOLID, SHADED));
-        Self { passes, targets: None, grid: None, noise, mould, scene: None, quality: remembered(), fixed: None, spent: 0.0, frames: 0, settle: 30, crawl: 0, smooth: 0, tried: false, close: false }
+        Self { passes, targets: None, grid: None, noise, mould, shape: std::cell::OnceCell::new(), window: Rect::new(0.0, 0.0, 1.0, 1.0), scene: None, quality: remembered(), fixed: None, spent: 0.0, frames: 0, settle: 30, crawl: 0, smooth: 0, tried: false, close: false }
     }
 
     /// Whether the shaders work here. When they do not, callers shade by hand.
@@ -932,6 +961,7 @@ impl Gpu {
         for m in [&p.ground, &p.liquid] {
             m.set_uniform("Eye", vec4(view.cam.x, view.cam.y, view.tilt, 1.0 / view.scale));
         }
+        self.window = window;
         let camera = Sheet(&t.scene, window);
         set_camera(&camera);
         clear_background(BLACK);
@@ -960,6 +990,25 @@ impl Gpu {
             pass: None, projection: Mat4::orthographic_rh_gl(0.0, w, h, 0.0, -1.0, 1.0), screen: [w, h, 1.0 / w, 1.0 / h],
             light: None, grain, here: [1.05, 0.99, 0.96, 1.0], fresh: true,
         }))
+    }
+
+    /// Draws something into a small picture that `window` fills, and goes back to what was being drawn: the scene, or the
+    /// screen itself for a menu.
+    pub fn aside(&self, window: Rect, menu: bool, draw: impl FnOnce()) -> Texture2D {
+        let t = self.shape.get_or_init(|| {
+            let t = render_target(260, 312);
+            t.texture.set_filter(FilterMode::Linear);
+            t
+        });
+        art::flush();
+        set_camera(&Sheet(t, window));
+        clear_background(Color::new(0.0, 0.0, 0.0, 0.0));
+        draw();
+        match &self.targets {
+            Some(all) if !menu => set_camera(&Sheet(&all.scene, self.window)),
+            _ => set_default_camera(),
+        }
+        t.texture.clone()
     }
 
     /// Tells the figure shader how large one pixel of the coming sheet is.
@@ -1025,7 +1074,7 @@ mod tests {
     use super::*;
 
     fn gpu(quality: Quality) -> Gpu {
-        Gpu { passes: None, targets: None, grid: None, noise: None, mould: None, scene: None, quality, fixed: None, spent: 0.0, frames: 0, settle: 0, crawl: 0, smooth: 0, tried: false, close: false }
+        Gpu { passes: None, targets: None, grid: None, noise: None, mould: None, shape: std::cell::OnceCell::new(), window: Rect::new(0.0, 0.0, 1.0, 1.0), scene: None, quality, fixed: None, spent: 0.0, frames: 0, settle: 0, crawl: 0, smooth: 0, tried: false, close: false }
     }
     fn run(g: &mut Gpu, fps: f32, frames: u32) {
         (0..frames).for_each(|_| g.measure(1.0 / fps));

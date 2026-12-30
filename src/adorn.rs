@@ -101,7 +101,11 @@ const PITCH: Color = Color::new(0.004, 0.010, 0.006, 1.0);
 
 /// The aura of Duce The Maker, `high` pixels tall: black smoke and black flames that rise about him, edged in green, with
 /// gold sparks blown up through them. `front` draws what is before him, and otherwise what is behind.
-pub fn forged(feet: Vec2, high: f32, t: f32, front: bool) {
+pub fn forged(feet: Vec2, high: f32, t: f32, front: bool, much: f32) {
+    if much <= 0.0 {
+        return;
+    }
+    let alpha = |c: Color, a: f32| alpha(c, a * much);
     let k = high / 120.0;
     let beat = 0.5 + 0.5 * (t * 1.5).sin();
     let mid = feet - vec2(0.0, high * 0.52);
@@ -146,6 +150,20 @@ pub fn forged(feet: Vec2, high: f32, t: f32, front: bool) {
         let size = (2.0 + 2.4 * unit(n, 6)) * k;
         stamp(SPARK, at, vec2(size, size), 0.0, alpha(if i.is_multiple_of(3) { JADE } else { GILT }, (age * 8.0).min(1.0) * (1.0 - age)), 1.0, 1.0);
     }
+}
+
+/// What lies at his feet once he has said his piece, and goes with the light about his shape: a gold ring round a green one.
+pub fn settled(feet: Vec2, high: f32, t: f32, much: f32) {
+    if much <= 0.0 {
+        return;
+    }
+    let k = high / 120.0;
+    let beat = 0.5 + 0.5 * (t * 1.6).sin();
+    let at = feet - vec2(0.0, 1.0 * k);
+    for (r, c, a) in [(50.0, GILT, 0.95), (48.0, SUNNY, 0.60), (42.0, JADE, 0.95), (40.0, JADE, 0.55)] {
+        stamp(RING, at, vec2(1.0, 0.40) * r * k, 0.0, alpha(c, a * much * (0.85 + 0.15 * beat)), 1.0, 0.2);
+    }
+    glow(at, 52.0 * k, 21.0 * k, alpha(JADE, 0.26 * much));
 }
 
 /// The light of his aura flowing into the golden arrow: out of `from` and over the ground to `to`. `far` is how

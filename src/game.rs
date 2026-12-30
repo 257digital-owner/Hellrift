@@ -95,6 +95,8 @@ pub struct Game {
     pub sites_won: Vec<u32>,
     /// Which of the townsfolk the hero is standing by.
     pub near_folk: Option<usize>,
+    /// When Duce The Maker was spoken to on this visit to the lobby: his aura is another from then on.
+    pub duce_heard: Option<f32>,
     /// Venom sacs lying about.
     pub tokens: Vec<Vec2>,
     /// For each band of the open world, how long it has been wiped out.
@@ -278,6 +280,7 @@ impl Game {
             rite: 0.0, giant: (0, 0),
             sites_won: Vec::new(),
             near_folk: None,
+            duce_heard: None,
             tokens: Vec::new(),
             lairs: Vec::new(),
             altar_fight: None,

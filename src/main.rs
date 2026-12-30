@@ -350,21 +350,21 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
             art::flat(false);
             adorn::aura(aura, stand, 0.9, own, time, false);
             if forged {
-                adorn::forged(stand, 104.0, time, false);
+                adorn::settled(stand, 104.0, time, 1.0);
             }
             adorn::wings(wings, &marks, own, WHITE, time, false);
         }
         let mut stage = Stage::plain(&art.gpu);
         // Only his shape is seen until he is earned.
+        if forged {
+            stage.hero_halo(&art.cast, *class, stand, CARD_SIZE, pose, 1.0);
+        }
         stage.hero(&art.cast, *class, stand, CARD_SIZE, if shut { Color::new(0.05, 0.04, 0.02, 1.0) } else { WHITE }, pose, 0.0);
         stage.flush();
         if adorned {
             adorn::weapon(look.get(Part::Weapon), &marks, *class == Class::Monk, own, time);
             adorn::wings(wings, &marks, own, WHITE, time, true);
             adorn::aura(aura, stand, 0.9, own, time, true);
-            if forged {
-                adorn::forged(stand, 104.0, time, true);
-            }
             art::flat(true);
         }
         centered_text(d.name, r.x + r.w / 2.0, r.y + 200.0, 24.0, if on { GOLD } else { WHITE });
