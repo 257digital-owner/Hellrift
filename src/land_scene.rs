@@ -28,6 +28,7 @@ static LANDS: [&[u8]; EVERY as usize + 1] = [
     land!("northeast_world_map_01"), land!("northeast_world_map_02"), land!("northeast_world_map_03"), land!("northeast_world_map_04"), land!("northeast_world_map_05"),
     land!("oblivion_fortress"),
     land!("story_sand"), land!("story_storm"), land!("story_marrow"), land!("story_library"), land!("story_mine"),
+    land!("story_isle"),
 ];
 
 pub struct LandArt {

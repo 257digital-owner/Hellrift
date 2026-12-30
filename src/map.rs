@@ -1053,6 +1053,7 @@ impl Map {
             Zone::Heath | Zone::Chalk | Zone::Sand | Zone::Storm | Zone::Marrow => Scenery::Column,
             Zone::Library => Scenery::Pillar,
             Zone::Mine => Scenery::Crystals,
+            Zone::Isle => Scenery::Column,
             Zone::Mire | Zone::Cinder => Scenery::Stalagmite,
         };
         if role == Role::Arena || form == Form::Round {
@@ -1099,6 +1100,7 @@ impl Map {
             Zone::Marrow => &[Scenery::Bones, Scenery::Skulls, Scenery::Bones, Scenery::Fern, Scenery::Tomb, Scenery::Lamp],
             Zone::Library => &[Scenery::Bookshelf, Scenery::Candelabra, Scenery::Bookshelf, Scenery::Statue, Scenery::Candles, Scenery::Bookshelf],
             Zone::Mine => &[Scenery::Crystals, Scenery::Lamp, Scenery::Anvil, Scenery::Crystals, Scenery::Rack, Scenery::Stalagmite],
+            Zone::Isle => &[Scenery::Column, Scenery::Obelisk, Scenery::Brazier, Scenery::Column, Scenery::Stalagmite, Scenery::Bones],
             Zone::Chalk => &[Scenery::Bones, Scenery::Skulls, Scenery::Bones, Scenery::Tomb, Scenery::Lamp],
             Zone::Cinder => &[Scenery::Stalagmite, Scenery::Crystals, Scenery::Skulls, Scenery::Brazier, Scenery::Bones],
         };
@@ -1420,6 +1422,8 @@ fn wall_lights(zone: Zone) -> &'static [(f32, f32, [f32; 3], f32, f32)] {
         Zone::Mire => &[(48.0, 50.0, [0.12, 1.05, 0.98], 280.0, 0.0), (240.0, 86.0, [0.16, 1.30, 1.20], 350.0, 0.0), (480.0, 118.0, [1.60, 0.90, 0.42], 360.0, 0.9), (624.0, 86.0, [0.16, 1.30, 1.20], 350.0, 0.0)],
         Zone::Chalk => &[(96.0, 118.0, [1.60, 0.80, 0.42], 380.0, 0.9), (384.0, 118.0, [1.60, 0.80, 0.42], 380.0, 0.9), (528.0, 96.0, [1.40, 0.42, 0.20], 260.0, 0.0), (672.0, 118.0, [1.60, 0.80, 0.42], 380.0, 0.9)],
         Zone::Cinder => &[(48.0, 86.0, [1.85, 0.42, 0.16], 340.0, 0.0), (288.0, 86.0, [1.85, 0.42, 0.16], 380.0, 0.0), (624.0, 86.0, [1.85, 0.42, 0.16], 340.0, 0.0), (720.0, 70.0, [2.00, 0.70, 0.18], 370.0, 0.0)],
+        // Only the crack and the fall of lava burn in its walls.
+        Zone::Isle => &[(432.0, 86.0, [1.85, 0.60, 0.18], 330.0, 0.0), (720.0, 70.0, [2.00, 0.70, 0.18], 370.0, 0.0)],
         Zone::Sky => &[(48.0, 60.0, [1.45, 1.00, 0.70], 330.0, 0.0), (240.0, 90.0, [1.00, 0.45, 1.65], 350.0, 0.0), (480.0, 118.0, [1.50, 1.00, 0.70], 370.0, 0.9), (624.0, 60.0, [0.95, 0.42, 1.60], 320.0, 0.0)],
         // Places on the wall painting: three quarters of a dot of the sheet.
         Zone::Sand => &[(144.0, 118.0, [1.75, 1.00, 0.44], 380.0, 0.9), (336.0, 118.0, [1.75, 1.00, 0.44], 360.0, 0.9), (528.0, 118.0, [1.75, 1.00, 0.44], 380.0, 0.9), (720.0, 118.0, [1.75, 1.00, 0.44], 360.0, 0.9)],

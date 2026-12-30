@@ -17,7 +17,7 @@ use crate::fx::{burst, Effect, FloatText, Shape};
 use crate::gait::{Gait, Pose};
 use crate::game::{Game, HERO_SIZE};
 use crate::hud::panel;
-use crate::map::lands::{guardian, EVERY, FORTRESS, REGIONS, WORLD};
+use crate::map::lands::{guardian, ISLE, FORTRESS, REGIONS, WORLD};
 use crate::player::{Class, CLASSES, ROLL};
 use crate::sound::Sfx;
 use crate::story::{Door, Place};
@@ -607,7 +607,7 @@ impl Game {
         // Every match is held on one of the ten maps, in its Guardian's circle.
         let wide = self.online.as_ref().is_some_and(|o| o.wide);
         // Friends in co-op walk the whole of any map there is.
-        let region = (map % usize::from(if wide { EVERY } else { REGIONS })) as u8;
+        let region = (map % usize::from(if wide { ISLE } else { REGIONS })) as u8;
         self.place = Place::Rift(Door::Region(region));
         self.wave = self.depth.max(1);
         self.lay_floor(1 + map as u64);

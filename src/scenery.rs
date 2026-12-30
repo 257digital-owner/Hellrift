@@ -88,6 +88,7 @@ impl Scenery {
             Zone::Marrow => [1.10, 0.62, 1.30],
             Zone::Library => [0.40, 1.55, 0.60],
             Zone::Mine => [0.34, 0.95, 1.80],
+            Zone::Isle => [1.20, 0.40, 1.70],
         }
     }
 }

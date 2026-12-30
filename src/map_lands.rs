@@ -17,8 +17,10 @@ pub const FORTRESS: u8 = REGIONS;
 pub const MAPS: u8 = REGIONS + 1;
 
 /// All of them, with the five lands the tale itself crosses, which are never numbered.
-pub const EVERY: u8 = MAPS + 5;
-const TALE_LANDS: [&str; 5] = ["The Buried Desert City", "The Storm Coast", "The Valley of the Dead Giant", "The Drowned Library", "The Crystal Mine"];
+/// And last a secret one, whose gate rises only once the giant has fallen.
+pub const ISLE: u8 = MAPS + 5;
+pub const EVERY: u8 = ISLE + 1;
+const TALE_LANDS: [&str; 6] = ["The Buried Desert City", "The Storm Coast", "The Valley of the Dead Giant", "The Drowned Library", "The Crystal Mine", "Isle Of Ruins"];
 
 /// The name of a land of the tale, if this is one.
 pub fn title(region: u8) -> Option<&'static str> {
@@ -27,7 +29,7 @@ pub fn title(region: u8) -> Option<&'static str> {
 
 /// Who waits in its circle, by the place alone.
 pub fn keeper(region: u8) -> Option<&'static str> {
-    const OF: [&str; 5] = ["Skelezar the Undead", "Nathan the Shipwrecked", "Bloq the Bonecrusher", "Daom Dominion", "Odin Cristal"];
+    const OF: [&str; 6] = ["Skelezar the Undead", "Nathan the Shipwrecked", "Bloq the Bonecrusher", "Daom Dominion", "Odin Cristal", "Guardian of the Isle Of Ruins"];
     OF.get(usize::from(region.checked_sub(MAPS)?)).copied()
 }
 
@@ -48,6 +50,8 @@ const GUARDIANS: [Foe; EVERY as usize] = [
     Foe::Giant,
     // Those of the tale.
     Foe::Skelezar, Foe::Nathan, Foe::Bloq, Foe::Daom, Foe::Odin,
+    // Until the isle has a boss of its own.
+    Foe::Vharghul,
 ];
 
 /// The Guardian of a map.
@@ -143,7 +147,8 @@ mod tests {
     #[test]
     fn the_server_walks_the_same_maps() {
         const CELL: f32 = 48.0;
-        let lands: Vec<String> = (0..EVERY).map(|n| {
+        // The isle is a secret, and co-op never goes there.
+        let lands: Vec<String> = (0..ISLE).map(|n| {
             let m = Map::of_region(n, 1 + u64::from(n));
             let size = (m.extent() / CELL).floor();
             let (w, h) = (size.x as usize, size.y as usize);

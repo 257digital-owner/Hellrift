@@ -118,6 +118,7 @@ impl Map {
             // Its place is kept clear, as the lodge gate's is.
             (self.start + crate::realm::TALE_GATE, Door::Region(crate::map::lands::MAPS)),
             (self.start + crate::realm::BETWEEN_GATE, Door::Between),
+            (self.start + crate::realm::ISLE_GATE, Door::Region(crate::map::lands::ISLE)),
         ];
         let folk = [
             (Who::Maren, vec2(-250.0, -190.0)), (Who::Tovin, vec2(-560.0, 230.0)), (Who::Ysolde, vec2(570.0, 230.0)),
@@ -371,7 +372,7 @@ mod tests {
             assert!(m.joined(), "world {seed} is cut apart");
             // Twenty-five places, and the three rooms behind the town's shelves.
             assert_eq!(m.rooms.len(), 28);
-            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (5, 9, 3, 5, 4));
+            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (6, 9, 3, 5, 4));
             assert_eq!((m.shrines.len(), m.vaults.len()), (4, 4), "world {seed}");
             // Enough prowling each land for the chapters that count kills there.
             for zone in [Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine] {

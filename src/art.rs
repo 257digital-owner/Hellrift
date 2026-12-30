@@ -109,7 +109,7 @@ static SURFACES: [[&[u8]; 3]; ZONES.len()] = [
     surface!("hall"), surface!("crypt"), surface!("forge"), surface!("grotto"), surface!("shrine"), surface!("frost"), surface!("crater"),
     surface!("throne"), surface!("bone"), surface!("coast"), surface!("glass"), surface!("sky"),
     surface!("heath"), surface!("mire"), surface!("chalk"), surface!("cinder"),
-    surface!("sand"), surface!("storm"), surface!("marrow"), surface!("library"), surface!("mine"),
+    surface!("sand"), surface!("storm"), surface!("marrow"), surface!("library"), surface!("mine"), surface!("isle"),
 ];
 
 /// The painted colours take the left two thirds of a surface sheet; relief, shine and glow

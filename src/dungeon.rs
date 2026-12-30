@@ -368,7 +368,7 @@ fn reflect(layers: &mut Layers, view: &View, e: &Edge) {
         Zone::Mire => 0.24,
         Zone::Storm => 0.38,
         Zone::Library => 0.48,
-        Zone::Marrow | Zone::Mine => 0.14,
+        Zone::Marrow | Zone::Mine | Zone::Isle => 0.14,
         Zone::Sand => 0.0,
         Zone::Heath | Zone::Chalk | Zone::Cinder => 0.08,
     };
