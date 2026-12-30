@@ -60,16 +60,16 @@ struct Errand {
 /// How many of his side quests there are.
 pub const COUNT: u32 = 10;
 const ERRANDS: [Errand; COUNT as usize] = [
-    Errand { region: 0, task: Task::Coins(6), says: "Side quest 1 of 10. Six golden coins lie about the ruined village. Find them all." },
-    Errand { region: 1, task: Task::Trolls(3), says: "Side quest 2 of 10. Three bands of Algorithm Trolls hold the drowned towers. Break them." },
-    Errand { region: 2, task: Task::Riddle(0), says: "Side quest 3 of 10. A riddle waits by the church in the lake. You will have one answer." },
-    Errand { region: 3, task: Task::Fires(3), says: "Side quest 4 of 10. Three golden fires went out by the bridges. Light them. Something will come for the light." },
-    Errand { region: 4, task: Task::Guardian, says: "Side quest 5 of 10. A Guardian stands at the broken altar. Clear the halls, then put it down." },
-    Errand { region: 5, task: Task::Ring(3), says: "Side quest 6 of 10. A golden ring lies in the burning marsh. Hold it against three waves." },
-    Errand { region: 6, task: Task::Coins(8), says: "Side quest 7 of 10. Eight golden coins lie below the horned circle. Find them all." },
-    Errand { region: 7, task: Task::Riddle(1), says: "Side quest 8 of 10. A riddle waits by the mound of skulls. You will have one answer." },
-    Errand { region: 8, task: Task::Fires(4), says: "Side quest 9 of 10. Four golden fires went out under the skull cliff. Light them all." },
-    Errand { region: 9, task: Task::Guardian, says: "Side quest 10 of 10. One Guardian is left, at the black throne. Clear the halls, then put it down." },
+    Errand { region: 0, task: Task::Coins(6), says: "Golden Quest 1 of 10. Six golden coins lie about the ruined village. Find them all." },
+    Errand { region: 1, task: Task::Trolls(3), says: "Golden Quest 2 of 10. Three bands of Algorithm Trolls hold the drowned towers. Break them." },
+    Errand { region: 2, task: Task::Riddle(0), says: "Golden Quest 3 of 10. A riddle waits by the church in the lake. You will have one answer." },
+    Errand { region: 3, task: Task::Fires(3), says: "Golden Quest 4 of 10. Three golden fires went out by the bridges. Light them. Something will come for the light." },
+    Errand { region: 4, task: Task::Guardian, says: "Golden Quest 5 of 10. A Guardian stands at the broken altar. Clear the halls, then put it down." },
+    Errand { region: 5, task: Task::Ring(3), says: "Golden Quest 6 of 10. A golden ring lies in the burning marsh. Hold it against three waves." },
+    Errand { region: 6, task: Task::Coins(8), says: "Golden Quest 7 of 10. Eight golden coins lie below the horned circle. Find them all." },
+    Errand { region: 7, task: Task::Riddle(1), says: "Golden Quest 8 of 10. A riddle waits by the mound of skulls. You will have one answer." },
+    Errand { region: 8, task: Task::Fires(4), says: "Golden Quest 9 of 10. Four golden fires went out under the skull cliff. Light them all." },
+    Errand { region: 9, task: Task::Guardian, says: "Golden Quest 10 of 10. One Guardian is left, at the black throne. Clear the halls, then put it down." },
 ];
 
 struct Riddle {
@@ -167,7 +167,7 @@ impl Game {
                 }
             }
         }
-        self.banner = format!("SIDE QUEST {} OF {}", i + 1, ERRANDS.len());
+        self.banner = format!("GOLDEN QUEST {} OF {}", i + 1, ERRANDS.len());
         self.banner_timer = 4.0;
         // His light comes through the gate after them, and goes to the arrow.
         if let Some(gate) = self.map.portals.first().map(|p| p.0) {
@@ -308,7 +308,7 @@ impl Game {
         self.effects.push(Effect::new(Shape::Nova { radius: 280.0 }, gate, GOLD));
         self.sfx.push(Sfx::Legendary);
         self.feel.quake(6.0);
-        self.banner = format!("SIDE QUEST {} OF {} IS DONE", self.story.errand, ERRANDS.len());
+        self.banner = format!("GOLDEN QUEST {} OF {} IS DONE", self.story.errand, ERRANDS.len());
         self.banner_timer = 4.0;
         self.give_arrow(gate, 96.0);
     }
@@ -351,7 +351,7 @@ impl Game {
             self.hunt.job.over = true;
             self.diving = Some(Door::Companions);
             self.save_wanted = true;
-            self.banner = "WRONG - THIS SIDE QUEST BEGINS AGAIN".to_owned();
+            self.banner = "WRONG - THIS GOLDEN QUEST BEGINS AGAIN".to_owned();
             self.banner_timer = 4.0;
             self.quest.depart = Some(LEAVE);
             self.sfx.push(Sfx::Roar);
@@ -393,7 +393,14 @@ impl Game {
                 n => (format!("clear the halls, {n} left"), self.waking().unwrap_or(0.0)),
             },
         };
-        Some((format!("Side quest {} of {}: {what}", i + 1, ERRANDS.len()), share))
+        let mut letters = what.chars();
+        let what = letters.next().map_or_else(String::new, |c| c.to_uppercase().chain(letters).collect());
+        Some((what, share))
+    }
+
+    /// What heads the screen while one of them is under way, in place of the map's number.
+    pub fn errand_title(&self) -> Option<String> {
+        self.hunt.job.which.map(|i| format!("GOLDEN QUEST {} OF {}", i + 1, ERRANDS.len()))
     }
 
     // ------------------------------------------------------------ how it looks
@@ -563,10 +570,10 @@ mod tests {
         assert_eq!(maps, (0..REGIONS).collect::<Vec<_>>());
         let mut g = seasoned();
         for (i, e) in ERRANDS.iter().enumerate() {
-            assert!(e.says.starts_with(&format!("Side quest {} of 10.", i + 1)));
+            assert!(e.says.starts_with(&format!("Golden Quest {} of 10.", i + 1)));
             sent(&mut g);
             assert_eq!(g.place, Place::Rift(Door::Region(e.region)));
-            assert!(g.on_errand() && g.errand_line().is_some_and(|l| l.0.starts_with(&format!("Side quest {} of 10", i + 1))));
+            assert!(g.on_errand() && g.errand_line().is_some_and(|l| g.errand_title() == Some(format!("GOLDEN QUEST {} OF 10", i + 1)) && !l.0.contains("Quest")));
             // Every place it is about can be walked to, and no two are the same.
             let mut flow = Flow::default();
             g.map.lead(&mut flow, g.map.start);
