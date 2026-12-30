@@ -246,7 +246,8 @@ impl Game {
                 self.errand_place_done(s.pos);
             }
         }
-        if self.hunt.job.spots.iter().all(|s| s.step == Step::Done) {
+        // His task alone does not finish it: the map's halls must be cleared and its Guardian slain as well.
+        if self.quest.open.is_some() && self.hunt.job.spots.iter().all(|s| s.step == Step::Done) {
             self.errand_won(at);
         }
     }
@@ -342,8 +343,6 @@ impl Game {
             for s in &mut self.hunt.job.spots {
                 s.step = Step::Done;
             }
-            let at = self.player.pos;
-            self.errand_won(at);
         } else {
             // One answer: he takes the hero back, and it is all to do again.
             self.story.errand_on = false;
@@ -380,6 +379,11 @@ impl Game {
         let share = done as f32 / all.max(1) as f32;
         let (what, share) = match ERRANDS[i].task {
             _ if self.hunt.job.over => ("done: go home through the golden gate".to_owned(), 1.0),
+            // His part is done; the map's own is not.
+            _ if ERRANDS[i].task != Task::Guardian && done == all && all > 0 => match self.halls_left() {
+                0 => ("put the Guardian down".to_owned(), 1.0),
+                n => (format!("now clear the halls, {n} left"), self.waking().unwrap_or(0.0)),
+            },
             Task::Coins(_) => (format!("golden coins {done} of {all}"), share),
             Task::Trolls(_) => (format!("Algorithm Troll bands beaten {done} of {all}"), share),
             Task::Fires(_) => (format!("golden fires lit {done} of {all}"), share),
@@ -617,7 +621,12 @@ mod tests {
                     Task::Guardian => {}
                 }
             }
-            if e.task == Task::Guardian {
+            if e.task != Task::Guardian {
+                let near = spots.first().copied().unwrap_or(g.map.start);
+                stand(&mut g, near, 2);
+                assert_eq!(usize::from(g.story.errand), i, "not before the Guardian is down: {:?}", e.task);
+            }
+            {
                 g.quest.open = Some(0.0);
                 let at = g.map.arena;
                 stand(&mut g, at, 1);

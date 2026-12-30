@@ -357,6 +357,11 @@ impl Game {
                 self.story.fifth_rift = true;
                 self.save_wanted = true;
             }
+            // The map is remembered as cleared, for the hero's journey.
+            if let Some(n) = self.map.region().filter(|&n| u32::from(n) < crate::journey::ROADS && self.online.is_none()) {
+                self.story.roads |= 1 << n;
+                self.save_wanted = true;
+            }
             self.banner = self.map.region().map_or_else(|| "THE GATE IS OPEN".to_owned(), |n| format!("MAP {} IS CLEARED", n % crate::map::lands::WORLD + 1));
             self.banner_timer = 3.0;
             self.sfx.push(Sfx::Level);

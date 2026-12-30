@@ -444,6 +444,11 @@ impl Game {
                 self.quest.depart = Some(crate::rift::LEAVE);
                 self.sfx.push(Sfx::Gate);
             }
+            // The next map stays sealed until this one's halls are clear and its Guardian down, once and for all.
+            Door::Region(next) if through && self.map.region().is_some_and(|n| next > n && self.quest.open.is_none() && self.story.roads & (1 << n) == 0) => {
+                self.banner = "SEALED - CLEAR THE HALLS AND SLAY THE GUARDIAN".to_owned();
+                self.banner_timer = 3.0;
+            }
             Door::Region(_) if through => {
                 self.diving = Some(door);
                 self.quest.depart = Some(crate::rift::LEAVE);

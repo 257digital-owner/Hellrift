@@ -148,6 +148,15 @@ mod tests {
             g.raise_warden();
             assert_eq!(g.enemies.iter().filter(|e| e.boss).count(), 1);
             assert!(g.enemies[0].pos.distance(g.map.arena) < ARENA);
+            // The road on is sealed until it falls.
+            if n + 1 < first + WORLD {
+                through(g, Door::Region(n + 1));
+                assert_eq!(g.place, Place::Rift(Door::Region(n)), "sealed");
+                g.at_gate = 0.0;
+                g.player.pos = g.map.start;
+                g.update_tale(0.1);
+                g.pay_toll(0.0, true);
+            }
         }
         for n in (first..first + WORLD - 1).rev() {
             through(g, if n == WORLD && g.place == Place::Reach { Door::Oblivion } else { Door::Region(n) });

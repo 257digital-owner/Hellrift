@@ -75,6 +75,8 @@ pub struct Story {
     pub golden: u8,
     /// The hidden ways of Lastlight: the low bits are doors opened, the high ones what was heard behind them.
     pub secrets: u8,
+    /// The maps behind the two gates that have been cleared, one bit each.
+    pub roads: u16,
     /// His arrow is set aside, and the tale's own is shown.
     pub golden_aside: bool,
     /// A riddle was answered wrong: the quest begins over once the hero has gone back to him.

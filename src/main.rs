@@ -359,7 +359,7 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
             art::draw_rectangle(r.x + 70.0, y + 1.0, 96.0 * share.min(1.0), 7.0, mix(d.color, WHITE, 0.15));
         }
         let hero = save.hero(*class);
-        let line = hero.map_or_else(|| "New hero".to_owned(), |h| format!("Level {}   {}%", h.level, journey::percent(&journey::parts(&h.story, &h.sites))));
+        let line = hero.map_or_else(|| "New hero".to_owned(), |h| format!("Level {}   {}%", h.level, journey::percent(&journey::parts(&h.story, &h.sites, h.rift))));
         let (fill, metal) = if hero.is_some() { (Color::new(0.46, 0.28, 0.08, 1.0), chat_box::LEAF) } else { (mix(Color::new(0.09, 0.07, 0.06, 1.0), d.color, 0.16), Color::new(0.42, 0.35, 0.24, 1.0)) };
         menu_art::plate(Rect::new(r.x + 16.0, r.y + r.h - 31.0, r.w - 32.0, 22.0), fill, metal);
         centered_text(&line, r.x + r.w / 2.0, r.y + r.h - 13.0, 17.0, WHITE);
@@ -382,29 +382,27 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
             out = Some(Choice::Play(*class));
         }
     }
-    // How far along whoever is pointed at has come, or else whoever was played last.
-    let pointed = (0..6).find(|&i| card_rect(i).contains(mouse)).and_then(|i| CLASSES.get(*page * 6 + i).copied());
-    if let Some(h) = pointed.or_else(|| save.latest()).and_then(|c| save.hero(c)) {
-        draw_journey(h, sh);
+    if !save.heroes.is_empty() {
+        draw_journey(save, sh);
     }
     centered_text("Phone: left thumb moves, right thumb fights, drag a skill to aim it.    Computer: click a card or press 1 to 6.    Controller: stick and A.",
-        sw / 2.0, sh - 26.0, 18.0, Color::new(0.82, 0.80, 0.90, 0.9));
+        sw / 2.0, sh - 9.0, 18.0, Color::new(0.82, 0.80, 0.90, 0.9));
     art::flat(false);
     out
 }
 
-/// The bar under the cards: how much of the whole game one hero has done, and of what it is made.
-fn draw_journey(hero: &save::Hero, sh: f32) {
+/// The bar under the cards: how much of the whole game has been done, and of what it is made.
+fn draw_journey(save: &Save, sh: f32) {
     use chat_box::{slate, LEAF};
-    let parts = journey::parts(&hero.story, &hero.sites);
+    let parts = journey::whole(&save.heroes);
     let done = journey::percent(&parts);
     let wide = 780.0;
     // Clear of the "Start over" button above and the line of help below.
-    let r = Rect::new((screen_width() - wide) / 2.0, sh / 2.0 + 212.0, wide, 48.0);
+    let r = Rect::new((screen_width() - wide) / 2.0, sh / 2.0 + 210.0, wide, 64.0);
     slate(r);
-    let title = format!("YOUR JOURNEY  \u{2022}  {}", class_def(hero.class).name);
-    shadow_text(&title, r.x + 20.0, r.y + 21.0, 18.0, LEAF);
-    let left = r.x + 40.0 + art::text_width(&title, 18.0);
+    let title = "YOUR JOURNEY  \u{2022}  The whole game";
+    shadow_text(title, r.x + 20.0, r.y + 21.0, 18.0, LEAF);
+    let left = r.x + 40.0 + art::text_width(title, 18.0);
     let bar = Rect::new(left, r.y + 10.0, r.x + wide - 92.0 - left, 11.0);
     art::draw_rectangle(bar.x - 1.0, bar.y - 1.0, bar.w + 2.0, bar.h + 2.0, Color::new(0.56, 0.46, 0.28, 0.9));
     art::draw_rectangle(bar.x, bar.y, bar.w, bar.h, Color::new(0.05, 0.045, 0.04, 1.0));
@@ -412,8 +410,11 @@ fn draw_journey(hero: &save::Hero, sh: f32) {
     art::draw_rectangle(bar.x, bar.y, full, bar.h, Color::new(0.72, 0.54, 0.24, 1.0));
     art::draw_rectangle(bar.x, bar.y, full, bar.h * 0.4, Color::new(0.93, 0.78, 0.46, 1.0));
     shadow_text(&format!("{done}%"), bar.x + bar.w + 16.0, r.y + 23.0, 28.0, LEAF);
-    let each: Vec<String> = parts.iter().map(|p| format!("{} {}/{}", p.0, p.1, p.2)).collect();
-    centered_text(&each.join("     "), r.x + wide / 2.0, r.y + 40.0, 16.0, LIGHTGRAY);
+    // Two lines of what it is made of.
+    for (row, line) in parts.chunks(6).enumerate() {
+        let each: Vec<String> = line.iter().map(|p| format!("{} {}/{}", p.0, p.1, p.2)).collect();
+        centered_text(&each.join("    "), r.x + wide / 2.0, r.y + 39.0 + row as f32 * 17.0, 16.0, LIGHTGRAY);
+    }
 }
 
 #[macroquad::main(window_conf)]
