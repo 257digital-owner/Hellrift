@@ -262,7 +262,10 @@ pub fn floor(art: &Art, map: &Map, view: &View, lights: &Lights) {
             // Broad stains, so no two stretches of floor look alike.
             let c = corners.map(|p| {
                 let k = 0.80 + 0.20 * noise(p.x / 330.0, p.y / 330.0 + 40.0);
-                Color::new(k, k, k, 1.0)
+                // The grotto's floor is drawn back to a plain wet grey, so its walls, lights and
+                // whoever walks on it stand apart from one another.
+                let [r, g, b] = if s.zone == Zone::Grotto { [0.90, 0.78, 0.98] } else { [1.0; 3] };
+                Color::new(k * r, k * g, k * b, 1.0)
             });
             let slot = f32::from(s.slot);
             let uv = if s.slot < 16 {

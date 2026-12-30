@@ -904,17 +904,18 @@ impl Game {
 
     pub fn draw_chevrons(&self, view: &View, size: f32) {
         let Some((way, c)) = self.guide else { return };
-        let mid = view.screen(self.player.pos) + vec2(0.0, 14.0);
-        let d = vec2(way.x, way.y * 0.82).normalize_or_zero();
+        // Measured out on the floor and then seen, so they foreshorten as the ground does.
+        let d = way.normalize_or_zero();
         let beat = (self.time * 2.6).fract();
         for i in 0..3 {
-            let far = 78.0 + 17.0 * i as f32 + 8.0 * beat;
-            let p = mid + vec2(d.x, d.y * 0.82) * far;
+            let far = 70.0 + 19.0 * i as f32 + 8.0 * beat;
+            let p = self.player.pos + d * far;
             let a = 0.85 * (1.0 - (beat - i as f32 * 0.25).abs()).clamp(0.25, 1.0);
-            let side = d.perp() * vec2(1.0, 0.82) * 13.0 * size;
-            let back = d * -10.0 * size;
+            let side = d.perp() * 17.0 * size;
+            let back = d * -13.0 * size;
             for s in [side, -side] {
-                patch(SOLID, [p, p + back + s, p + back * 1.7 + s, p + back * 0.7], [alpha(c, a); 4], 0.6, 0.0);
+                let quad = [p, p + back + s, p + back * 1.7 + s, p + back * 0.7].map(|q| view.screen(q) + vec2(0.0, 18.0));
+                patch(SOLID, quad, [alpha(c, a); 4], 0.6, 0.0);
             }
         }
     }
