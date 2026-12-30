@@ -222,6 +222,8 @@ pub struct Piece {
     pub corners: Vec<Corner>,
     pub faces: Vec<[u16; 3]>,
     pub glow: f32,
+    /// Paint of its own, which no dye reaches: faces, hair and boots.
+    pub own: bool,
     /// For each corner of a jointed skin, the joints that carry it and how much each does.
     pub binds: Vec<[(u8, f32); 4]>,
 }
@@ -316,6 +318,7 @@ impl File<'_> {
         Some(Piece {
             corners,
             faces,
+            own: m.get("name").text() == "own",
             glow: light.iter().fold(0.0, |a: f32, b| a.max(*b)).min(1.0),
             binds: match (self.table::<4>(a.get("JOINTS_0")), self.table::<4>(a.get("WEIGHTS_0"))) {
                 (Some(j), Some(w)) => j.iter().zip(&w).map(|(j, w)| std::array::from_fn(|i| (j[i] as u8, w[i]))).collect(),

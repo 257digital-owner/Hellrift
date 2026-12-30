@@ -111,12 +111,10 @@ static SURFACES: [[&[u8]; 3]; ZONES.len()] = [
 ];
 
 /// The painted colours take the left two thirds of a surface sheet; relief, shine and glow
-/// sit beside them at half size.
-pub const SHEET: Vec2 = vec2(1536.0, 1024.0);
-
-/// Puts a surface's colour, relief and glow side by side on one sheet.
-fn sheet([color, relief, glow]: [Image; 3]) -> Texture2D {
-    let (w, h, n) = (SHEET.x as usize, color.height as usize, color.width as usize);
+/// sit beside them at half size. This puts them side by side on one sheet.
+pub fn sheet([color, relief, glow]: [Image; 3]) -> Texture2D {
+    let (h, n) = (color.height as usize, color.width as usize);
+    let w = n + n / 2;
     let mut out = vec![0u8; w * h * 4];
     for y in 0..h {
         let row = &mut out[y * w * 4..(y + 1) * w * 4];

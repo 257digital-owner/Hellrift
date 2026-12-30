@@ -22,7 +22,7 @@ pub enum Door {
     Pilgrim,
     /// The Golden Gate, west of town, at the end of the Golden Mask's riddles.
     Golden,
-    /// The Companion's Gate in town, to the lobby where others are met.
+    /// The Companion's Gate in town, to its five maps. A floor under this name is the lobby, behind the Golden Gate.
     Companions,
     /// The gates of the lobby: one for each way of playing with others, and one back to town.
     Match(crate::online::Mode),

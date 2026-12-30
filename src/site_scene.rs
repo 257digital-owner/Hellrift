@@ -170,9 +170,6 @@ impl Game {
 
     /// The great statue of the north place, with its foot at `map.colossus`.
     pub fn draw_colossus(&self, art: &Art, view: &View, lights: &Lights) {
-        if let (Some(0), Some(at)) = (self.map.land, self.map.colossus) {
-            return self.draw_fountain(art, view, lights, at);
-        }
         let (Some(site), Some(at)) = (self.map.site, self.map.colossus) else { return };
         let Some(a) = art.site.as_ref().filter(|a| a.site == site) else { return };
         let feet = view.screen(at);

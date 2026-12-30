@@ -19,6 +19,8 @@ use crate::zones::{Zone, ZONES};
 pub mod world;
 
 /// The four painted places.
+#[path = "map_canvas.rs"]
+mod canvas;
 #[path = "map_lands.rs"]
 pub mod lands;
 #[path = "map_sites.rs"]
@@ -262,6 +264,10 @@ pub struct Map {
     wall: Vec<f32>,
     solid: Vec<f32>,
     pub water: Vec<f32>,
+    /// Water that is part of a painting, as `water` is. Empty on every other map.
+    lake: Vec<f32>,
+    /// How much larger than elsewhere its painting is laid out.
+    stretch: f32,
     slabs: Vec<Option<Slab>>,
     cols: usize,
     nav: (usize, usize),
@@ -385,17 +391,21 @@ impl Map {
         }
         let loops = outline(&raw, size)?;
         let wall = distances(&raw, size, &loops);
+        Some((Self::bare(rooms, passages, cols, rows, size, wall), loops, rows))
+    }
+
+    /// A map with nothing in it yet but its rock and floor.
+    fn bare(rooms: Vec<Room>, passages: Vec<Passage>, cols: usize, rows: usize, size: (usize, usize), wall: Vec<f32>) -> Self {
         let nav = (cols * 2, rows * 2);
-        let map = Self {
+        Self {
             rooms, passages, size,
             pools: Vec::new(), edges: Vec::new(), lamps: Vec::new(), runners: Vec::new(), medals: Vec::new(),
             monuments: Vec::new(), packs: Vec::new(), start: Vec2::ZERO, gate: Vec2::ZERO, shrines: Vec::new(), vaults: Vec::new(), arches: Vec::new(),
             solid: wall.clone(), water: vec![-FAR; wall.len()], wall,
             slabs: Vec::new(), cols, nav, open: Vec::new(), links: Vec::new(), seen: vec![false; nav.0 * nav.1], sketch: 0,
             open_world: false, portals: Vec::new(), folk: Vec::new(), who: Vec::new(), altars: Vec::new(), stones: Vec::new(), thrones: Vec::new(),
-            site: None, land: None, patches: Vec::new(), arena: Vec2::ZERO, colossus: None, marks: Vec::new(),
-        };
-        Some((map, loops, rows))
+            site: None, land: None, patches: Vec::new(), arena: Vec2::ZERO, colossus: None, marks: Vec::new(), lake: Vec::new(), stretch: 1.0,
+        }
     }
 
     /// Places that nothing may be set down on.
@@ -435,6 +445,10 @@ impl Map {
     }
     /// Whether light from `solid` things should be blocked here: walls and pillars, not pools.
     pub fn shade(&self, i: usize) -> (f32, f32) {
+        if self.is_painting() {
+            // The painter has drawn every wall and its shadow already.
+            return (FAR, FAR);
+        }
         (self.wall[i], if self.water[i] > -30.0 { self.wall[i] } else { self.solid[i] })
     }
 
@@ -1069,7 +1083,8 @@ impl Map {
     /// Barrels, crates and urns in huddles near the walls.
     pub fn clutter(&self, rng: &mut Rng) -> Vec<Prop> {
         let mut out: Vec<Prop> = Vec::new();
-        for r in &self.rooms {
+        // Nothing is set down on a painting that is not in it.
+        for r in self.rooms.iter().filter(|_| !self.is_painting()) {
             let huddles = match r.role {
                 Role::Vault => 3,
                 Role::Shrine => 1,
@@ -1128,7 +1143,8 @@ impl Map {
 
     /// The round things that always stand where they are: shrines, vaults, altars, stones and gateposts.
     fn fixtures(&self) -> Vec<(Vec2, f32)> {
-        let gates: Vec<Vec2> = if self.gate == Vec2::ZERO || self.open_world { self.portals.iter().map(|p| p.0).collect() } else { vec![self.gate] };
+        // In a painting the road runs through the gate, and is hardly wider.
+        let gates: Vec<Vec2> = if self.is_painting() { Vec::new() } else if self.gate == Vec2::ZERO || self.open_world { self.portals.iter().map(|p| p.0).collect() } else { vec![self.gate] };
         let posts = [(-62.0, 30.0), (0.0, 26.0), (62.0, 30.0)];
         let gate = gates.iter().flat_map(|&g| posts.map(|(x, r)| (g + vec2(x, 0.0), r)));
         self.shrines.iter().chain(&self.vaults).map(|&p| (p, 30.0))
@@ -1200,7 +1216,11 @@ impl Map {
     fn settle(&mut self) {
         let (w, h) = self.size;
         self.solid.clone_from(&self.wall);
-        self.water.fill(-FAR);
+        if self.lake.is_empty() {
+            self.water.fill(-FAR);
+        } else {
+            self.water.clone_from(&self.lake);
+        }
         for j in 0..h {
             for i in 0..w {
                 let k = j * w + i;
@@ -1208,7 +1228,7 @@ impl Map {
                 if self.wall[k] < -60.0 {
                     continue;
                 }
-                let water = self.pools.iter().map(|q| q.depth(p)).fold(-FAR, f32::max);
+                let water = self.pools.iter().map(|q| q.depth(p)).fold(self.water[k], f32::max);
                 self.water[k] = water;
                 self.solid[k] = self.solid[k].min(-water - 6.0);
             }

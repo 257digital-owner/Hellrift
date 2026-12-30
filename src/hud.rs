@@ -396,7 +396,7 @@ impl Game {
         stamp(DISC, at, vec2(38.0, 38.0), 0.0, scale(p.color(), 0.30), 0.0, 0.0);
         glow(at, 34.0, 34.0, alpha(p.color(), 0.55));
         let mut stage = Stage::plain(&art.gpu);
-        stage.portrait(&art.cast, p.class, at + vec2(0.0, 2.0), 27.0);
+        stage.portrait(&art.cast, p.class, at, 38.0);
         stage.flush();
         frame_ring(at, 40.0, mix(BRONZE, p.color(), 0.30));
         draw_circle(at.x + 26.0, at.y + 28.0, 14.0, Color::new(0.30, 0.12, 0.48, 1.0));
@@ -720,7 +720,7 @@ impl Game {
             Place::Rift(Door::Golden) => "The Golden Gate".to_owned(),
             Place::Rift(Door::Region(n)) => format!("{}, map {}", if n < WORLD { "The Companion's Gate" } else { "The Oblivion Gate" }, n % WORLD + 1),
             Place::Rift(Door::Oblivion) => "The Oblivion Gate".to_owned(),
-            Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "The Companion's Gate".to_owned(),
+            Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "The Lobby".to_owned(),
         };
         centered_text(&format!("{place}   Level {}   Kills {}   Gold {}", self.player.level, self.kills, self.player.gold),
             sw / 2.0, sh / 2.0 + 4.0, 28.0, alpha(WHITE, a));

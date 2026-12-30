@@ -69,7 +69,6 @@ impl Game {
     /// Sets the hero in the open world: at the gate they came out of, or in the town.
     pub fn enter_reach(&mut self, from: Option<Door>) {
         self.pending = None;
-        let homeward = self.hunt.job.homeward;
         if self.story.seed == 0 {
             self.story.seed = 1 + self.rng.below(u32::MAX as usize - 1) as u64;
         }
@@ -91,13 +90,13 @@ impl Game {
             Door::Map(_) | Door::Maps => banner,
             Door::Region(n) if n >= crate::map::lands::WORLD => Door::Oblivion,
             Door::Region(_) => Door::Companions,
+            // Out of the lobby.
+            Door::Companions | Door::Match(_) | Door::Home => Door::Golden,
             d => d,
         });
         let gate = from.and_then(|d| self.map.portals.iter().find(|p| p.1 == d));
-        // Home from one of the Golden Mask's side quests, a hero stands before him.
-        let him = self.mask_stands().filter(|_| homeward);
         // Not on top of Maera, who stands before hers.
-        let at = him.map_or_else(|| gate.map_or(self.map.start, |p| p.0 + vec2(if p.1 == Door::Pilgrim { 130.0 } else { 0.0 }, 180.0)), |p| p + vec2(-40.0, 230.0));
+        let at = gate.map_or(self.map.start, |p| p.0 + vec2(if p.1 == Door::Pilgrim { 130.0 } else { 0.0 }, 180.0));
         self.set_down(at);
 
         let shrines = self.map.shrines.iter().map(|&pos| Shrine { pos, blessing: Blessing::ALL[self.rng.below(5)], used: None }).collect();
@@ -461,6 +460,10 @@ impl Game {
                 let at = self.player.pos;
                 self.gates(at, dt);
             }
+            if self.in_lobby() && self.online.is_none() {
+                self.first_in_lobby();
+                self.greet();
+            }
             return;
         }
         let at = self.player.pos;
@@ -778,7 +781,7 @@ impl Game {
             Place::Rift(Door::Golden) => "THE GOLDEN GATE".to_owned(),
             Place::Rift(Door::Region(n)) => format!("MAP {} OF {}", n % crate::map::lands::WORLD + 1, crate::map::lands::WORLD),
             Place::Rift(Door::Oblivion) => "THE OBLIVION GATE".to_owned(),
-            Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "THE COMPANION'S GATE".to_owned(),
+            Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "THE LOBBY".to_owned(),
         }
     }
 }

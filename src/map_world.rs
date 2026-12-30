@@ -95,7 +95,7 @@ impl Map {
             (town + OBLIVION, Door::Oblivion),
         ];
         let folk = [
-            (Who::Maren, vec2(-156.0, -12.0)), (Who::Tovin, vec2(-312.0, 120.0)), (Who::Ysolde, vec2(312.0, 120.0)),
+            (Who::Maren, vec2(-156.0, -12.0)), (Who::Tovin, vec2(-312.0, 120.0)), (Who::Ysolde, vec2(456.0, 156.0)),
             (Who::Fizz, vec2(-168.0, 204.0)), (Who::Silas, vec2(168.0, 204.0)),
             (Who::Maera, vec2(0.0, -72.0)), (Who::Mort, vec2(-472.0, 12.0)),
             (Who::Mask, crate::gold::STAND),
