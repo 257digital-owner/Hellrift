@@ -1,6 +1,7 @@
 """dress.py small|fine FROM_DIR TO_DIR NAME... : real heads and boots for finished figures"""
 import sys; sys.dont_write_bytecode=True
 import look,visage,boots,refit,cv2,numpy as np
+DEEP=1.62
 def dress(n,kind,src,dst):
     m=look.load(src); pieces=[]; nat=None
     if n in visage.FACES:
@@ -14,6 +15,9 @@ def dress(n,kind,src,dst):
             mk=cv2.GaussianBlur(mk.astype(np.float32),(0,0),2)[...,None]; g=t.mean(-1,keepdims=True)*.32; m[7]=t*(1-mk)+g*mk
         if F.get('full'): nat=(wh[m[3]]>.5).all(1)
     pieces+=boots.shod(n,m,kind)
+    if visage.FACES.get(n,{}).get('close'):    # sheets painted on white are far lighter than those painted on black: brought down to the same depth
+        def deep(t): f=(np.clip(t,0,255)/255.)**DEEP; l=f.mean(-1,keepdims=True); return np.clip((l+(f-l)*1.32)*255,0,255).astype(np.float32)
+        m[7]=deep(m[7]); pieces=[p[:6]+(deep(p[6]),) for p in pieces]
     print(n,kind,*refit.write(src,dst,m,pieces,84 if kind=='small' else 90,nat))
 if __name__=='__main__':
     kind,a,b=sys.argv[1:4]

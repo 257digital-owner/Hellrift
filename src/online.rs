@@ -741,11 +741,13 @@ impl Game {
                 None => {
                     let i = self.spawn_at(at, grade == 2, grade == 1, pack);
                     let giant = self.map.region() == Some(FORTRESS) && grade == 2;
+                    let named = self.map.region().filter(|_| grade == 2).and_then(crate::map::lands::keeper);
                     let e = &mut self.enemies[i];
                     if grade == 2 {
                         e.radius = if giant { 100.0 } else { 70.0 };
                     }
                     (e.kind, e.pos, e.gait.solid) = (kind, at, true);
+                    e.name = named;
                     e.affixes.clear();
                     e.shield = (0.0, 0.0);
                     e.tint = WHITE;

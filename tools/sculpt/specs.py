@@ -700,3 +700,5 @@ import dea
 S.update(dea.S)
 import giant
 S.update(giant.S)
+import keepers
+S.update(keepers.S)

@@ -963,7 +963,7 @@ mod hidden_gate {
         g.enemies.clear();
         g.quest.toll = g.quest.whole();
         g.raise_warden();
-        assert!(g.enemies.iter().any(|e| e.boss && e.kind == crate::actors::Foe::Revenant));
+        assert!(g.enemies.iter().any(|e| e.boss && e.kind == crate::actors::Foe::Skelezar));
         g.pay_toll(1.0, true);
         assert!(g.banner.contains("STORY LANDS 1 OF 5"));
         g.enter_reach(Some(door));

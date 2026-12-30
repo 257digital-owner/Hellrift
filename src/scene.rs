@@ -83,7 +83,11 @@ impl Game {
         }
         for e in self.enemies.iter().filter(|e| view.sees(e.pos, 300.0)) {
             if e.boss {
-                lights.add(e.pos, Color::new(1.4, 0.30, 1.15, 1.0), 330.0);
+                // The keepers carry a light of their own, soft enough to leave them the colours they were painted in.
+                match crate::rites::own_light(e.kind) {
+                    Some(c) => lights.add(e.pos, scale(mix(WHITE, c, 0.45), 0.16), 330.0),
+                    None => lights.add(e.pos, Color::new(1.4, 0.30, 1.15, 1.0), 330.0),
+                }
             } else if e.thief.is_some() {
                 lights.add(e.pos, Color::new(1.3, 1.0, 0.35, 1.0), 200.0);
             } else if let Some(a) = e.affixes.first() {
@@ -380,7 +384,7 @@ impl Game {
                 decal(TARGET, feet, vec2(r, r), self.time * 1.4, alpha(c, 0.85), 1.0, 0.5);
             }
             if e.boss {
-                let c = Color::new(1.0, 0.24, 0.80, 0.75);
+                let c = alpha(crate::rites::own_light(e.kind).unwrap_or(Color::new(1.0, 0.24, 0.80, 1.0)), 0.75);
                 decal(GLOW, feet, vec2(110.0, 110.0), 0.0, alpha(c, 0.45), 1.0, 0.0);
                 decal(RUNE, feet, vec2(78.0, 78.0), self.time * 0.4, c, 1.0, 0.3);
             }

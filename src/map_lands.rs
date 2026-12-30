@@ -27,19 +27,13 @@ pub fn title(region: u8) -> Option<&'static str> {
 
 /// Who waits in its circle, by the place alone.
 pub fn keeper(region: u8) -> Option<&'static str> {
-    const OF: [&str; 5] = ["Guardian of the Buried City", "Guardian of the Storm Coast", "Guardian of the Giant's Bones", "Guardian of the Drowned Library", "Guardian of the Crystal Mine"];
+    const OF: [&str; 5] = ["Skelezar the Undead", "Nathan the Shipwrecked", "Bloq the Bonecrusher", "Daom Dominion", "Odin Cristal"];
     OF.get(usize::from(region.checked_sub(MAPS)?)).copied()
 }
 
 /// What a map is called wherever it is spoken of.
 pub fn called(region: u8) -> String {
     title(region).map_or_else(|| { let (n, of) = number(region); format!("Map {n} of {of}") }, str::to_owned)
-}
-
-/// Which painted level's Guardian the one of a land of the tale fights like.
-pub fn manner(region: u8) -> Option<crate::sites::Site> {
-    use crate::sites::Site;
-    [Site::Glass, Site::Coast, Site::Catacombs, Site::Temple, Site::Crater].get(usize::from(region.checked_sub(MAPS)?)).copied()
 }
 
 /// Which map of its gate this is, from 1, and how many that gate has.
@@ -53,7 +47,7 @@ const GUARDIANS: [Foe; EVERY as usize] = [
     Foe::NorthOne, Foe::Hag, Foe::NorthThree, Foe::NorthFour, Foe::NorthFive,
     Foe::Giant,
     // Those of the tale.
-    Foe::Revenant, Foe::Oracle, Foe::Skeleton, Foe::Priest, Foe::Jailer,
+    Foe::Skelezar, Foe::Nathan, Foe::Bloq, Foe::Daom, Foe::Odin,
 ];
 
 /// The Guardian of a map.

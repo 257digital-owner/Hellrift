@@ -127,6 +127,33 @@ class Model:
         if f[:len(T)//2,1].sum()<0: T=T[:,::-1]; f=-f
         N=np.zeros_like(V); [np.add.at(N,T[:,i],f) for i in range(3)]; N/=np.linalg.norm(N,axis=1,keepdims=True)+1e-9
         s.out.append((p['name'],V,N,U,c,T,[(np.full(len(V),J[p['joint']]),np.ones(len(V)))],0))
+    def crown(s,p):
+        """A crown goes all the way round. `ring`: its middle in the picture (x) and in the side view (z), half its width and depth,
+        the lower and upper edge of the band, and its points: (degrees from the front, how high, half their width). It is
+        painted from whichever view sees each place most squarely."""
+        q=p['ring']; n=180 if s.sp.get('dens',1)<1 else 120; th=np.linspace(-np.pi,np.pi,n+1); R=(6,9)[s.sp.get('dens',1)<1]; W=720; y0,y1=q['y0'],q['y1']; r=(q['rx']+q['rz'])/2
+        extra=np.concatenate([np.radians(a)+np.array([-1,-.55,0,.55,1])*w/r for a,_,w in q['spikes']]); th=np.unique(np.round(np.r_[th,(extra+np.pi)%(2*np.pi)-np.pi],4))
+        th=th[np.r_[True,np.diff(th)>.004]]; n=len(th)-1
+        def high(t):
+            h=np.full(t.shape,float(y1))
+            for a,top,w in q['spikes']:
+                d=np.abs((t-np.radians(a)+np.pi)%(2*np.pi)-np.pi)*r/w; h=np.minimum(h,np.where(d<1,y1+(top-y1)*np.clip((1-d)/.45,0,1)**.8,y1))
+            return h
+        def place(t,y,k=0.):
+            rx,rz=q['rx']-k,q['rz']-k; f=(y0-y)/40.; g=1+.035*f
+            return np.stack([q['x']-s.fx+rx*g*np.sin(t),s.g-y-q.get('lean',0)*np.cos(t),s.side_of(q['z'])+rz*g*np.cos(t)],-1)
+        top_=min(a[1] for a in q['spikes'])-2; H_=int((y0-top_)*2); tt,yy=np.meshgrid((np.arange(W)+.5)/W*2*np.pi-np.pi,top_+(np.arange(H_)+.5)/2); X=place(tt,yy); c,sn=np.cos(tt),np.sin(tt)
+        at=[np.stack([X[...,0]+s.fx,s.g-X[...,1]],-1),np.stack([s.zto(X[...,2]),s.ys(s.g-X[...,1])],-1),np.stack([s.xb(X[...,0]+s.fx),s.yb(s.g-X[...,1])],-1)]
+        w=[np.clip((c-.45)/.3,0,1),np.clip((np.abs(sn)-.5)/.3,0,1),np.clip((-c-.45)/.3,0,1)]; img=np.zeros(tt.shape+(3,),np.float32); tot=np.zeros(tt.shape,np.float32)
+        for v,(a,k) in enumerate(zip(at,w)):
+            a=a.astype(np.float32); ok=cv2.remap(cv2.erode(s.M[v],np.ones((3,3),np.uint8)).astype(np.float32),a[...,0],a[...,1],cv2.INTER_LINEAR); g=cv2.remap(s.im.astype(np.float32),a[...,0],a[...,1],cv2.INTER_CUBIC); gold=np.clip((g[...,2]-g[...,0]-18)/20,0,1); k=(k*ok*np.maximum(gold,.02)).astype(np.float32); img+=g*k[...,None]; tot+=k
+        ok=tot>.35; img=bleed(img/np.maximum(tot,1e-3)[...,None],ok); ch=len(s.charts); s.charts.append((np.clip(img*p.get('lum',1.),0,255),np.ones(img.shape[:2],np.uint8))); s.charts.append((np.clip(img*.5,0,255),np.ones(img.shape[:2],np.uint8)))
+        h=high(th); f=np.linspace(0,1,R); T_=np.repeat(th[None],R,0); Y_=y0+(h[None]-y0)*f[:,None]; k=np.full_like(T_,0.); k[-1]=q['thick']*.5; k[0]=q['thick']*.3
+        i=np.arange(R*(n+1)).reshape(R,n+1); z=np.stack([i[:-1,:-1],i[:-1,1:],i[1:,1:],i[1:,:-1]],-1).reshape(-1,4); T=np.concatenate([z[:,[0,1,2]],z[:,[0,2,3]]]); uv=np.c_[((T_+np.pi)/(2*np.pi)*W-.5).ravel(),((Y_-top_)*2-.5).ravel()]; uv=np.clip(uv,[0,0],[W-1,H_-1])
+        for j,(kk,sg) in enumerate(((k,1),(np.where(k>0,q['thick']*.5,q['thick']),-1))):
+            V=place(T_,Y_,kk).reshape(-1,3); N=np.stack([np.sin(T_)/q['rx'],0*T_,np.cos(T_)/q['rz']],-1).reshape(-1,3)*sg; N/=np.linalg.norm(N,axis=1,keepdims=True); t=T.copy(); fn=np.cross(V[t[:,1]]-V[t[:,0]],V[t[:,2]]-V[t[:,0]])
+            if (fn*N[t].mean(1)).sum()<0: t=t[:,::-1]
+            s.out.append((p['name'],V,N,uv,ch+j,t,[(np.full(len(V),J[p['joint']]),np.ones(len(V)))],0))
     def fallen(s,p,y):  # how much lower a leg's places lie than they are painted
         a,b=p['bones'][0][1],p['bones'][-1][1]; return p['drop']*np.clip((y-a)/(b-a),0,1)
     def side_of(s,x_side): return (s.sx-np.asarray(x_side,float))*s.sd*s.sk   # side x -> z
@@ -146,7 +173,7 @@ class Model:
         shine=np.zeros(s.sh,np.uint8); backclaim=np.zeros(s.sh,np.uint8); sideclaim=np.zeros(s.sh,np.uint8); s.cover=np.zeros(s.sh,np.uint8); s.cloaks=[]
         for p in parts:
             if p['name']=='body': body=p; regs.append(None); continue
-            if 'tube' in p or 'disc' in p: regs.append(None); continue
+            if 'tube' in p or 'disc' in p or 'ring' in p: regs.append(None); continue
             if p.get('base')=='b':
                 r=s.shape(p,'b')&s.M[2]; p['vis']=r.copy(); regs.append(r)
                 if p.get('glow'): shine|=cv2.dilate(r,np.ones((19,19)))
@@ -192,6 +219,7 @@ class Model:
         for p,r in zip(parts,regs):
             if 'tube' in p: s.tube(p)
             elif 'disc' in p: s.disc(p)
+            elif 'ring' in p: s.crown(p)
             else:
                 k=len(s.out); s.part(p,r)
                 for i in range(k,len(s.out)): m=s.out[i]; V,N=s.stood(m[1],m[2]); s.out[i]=(m[0],V,N)+m[3:]
@@ -367,7 +395,7 @@ class Model:
                 if 's' in p and chain is not None and isinstance(p['s'][0],tuple):
                     To,O,_=along(np.c_[(big[...,0]+s.fx).ravel()*0+lerpchain(along(np.c_[(big[...,0]+s.fx).ravel(),(s.g-big[...,1]).ravel()],chain)[0],[a[0] for a in chain]),(s.g-big[...,1]).ravel()],chain); zc=lerpchain(To,[a[3] for a in chain]); off=(s.zto(big[...,2]).ravel()-zc); bs=np.array([a[0] for a in p['s']],float); by=np.array([a[1] for a in p['s']],float); sxy=np.c_[lerpchain(To,bs)+off*p.get('srs',1.),lerpchain(To,by)]; sw=sample((s.M[1]).astype(np.float32),sxy).reshape(hh,ww)
                 else: sw=sample(s.sidevis if n=='body' else s.M[1].astype(np.float32),sxy).reshape(hh,ww)
-                sc=sample(s.col[1],sxy).reshape(hh,ww,3); ws=(smooth(np.clip((np.abs(big[...,3])-.72)/.22,0,1))*np.clip(sw*1.6-.6,0,1)*p.get('sidew',1.) if (sg>0 or not p.get('leftonly')) else np.zeros((hh,ww)))[...,None]; 
+                sc=sample(s.col[1],sxy).reshape(hh,ww,3); ws=(smooth(np.clip((np.abs(big[...,3])-p.get('sidefrom',.72))/.22,0,1))*np.clip(sw*1.6-.6,0,1)*p.get('sidew',1.) if (sg>0 or not p.get('leftonly')) else np.zeros((hh,ww)))[...,None]; 
                 if 'skin' in s.sp and n=='body':
                     wk=smooth(np.clip((np.abs(big[...,3])-.45)/.3,0,1))[...,None]*(1-ws); tile=skin(big[...,2].astype(np.float32)+s.fx,s.g-big[...,1].astype(np.float32))
                     base_c=(base_c*(1-ws-wk)+tile*wk)/np.maximum(1-ws,1e-6)
