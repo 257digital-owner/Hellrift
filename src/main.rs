@@ -171,7 +171,7 @@ impl Backdrop {
             m.shine(&view, self.map.zone_at(m.pos), i as u32 * 7);
         }
         dungeon::atmosphere(&self.map, &view);
-        art.gpu.end(gpu::Mood { shade: self.map.mood(cam, |t| t.shade), hurt: 0.0, drain: 0.15, dark: 0.42, far: 0.0, glow: 1.0 });
+        art.gpu.end(gpu::Mood { shade: self.map.mood(cam, |t| t.shade), hurt: 0.0, drain: 0.15, dark: 0.42, far: 0.0, glow: 1.0, warm: [1.0; 3], haze: [0.0; 3], rush: Vec2::ZERO, hero: vec2(0.5, 0.5) });
     }
 }
 

@@ -141,7 +141,7 @@ impl Game {
         let window = self.window(feet);
         let sitters = self.sitters(&view, screen_width() / window.w, art.gpu.on());
         art.cast.sit(&sitters);
-        art.gpu.begin(&self.map, &view, &lights.list, |p| lights.ambient(p), window);
+        art.gpu.begin(&self.map, &view, &lights.list, |p| self.map.under_clouds(p, view.time, lights.ambient(p)), window);
         let art = &*art;
         self.draw_world(art, &view, &lights);
         let low = 1.0 - (self.player.hp / self.player.max_hp / 0.35).min(1.0);
@@ -156,6 +156,10 @@ impl Game {
             far: 1.0 - self.mirror.near,
             // Seen close up, everything that glows is larger, so it needs less help.
             glow: 1.0 - 0.62 * self.mirror.near,
+            warm: self.map.mood(view.cam, |t| t.light),
+            haze: self.map.mood(view.cam, |t| [t.mist.r, t.mist.g, t.mist.b]),
+            rush: if self.player.roll > 0.0 && !self.still { self.player.roll_dir * vec2(0.008, 0.012) * (self.player.roll / crate::player::ROLL * 3.2).sin().clamp(0.0, 1.0) } else { Vec2::ZERO },
+            hero: (feet - vec2(0.0, 46.0) - vec2(window.x, window.y)) / vec2(window.w, window.h),
         });
         let mirror = self.mirror_open();
         if !mirror && self.mirror.near < 0.02 {

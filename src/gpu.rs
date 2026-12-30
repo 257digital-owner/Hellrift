@@ -131,6 +131,12 @@ pub struct Mood {
     pub far: f32,
     /// How strongly bright things glow; 1 is usual.
     pub glow: f32,
+    /// The colour the land's own fires give to what is bright, and that of the air between here and far away.
+    pub warm: [f32; 3],
+    pub haze: [f32; 3],
+    /// How far the picture smears as the hero rolls, and where the hero is, who stays sharp: shares of the screen.
+    pub rush: Vec2,
+    pub hero: Vec2,
 }
 
 pub struct Gpu {
@@ -542,8 +548,16 @@ const FINISH: &str = "#version 100
 precision highp float;
 varying vec2 uv; varying vec4 tint; varying vec4 nd;
 uniform sampler2D Texture; uniform sampler2D Bloom; uniform vec4 Tone; uniform vec4 Extra;
+uniform vec4 Warm; uniform vec4 Haze; uniform vec4 Rush;
 void main() {
   vec3 c = texture2D(Texture, uv).rgb; vec3 b = texture2D(Bloom, uv).rgb;
+  float smear = dot(Rush.xy, Rush.xy);
+  if (smear > 0.0) {
+    // The world streams past; whoever is rolling stays sharp in the middle of it.
+    vec2 from = (uv - Rush.zw) * vec2(1.0, 0.62); vec2 way = Rush.xy * smoothstep(0.05, 0.24, length(from));
+    c = (c * 2.0 + texture2D(Texture, uv + way * 0.5).rgb * 1.5 + texture2D(Texture, uv - way * 0.5).rgb * 1.5
+      + texture2D(Texture, uv + way).rgb + texture2D(Texture, uv - way).rgb) / 7.0;
+  }
   b *= Extra.w; b /= 1.0 + 0.9 * max(max(b.r, b.g), b.b);
   c = c * c * 1.08 + b;
   c = c * (1.0 + c * 0.10) / (1.0 + c * 0.32);
@@ -551,10 +565,13 @@ void main() {
   float g = dot(c, vec3(0.30, 0.59, 0.11));
   c = mix(vec3(g), c, 1.14 * (1.0 - 0.85 * Extra.y));
   c = mix(c, c * c * (3.0 - 2.0 * c), 0.22);
+  // The dark takes the colour of the land, and the bright that of its fires.
   c += Tone.rgb * (1.0 - g) * (1.0 - g);
+  c *= mix(vec3(1.0), Warm.rgb, smoothstep(0.30, 0.95, g) * Warm.w);
   // The far end sinks into the land's own haze.
   float far = smoothstep(0.30, 0.0, uv.y) * Tone.w;
-  c = mix(c, c * 0.62 + Tone.rgb * 1.6 + vec3(0.012), far * 0.75);
+  // Light on its way through that air is scattered: haze is brighter about whatever shines in it.
+  c = mix(c, c * 0.62 + Tone.rgb * 1.6 + Haze.rgb * Haze.w + b * 0.30, far * 0.75);
   vec2 v = uv - 0.5; float r = dot(v, v);
   c *= 1.0 - r * 0.62;
   c = mix(c, vec3(0.62, 0.02, 0.04), clamp(r * 2.6 - 0.12, 0.0, 1.0) * Extra.x);
@@ -598,7 +615,7 @@ fn compile() -> Result<(Inks, Passes), macroquad::Error> {
     let bright = build(BASE, BRIGHT, None, &[], &[])?;
     let down = build(BASE, SPREAD, None, &[], &[])?;
     let up = build(BASE, SPREAD, add, &[], &[])?;
-    let finish = build(BASE, FINISH, None, &[("Tone", Float4, 1), ("Extra", Float4, 1)], &["Bloom"])?;
+    let finish = build(BASE, FINISH, None, &[("Tone", Float4, 1), ("Extra", Float4, 1), ("Warm", Float4, 1), ("Haze", Float4, 1), ("Rush", Float4, 1)], &["Bloom"])?;
     let passes = Passes { light, bright, down, up, finish, figure: figure.clone(), solid: solid.clone(), ground: ground.clone(), liquid: liquid.clone() };
     Ok((Inks { paste, fx, figure, solid, shade, ground, liquid }, passes))
 }
@@ -907,6 +924,14 @@ impl Gpu {
         let [r, g, b] = mood.shade;
         p.finish.set_uniform("Tone", vec4(r, g, b, mood.far));
         p.finish.set_uniform("Extra", vec4(mood.hurt, mood.drain, mood.dark, mood.glow * 0.95));
+        // A tint, not a brightness: the brightest of the three stays as it is.
+        let tint = |c: [f32; 3]| { let top = c[0].max(c[1]).max(c[2]).max(0.01); c.map(|v| 0.55 + 0.45 * v / top) };
+        let ([wr, wg, wb], [hr, hg, hb]) = (tint(mood.warm), mood.haze);
+        p.finish.set_uniform("Warm", vec4(wr, wg, wb, 0.42));
+        p.finish.set_uniform("Haze", vec4(hr, hg, hb, 0.055));
+        // The slowest phones are spared the smear.
+        let rush = if matches!(self.quality, Quality::Low | Quality::Least) { Vec2::ZERO } else { mood.rush };
+        p.finish.set_uniform("Rush", vec4(rush.x, rush.y, mood.hero.x, mood.hero.y));
         pass(None, &t.scene, &p.finish, 1.0);
         gl_use_default_material();
     }

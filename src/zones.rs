@@ -377,6 +377,11 @@ pub fn blend(weights: [f32; ZONES.len()], pick: impl Fn(&Theme) -> [f32; 3]) -> 
 }
 
 impl Zone {
+    /// Whether the sky is open above it.
+    pub fn open_sky(self) -> bool {
+        matches!(self, Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Sand | Zone::Storm | Zone::Marrow)
+    }
+
     /// The lands behind the great gates, which have roads instead of carpets.
     pub fn wild(self) -> bool {
         matches!(self, Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder | Zone::Sand | Zone::Storm | Zone::Marrow | Zone::Library | Zone::Mine)

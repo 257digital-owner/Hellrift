@@ -541,6 +541,25 @@ impl Map {
         crate::zones::blend(self.weights(p), pick)
     }
 
+    /// The light of an open sky as clouds go over: their shadows drift across the ground, and over everyone on it.
+    pub fn under_clouds(&self, p: Vec2, time: f32, sky: [f32; 3]) -> [f32; 3] {
+        if self.land.is_none() || !self.zone_at(p).open_sky() {
+            return sky;
+        }
+        let at = (p + vec2(time * 46.0, time * 17.0)) / 760.0;
+        let bank = |q: Vec2, n: i32| {
+            let (c, f) = (q.floor(), q - q.floor());
+            let f = f * f * (vec2(3.0, 3.0) - 2.0 * f);
+            let v = |x: i32, y: i32| crate::art::unit(crate::art::hash(c.x as i32 + x + n * 57, c.y as i32 + y), 6);
+            let (a, b) = (v(0, 0) + (v(1, 0) - v(0, 0)) * f.x, v(0, 1) + (v(1, 1) - v(0, 1)) * f.x);
+            a + (b - a) * f.y
+        };
+        let thick = bank(at, 0) * 0.68 + bank(at * 2.3, 1) * 0.32;
+        let k = 1.10 - 0.42 * ((thick - 0.36) / 0.34).clamp(0.0, 1.0);
+        // What light is left in the shade of a cloud is a little bluer.
+        [sky[0] * k, sky[1] * (k + 0.012), sky[2] * (k + 0.045 * (1.1 - k) / 0.42)]
+    }
+
     pub fn zone_at(&self, p: Vec2) -> Zone {
         self.rooms[self.owner(p)].zone
     }
