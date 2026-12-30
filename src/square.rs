@@ -457,7 +457,7 @@ impl Game {
                 return true;
             }
         }
-        if (self.in_lobby() || self.in_match()) && self.square.known && (on(voice_rect()) || is_key_pressed(KeyCode::V)) {
+        if (self.in_lobby() || self.in_match()) && self.square.known && (on(voice_rect()) || is_key_pressed(KeyCode::K)) {
             let next = match self.square.voice { Voice::Off => Voice::Asking, Voice::On => Voice::Muted, Voice::Asking | Voice::Muted => Voice::Off };
             // Remembered for the next time online.
             (self.square.speaks, self.square.changed) = (next != Voice::Off, true);
