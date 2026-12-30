@@ -20,7 +20,7 @@ const WAYSTONES: u32 = 4;
 
 /// How many of the five lands of the tale have been won.
 pub fn story_lands(story: &Story) -> u32 {
-    (crate::map::lands::MAPS..crate::map::lands::EVERY).filter(|n| story.roads & (1 << n) != 0).count() as u32
+    (crate::map::lands::MAPS..crate::map::lands::ISLE).filter(|n| story.roads & (1 << n) != 0).count() as u32
 }
 
 /// One hero's own way through it. `depth` is the floor of the Rift they have reached.
@@ -35,7 +35,8 @@ pub fn parts(story: &Story, sites: &[u32], depth: u32) -> Vec<Part> {
     let altars = count(ALTARS, &|i| story.altar_done(i));
     let vaults = count(VAULTS, &|i| story.chest_open(i));
     let stones = count(WAYSTONES, &|i| story.stone_woken(i + 1));
-    let doors = (story.secrets & 0b111).count_ones();
+    // The three hidden rooms, and the isle.
+    let doors = (story.secrets & 0b111).count_ones() + (story.roads >> crate::map::lands::ISLE & 1);
     vec![
         // Every chapter of all four acts.
         ("Chapters", u32::from(story.chapter).min(tale), tale, 36.0),
@@ -48,7 +49,7 @@ pub fn parts(story: &Story, sites: &[u32], depth: u32) -> Vec<Part> {
         ("Storm Quests", u32::from(story.storm).min(crate::errands::STORMS), crate::errands::STORMS, 6.0),
         // Its altars, vaults and waystones.
         ("The Reach", altars + vaults + stones, ALTARS + VAULTS + WAYSTONES, 7.0),
-        ("Secrets", doors, crate::secrets::DOORS.len() as u32, 3.0),
+        ("Secrets", doors, crate::secrets::DOORS.len() as u32 + 1, 4.0),
     ]
 }
 
@@ -105,7 +106,7 @@ mod tests {
         let new = Story::default();
         assert_eq!(percent(&parts(&new, &[], 1)), 0);
         assert_eq!(percent(&whole(&[])), 0);
-        let mut done = Story { chapter: 37, golden: 6, errand: 10, storm: 6, secrets: 7, roads: 0xffff, ..Default::default() };
+        let mut done = Story { chapter: 37, golden: 6, errand: 10, storm: 6, secrets: 7, roads: 0x1ffff, ..Default::default() };
         for i in 0..4 {
             done.open_chest(i);
             done.wake_stone(i + 1);

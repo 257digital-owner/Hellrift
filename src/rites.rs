@@ -263,6 +263,8 @@ impl Game {
         self.rite = if life > 0.5 { 7.5 } else { 5.5 };
         self.sfx.push(Sfx::Gate);
         self.feel.quake(4.0);
+        // The guardian of the isle knows the rites of all five, and goes from one keeper's to the next.
+        let land = if land > 4 { self.giant.1 / 2 % 5 } else { land };
         let (hero, middle, second) = (self.player.pos, self.map.arena, self.giant.1 % 2 == 1);
         self.giant.1 += 1;
         let damage = (harm * 1.5).min(self.player.max_hp * WORST_HIT);
@@ -511,7 +513,7 @@ mod tests {
 
     #[test]
     fn each_keeper_of_a_story_land_has_a_name_a_face_and_rites_that_can_be_walked_out_of() {
-        use crate::map::lands::{guardian, EVERY};
+        use crate::map::lands::{guardian, EVERY, ISLE};
         let mut faces = Vec::new();
         for land in MAPS..EVERY {
             let mut g = Game::new(Class::Barbarian);
@@ -520,7 +522,7 @@ mod tests {
             g.enemies.clear();
             g.raise_warden();
             let e = g.enemies.iter().find(|e| e.boss).expect("it wakes once the halls are clear");
-            assert!(e.kind == guardian(land) && e.name == keeper(land) && e.name == Some(e.kind.title()));
+            assert!(e.kind == guardian(land) && e.name == keeper(land) && (land == ISLE || e.name == Some(e.kind.title())));
             faces.push(e.kind as usize);
             g.sealed = true;
             for turn in 0..60 {
@@ -537,7 +539,7 @@ mod tests {
             }
         }
         faces.dedup();
-        assert_eq!(faces.len(), 5);
+        assert_eq!(faces.len(), 6);
     }
 
     #[test]

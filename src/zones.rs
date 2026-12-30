@@ -37,12 +37,14 @@ pub enum Zone {
     Marrow,
     Library,
     Mine,
+    /// The Isle Of Ruins: cold slate, cracked by lava, over nothing.
+    Isle,
 }
 
 /// Rifts grow from the first five.
-pub const ZONES: [Zone; 21] = [
+pub const ZONES: [Zone; 22] = [
     Zone::Hall, Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine, Zone::Frost, Zone::Crater, Zone::Throne, Zone::Bone, Zone::Coast, Zone::Glass, Zone::Sky, Zone::Heath, Zone::Mire, Zone::Chalk, Zone::Cinder,
-    Zone::Sand, Zone::Storm, Zone::Marrow, Zone::Library, Zone::Mine,
+    Zone::Sand, Zone::Storm, Zone::Marrow, Zone::Library, Zone::Mine, Zone::Isle,
 ];
 
 /// What fills a region's pools.
@@ -337,6 +339,19 @@ static MINE: Theme = Theme {
     mist: Color::new(0.42, 0.62, 0.86, 0.13),
 };
 
+static ISLE: Theme = Theme {
+    name: "ISLE OF RUINS",
+    ambient: [0.38, 0.45, 0.52],
+    shade: [0.006, 0.014, 0.022],
+    flame: rgb(1.00, 0.50, 0.16),
+    light: [1.85, 0.86, 0.34],
+    stone: rgb(0.32, 0.38, 0.42),
+    liquid: Liquid::Lava,
+    pool: rgb(1.00, 0.36, 0.06),
+    mote: rgb(1.00, 0.56, 0.24),
+    mist: Color::new(0.34, 0.50, 0.58, 0.14),
+};
+
 pub fn theme(z: Zone) -> &'static Theme {
     match z {
         Zone::Hall => &HALL,
@@ -360,6 +375,7 @@ pub fn theme(z: Zone) -> &'static Theme {
         Zone::Marrow => &MARROW,
         Zone::Library => &LIBRARY,
         Zone::Mine => &MINE,
+        Zone::Isle => &ISLE,
     }
 }
 
@@ -379,11 +395,11 @@ pub fn blend(weights: [f32; ZONES.len()], pick: impl Fn(&Theme) -> [f32; 3]) -> 
 impl Zone {
     /// Whether the sky is open above it.
     pub fn open_sky(self) -> bool {
-        matches!(self, Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Sand | Zone::Storm | Zone::Marrow)
+        matches!(self, Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Sand | Zone::Storm | Zone::Marrow | Zone::Isle)
     }
 
     /// The lands behind the great gates, which have roads instead of carpets.
     pub fn wild(self) -> bool {
-        matches!(self, Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder | Zone::Sand | Zone::Storm | Zone::Marrow | Zone::Library | Zone::Mine)
+        matches!(self, Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder | Zone::Sand | Zone::Storm | Zone::Marrow | Zone::Library | Zone::Mine | Zone::Isle)
     }
 }

@@ -22,6 +22,9 @@ L=[
  dict(n='mine',zone='Mine',dot=7.5,wonders='Shards 990 90;Shards 100 280;Shards 1230 200;Shards 390 560;Shards 260 190;Shards 1230 560;Shards 760 640;Shards 640 420',
   halls='S 470 520 88 46;F 672 370 96 50;F 450 300 56 36;F 300 225 66 38;F 585 200 66 38;F 300 400 88 42;H 150 320 70 40;F 790 262 80 40;F 945 465 62 38;F 1040 345 88 42;F 1175 235 70 42;V 1180 520 76 44;F 820 595 82 46;F 1010 655 80 40;W 430 160 40 28;A 915 150 135 64',
   roads='0-1 1-2 2-3 2-4 3-14 14-4 2-5 5-6 1-7 7-15 1-8 8-9 9-10 8-12 12-13 13-11 11-8',gates='330,590 1085,120',lakes='440,228,44,18;1010,562,48,26;600,455,36,18;800,470,40,24;905,372,44,18;640,280,36,16;200,470,40,18;1100,435,34,14'),
+ dict(n='isle',zone='Isle',dot=8.0,wonders='Spires 700 90;Spires 500 110;Tree 130 330;Spires 1220 640',
+  halls='S 160 612 75 48;F 368 562 82 52;F 573 632 84 54;F 780 590 82 52;F 1005 634 86 56;V 1207 537 72 46;F 1022 425 82 54;F 755 392 84 54;F 502 390 82 54;H 238 385 72 46;F 364 212 80 52;F 614 176 80 50;A 1010 174 122 82',
+  roads='0-1 1-2 2-3 3-4 4-5 4-6 6-7 7-8 8-1 8-9 8-10 10-11 11-12 3-7',gates='118,520 1238,272',lakes='215,258,52,34;665,284,58,34;872,302,52,32;1184,402,46,32;655,498,58,42;888,500,48,34'),
 ]
 D=lambda s,t=float,q=',':[[t(v) for v in p.split(q)] for p in s.split(';')]
 ROLE=dict(S='Start',F='Fight',H='Shrine',V='Vault',W='Way',A='Arena'); k=lambda r:cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(2*r+1,2*r+1)); out=[]; pv=[]
@@ -41,7 +44,8 @@ for i,(q,f) in enumerate(zip(L,sys.argv[2:])):
         if st[j,4]<7000: m[l==j]=1
     m=cv2.morphologyEx(m,cv2.MORPH_OPEN,k(14)); n,l,st,_=cv2.connectedComponentsWithStats(m); m=(l==1+st[1:,4].argmax()).astype(np.uint8); m[:22]=0; m[-22:]=0; m[:,:22]=0; m[:,-22:]=0
     soft=cv2.GaussianBlur(m.astype(np.float32),(0,0),8); cv2.imwrite(f"{R}/assets/maps/story_{q['n']}.plan.png",(cv2.resize(soft,(512,288),interpolation=cv2.INTER_AREA)*255).astype(np.uint8),[16,9])
-    a=cv2.imread(f); cv2.imwrite(f"{R}/assets/maps/story_{q['n']}.jpg",cv2.resize(a,(1536,864),interpolation=cv2.INTER_CUBIC),[1,84])
+    a=cv2.imread(f) if f!='-' else cv2.imread(f"{R}/assets/maps/story_{q['n']}.jpg")      # `-`: the painting stays as it is
+    if f!='-': cv2.imwrite(f"{R}/assets/maps/story_{q['n']}.jpg",cv2.resize(a,(1536,864),interpolation=cv2.INTER_CUBIC),[1,84])
     z=q['zone']; g=lambda v:f'{v:.1f}'; ar=next(h for h in hs if h[0]=='A'); w=[p.split() for p in q['wonders'].split(';')]
     out.append(f"""    Canvas {{
         land: {12+i},
@@ -65,16 +69,16 @@ for i,(q,f) in enumerate(zip(L,sys.argv[2:])):
     for j,h in enumerate(hs): cv2.putText(t,f'{j}{h[0]}',I(h[1]-20,h[2]+10),0,1.4,(255,255,255),4)
     for x,y in gt: cv2.circle(t,I(x,y),24,(255,0,255),-1)
     pv.append(cv2.resize((v*.5+t*.5).astype(np.uint8),(1000,562)))
-open(f'{R}/src/map_storylands.rs','w').write('''//! The five lands of the tale. Written by `tools/maps/storylands.py` from the outlines there. Change those, not this.
+open(f'{R}/src/map_storylands.rs','w').write('''//! The five lands of the tale, and the secret isle. Written by `tools/maps/storylands.py` from the outlines there. Change those, not this.
 
 use super::*;
 
-pub static STORYLANDS: [Canvas; 5] = [
+pub static STORYLANDS: [Canvas; 6] = [
 '''+''.join(out)+'''];
 
 /// What lies open between their halls, moving sand, sea, tar, flood and pits: the middle and half the width and height of
 /// each, in dots.
-pub static HOLLOWS: [&[(f32, f32, f32, f32)]; 5] = [
+pub static HOLLOWS: [&[(f32, f32, f32, f32)]; 6] = [
 '''+''.join('    &['+', '.join('('+', '.join(f'{v:.1f}' for v in p)+')' for p in q['lk'])+'],\n' for q in L)+'''];
 ''')
-pv.append(pv[0]*0); cv2.imwrite(sys.argv[1],np.vstack([np.hstack(pv[i:i+2]) for i in range(0,6,2)]),[1,85])
+pv.append(pv[0]*0); cv2.imwrite(sys.argv[1],np.vstack([np.hstack(pv[i:i+2]) for i in range(0,len(pv)-1,2)]),[1,85])

@@ -1,8 +1,8 @@
-//! The five lands of the tale. Written by `tools/maps/storylands.py` from the outlines there. Change those, not this.
+//! The five lands of the tale, and the secret isle. Written by `tools/maps/storylands.py` from the outlines there. Change those, not this.
 
 use super::*;
 
-pub static STORYLANDS: [Canvas; 5] = [
+pub static STORYLANDS: [Canvas; 6] = [
     Canvas {
         land: 12,
         walk: include_bytes!("../assets/maps/story_sand.plan.png"),
@@ -146,14 +146,43 @@ pub static STORYLANDS: [Canvas; 5] = [
         folk: None,
         fires: &[],
     },
+    Canvas {
+        land: 17,
+        walk: include_bytes!("../assets/maps/story_isle.plan.png"),
+        size: (2048.0, 1152.0),
+        dot: 8.0,
+        halls: &[
+            (Role::Start, 243.8, 932.6, 114.3, 73.1, Zone::Isle),
+            (Role::Fight, 560.8, 856.4, 125.0, 79.2, Zone::Isle),
+            (Role::Fight, 873.1, 963.0, 128.0, 82.3, Zone::Isle),
+            (Role::Fight, 1188.6, 899.0, 125.0, 79.2, Zone::Isle),
+            (Role::Fight, 1531.4, 966.1, 131.0, 85.3, Zone::Isle),
+            (Role::Vault, 1839.2, 818.3, 109.7, 70.1, Zone::Isle),
+            (Role::Fight, 1557.3, 647.6, 125.0, 82.3, Zone::Isle),
+            (Role::Fight, 1150.5, 597.3, 128.0, 82.3, Zone::Isle),
+            (Role::Fight, 765.0, 594.3, 125.0, 82.3, Zone::Isle),
+            (Role::Shrine, 362.7, 586.7, 109.7, 70.1, Zone::Isle),
+            (Role::Fight, 554.7, 323.0, 121.9, 79.2, Zone::Isle),
+            (Role::Fight, 935.6, 268.2, 121.9, 76.2, Zone::Isle),
+            (Role::Arena, 1539.0, 265.1, 185.9, 125.0, Zone::Isle),
+        ],
+        roads: &[(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (4, 6), (6, 7), (7, 8), (8, 1), (8, 9), (8, 10), (10, 11), (11, 12), (3, 7)],
+        gates: &[(Door::Home, 179.8, 792.4), (Door::Home, 1886.5, 414.5)],
+        wonders: &[(Wonder::Spires, 1066.7, 137.1), (Wonder::Spires, 761.9, 167.6), (Wonder::Tree, 198.1, 502.9), (Wonder::Spires, 1859.0, 975.2)],
+        start: None,
+        circle: (1539.0, 265.1),
+        folk: None,
+        fires: &[],
+    },
 ];
 
 /// What lies open between their halls, moving sand, sea, tar, flood and pits: the middle and half the width and height of
 /// each, in dots.
-pub static HOLLOWS: [&[(f32, f32, f32, f32)]; 5] = [
+pub static HOLLOWS: [&[(f32, f32, f32, f32)]; 6] = [
     &[(830.5, 353.5, 64.0, 27.4), (586.7, 566.9, 70.1, 36.6), (1481.1, 556.2, 76.2, 39.6), (1234.3, 807.6, 88.4, 45.7)],
     &[(975.2, 929.5, 106.7, 51.8), (1249.5, 743.6, 57.9, 24.4), (1501.0, 621.7, 67.0, 33.5), (1005.7, 411.4, 109.7, 54.9), (601.9, 457.1, 45.7, 24.4), (761.9, 670.5, 70.1, 36.6), (1462.9, 975.2, 97.5, 45.7)],
     &[(655.2, 792.4, 79.2, 24.4), (792.4, 646.1, 88.4, 22.9), (518.1, 646.1, 70.1, 22.9), (761.9, 527.2, 85.3, 21.3), (1392.8, 792.4, 79.2, 24.4), (1255.6, 646.1, 88.4, 22.9), (1529.9, 646.1, 70.1, 22.9), (1286.1, 527.2, 85.3, 21.3), (731.4, 975.2, 76.2, 33.5), (1316.6, 975.2, 76.2, 33.5)],
     &[(784.8, 597.3, 51.8, 27.4), (1028.6, 749.7, 97.5, 42.7), (1295.2, 597.3, 61.0, 33.5), (1074.3, 469.3, 45.7, 18.3), (1546.7, 746.7, 70.1, 33.5), (556.2, 716.2, 45.7, 21.3), (1539.0, 403.8, 70.1, 30.5), (716.2, 952.4, 91.4, 39.6), (1325.7, 944.8, 85.3, 39.6)],
     &[(670.5, 347.4, 67.0, 27.4), (1539.0, 856.4, 73.1, 39.6), (914.3, 693.3, 54.9, 27.4), (1219.0, 716.2, 61.0, 36.6), (1379.0, 566.9, 67.0, 27.4), (975.2, 426.7, 54.9, 24.4), (304.8, 716.2, 61.0, 27.4), (1676.2, 662.9, 51.8, 21.3)],
+    &[(327.6, 393.1, 79.2, 51.8), (1013.3, 432.8, 88.4, 51.8), (1328.8, 460.2, 79.2, 48.8), (1804.2, 612.6, 70.1, 48.8), (998.1, 758.9, 88.4, 64.0), (1353.1, 761.9, 73.1, 51.8)],
 ];

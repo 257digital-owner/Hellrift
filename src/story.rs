@@ -172,12 +172,12 @@ impl Story {
     }
     /// Where the gate of the tale leads: to the land the tale is at, and once that is won, round the ones already won.
     pub fn tale_land(&self) -> Option<u8> {
-        use crate::map::lands::{EVERY, MAPS};
+        use crate::map::lands::{ISLE, MAPS};
         let won = |n: u8| self.roads & (1 << n) != 0;
         match self.now().goal {
-            Goal::Road(n) if n >= MAPS && !won(n) => Some(n),
+            Goal::Road(n) if (MAPS..ISLE).contains(&n) && !won(n) => Some(n),
             _ => {
-                let lands = EVERY - MAPS;
+                let lands = ISLE - MAPS;
                 (1..=lands).map(|k| MAPS + (self.trod + k) % lands).find(|&n| won(n))
             }
         }
@@ -185,6 +185,10 @@ impl Story {
     /// Whether the Inter-Dimensional Gate stands: the last thing the tale gives, by the Golden Mask and Dea O'Duble.
     pub fn deep_open(&self) -> bool {
         usize::from(self.chapter) >= CHAPTERS.len() - 1
+    }
+    /// Whether the gate to the Isle Of Ruins stands: once the giant has fallen.
+    pub fn isle_open(&self) -> bool {
+        self.roads & (1 << crate::map::lands::FORTRESS) != 0
     }
     /// The seals in hand, of four.
     pub fn seals(&self) -> u32 {
@@ -336,7 +340,7 @@ pub fn land(zone: Zone) -> &'static str {
         Zone::Glass => "THE GLASSWASTE",
         Zone::Sky => "THE SHATTERED SKY",
         Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder => "",
-        Zone::Sand | Zone::Storm | Zone::Marrow | Zone::Library | Zone::Mine => "",
+        Zone::Sand | Zone::Storm | Zone::Marrow | Zone::Library | Zone::Mine | Zone::Isle => "",
     }
 }
 

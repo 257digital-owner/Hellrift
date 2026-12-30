@@ -61,7 +61,7 @@ impl Game {
             Zone::Hall | Zone::Crypt => 1,
             Zone::Grotto => 2,
             Zone::Forge => 3,
-            Zone::Shrine | Zone::Frost | Zone::Crater | Zone::Throne | Zone::Bone | Zone::Coast | Zone::Glass | Zone::Sky | Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder | Zone::Sand | Zone::Storm | Zone::Marrow | Zone::Library | Zone::Mine => 4,
+            Zone::Shrine | Zone::Frost | Zone::Crater | Zone::Throne | Zone::Bone | Zone::Coast | Zone::Glass | Zone::Sky | Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder | Zone::Sand | Zone::Storm | Zone::Marrow | Zone::Library | Zone::Mine | Zone::Isle => 4,
         };
         base + self.depth.saturating_sub(3)
     }
@@ -81,7 +81,7 @@ impl Game {
         self.map.leave_open(self.story.secrets);
         self.props = self.map.clutter(&mut self.rng);
         self.props.extend(self.map.hoards());
-        if let Some(Door::Region(n)) = from.filter(|d| matches!(d, Door::Region(n) if crate::map::lands::title(*n).is_some())) {
+        if let Some(Door::Region(n)) = from.filter(|d| matches!(d, Door::Region(n) if (crate::map::lands::MAPS..crate::map::lands::ISLE).contains(n))) {
             self.story.trod = n - crate::map::lands::MAPS;
         }
         raise_town_gates(&mut self.map, &self.story);
@@ -93,6 +93,7 @@ impl Game {
         };
         let from = from.map(|d| match d {
             Door::Map(_) | Door::Maps => banner,
+            Door::Region(crate::map::lands::ISLE) => d,
             Door::Region(n) if crate::map::lands::title(n).is_some() => self.story.tale_land().map_or(Door::Oblivion, Door::Region),
             Door::Region(n) if n >= crate::map::lands::WORLD => Door::Oblivion,
             Door::Region(_) => Door::Companions,
@@ -879,6 +880,8 @@ enum Step {
 pub const TALE_GATE: Vec2 = Vec2::new(550.0, 400.0);
 /// Where the Inter-Dimensional Gate stands, from the same place: between Dea O'Duble, the Golden Gate and the circle.
 pub const BETWEEN_GATE: Vec2 = Vec2::new(390.0, -396.0);
+/// Where the gate to the Isle Of Ruins stands once the giant has fallen, from the same place: south of the Oblivion Gate.
+pub const ISLE_GATE: Vec2 = Vec2::new(1000.0, -80.0);
 /// Where a lodge's gate stands, from the same place.
 pub const LODGE_GATE: Vec2 = Vec2::new(900.0, 334.0);
 
@@ -901,6 +904,9 @@ pub fn raise_town_gates(map: &mut Map, story: &Story) {
     };
     if let Some(n) = story.tale_land() {
         raise(start + TALE_GATE, Door::Region(n));
+    }
+    if story.isle_open() {
+        raise(start + ISLE_GATE, Door::Region(crate::map::lands::ISLE));
     }
     if story.deep_open() {
         raise(start + BETWEEN_GATE, Door::Between);
@@ -978,14 +984,39 @@ mod hidden_gate {
     fn there_is_room_for_the_gate_of_the_tale() {
         for seed in 1..12 {
             let mut m = Map::world(seed);
-            for (chapter, door) in [(13, Door::Region(11)), (37, Door::Between)] {
-            raise_town_gates(&mut m, &Story { chapter, golden: 6, ..Default::default() });
+            for (chapter, door) in [(13, Door::Region(11)), (37, Door::Between), (37, Door::Region(crate::map::lands::ISLE))] {
+            raise_town_gates(&mut m, &Story { chapter, golden: 6, roads: 1 << crate::map::lands::FORTRESS, ..Default::default() });
             let at = m.portals.iter().find(|p| p.1 == door).expect("it stands").0;
             if seed < 3 { println!("{door:?} {at:?}"); }
             assert!(m.free(at + vec2(0.0, 44.0)) > 12.0 && m.free(at + vec2(0.0, 180.0)) > 20.0, "{seed}: {}", m.free(at + vec2(0.0, 44.0)));
             assert!(m.folk.iter().chain(&m.stones).all(|p| p.distance(at) > 190.0), "{seed}: too close to somebody");
+            assert!(m.portals.iter().all(|p| p.1 == door || p.0.distance(at) > 260.0), "{seed}: {door:?} stands on another gate");
             }
         }
+    }
+
+    #[test]
+    fn the_isle_is_hidden_until_the_giant_falls_and_leads_home_to_its_own_gate() {
+        use crate::map::lands::{FORTRESS, ISLE};
+        let mut g = Game::new(Class::Monk);
+        g.enter_reach(None);
+        let gate = |g: &Game| g.map.portals.iter().find(|p| p.1 == Door::Region(ISLE)).map(|p| p.0);
+        assert!(gate(&g).is_none());
+        g.enter_rift(Door::Region(FORTRESS));
+        (g.enemies, g.quest.toll) = (Vec::new(), g.quest.whole());
+        g.raise_warden();
+        g.pay_toll(1.0, true);
+        assert!(g.banner.contains("SECRET GATE"));
+        g.enter_reach(Some(Door::Region(FORTRESS)));
+        let at = gate(&g).expect("it has risen");
+        g.enter_rift(Door::Region(ISLE));
+        assert_eq!(g.whereabouts(), "ISLE OF RUINS");
+        (g.enemies, g.quest.toll) = (Vec::new(), g.quest.whole());
+        g.raise_warden();
+        g.pay_toll(1.0, true);
+        assert!(g.story.roads & (1 << ISLE) != 0 && crate::journey::story_lands(&g.story) == 0);
+        g.enter_reach(Some(Door::Region(ISLE)));
+        assert!(g.player.pos.distance(at) < 300.0);
     }
 
     #[test]

@@ -31,8 +31,8 @@ pub fn gate_color(door: Door) -> Color {
         Door::Match(Mode::Versus) => Color::new(1.0, 0.22, 0.26, 1.0),
         Door::Region(n) if n < WORLD => Color::new(0.18, 0.86, 0.76, 1.0),
         Door::Region(n) if crate::map::lands::title(n).is_some() => [
-            Color::new(1.0, 0.76, 0.34, 1.0), Color::new(0.62, 0.52, 1.0, 1.0), Color::new(0.86, 0.90, 0.78, 1.0), Color::new(0.36, 0.95, 0.52, 1.0), Color::new(0.34, 0.78, 1.0, 1.0),
-        ][usize::from(n - crate::map::lands::MAPS) % 5],
+            Color::new(1.0, 0.76, 0.34, 1.0), Color::new(0.62, 0.52, 1.0, 1.0), Color::new(0.86, 0.90, 0.78, 1.0), Color::new(0.36, 0.95, 0.52, 1.0), Color::new(0.34, 0.78, 1.0, 1.0), Color::new(0.70, 0.34, 1.0, 1.0),
+        ][usize::from(n - crate::map::lands::MAPS) % 6],
         Door::Oblivion | Door::Region(_) => Color::new(1.0, 0.42, 0.10, 1.0),
         Door::Between => Color::new(0.80, 0.52, 1.0, 1.0),
         Door::Home => Color::new(0.45, 0.66, 1.0, 1.0),
