@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { Match, CIRCLE, TICK, WAVES, MAPS } = require('./match');
+const { Match, CIRCLE, RIMS, TICK, WAVES, MAPS } = require('./match');
 const run = (m, secs, each = () => {}) => { for (let t = 0; t < secs && m.phase !== 'over'; t += TICK) { each(m); m.step(TICK); } };
 const ready = (mode, n) => { const m = new Match(mode), ids = Array.from({ length: n }, (_, i) => m.join('P' + i, 'Monk')); m.go(); run(m, 1.2); assert.equal(m.phase, 'play'); return [m, ...ids.map(i => m.players.get(i))]; };
 
@@ -81,4 +81,25 @@ test('whoever is left when the others go has won', () => {
   const [m, a, b] = ready('versus', 2);
   m.leave(b.id);
   assert.deepEqual([m.phase, m.winners], ['over', [a.id]]);
+});
+test('on a painted platform everybody and everything starts on the oval, and stays there', () => {
+  for (let map = 0; map < RIMS.length; map++) {
+    const m = new Match('coop', () => (map + 0.5) / RIMS.length, true), [rx, ry] = RIMS[map];
+    assert.deepEqual([m.map, m.rim], [map, [rx, ry]]);
+    m.luck = Math.random;
+    const a = m.players.get(m.join('A', 'Monk'));
+    m.go(); run(m, 1.2);
+    assert.equal(m.phase, 'play');
+    for (let i = 0; i < 200; i++) { a.stride = 420; m.move(a.id, { x: a.x + 30, y: a.y + 40 }); assert.ok(m.out(a) <= 1.0001); }
+    for (let i = 0; i < 40; i++) m.raise('Imp', 'lesser');
+    assert.ok(m.foes.every(f => m.out(f) < 0.95));
+  }
+});
+test('a fallen friend is lifted by whoever stays by them', () => {
+  const [m, a, b] = ready('coop', 2);
+  m.rest = 99; m.hurt(b, 2, null); a.x = b.x + 40; a.y = b.y;
+  run(m, 1); assert.ok(!b.alive && b.lift > 0.3 && b.lift < 0.6);
+  a.x = b.x + 300; const had = b.lift; run(m, 0.5); assert.ok(b.lift < had, 'and not from afar');
+  a.x = b.x + 40; run(m, 2.5);
+  assert.ok(b.alive && b.life === 0.5);
 });
