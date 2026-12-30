@@ -71,6 +71,7 @@ pub struct Told {
     pub id: i64,
     /// Who it is about, for friends and the lobby.
     pub soul: String,
+    pub text: String,
     pub name: String,
     pub cls: String,
     pub level: u32,
@@ -321,6 +322,9 @@ impl Game {
 
     /// The hero's name for the others, ready to be put into a message.
     pub fn called_online(&self) -> String {
+        if !self.square.name.is_empty() {
+            return crate::square::quoted(&self.square.name);
+        }
         let look = self.player.look.name();
         serde_json::to_string(&if look == "Nameless" { crate::player::class_def(self.player.class).name } else { look }).unwrap_or_default()
     }

@@ -14,7 +14,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const phone = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
-  await phone.addInitScript(h => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [h] })); }, hero);
+  await phone.addInitScript(h => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ named: true, heroes: [h] })); }, hero);
   const page = await phone.newPage();
   page.on('pageerror', e => problems.push(`pageerror: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`after ${stage}: ${m.text().slice(0, 200)}`); });
@@ -277,14 +277,14 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   expect('for a spoilt save', await look(fresh, 'not json'), 'loading.jpg');
   for (const name of 'Barbarian Wizard Monk Necromancer DemonHunter Crusader Druid Sorceress Paladin Hexer Huntress Assassin'.split(' ')) {
     // Another hero sits first, to show that the last one is the one that counts.
-    const save = JSON.stringify({ heroes: [{ class: name === 'Monk' ? 'Wizard' : 'Monk' }, { class: name }] });
+    const save = JSON.stringify({ named: true, heroes: [{ class: name === 'Monk' ? 'Wizard' : 'Monk' }, { class: name }] });
     expect(name, await look(fresh, save), 'loading.jpg');
   }
   // The two cameras, on a page of their own with a plain hero standing in town.
   await page.close();
   {
     const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
-    await context.addInitScript(h => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [h] })); }, { ...hero, level: 1, xp: 0 });
+    await context.addInitScript(h => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ named: true, heroes: [h] })); }, { ...hero, level: 1, xp: 0 });
     const p = await context.newPage();
     p.on('pageerror', e => problems.push(`camera page: ${e.message}`));
     await p.goto('http://127.0.0.1:8000/'); await p.waitForTimeout(13000);
@@ -326,7 +326,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, serviceWorkers: 'block' });
     await context.addInitScript(h => {
-      if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: ['Barbarian', 'Wizard', 'Monk', 'Necromancer', 'DemonHunter', 'Crusader'].map(c => ({ ...h, class: c })) }));
+      if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ named: true, heroes: ['Barbarian', 'Wizard', 'Monk', 'Necromancer', 'DemonHunter', 'Crusader'].map(c => ({ ...h, class: c })) }));
       window.pad = { axes: [0, 0, 0, 0], down: [] };
       navigator.getGamepads = () => [{ connected: true, mapping: 'standard', axes: window.pad.axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: window.pad.down.includes(i), value: window.pad.down.includes(i) ? 1 : 0 })) }];
     }, { ...hero, level: 1, xp: 0, held: ['Wrath', 'Storms'] });

@@ -349,7 +349,11 @@
         f.at += 40000;
         if (performance.now() - f.told > 250) { f.told = performance.now(); said.push(JSON.stringify({ t: "talks", soul: who })); }
       };
-      // Discord: c copies a name, o opens an invitation or Discord itself, p asks the player for their own name there.
+      // Discord: c copies a name, o opens an invitation or Discord itself. And what the player writes: p their name on
+      // Discord, n their name in the game, t something to say to friends.
+      var ASK = { p: ["discord", "Your Discord name, or an invite link to your server. Only your friends in Hellrift see it.", "name or discord.gg/...", 80, "SAVE"],
+        n: ["named", "What shall the others call you? Do not use your real full name.", "your name in Hellrift", 16, "SAVE"],
+        t: ["typed", "Say something. Only your friends here see it.", "", 120, "SEND"] };
       var discord = function (what, text) {
         if (what === "o") { if (/^https:\/\/discord\.(gg|com)\//.test(text)) { window.open(text, "_blank", "noopener"); } return; }
         if (what === "c") {
@@ -357,17 +361,18 @@
           if (navigator.clipboard) { navigator.clipboard.writeText(text).catch(by); } else { by(); }
           return;
         }
-        if (document.getElementById("hr-ask")) { return; }
+        var kind = ASK[what];
+        if (!kind || document.getElementById("hr-ask")) { return; }
         var box = document.createElement("form"), field = document.createElement("input"), line = document.createElement("div");
         box.id = "hr-ask";
         box.style.cssText = "position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:24px;gap:14px;background:rgba(5,0,12,.88);color:#fff;font:18px serif";
-        line.textContent = "Your Discord name, or an invite link to your server. Only your friends in Hellrift see it.";
-        field.value = text; field.maxLength = 80; field.autocapitalize = "none"; field.autocomplete = "off"; field.spellcheck = false; field.placeholder = "name or discord.gg/...";
+        line.textContent = kind[1];
+        field.value = text; field.maxLength = kind[3]; field.autocapitalize = "none"; field.autocomplete = "off"; field.spellcheck = false; field.placeholder = kind[2];
         field.style.cssText = "font:22px sans-serif;padding:10px 14px;width:min(420px,80vw);background:#150c22;color:#fff;border:2px solid #b08d4a;border-radius:6px";
         var row = document.createElement("div"), button = function (words, does) { var b = document.createElement("button"); b.type = "button"; b.textContent = words; b.style.cssText = "font:18px serif;padding:10px 26px;margin:0 6px;background:#241638;color:#fff;border:2px solid #b08d4a;border-radius:6px"; b.onclick = does; row.appendChild(b); };
-        var done = function (keep) { if (keep) { said.push(JSON.stringify({ t: "discord", name: field.value.trim() })); } box.remove(); var c = document.querySelector("canvas"); if (c) { c.focus(); } };
+        var done = function (keep) { if (keep) { said.push(JSON.stringify({ t: kind[0], name: field.value.trim() })); } else if (what === "n") { said.push(JSON.stringify({ t: "named", name: "" })); } box.remove(); var c = document.querySelector("canvas"); if (c) { c.focus(); } };
         box.onsubmit = function (e) { e.preventDefault(); done(true); };
-        button("SAVE", function () { done(true); }); button("CANCEL", function () { done(false); });
+        button(kind[4], function () { done(true); }); button("CANCEL", function () { done(false); });
         ["keydown", "keyup", "keypress", "touchstart", "touchend", "mousedown"].forEach(function (n) { box.addEventListener(n, function (e) { e.stopPropagation(); }); });
         box.append(line, field, row); document.body.appendChild(box); field.focus();
       };

@@ -5,7 +5,7 @@
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::art::{centered_text, mix, GOLD};
+use crate::art::{alpha, centered_text, mix, GOLD};
 use crate::bag::button;
 use crate::dungeon::View;
 use crate::game::Game;
@@ -22,6 +22,10 @@ const PAUSE: f32 = 6.0;
 /// Most friends anybody has: as on the server.
 const FRIENDS: usize = 60;
 const ROWS: usize = 5;
+/// What can be said to anybody, by its number on the server: strangers cannot write freely to each other.
+const PHRASES: [&str; 12] = ["Hello!", "Follow me", "Need help", "Ready?", "Well fought", "Thank you", "Wait", "Let's go", "Good luck", "Yes", "No", "See you"];
+/// How long what is said stays on the screen.
+const SHOWN: f32 = 9.0;
 const GREEN: Color = Color::new(0.45, 0.95, 0.52, 1.0);
 
 /// A friend, as kept in the save.
@@ -44,6 +48,16 @@ struct Notice {
 enum Tab {
     Friends,
     Here,
+    Blocked,
+}
+
+/// Something that was said, and by whom; 0 is the player.
+struct Said {
+    id: i64,
+    name: String,
+    text: String,
+    friend: bool,
+    age: f32,
 }
 
 /// What is open over the game.
@@ -54,6 +68,10 @@ enum Sheet {
     Call(String, String),
     /// A friend on Discord: their name, and what they go by there.
     Discord(String, String),
+    /// What has been said, and what can be.
+    Chat,
+    /// Whether somebody is to be blocked, or reported too.
+    Block(String, String),
     /// Whether a friend is to be let go.
     Part(String, String),
 }
@@ -78,6 +96,11 @@ pub struct Square {
     /// Who is heard just now, and for how much longer that is shown.
     heard: Vec<(String, f32)>,
     discord: String,
+    pub name: String,
+    named: bool,
+    blocked: Vec<Friend>,
+    /// The latest last.
+    talk: Vec<Said>,
     /// There is a line to the server, or one is being tried; the server has answered on it; and it is not to be tried
     /// again, because the same player is there from another window.
     line: bool,
@@ -109,7 +132,7 @@ fn tell(what: &str) {
     crate::phone::net(&format!("s{what}"));
 }
 /// Something the player has written, ready to be put into a message.
-fn quoted(text: &str) -> String {
+pub fn quoted(text: &str) -> String {
     serde_json::to_string(&text.to_owned()).unwrap_or_else(|_| "\"\"".to_owned())
 }
 /// Only what the server gives out is ever put into a message.
@@ -134,12 +157,19 @@ fn friends_rect() -> Rect {
 fn voice_rect() -> Rect {
     Rect::new(18.0, 158.0, 196.0, 40.0)
 }
+fn chat_rect() -> Rect {
+    Rect::new(18.0, 204.0, 196.0, 40.0)
+}
+fn phrase_rect(i: usize) -> Rect {
+    let r = sheet_rect();
+    Rect::new(r.x + 20.0 + 181.0 * (i % 4) as f32, r.y + 232.0 + 50.0 * (i / 4) as f32, 176.0, 44.0)
+}
 fn sheet_rect() -> Rect {
     Rect::new(screen().x / 2.0 - 380.0, screen().y / 2.0 - 222.0, 760.0, 444.0)
 }
 fn tab_rect(i: usize) -> Rect {
     let r = sheet_rect();
-    Rect::new(r.x + 20.0 + 214.0 * i as f32, r.y + 16.0, 204.0, 46.0)
+    Rect::new(r.x + 20.0 + 188.0 * i as f32, r.y + 16.0, 180.0, 46.0)
 }
 fn close_rect() -> Rect {
     let r = sheet_rect();
@@ -161,10 +191,10 @@ fn discord_rect(i: usize) -> Rect {
     let r = part_rect(i);
     Rect::new(r.x - 126.0, r.y, 118.0, r.h)
 }
-/// The player's own name on Discord, under the list.
-fn own_rect() -> Rect {
+/// The player's own name, and that on Discord, under the list.
+fn own_rect(i: usize) -> Rect {
     let r = sheet_rect();
-    Rect::new(r.x + 20.0, r.y + r.h - 62.0, 250.0, 46.0)
+    Rect::new(r.x + 20.0 + 220.0 * i as f32, r.y + r.h - 62.0, 212.0, 46.0)
 }
 fn page_rect(i: usize) -> Rect {
     let r = sheet_rect();
@@ -202,9 +232,11 @@ impl Square {
     /// Takes over what the save knows, for a hero who has just woken; and gives the save what is new.
     pub fn keep(&mut self, save: &mut Save) {
         if std::mem::take(&mut self.changed) {
+            (save.name, save.named, save.blocked) = (self.name.clone(), self.named, self.blocked.clone());
             (save.soul, save.friends, save.discord, save.voice) = (self.key.clone(), self.friends.clone(), self.discord.clone(), self.speaks);
             save.write();
         } else if !self.read {
+            (self.name, self.named, self.blocked) = (save.name.clone(), save.named, save.blocked.clone());
             (self.key, self.friends, self.discord, self.speaks) = (save.soul.clone(), save.friends.clone(), save.discord.clone(), save.voice);
         }
         self.read = true;
@@ -241,6 +273,34 @@ impl Square {
         let mut all: Vec<_> = self.friends.iter().map(|f| (f.clone(), self.pals.iter().find(|p| p.soul == f.soul))).collect();
         all.sort_by_key(|(_, p)| match p.map(|p| p.at.as_str()) { Some("lobby") => 0, Some("game") => 1, Some(_) => 2, None => 3 });
         all
+    }
+    /// Never to be met again; and `why`, if they are to be reported too.
+    fn block(&mut self, soul: &str, name: &str, why: Option<usize>) {
+        if !plain(soul) {
+            return;
+        }
+        tell(&match why {
+            Some(n) => format!("{{\"t\":\"report\",\"soul\":\"{soul}\",\"why\":{n}}}"),
+            None => format!("{{\"t\":\"block\",\"soul\":\"{soul}\"}}"),
+        });
+        self.friends.retain(|f| f.soul != soul);
+        self.pals.retain(|p| p.soul != soul);
+        self.notices.retain(|n| n.from.soul != soul);
+        if let Some(id) = self.crowd.iter().find(|w| w.soul == soul).map(|w| w.id) {
+            self.crowd.retain(|w| w.id != id);
+            self.peers.retain(|p| p.id() != id);
+            self.talk.retain(|t| t.id != id);
+        }
+        if self.blocked.len() < FRIENDS && self.blocked.iter().all(|b| b.soul != soul) {
+            self.blocked.push(Friend { soul: soul.to_owned(), name: name.to_owned() });
+        }
+        self.changed = true;
+    }
+    fn hear(&mut self, id: i64, name: &str, text: &str, friend: bool) {
+        self.talk.push(Said { id, name: name.to_owned(), text: text.chars().take(120).collect(), friend, age: 0.0 });
+        if self.talk.len() > 30 {
+            self.talk.remove(0);
+        }
     }
     fn ask(&mut self, soul: &str) {
         if plain(soul) && !self.asked.iter().any(|s| s == soul) {
@@ -289,9 +349,10 @@ impl Game {
     /// Says who this is on a line that has just been opened.
     pub fn greet_square(&mut self) {
         let friends = self.square.friends.iter().filter(|f| plain(&f.soul)).map(|f| format!("\"{}\"", f.soul)).collect::<Vec<_>>().join(",");
+        let blocked = self.square.blocked.iter().filter(|f| plain(&f.soul)).map(|f| format!("\"{}\"", f.soul)).collect::<Vec<_>>().join(",");
         let key = if plain(&self.square.key) { self.square.key.as_str() } else { "" };
         tell(&format!(
-            "{{\"t\":\"hello\",\"key\":\"{key}\",\"name\":{},\"cls\":\"{:?}\",\"level\":{},\"friends\":[{friends}],\"discord\":{}}}",
+            "{{\"t\":\"hello\",\"key\":\"{key}\",\"name\":{},\"cls\":\"{:?}\",\"level\":{},\"friends\":[{friends}],\"blocked\":[{blocked}],\"discord\":{}}}",
             self.called_online(), self.player.class, self.player.level, quoted(&self.square.discord)
         ));
         (self.square.line, self.square.known, self.square.here) = (true, false, false);
@@ -315,6 +376,9 @@ impl Game {
             h.1 -= dt;
         }
         q.heard.retain(|h| h.1 > 0.0);
+        for t in &mut q.talk {
+            t.age += dt;
+        }
         // The microphone is off the moment the hero is anywhere else.
         if !past_gate {
             q.set_voice(Voice::Off);
@@ -356,6 +420,16 @@ impl Game {
         match m.t.as_str() {
             "soul" => {
                 q.known = true;
+                if !q.name.is_empty() && m.name.is_empty() {
+                    q.name.clear();
+                    q.changed = true;
+                    self.banner = "PLEASE CHOOSE ANOTHER NAME".to_owned();
+                    self.banner_timer = 3.0;
+                    crate::phone::net("dn");
+                } else if !q.named {
+                    // Once, the first time they come among others.
+                    crate::phone::net("dn");
+                }
                 if q.voice != Voice::Off {
                     tell("{\"t\":\"voice\",\"on\":1}");
                 }
@@ -363,6 +437,39 @@ impl Game {
                     q.key.clone_from(&m.key);
                     q.changed = true;
                 }
+            }
+            // What the server did not find fit to be shown is asked for again.
+            "named" => {
+                (q.name, q.named, q.changed) = (m.name.chars().take(16).collect(), true, true);
+                self.greet_square();
+                // Still on the same line, and in the same place.
+                self.square.known = true;
+            }
+            "typed" => {
+                if !m.name.is_empty() {
+                    tell(&format!("{{\"t\":\"say\",\"text\":{}}}", quoted(&m.name)));
+                }
+            }
+            "say" => {
+                q.hear(m.id, &m.name, &m.text, true);
+                self.sfx.push(Sfx::Click);
+            }
+            "phrase" => {
+                let friend = q.is_friend(&m.soul);
+                if let Some(text) = PHRASES.get(m.n) {
+                    q.hear(m.id, &m.name, text, friend);
+                }
+            }
+            "said" => {
+                q.hear(0, "You", &m.text, true);
+                if m.n == 0 {
+                    self.banner = "NO FRIEND IS HERE TO READ IT".to_owned();
+                    self.banner_timer = 2.5;
+                }
+            }
+            "unsaid" => {
+                self.banner = "THAT CANNOT BE SENT".to_owned();
+                self.banner_timer = 2.0;
             }
             "crowd" => {
                 q.me = m.id;
@@ -476,6 +583,12 @@ impl Game {
             self.sfx.push(Sfx::Click);
             return true;
         }
+        if (self.in_lobby() || self.in_match()) && self.square.known && (on(chat_rect()) || key(KeyCode::L)) {
+            // Nothing covers a fight: there the words are written straight away.
+            if self.in_match() { crate::phone::net("dt") } else { self.square.sheet = Some(Sheet::Chat) }
+            self.sfx.push(Sfx::Click);
+            return true;
+        }
         if !self.in_lobby() {
             return false;
         }
@@ -523,14 +636,16 @@ impl Game {
         let next = match sheet {
             Sheet::List(..) if back || on(close_rect()) => None,
             Sheet::List(tab, page) => {
-                let many = match tab { Tab::Friends => self.square.friends.len(), Tab::Here => self.square.others().count() };
+                let many = match tab { Tab::Friends => self.square.friends.len(), Tab::Here => self.square.others().count(), Tab::Blocked => self.square.blocked.len() };
                 let last = many.saturating_sub(1) / ROWS;
                 let page = page.min(last);
                 let row = (0..ROWS).find(|&i| on(act_rect(i)) || on(part_rect(i)) || on(discord_rect(i)));
                 let mut next = Sheet::List(tab, page);
-                if on(tab_rect(0)) || on(tab_rect(1)) {
-                    next = Sheet::List(if on(tab_rect(0)) { Tab::Friends } else { Tab::Here }, 0);
-                } else if tab == Tab::Friends && on(own_rect()) {
+                if let Some(i) = (0..3).find(|&i| on(tab_rect(i))) {
+                    next = Sheet::List([Tab::Friends, Tab::Here, Tab::Blocked][i], 0);
+                } else if tab == Tab::Friends && on(own_rect(0)) {
+                    crate::phone::net(&format!("dn{}", self.square.name));
+                } else if tab == Tab::Friends && on(own_rect(1)) {
                     crate::phone::net(&format!("dp{}", self.square.discord));
                 } else if on(page_rect(0)) {
                     next = Sheet::List(tab, page.saturating_sub(1));
@@ -541,9 +656,18 @@ impl Game {
                     let picked = match tab {
                         Tab::Friends => self.square.listed().get(n).map(|(f, p)| (f.soul.clone(), f.name.clone(), p.is_some())),
                         Tab::Here => self.square.others().nth(n).map(|w| (w.soul.clone(), w.name.clone(), true)),
+                        Tab::Blocked => self.square.blocked.get(n).map(|b| (b.soul.clone(), b.name.clone(), false)),
                     };
                     if let Some((soul, name, there)) = picked {
-                        if !self.square.is_friend(&soul) {
+                        if tab == Tab::Blocked {
+                            if on(act_rect(i)) && plain(&soul) {
+                                tell(&format!("{{\"t\":\"unblock\",\"soul\":\"{soul}\"}}"));
+                                self.square.blocked.retain(|b| b.soul != soul);
+                                self.square.changed = true;
+                            }
+                        } else if tab == Tab::Here && on(part_rect(i)) {
+                            next = Sheet::Block(soul, name);
+                        } else if !self.square.is_friend(&soul) {
                             if on(act_rect(i)) {
                                 self.square.ask(&soul);
                             }
@@ -578,6 +702,33 @@ impl Game {
                     }
                     _ if back || which.is_some() => Some(Sheet::List(Tab::Friends, 0)),
                     _ => Some(Sheet::Call(soul, name)),
+                }
+            }
+            Sheet::Chat => {
+                if let Some(i) = (0..PHRASES.len()).find(|&i| on(phrase_rect(i))) {
+                    tell(&format!("{{\"t\":\"phrase\",\"n\":{i}}}"));
+                    self.square.hear(0, "You", PHRASES[i], true);
+                    None
+                } else if on(own_rect(0)) {
+                    crate::phone::net("dt");
+                    Some(Sheet::Chat)
+                } else if back || on(close_rect()) {
+                    None
+                } else {
+                    Some(Sheet::Chat)
+                }
+            }
+            Sheet::Block(soul, name) => {
+                let which = (0..5).find(|&i| on(answer_rect(i)));
+                match which {
+                    Some(i @ 0..=3) => {
+                        self.square.block(&soul, &name, [None, Some(0), Some(1), Some(2)][i]);
+                        self.banner = if i == 0 { format!("{} IS BLOCKED", name.to_uppercase()) } else { format!("{} IS REPORTED AND BLOCKED", name.to_uppercase()) };
+                        self.banner_timer = 2.5;
+                        Some(Sheet::List(Tab::Here, 0))
+                    }
+                    _ if back || which.is_some() => Some(Sheet::List(Tab::Here, 0)),
+                    _ => Some(Sheet::Block(soul, name)),
                 }
             }
             Sheet::Discord(name, there) => {
@@ -673,7 +824,14 @@ impl Game {
     pub fn draw_voice(&self) {
         let r = voice_rect();
         button(r, self.square.voice_sign(), self.square.voice != Voice::Off);
-        for (i, (soul, _)) in self.square.heard.iter().take(4).enumerate() {
+        button(chat_rect(), "CHAT", true);
+        let r = chat_rect();
+        let talk: Vec<&Said> = self.square.talk.iter().filter(|t| t.age < SHOWN).collect();
+        for (i, t) in talk.iter().skip(talk.len().saturating_sub(4)).enumerate() {
+            let c = if t.id == 0 { GOLD } else if t.friend { GREEN } else { WHITE };
+            draw_text_fit(&format!("{}: {}", t.name, t.text), r.x + 6.0, r.y + r.h + 92.0 + 23.0 * i as f32, 19.0, 430.0, alpha(c, ((SHOWN - t.age) * 2.0).min(1.0)));
+        }
+        for (i, (soul, _)) in self.square.heard.iter().take(3).enumerate() {
             if let Some(f) = self.square.friends.iter().find(|f| f.soul == *soul) {
                 crate::art::shadow_text(&format!("{} is speaking", f.name), r.x + 6.0, r.y + r.h + 22.0 + 22.0 * i as f32, 18.0, GREEN);
             }
@@ -692,14 +850,17 @@ impl Game {
                 let there = q.others().count();
                 button(tab_rect(0), &format!("FRIENDS  {}", q.friends.len()), *tab == Tab::Friends);
                 button(tab_rect(1), &format!("HERE NOW  {there}"), *tab == Tab::Here);
+                button(tab_rect(2), &format!("BLOCKED  {}", q.blocked.len()), *tab == Tab::Blocked);
                 button(close_rect(), "CLOSE", true);
                 let rows: Vec<(String, String, Named, bool)> = match tab {
                     Tab::Friends => q.listed().into_iter().map(|(f, p)| (f.soul, f.name, p.cloned().unwrap_or_default(), p.is_some())).collect(),
                     Tab::Here => q.others().map(|w| (w.soul.clone(), w.name.clone(), w.clone(), true)).collect(),
+                    Tab::Blocked => q.blocked.iter().map(|b| (b.soul.clone(), b.name.clone(), Named::default(), false)).collect(),
                 };
                 if rows.is_empty() {
                     let (a, b) = match tab {
                         Tab::Friends => ("No friends yet", "Under HERE NOW you can add anybody who is in the lobby with you."),
+                        Tab::Blocked => ("Nobody is blocked", "Whoever you block never sees you, and you never see them."),
                         Tab::Here if !q.known => ("Calling the server...", "If nobody has played for a while it takes up to a minute to wake."),
                         Tab::Here => ("Nobody else is here just now", "Whoever comes into the lobby is seen here at once."),
                     };
@@ -711,12 +872,17 @@ impl Game {
                     let b = row_rect(i);
                     draw_rectangle(b.x, b.y, b.w, b.h, Color::new(0.0, 0.0, 0.0, 0.34));
                     let friend = q.is_friend(soul);
-                    let most = if friend && *tab == Tab::Friends { 280.0 } else { 390.0 };
+                    let most = if *tab == Tab::Friends { 280.0 } else { 390.0 };
                     let line = if *on { introduced(name, &who.cls, who.level) } else { name.clone() };
                     draw_text_fit(&line, b.x + 16.0, b.y + 25.0, 23.0, most, if !on { GRAY } else if friend { GREEN } else { WHITE });
-                    let state = if *tab == Tab::Friends { doing(&who.at) } else if friend { "Your friend" } else { "In the lobby" };
+                    let state = if *tab == Tab::Blocked { "You do not see each other" } else if *tab == Tab::Friends { doing(&who.at) } else if friend { "Your friend" } else { "In the lobby" };
                     draw_text_fit(state, b.x + 16.0, b.y + 46.0, 17.0, most, LIGHTGRAY);
-                    if friend {
+                    if *tab == Tab::Here {
+                        button(part_rect(i), "BLOCK", false);
+                    }
+                    if *tab == Tab::Blocked {
+                        button(act_rect(i), "UNBLOCK", true);
+                    } else if friend {
                         let sent = self.room_open() && q.called.contains(soul);
                         button(act_rect(i), if sent { "CALLED" } else { "INVITE" }, *on && !sent);
                         if *tab == Tab::Friends {
@@ -732,7 +898,9 @@ impl Game {
                 }
                 if *tab == Tab::Friends {
                     let own = if q.discord.is_empty() { "ADD YOUR DISCORD".to_owned() } else { format!("DISCORD: {}", q.discord.trim_start_matches("https://")) };
-                    button(own_rect(), &own, true);
+                    let name = if q.name.is_empty() { "CHOOSE A NAME".to_owned() } else { format!("NAME: {}", q.name) };
+                    button(own_rect(0), &name, true);
+                    button(own_rect(1), &own, true);
                 }
                 if rows.len() > ROWS {
                     button(page_rect(0), "BACK", page > 0);
@@ -742,6 +910,29 @@ impl Game {
             Sheet::Call(_, name) => {
                 centered_text(&format!("CALL {} TO", name.to_uppercase()), mid, r.y + 70.0, 32.0, GOLD);
                 for (i, text) in ["CO-OP", "BATTLE ROYALE", "VERSUS", "THE LOBBY", "BACK"].into_iter().enumerate() {
+                    button(answer_rect(i), text, true);
+                }
+            }
+            Sheet::Chat => {
+                button(close_rect(), "CLOSE", true);
+                shadow_title("CHAT", r.x + 24.0, r.y + 48.0);
+                for (i, t) in q.talk.iter().skip(q.talk.len().saturating_sub(5)).enumerate() {
+                    let c = if t.id == 0 { GOLD } else if t.friend { GREEN } else { WHITE };
+                    draw_text_fit(&format!("{}: {}", t.name, t.text), r.x + 24.0, r.y + 92.0 + 25.0 * i as f32, 20.0, r.w - 48.0, c);
+                }
+                if q.talk.is_empty() {
+                    centered_text("Nothing has been said yet", mid, r.y + 140.0, 24.0, LIGHTGRAY);
+                }
+                centered_text("Everybody here sees these. What you write yourself goes to friends only.", mid, r.y + 222.0, 17.0, LIGHTGRAY);
+                for (i, text) in PHRASES.into_iter().enumerate() {
+                    button(phrase_rect(i), text, true);
+                }
+                button(own_rect(0), "WRITE", true);
+            }
+            Sheet::Block(_, name) => {
+                centered_text(&format!("BLOCK {}?", name.to_uppercase()), mid, r.y + 60.0, 32.0, GOLD);
+                centered_text("You will not see each other again. A report also goes to the makers of the game.", mid, r.y + 94.0, 17.0, LIGHTGRAY);
+                for (i, text) in ["BLOCK", "BLOCK AND REPORT THE NAME", "BLOCK AND REPORT WHAT THEY WROTE", "BLOCK AND REPORT WHAT THEY SAID ALOUD", "BACK"].into_iter().enumerate() {
                     button(answer_rect(i), text, true);
                 }
             }
@@ -769,8 +960,19 @@ impl Game {
             let at = view.screen(p.pos) - vec2(0.0, 112.0);
             let friend = self.square.crowd.iter().any(|w| w.id == p.id() && self.square.is_friend(&w.soul));
             centered_text(&p.title(), at.x, at.y, 19.0, if friend { GREEN } else { WHITE });
+            // What they have just said, over their head.
+            if let Some(t) = self.square.talk.iter().rev().find(|t| t.id == p.id() && t.age < SHOWN * 0.6) {
+                let short: String = if t.text.chars().count() > 34 { t.text.chars().take(32).chain("...".chars()).collect() } else { t.text.clone() };
+                let wide = measure_text(&short, None, 18, 1.0).width.max(40.0) + 30.0;
+                panel(at.x - wide / 2.0, at.y - 52.0, wide, 32.0, BRONZE);
+                centered_text(&short, at.x, at.y - 30.0, 18.0, WHITE);
+            }
         }
     }
+}
+
+fn shadow_title(text: &str, x: f32, y: f32) {
+    crate::art::shadow_text(text, x, y, 32.0, GOLD);
 }
 
 /// Text from the left, no wider than `most`.
@@ -867,6 +1069,28 @@ mod tests {
         g.square.sheet = Some(Sheet::List(Tab::Friends, 0));
         g.square_input(Some(discord_rect(0).center()));
         assert_eq!(g.square.sheet, Some(Sheet::Discord("Joe".to_owned(), "joe_31".to_owned())));
+        g.square.sheet = None;
+        // Words and phrases, and a name of one's own.
+        heard(&mut g, "say", |m| (m.id, m.name, m.text) = (2, "Joe".to_owned(), "over here".to_owned()));
+        heard(&mut g, "phrase", |m| (m.id, m.name, m.n) = (2, "Joe".to_owned(), 1));
+        assert_eq!(g.square.talk.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["over here", "Follow me"]);
+        g.square.sheet = Some(Sheet::Chat);
+        g.square_input(Some(phrase_rect(0).center()));
+        assert!(!g.square.open() && g.square.talk.last().is_some_and(|t| t.id == 0 && t.text == "Hello!"));
+        heard(&mut g, "named", |m| m.name = "Bobby Joe".to_owned());
+        assert!(g.square.name == "Bobby Joe" && g.square.named && g.square.known);
+        heard(&mut g, "soul", |m| m.key = "0f".to_owned());
+        assert!(g.square.name.is_empty(), "the server would not have it");
+        // Blocked: gone from the friends, from the lobby and from the talk, until they are let back in.
+        heard(&mut g, "crowd", |m| (m.id, m.who) = (1, vec![one(1, "aaaaaaaaaaaa", "Bobby", "Druid"), one(2, JOE, "Joe", "Monk")]));
+        g.square.sheet = Some(Sheet::List(Tab::Here, 0));
+        g.square_input(Some(part_rect(0).center()));
+        g.square_input(Some(answer_rect(2).center()));
+        assert!(g.square.friends.is_empty() && g.square.others().count() == 0 && g.square.blocked.len() == 1 && g.square.talk.iter().all(|t| t.id == 0));
+        g.square.sheet = Some(Sheet::List(Tab::Blocked, 0));
+        g.square_input(Some(act_rect(0).center()));
+        assert!(g.square.blocked.is_empty());
+        g.square.friends.push(Friend { soul: JOE.to_owned(), name: "Joe".to_owned() });
         g.square.sheet = None;
         // Out of the lobby nobody is left standing about, and the line stays for a friend's call.
         g.leave_online("");

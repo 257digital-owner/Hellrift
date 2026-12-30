@@ -5,9 +5,10 @@ const http = require('http');
 const { createHash, randomUUID, randomInt } = require('crypto');
 const { Match, MODES, TICK } = require('./match');
 const { Squares } = require('./square');
+const words = require('./words');
 
 const PORT = process.env.PORT || 10000;
-const MOST_MATCHES = 40, LONGEST = 2048, TALK = 60, VOICE = 40;
+const MOST_MATCHES = 40, LONGEST = 4096, TALK = 60, VOICE = 40;
 // Seconds a lost player's place is kept, a finished match waits for another round, and the last of them for the others to want one.
 const AWAY = 15, AFTER = 40, HURRY = 8;
 // Pages that may connect. A program that is not a browser sends no origin.
@@ -119,7 +120,7 @@ function freeRoom() {
 
 // What a hero goes by, made fit to be shown to others.
 function card(m) {
-  const name = String(m.name || '').replace(/[^\p{L}\p{N} '-]/gu, '').trim().slice(0, 16) || 'Pilgrim';
+  const name = words.name(m.name) || 'Pilgrim';
   const cls = String(m.cls || '').replace(/[^A-Za-z]/g, '').slice(0, 16);
   return { name, cls, level: Math.min(999, Math.max(1, Math.floor(Number(m.level) || 1))) };
 }
@@ -142,7 +143,7 @@ function hear(who, m) {
       // Nobody gets to try every code there is.
       if (!match) { who.missed += 1; who.send({ t: 'noroom' }); if (who.missed > 12) who.close(); return; }
     } else if (m.room === 'new') match = found(m.mode, oval, freeRoom());
-    else match = [...matches].find(x => x.open && !x.room && x.mode === m.mode && x.oval === oval) || found(m.mode, oval);
+    else match = [...matches].find(x => x.open && !x.room && x.mode === m.mode && x.oval === oval && ![...x.crowd].some(o => squares.hides(who.soul, o.soul))) || found(m.mode, oval);
     if (!match) { who.send({ t: 'full' }); return; }
     enter(who, match);
     waiting(match);

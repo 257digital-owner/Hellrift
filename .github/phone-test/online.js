@@ -25,8 +25,8 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
       // Kept in reach, so that a line can be cut.
       await context.addInitScript(() => { const Real = window.WebSocket; window.WebSocket = class extends Real { constructor(...a) { super(...a); window.line = this; } }; });
-      await context.addInitScript(([hero, cls, x]) => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [{ ...hero, class: cls, level: 60, perks: ['WideReach', 'IronWill', 'Echo', 'Devout'], sockets: [null, null, null, null, null, null], gear: [null, null, null, null, null, null],
-        story: { golden: 6 }, mark: { door: 'Companions', inn: false, measure: 2, x: x[0], y: x[1], life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls, GATES[mode]]);
+      await context.addInitScript(([hero, cls, x, named]) => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ named, heroes: [{ ...hero, class: cls, level: 60, perks: ['WideReach', 'IronWill', 'Echo', 'Devout'], sockets: [null, null, null, null, null, null], gear: [null, null, null, null, null, null],
+        story: { golden: 6 }, mark: { door: 'Companions', inn: false, measure: 2, x: x[0], y: x[1], life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls, GATES[mode], mode !== 'square']);
       const p = await context.newPage();
       p.on('pageerror', e => problems.push(`online: ${e.message}`));
       // What the server tells this phone, so that the test can see where everybody is.
@@ -55,7 +55,13 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       for (const [cls, name] of [['Crusader', 'Bobby'], ['Monk', 'Joe']]) pair.push(await enter(cls, name, 'square'));
       const [a, b] = pair, until = async (what, f) => { for (let i = 0; i < 60 && !f(); i++) await a.p.waitForTimeout(500); if (!f()) problems.push('the lobby: ' + what); };
       const tap = async (q, x, y) => { await q.p.touchscreen.tap(...at(x, y)); await rest(q.p, 1500, 10); };
-      for (const q of pair) { await begin(q); await rest(q.p, 4000, 30); }
+      for (const q of pair) {
+        await begin(q); await rest(q.p, 4000, 30);
+        // The first time among others they are asked what to be called.
+        const field = q.p.locator('#hr-ask input'); await field.waitFor({ timeout: 40000 }).catch(() => problems.push('the lobby: nobody was asked for a name'));
+        if (q === pair[0]) await shot(q.p, 'lobby-name'); await field.fill(q.name).catch(() => { }); await q.p.locator('#hr-ask button').first().click().catch(() => { }); await rest(q.p, 1500, 10);
+      }
+      await until('the names are not seen', () => a.told.crowd && ['Bobby', 'Joe'].every(n => a.told.crowd.who.some(w => w.name === n)));
       await until('the two phones did not meet', () => a.told.crowd && a.told.crowd.who.length === 2 && a.told.sq && b.told.sq);
       console.log('MEASURE lobby: ' + JSON.stringify([a.told.crowd, a.told.sq]));
       await down(b, [lean(0, 0)]); await lift(b, [lean(-80, 0)]); await b.p.waitForTimeout(1200); await lift(b, []); await rest(a.p, 1000, 10);
@@ -64,6 +70,10 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       await until('nobody was asked to be a friend', () => b.told.ask); await rest(b.p, 1000, 10); await shot(b.p, 'lobby-asked');
       await tap(b, sw / 2 - 116, 158); await until('they did not become friends', () => a.told.friend && b.told.friend);
       await until('a friend is not seen to be there', () => a.told.pals && a.told.pals.who.length === 1);
+      // A phrase, and then words of their own.
+      await tap(a, 116, 224); await shot(a.p, 'lobby-chat'); await tap(a, sw / 2 - 272, sh / 2 + 32); await until('the phrase was not heard', () => b.told.phrase);
+      await tap(a, 116, 224); await tap(a, sw / 2 - 254, sh / 2 + 183); await a.p.locator('#hr-ask input').fill('meet me at the fountain').catch(() => problems.push('the lobby: nothing to write in')); await a.p.locator('#hr-ask button').first().click().catch(() => { });
+      await until('the words did not arrive', () => b.told.say && b.told.say.text === 'meet me at the fountain'); await rest(b.p, 1200, 12); await shot(b.p, 'lobby-words'); await tap(a, sw / 2 + 299, sh / 2 - 183);
       await tap(a, 116, 130); await shot(a.p, 'lobby-friends'); await tap(a, sw / 2 + 270, sh / 2 - 121); await shot(a.p, 'lobby-invite'); await tap(a, sw / 2, sh / 2 + 42);
       await until('the friend was not called', () => b.told.call); await rest(b.p, 1000, 10); await shot(b.p, 'lobby-called');
       await tap(b, sw / 2 - 116, 158); await until('the call did not lead into the room', () => a.told.you && b.told.you && a.told.you.room === b.told.you.room);
