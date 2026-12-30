@@ -66,15 +66,15 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       console.log('MEASURE lobby: ' + JSON.stringify([a.told.crowd, a.told.sq]));
       await down(b, [lean(0, 0)]); await lift(b, [lean(-80, 0)]); await b.p.waitForTimeout(1200); await lift(b, []); await rest(a.p, 1000, 10);
       for (const q of pair) await shot(q.p, `lobby-together-${q.name}`);
-      await tap(a, 116, 130); await shot(a.p, 'lobby-here'); await tap(a, sw / 2 + 270, sh / 2 - 121); await tap(a, sw / 2 + 299, sh / 2 - 183);
+      await tap(a, 46, 130); await shot(a.p, 'lobby-here'); await tap(a, sw / 2 + 270, sh / 2 - 121); await tap(a, sw / 2 + 299, sh / 2 - 183);
       await until('nobody was asked to be a friend', () => b.told.ask); await rest(b.p, 1000, 10); await shot(b.p, 'lobby-asked');
       await tap(b, sw / 2 - 116, 158); await until('they did not become friends', () => a.told.friend && b.told.friend);
       await until('a friend is not seen to be there', () => a.told.pals && a.told.pals.who.length === 1);
       // A phrase, and then words of their own.
-      await tap(a, 116, 224); await shot(a.p, 'lobby-chat'); await tap(a, sw / 2 - 272, sh / 2 + 32); await until('the phrase was not heard', () => b.told.phrase);
-      await tap(a, 116, 224); await tap(a, sw / 2 - 254, sh / 2 + 183); await a.p.locator('#hr-ask input').fill('meet me at the fountain').catch(() => problems.push('the lobby: nothing to write in')); await a.p.locator('#hr-ask button').first().click().catch(() => { });
+      await tap(a, 178, 130); await shot(a.p, 'lobby-chat'); await tap(a, sw / 2 - 272, sh / 2 + 32); await until('the phrase was not heard', () => b.told.phrase);
+      await tap(a, 178, 130); await tap(a, sw / 2 - 254, sh / 2 + 183); await a.p.locator('#hr-ask input').fill('meet me at the fountain').catch(() => problems.push('the lobby: nothing to write in')); await a.p.locator('#hr-ask button').first().click().catch(() => { });
       await until('the words did not arrive', () => b.told.say && b.told.say.text === 'meet me at the fountain'); await rest(b.p, 1200, 12); await shot(b.p, 'lobby-words'); await tap(a, sw / 2 + 299, sh / 2 - 183);
-      await tap(a, 116, 130); await shot(a.p, 'lobby-friends'); await tap(a, sw / 2 + 270, sh / 2 - 121); await shot(a.p, 'lobby-invite'); await tap(a, sw / 2, sh / 2 + 42);
+      await tap(a, 46, 130); await shot(a.p, 'lobby-friends'); await tap(a, sw / 2 + 270, sh / 2 - 121); await shot(a.p, 'lobby-invite'); await tap(a, sw / 2, sh / 2 + 42);
       await until('the friend was not called', () => b.told.call); await rest(b.p, 1000, 10); await shot(b.p, 'lobby-called');
       await tap(b, sw / 2 - 116, 158); await until('the call did not lead into the room', () => a.told.you && b.told.you && a.told.you.room === b.told.you.room);
       await rest(b.p, 1500, 10); await shot(b.p, 'lobby-room');

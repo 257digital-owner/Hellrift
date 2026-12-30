@@ -5,7 +5,7 @@
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::art::{alpha, centered_text, mix, GOLD};
+use crate::art::{alpha, centered_text, draw_rectangle, mix, GOLD};
 use crate::bag::button;
 use crate::dungeon::View;
 use crate::game::Game;
@@ -101,6 +101,8 @@ pub struct Square {
     blocked: Vec<Friend>,
     /// The latest last.
     talk: Vec<Said>,
+    /// How much has been said since the player last looked.
+    unread: usize,
     /// There is a line to the server, or one is being tried; the server has answered on it; and it is not to be tried
     /// again, because the same player is there from another window.
     line: bool,
@@ -151,14 +153,22 @@ fn back_key() -> bool {
     !cfg!(test) && crate::pad::back()
 }
 
+/// The three round buttons in a row under the hero's name: how large, and what a finger may touch of one.
+const ROUND: f32 = 25.0;
+fn around(x: f32) -> Rect {
+    Rect::new(x - 32.0, 98.0, 64.0, 74.0)
+}
+fn middle(r: Rect) -> Vec2 {
+    vec2(r.x + r.w / 2.0, 130.0)
+}
 fn friends_rect() -> Rect {
-    Rect::new(18.0, 108.0, 196.0, 44.0)
+    around(46.0)
 }
 fn voice_rect() -> Rect {
-    Rect::new(18.0, 158.0, 196.0, 40.0)
+    around(112.0)
 }
 fn chat_rect() -> Rect {
-    Rect::new(18.0, 204.0, 196.0, 40.0)
+    around(178.0)
 }
 fn phrase_rect(i: usize) -> Rect {
     let r = sheet_rect();
@@ -298,6 +308,7 @@ impl Square {
     }
     fn hear(&mut self, id: i64, name: &str, text: &str, friend: bool) {
         self.talk.push(Said { id, name: name.to_owned(), text: text.chars().take(120).collect(), friend, age: 0.0 });
+        self.unread += usize::from(id != 0);
         if self.talk.len() > 30 {
             self.talk.remove(0);
         }
@@ -327,7 +338,7 @@ impl Square {
     }
     /// What the button says.
     fn voice_sign(&self) -> &'static str {
-        match self.voice { Voice::Off => "VOICE OFF", Voice::Asking => "ASKING...", Voice::On => "VOICE ON", Voice::Muted => "MIC MUTED" }
+        match self.voice { Voice::Off => "VOICE", Voice::Asking => "ASKING", Voice::On => "LIVE", Voice::Muted => "MUTED" }
     }
     /// The line is gone; everybody with it.
     pub fn broke(&mut self) {
@@ -584,6 +595,7 @@ impl Game {
             return true;
         }
         if (self.in_lobby() || self.in_match()) && self.square.known && (on(chat_rect()) || key(KeyCode::L)) {
+            self.square.unread = 0;
             // Nothing covers a fight: there the words are written straight away.
             if self.in_match() { crate::phone::net("dt") } else { self.square.sheet = Some(Sheet::Chat) }
             self.sfx.push(Sfx::Click);
@@ -801,7 +813,7 @@ impl Game {
         }
         if self.in_lobby() {
             let n = self.square.pals.len();
-            button(friends_rect(), &if n > 0 { format!("FRIENDS   {n} ON") } else { "FRIENDS".to_owned() }, true);
+            crate::hud::social(middle(friends_rect()), ROUND, false, "FRIENDS", n, crate::hud::friends_icon);
         }
         if self.in_lobby() && self.square.known {
             self.draw_voice();
@@ -822,19 +834,38 @@ impl Game {
 
     /// The button for speaking, and who is heard just now. In matches too.
     pub fn draw_voice(&self) {
-        let r = voice_rect();
-        button(r, self.square.voice_sign(), self.square.voice != Voice::Off);
-        button(chat_rect(), "CHAT", true);
-        let r = chat_rect();
-        let talk: Vec<&Said> = self.square.talk.iter().filter(|t| t.age < SHOWN).collect();
-        for (i, t) in talk.iter().skip(talk.len().saturating_sub(4)).enumerate() {
-            let c = if t.id == 0 { GOLD } else if t.friend { GREEN } else { WHITE };
-            draw_text_fit(&format!("{}: {}", t.name, t.text), r.x + 6.0, r.y + r.h + 92.0 + 23.0 * i as f32, 19.0, 430.0, alpha(c, ((SHOWN - t.age) * 2.0).min(1.0)));
-        }
-        for (i, (soul, _)) in self.square.heard.iter().take(3).enumerate() {
-            if let Some(f) = self.square.friends.iter().find(|f| f.soul == *soul) {
-                crate::art::shadow_text(&format!("{} is speaking", f.name), r.x + 6.0, r.y + r.h + 22.0 + 22.0 * i as f32, 18.0, GREEN);
+        let q = &self.square;
+        let live = matches!(q.voice, Voice::On | Voice::Asking);
+        crate::hud::social(middle(voice_rect()), ROUND, live, q.voice_sign(), 0, |p| crate::hud::mic_icon(p, live));
+        crate::hud::social(middle(chat_rect()), ROUND, false, "CHAT", q.unread, crate::hud::chat_icon);
+        // Whoever is heard, and under them what has just been written: small, along the left edge between these buttons
+        // and the stick, so that nothing of it lies over the fight.
+        let mut y = 184.0;
+        let mut line = |name: &str, text: &str, c: Color, k: f32| {
+            const MOST: f32 = 316.0;
+            let who = if text.is_empty() { name.to_owned() } else { format!("{name}:") };
+            let size = 18.0;
+            let wide = measure_text(&who, None, size as u16, 1.0).width * 1.1 + 8.0;
+            let rows = folded(text, ((MOST - wide - 24.0) / (size * 0.45)) as usize);
+            let long = rows.iter().map(|r| r.chars().count()).max().unwrap_or(0) as f32 * size * 0.45;
+            let high = 9.0 + 20.0 * rows.len().max(1) as f32;
+            draw_rectangle(12.0, y, (wide + long + 24.0).min(MOST), high, Color::new(0.02, 0.01, 0.05, 0.74 * k));
+            draw_rectangle(12.0, y, 3.0, high, alpha(c, k));
+            crate::art::shadow_text(&who, 24.0, y + 20.0, size, alpha(c, k));
+            for (i, row) in rows.iter().enumerate() {
+                crate::art::shadow_text(row, 24.0 + wide, y + 20.0 + 20.0 * i as f32, size, alpha(WHITE, k));
             }
+            y += high + 4.0;
+        };
+        for (soul, left) in q.heard.iter().take(1) {
+            if let Some(f) = q.friends.iter().find(|f| f.soul == *soul) {
+                line(&format!("{} is speaking", f.name), "", GREEN, (left * 4.0).min(1.0));
+            }
+        }
+        let talk: Vec<&Said> = q.talk.iter().filter(|t| t.age < SHOWN).collect();
+        for t in talk.iter().skip(talk.len().saturating_sub(2)) {
+            let c = if t.id == 0 { GOLD } else if t.friend { GREEN } else { WHITE };
+            line(&t.name, &t.text, c, ((SHOWN - t.age) * 2.0).min(1.0));
         }
     }
 
@@ -960,15 +991,28 @@ impl Game {
             let at = view.screen(p.pos) - vec2(0.0, 112.0);
             let friend = self.square.crowd.iter().any(|w| w.id == p.id() && self.square.is_friend(&w.soul));
             centered_text(&p.title(), at.x, at.y, 19.0, if friend { GREEN } else { WHITE });
-            // What they have just said, over their head.
-            if let Some(t) = self.square.talk.iter().rev().find(|t| t.id == p.id() && t.age < SHOWN * 0.6) {
-                let short: String = if t.text.chars().count() > 34 { t.text.chars().take(32).chain("...".chars()).collect() } else { t.text.clone() };
-                let wide = measure_text(&short, None, 18, 1.0).width.max(40.0) + 30.0;
-                panel(at.x - wide / 2.0, at.y - 52.0, wide, 32.0, BRONZE);
-                centered_text(&short, at.x, at.y - 30.0, 18.0, WHITE);
-            }
         }
     }
+}
+
+/// A text in up to two rows of about `most` letters, broken between words.
+fn folded(text: &str, most: usize) -> Vec<String> {
+    let mut rows: Vec<String> = Vec::new();
+    for word in text.split(' ').filter(|w| !w.is_empty()) {
+        let full = rows.len() == 2;
+        match rows.last_mut() {
+            Some(r) if r.chars().count() + 1 + word.chars().count() <= most => {
+                r.push(' ');
+                r.push_str(word);
+            }
+            Some(r) if full => {
+                r.push_str("...");
+                break;
+            }
+            _ => rows.push(word.chars().take(most.max(1)).collect()),
+        }
+    }
+    rows
 }
 
 fn shadow_title(text: &str, x: f32, y: f32) {
@@ -999,6 +1043,13 @@ mod tests {
         (m.soul, m.name, m.cls, m.level) = (JOE.to_owned(), "Joe".to_owned(), "Monk".to_owned(), 3);
     }
     const JOE: &str = "bbbbbbbbbbbb";
+
+    #[test]
+    fn a_long_message_is_broken_between_words() {
+        assert_eq!(folded("meet me at the fountain", 12), ["meet me at", "the fountain"]);
+        assert_eq!(folded("one two three four five six", 9), ["one two", "three..."]);
+        assert!(folded("", 9).is_empty());
+    }
 
     #[test]
     fn strangers_in_the_lobby_become_friends_and_call_each_other() {
