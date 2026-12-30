@@ -638,8 +638,8 @@ impl Game {
                     stage.hand = lights.lit(WHITE, self.map.gate);
                     let feet = view.screen(self.map.gate) + vec2(0.0, 14.0);
                     stage.flush();
-                    self.draw_portal(feet, self.quest.open, Color::new(0.78, 0.42, 1.0, 1.0));
                     let over = hides(self.map.gate, player.pos);
+                    self.draw_doorway(&stage, feet, self.quest.open, Color::new(0.78, 0.42, 1.0, 1.0), over);
                     if !art.wonders.gate(&mut stage, lights, self.map.gate, feet, WHITE, over) {
                         stage.furniture(cast, Scenery::Gate, feet, 0.98, WHITE, 1.0);
                     }
@@ -701,7 +701,7 @@ impl Game {
                     };
                     // The Hidden Gate is dark stone until someone comes near, and then it wakes.
                     let near = if door == Door::Shadow { ((440.0 - self.player.pos.distance(p)) / 300.0).clamp(0.0, 1.0) } else { 1.0 };
-                    self.draw_portal(feet, (self.story.open(door) && near > 0.05).then_some(9.0), c);
+                    self.draw_doorway(&stage, feet, (self.story.open(door) && near > 0.05).then_some(9.0), c, hides(p, player.pos));
                     if !art.wonders.gate(&mut stage, lights, p, feet, c, hides(p, player.pos)) {
                         stage.furniture(cast, Scenery::Gate, feet, 0.98, mix(WHITE, c, 0.22), 1.0);
                     }
@@ -889,7 +889,16 @@ impl Game {
         }
     }
 
-    /// Light swirling inside the gate.
+    /// What fills an ordinary gate: the light of a solid one, or of its cut-out where solids cannot be drawn.
+    fn draw_doorway(&self, stage: &Stage, feet: Vec2, open: Option<f32>, hue: Color, over: bool) {
+        if stage.solid() {
+            crate::wonders::doorway(feet, self.time, open, hue, if over { 0.5 } else { 1.0 });
+        } else {
+            self.draw_portal(feet, open, hue);
+        }
+    }
+
+    /// Light swirling inside the cut-out of a gate.
     fn draw_portal(&self, feet: Vec2, open: Option<f32>, hue: Color) {
         let mid = art::depth().raise(feet, 96.0);
         let t = self.time;

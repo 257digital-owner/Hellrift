@@ -460,11 +460,74 @@ fn apart(off: Vec2) -> Vec2 {
 }
 
 impl Game {
+    /// Barrels, crates and the like stop whoever walks into them, hero or monster. A roll goes through them and so does
+    /// anything heavy, and one that is pushed against for long enough gives way, so that nobody is ever shut in.
+    fn meet_props(&mut self, dt: f32) {
+        const GIVES: f32 = 0.45;
+        const HEAVY: f32 = 32.0;
+        let hero = self.player.pos;
+        let near: Vec<(Vec2, f32, bool)> = self.props.iter().filter(|p| !p.broken && p.pos.distance(hero) < 1100.0).map(|p| (p.pos, p.girth(), p.kind == PropKind::Chest)).collect();
+        let mut give: Vec<Vec2> = Vec::new();
+        let mut at = hero;
+        let mut against = None;
+        for &(p, r, _) in &near {
+            let (off, least) = (at - p, HERO_BODY + r);
+            if off.length() >= least {
+                continue;
+            }
+            if self.player.roll > 0.0 {
+                give.push(p);
+                continue;
+            }
+            // Only what is being walked at, not what is brushed past.
+            if self.player.vel.dot(-off) > self.player.vel.length() * off.length() * 0.6 && self.player.vel.length() > 60.0 {
+                against = Some(p);
+            }
+            at = p + apart(off) * least;
+        }
+        for fire in self.errand_fires().map(|f| f.1).collect::<Vec<_>>() {
+            let (off, least) = (at - fire, HERO_BODY + 26.0);
+            if self.player.roll <= 0.0 && off.length() < least {
+                at = fire + apart(off) * least;
+            }
+        }
+        self.shoved = if against.is_some() { self.shoved + dt } else { 0.0 };
+        if self.shoved > GIVES {
+            give.extend(against);
+            self.shoved = 0.0;
+        }
+        if at != hero {
+            self.player.pos = self.map.slide(at, 18.0);
+        }
+        for e in self.enemies.iter_mut().filter(|e| e.awake && e.hp > 0.0 && e.air <= 0.0 && e.thief.is_none()) {
+            for &(p, r, chest) in &near {
+                let (off, least) = (e.pos - p, e.radius * 0.6 + r);
+                if off.length() >= least {
+                    continue;
+                }
+                if e.radius >= HEAVY && !chest {
+                    give.push(p);
+                } else if !e.boss {
+                    e.pos = self.map.slide(p + apart(off) * least, e.radius * 0.7);
+                }
+            }
+        }
+        if !give.is_empty() {
+            self.smash(|p| give.contains(&p));
+        }
+    }
+
     /// Nobody is walked through. Townsfolk stand firm. A monster and the hero shoulder each other
     /// apart, the lighter giving more, so that a pack can be pushed through but not passed through.
     pub fn bump(&mut self, dt: f32) {
+        if self.dead {
+            return;
+        }
+        if !self.in_match() {
+            self.meet_props(dt);
+        }
         // A roll goes past.
-        if self.dead || self.player.roll > 0.0 {
+        if self.player.roll > 0.0 {
             return;
         }
         let mut at = self.player.pos;
@@ -505,5 +568,27 @@ mod bump_tests {
         g.player.pos = folk + vec2(4.0, 0.0);
         g.bump(1.0 / 60.0);
         assert!(g.player.pos.distance(folk) >= HERO_BODY + FOLK_BODY - 3.0);
+    }
+
+    #[test]
+    fn a_barrel_stops_a_hero_until_it_is_rolled_through_or_leant_on() {
+        for (roll, breaks) in [(0.0, false), (0.3, true)] {
+            let mut g = Game::new(Class::Monk);
+            g.enter_rift(crate::story::Door::Map(crate::sites::Site::Coast));
+            g.enemies.clear();
+            let at = g.player.pos;
+            g.props = vec![crate::props::Prop { pos: at + vec2(30.0, 0.0), kind: PropKind::Barrel, broken: false }];
+            (g.player.vel, g.player.roll) = (vec2(200.0, 0.0), roll);
+            g.bump(1.0 / 60.0);
+            assert_eq!(g.props[0].broken, breaks);
+            if !breaks {
+                assert!(g.player.pos.distance(g.props[0].pos) > 34.0);
+                for _ in 0..40 {
+                    g.player.pos = at;
+                    g.bump(1.0 / 60.0);
+                }
+                assert!(g.props[0].broken, "nobody is ever shut in by one");
+            }
+        }
     }
 }

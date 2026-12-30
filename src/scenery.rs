@@ -17,13 +17,18 @@ pub struct Monument {
 impl Scenery {
     /// How close a body can come to it; zero for things that can be walked over.
     pub fn girth(self) -> f32 {
-        use Scenery::{Anvil, Bones, Bookshelf, Candelabra, Candles, Crucible, Crystals, Fern, Font, Lamp, Skulls, Tomb};
+        use Scenery::{Anvil, Bones, Bookshelf, Candelabra, Candles, Crucible, Crystals, Fern, Font, Lamp, Mushrooms, Skulls, Stalagmite, Statue, Tomb};
         match self {
-            Bones | Fern | Candles | Skulls => 0.0,
-            Candelabra | Lamp => 15.0,
-            Tomb => 44.0,
+            // Loose bones and ferns are stepped through; everything that stands up stops whoever walks into it.
+            Bones | Fern => 0.0,
+            Candles => 14.0,
+            Candelabra | Lamp => 18.0,
+            Skulls => 25.0,
+            Tomb => 48.0,
             Bookshelf => 38.0,
-            Crucible | Crystals | Font | Anvil => 34.0,
+            Stalagmite | Crystals => 40.0,
+            Mushrooms => 34.0,
+            Crucible | Font | Anvil | Statue => 36.0,
             _ => 32.0,
         }
     }

@@ -80,7 +80,7 @@ impl Game {
         let tint = Color::new(c.r.max(0.80) * dim, c.g.max(0.80) * dim, c.b.max(0.80) * dim, if behind { 0.5 } else { 1.0 });
         // The models are as high as wide by these, banner and thorns included.
         let high = wide * [1.36, 1.20][which];
-        let r = if stage.standing(solid, feet, high, tint) {
+        let r = if stage.facing(solid, feet, high, tint) {
             let h = high * art::depth().size(feet.y);
             Rect::new(feet.x - w / 2.0, feet.y - h, w, h)
         } else {
@@ -92,7 +92,7 @@ impl Game {
             return true;
         }
         let beat = 0.8 + 0.2 * (self.time * 1.6).sin();
-        glow(vec2(r.x + w * 0.52, r.y + r.h * 0.57), w * 0.42, r.h * 0.40, alpha(light, 0.26 * beat));
+        glow(vec2(r.x + w * 0.50, r.y + r.h * 0.57), w * 0.42, r.h * 0.40, alpha(light, 0.26 * beat));
         glow(feet + vec2(0.0, 12.0), w * 0.55, w * 0.17, alpha(light, 0.32 * beat));
         true
     }

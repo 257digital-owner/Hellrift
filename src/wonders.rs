@@ -4,7 +4,7 @@
 use macroquad::prelude::*;
 
 use crate::actors::Stage;
-use crate::art::{self, alpha, glow, stamp, SHADE};
+use crate::art::{self, alpha, decal, glow, patch, scale, stamp, unit, EMBER, GLOW, RAYS, RUNE, SHADE, SOLID, STAR};
 use crate::dungeon::{Lights, View};
 use crate::map::Map;
 use crate::solid::{Fight, Solid};
@@ -97,6 +97,61 @@ pub fn hidden(over: f32, side: f32) -> f32 {
 /// How high an ordinary gate stands.
 const GATE: f32 = 214.0;
 
+/// The doorway of an ordinary gate, in the measure of `GATE`: half its width, where its sides begin to lean together, and
+/// its point. All of it reaches a little way in behind the stones, so that no floor shows between them and the light.
+const DOORWAY: (f32, f32, f32) = (52.0, 98.0, 172.0);
+
+/// The light that fills the doorway of an ordinary gate, from its step to the point of its arch. `open` is how long it has
+/// been open, and `dim` how much of it is seen. The stones are drawn over it. Like the stones, it stands straight up
+/// wherever on the screen it is.
+pub fn doorway(feet: Vec2, time: f32, open: Option<f32>, hue: Color, dim: f32) {
+    let size = art::depth().size(feet.y);
+    let at = |x: f32, y: f32| feet + vec2(x, -y) * size;
+    let (half, spring, point) = DOORWAY;
+    let (c, k) = match open {
+        Some(age) => (hue, (age * 1.6).min(1.0) * dim),
+        None => (scale(hue, 0.5), (0.20 + 0.04 * (time * 1.3).sin()) * dim),
+    };
+    // What lies behind: dark at the stones, and lit towards the middle.
+    const STEPS: usize = 9;
+    let side = |i: usize| {
+        let t = i as f32 / STEPS as f32;
+        (half * (1.0 - t.powf(1.9)), spring + (point - spring) * t)
+    };
+    let mut edge = vec![at(-half, -4.0), at(half, -4.0)];
+    edge.extend((0..=STEPS).map(side).map(|(x, y)| at(x, y)));
+    edge.extend((0..=STEPS).rev().map(side).map(|(x, y)| at(-x, y)));
+    let mid = at(0.0, 84.0);
+    let deep = |v: f32| Color::new(0.010 + c.r * v, 0.008 + c.g * v, 0.016 + c.b * v, 0.94 * dim);
+    let (heart, rim) = (deep(0.10 + 0.34 * k), deep(0.02 + 0.05 * k));
+    for i in 0..edge.len() {
+        let (a, b) = (edge[i], edge[(i + 1) % edge.len()]);
+        patch(SOLID, [mid, a, b, mid], [heart, rim, rim, heart], 0.0, 0.0);
+    }
+    stamp(GLOW, mid, vec2(58.0, 92.0), 0.0, alpha(c, 0.62 * k), 1.0, 0.25 * k);
+    // Rings of runes turning in the doorway, none of them wider than it is.
+    for (i, (r, spin)) in [(1.0, 0.5), (0.70, -0.9), (0.42, 1.5)].into_iter().enumerate() {
+        let r = vec2(43.0, 66.0) * r * size;
+        let (sin, cos) = (time * spin).sin_cos();
+        let q = |x: f32, y: f32| mid + vec2(x * cos - y * sin, x * sin + y * cos) * r;
+        patch(RUNE, [q(-1.0, -1.0), q(1.0, -1.0), q(1.0, 1.0), q(-1.0, 1.0)], [alpha(c, k * (0.55 + 0.2 * i as f32)); 4], 1.0, 0.6);
+    }
+    if open.is_none() {
+        return;
+    }
+    stamp(RAYS, mid, vec2(46.0, 74.0), 0.0, alpha(c, 0.40 * k), 1.0, 0.6);
+    stamp(STAR, mid, vec2(44.0, 52.0) * (0.92 + 0.12 * (time * 3.0).sin()), 0.0, alpha(c, 0.9 * k), 1.0, 1.0);
+    for i in 0..12u32 {
+        // Sparks drawn up and in, from the step to the heart of the light.
+        let q = (time * 0.45 + unit(i, 7)).fract();
+        let x = (unit(i, 3) - 0.5) * 2.0 * 40.0 * (1.0 - q * 0.8);
+        let y = 6.0 + 84.0 * q + 26.0 * unit(i, 5);
+        stamp(EMBER, at(x + 3.0 * (time * 2.0 + i as f32).sin(), y), vec2(5.0, 5.0) * (1.0 - (q * 2.0 - 1.0).abs()), 0.0, alpha(c, k), 1.0, 1.0);
+    }
+    // It falls out over the step and onto the floor.
+    decal(GLOW, feet + vec2(0.0, 26.0 * size), vec2(92.0, 74.0), 0.0, alpha(c, (0.40 + 0.06 * (time * 1.7).sin()) * k), 1.0, 0.0);
+}
+
 /// The solids of the place one is in.
 pub struct WonderArt {
     gate: Solid,
@@ -122,7 +177,7 @@ impl WonderArt {
     pub fn gate(&self, stage: &mut Stage, lights: &Lights, at: Vec2, feet: Vec2, hue: Color, over: bool) -> bool {
         let c = lights.lit(WHITE, at);
         let part = |c: f32, h: f32| c.max(0.72) * (0.80 + 0.36 * h);
-        stage.standing(&self.gate, feet, GATE, Color::new(part(c.r, hue.r), part(c.g, hue.g), part(c.b, hue.b), if over { 0.5 } else { 1.0 }))
+        stage.facing(&self.gate, feet, GATE, Color::new(part(c.r, hue.r), part(c.g, hue.g), part(c.b, hue.b), if over { 0.5 } else { 1.0 }))
     }
 
     pub fn draw(&self, stage: &mut Stage, view: &View, lights: &Lights, at: Vec2, which: Wonder, hero: Vec2) {

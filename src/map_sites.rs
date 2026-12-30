@@ -93,6 +93,10 @@ impl Map {
         map.dress(site, &mut rng);
         map.space_out();
         map.settle();
+        // Nobody wakes inside a crystal.
+        for i in 0..map.packs.len() {
+            map.packs[i].pos = map.slide(map.packs[i].pos, 40.0);
+        }
         map.pave(rows, &mut rng);
         map
     }

@@ -150,6 +150,11 @@ pub fn riddle_place(map: &Map, n: usize) -> Vec2 {
 /// Stands the quest's gates. The Golden Gate waits west of town while it is sought. Ever after it stands in town where
 /// the Golden Mask stood, and leads to the lobby, where he is now; and the Companion's Gate opens on its own maps.
 pub fn raise_gates(map: &mut Map, story: &Story) {
+    map.regate(|map| stand_gates(map, story));
+}
+
+/// As `raise_gates`, before the floor has been told of them.
+pub fn stand_gates(map: &mut Map, story: &Story) {
     map.portals.retain(|p| p.1 != Door::Golden);
     if story.golden == GATE {
         let at = open_place(map, WEST_ROOM, Vec2::ZERO);
