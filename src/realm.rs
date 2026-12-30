@@ -880,8 +880,8 @@ enum Step {
 pub const TALE_GATE: Vec2 = Vec2::new(550.0, 400.0);
 /// Where the Inter-Dimensional Gate stands, from the same place: between Dea O'Duble, the Golden Gate and the circle.
 pub const BETWEEN_GATE: Vec2 = Vec2::new(390.0, -396.0);
-/// Where the gate to the Isle Of Ruins stands once the giant has fallen, from the same place.
-pub const ISLE_GATE: Vec2 = Vec2::new(-900.0, 334.0);
+/// Where the gate to the Isle Of Ruins stands once the giant has fallen, from the same place: south of the Oblivion Gate.
+pub const ISLE_GATE: Vec2 = Vec2::new(1000.0, -80.0);
 /// Where a lodge's gate stands, from the same place.
 pub const LODGE_GATE: Vec2 = Vec2::new(900.0, 334.0);
 
@@ -990,6 +990,7 @@ mod hidden_gate {
             if seed < 3 { println!("{door:?} {at:?}"); }
             assert!(m.free(at + vec2(0.0, 44.0)) > 12.0 && m.free(at + vec2(0.0, 180.0)) > 20.0, "{seed}: {}", m.free(at + vec2(0.0, 44.0)));
             assert!(m.folk.iter().chain(&m.stones).all(|p| p.distance(at) > 190.0), "{seed}: too close to somebody");
+            assert!(m.portals.iter().all(|p| p.1 == door || p.0.distance(at) > 260.0), "{seed}: {door:?} stands on another gate");
             }
         }
     }
