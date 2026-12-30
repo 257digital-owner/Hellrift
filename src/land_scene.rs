@@ -156,6 +156,9 @@ impl Game {
         for p in self.errand_marks() {
             mark(p, crate::gold::ARROW, "Golden");
         }
+        for q in self.peers() {
+            mark(q.pos, Color::new(0.45, 0.95, 0.52, 1.0), &q.title());
+        }
         let (me, f) = (at(self.player.pos), self.player.facing.normalize_or_zero());
         glow(me, 34.0, 34.0, Color::new(1.0, 1.0, 0.85, 0.9));
         draw_triangle(me + f * 15.0, me - f * 9.0 + f.perp() * 10.0, me - f * 9.0 - f.perp() * 10.0, WHITE);

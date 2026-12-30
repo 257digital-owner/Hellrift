@@ -370,7 +370,7 @@ mod tests {
             assert!(m.joined(), "world {seed} is cut apart");
             // Twenty-five places, and the three rooms behind the town's shelves.
             assert_eq!(m.rooms.len(), 28);
-            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (3, 9, 3, 5, 4));
+            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (4, 9, 3, 5, 4));
             assert_eq!((m.shrines.len(), m.vaults.len()), (4, 4), "world {seed}");
             // Enough prowling each land for the chapters that count kills there.
             for zone in [Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine] {

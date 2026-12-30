@@ -361,7 +361,7 @@ impl Game {
             let r = 17.0 + 3.0 * (self.time * 7.0).sin();
             decal(TARGET, view.screen(t), vec2(r, r) * 1.2, self.time * 2.0, alpha(GOLD, 0.9), 1.0, 0.4);
         }
-        if !self.in_match() {
+        if !self.in_match() || self.guide.is_some() {
             self.draw_guide(view);
         }
         self.draw_ring(view);

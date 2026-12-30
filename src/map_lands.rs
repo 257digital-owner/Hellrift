@@ -144,6 +144,42 @@ mod tests {
         }
     }
 
+    /// The server walks co-op's creatures over these maps, so it must know them as they are. Run with
+    /// `HELLRIFT_WRITE_LANDS=1` to write them down anew.
+    #[test]
+    fn the_server_walks_the_same_maps() {
+        const CELL: f32 = 48.0;
+        let lands: Vec<String> = (0..EVERY).map(|n| {
+            let m = Map::of_region(n, 1 + u64::from(n));
+            let size = (m.extent() / CELL).floor();
+            let (w, h) = (size.x as usize, size.y as usize);
+            let (mut runs, mut floor, mut long) = (Vec::new(), false, 0);
+            for i in 0..w * h {
+                let p = (vec2((i % w) as f32, (i / w) as f32) + vec2(0.5, 0.5)) * CELL;
+                let edge = i % w == 0 || i % w == w - 1 || i < w || i >= w * (h - 1);
+                let here = !edge && m.free(p) > 14.0;
+                if here != floor {
+                    runs.push(long.to_string());
+                    (floor, long) = (here, 0);
+                }
+                long += 1;
+            }
+            runs.push(long.to_string());
+            let at = |p: Vec2| format!("{:.0},{:.0}", p.x - m.arena.x, p.y - m.arena.y);
+            let list = |all: Vec<String>| all.join(",");
+            format!("{{\"w\":{w},\"h\":{h},\"mid\":[{:.0},{:.0}],\"start\":[{}],\"shrines\":[{}],\"packs\":[{}],\"runs\":[{}]}}",
+                m.arena.x, m.arena.y, at(m.start), list(m.shrines.iter().map(|&p| format!("[{}]", at(p))).collect()),
+                list(m.packs.iter().map(|k| format!("[{},{}]", at(k.pos), u8::from(m.rooms[k.room].role == crate::map::Role::Vault))).collect()), runs.join(","))
+        }).collect();
+        let now = format!("[\n{}\n]\n", lands.join(",\n"));
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/server/lands.json");
+        if std::env::var("HELLRIFT_WRITE_LANDS").is_ok() {
+            std::fs::write(path, &now).expect("written down");
+        } else if let Ok(was) = std::fs::read_to_string(path) {
+            assert!(was == now, "the maps have changed: write server/lands.json anew and put the server out again");
+        }
+    }
+
     #[test]
     fn walls_never_hide_floor_behind_them() {
         for region in 0..EVERY {

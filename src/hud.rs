@@ -602,6 +602,10 @@ impl Game {
         } else if known(self.map.start) {
             out.push((self.map.start, 3.5, Color::new(0.45, 0.72, 1.0, 1.0), true));
         }
+        // Friends are always on it, wherever they are.
+        if self.in_match() {
+            out.extend(self.peers().iter().map(|q| (q.pos, 5.0, Color::new(0.45, 0.95, 0.52, 1.0), true)));
+        }
         for s in self.quest.shrines.iter().filter(|s| s.used.is_none() && known(s.pos)) {
             out.push((s.pos, 5.0, s.blessing.color(), true));
         }
