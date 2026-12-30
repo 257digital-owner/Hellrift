@@ -1074,7 +1074,7 @@ mod tests {
     use super::*;
 
     fn gpu(quality: Quality) -> Gpu {
-        Gpu { passes: None, targets: None, grid: None, noise: None, mould: None, scene: None, quality, fixed: None, spent: 0.0, frames: 0, settle: 0, crawl: 0, smooth: 0, tried: false, close: false }
+        Gpu { passes: None, targets: None, grid: None, noise: None, mould: None, shape: std::cell::OnceCell::new(), window: Rect::new(0.0, 0.0, 1.0, 1.0), scene: None, quality, fixed: None, spent: 0.0, frames: 0, settle: 0, crawl: 0, smooth: 0, tried: false, close: false }
     }
     fn run(g: &mut Gpu, fps: f32, frames: u32) {
         (0..frames).for_each(|_| g.measure(1.0 / fps));
