@@ -1053,14 +1053,18 @@ impl Game {
         }
     }
 
+    /// A status is for the lobby alone, and never seen in a match of any kind.
+    fn status_shown(&self) -> bool {
+        self.in_lobby() && !self.in_match()
+    }
     /// The names of the others in the lobby, over their heads.
     pub fn draw_square_names(&self, view: &View) {
         // The hero's own, as the others see it.
-        if self.in_lobby() && !self.square.status.is_empty() {
+        if self.status_shown() && !self.square.status.is_empty() {
             let at = overhead(view, self.player.pos, 6.0);
             centered_text(&self.square.status, at.x, at.y, 17.0, GOLD);
         }
-        for p in self.square.peers.iter().filter(|p| self.in_lobby() && view.sees(p.pos, 200.0)) {
+        for p in self.square.peers.iter().filter(|p| self.status_shown() && view.sees(p.pos, 200.0)) {
             let at = overhead(view, p.pos, 0.0);
             let friend = self.square.crowd.iter().any(|w| w.id == p.id() && self.square.is_friend(&w.soul));
             centered_text(&p.title(), at.x, at.y, 19.0, if friend { GREEN } else { WHITE });
@@ -1124,6 +1128,22 @@ mod tests {
         (m.soul, m.name, m.cls, m.level) = (JOE.to_owned(), "Joe".to_owned(), "Monk".to_owned(), 3);
     }
     const JOE: &str = "bbbbbbbbbbbb";
+
+    #[test]
+    fn a_status_is_shown_in_the_lobby_and_in_no_match() {
+        for mode in ["coop", "royale", "versus"] {
+            let mut g = Game::new(Class::Monk);
+            g.enter_rift(Door::Companions);
+            g.square.status = "ready".to_owned();
+            assert!(g.status_shown());
+            g.go_online(Mode::spoken(mode).expect("a mode"));
+            g.told(Told { t: "you".to_owned(), id: 1, mode: mode.to_owned(), ..Default::default() });
+            g.told(Told { t: "start".to_owned(), mode: mode.to_owned(), ..Default::default() });
+            assert!(g.in_match() && !g.status_shown(), "{mode}");
+            g.leave_online("");
+            assert!(g.status_shown(), "and there again, back in the lobby");
+        }
+    }
 
     #[test]
     fn a_long_message_is_broken_between_words() {
