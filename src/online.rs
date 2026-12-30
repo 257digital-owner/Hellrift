@@ -289,6 +289,12 @@ fn calling(cls: &str) -> &'static str {
     CLASSES.into_iter().find(|c| format!("{c:?}") == cls).map_or("", |c| crate::player::class_def(c).name)
 }
 
+/// Somebody in one line. A hero without a name goes by their class, and that is not said twice.
+fn introduced(name: &str, cls: &str, level: u32) -> String {
+    let class = calling(cls);
+    if class.is_empty() || name.starts_with(class) { format!("{name}, level {level}") } else { format!("{name}, {class}, level {level}") }
+}
+
 impl Game {
     /// Asks at a gate of the lobby how the hero wants to be matched.
     pub fn go_online(&mut self, mode: Mode) {
@@ -876,7 +882,7 @@ impl Game {
                     let c = if who.id == o.me { GOLD } else { LIGHTGRAY };
                     let rounds = if o.mode == Mode::Versus { format!("   {} rounds", who.wins) } else { String::new() };
                     let crown = if who.won > 0 { "Won" } else { "Fell" };
-                    centered_text(&format!("{crown}   {}, {} {}   {} felled{rounds}", who.name, calling(&who.cls), who.level, who.felled), x, y - 42.0 + 28.0 * i as f32, 20.0, c);
+                    centered_text(&format!("{crown}   {}   {} felled{rounds}", introduced(&who.name, &who.cls, who.level), who.felled), x, y - 42.0 + 28.0 * i as f32, 20.0, c);
                 }
                 button(cancel_rect(), "LOBBY", true);
                 let text = if o.again.2 { format!("WAITING {} OF {}", o.again.0.max(1), o.again.1) } else if o.again.0 > 0 { format!("AGAIN? {} READY", o.again.0) } else { "PLAY AGAIN".to_owned() };
@@ -899,7 +905,7 @@ impl Game {
                 centered_text(&line, x, at, 21.0, WHITE);
                 for (i, who) in o.names.iter().enumerate() {
                     let c = if who.id == o.me { GOLD } else { LIGHTGRAY };
-                    centered_text(&format!("{}, {} {}", who.name, calling(&who.cls), who.level), x, at + 27.0 * (i + 1) as f32, 20.0, c);
+                    centered_text(&introduced(&who.name, &who.cls, who.level), x, at + 27.0 * (i + 1) as f32, 20.0, c);
                 }
                 if o.room.is_empty() && o.here > 0 {
                     centered_text(&if o.here == 1 { "Nobody else is online just now. A room with a code brings a friend.".to_owned() } else { format!("{} players online now", o.here) }, x, y + 72.0, 17.0, LIGHTGRAY);
