@@ -337,7 +337,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     const push = (axes, down) => p.evaluate(([axes, down]) => { window.pad = { axes, down }; }, [axes, down]);
     const press = async (b, ms = 1500) => { await push([0, 0, 0, 0], [b]); await drawn(p, 3); await push([0, 0, 0, 0], []); await rest(p, ms); };
     // A little to the right, onto whichever card that is on a machine of this speed.
-    await push([0.5, 0, 0, 0], []); await p.waitForTimeout(400); await push([0, 0, 0, 0], []); await drawn(p, 3); await shot(p, 'pad-heroes');
+    await push([0.5, 0, 0, 0], []); await rest(p, 400, 5); await push([0, 0, 0, 0], []); await drawn(p, 3); await shot(p, 'pad-heroes');
     await press(0, 7000); await shot(p, 'pad-field');
     const mark = () => p.evaluate(() => { const h = JSON.parse(localStorage.getItem('hellrift-save')).heroes.slice(-1)[0]; return { who: h.class, x: h.mark && h.mark.x, y: h.mark && h.mark.y, held: h.held }; });
     await rest(p, 4000); const from = await mark();

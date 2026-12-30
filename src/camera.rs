@@ -95,6 +95,8 @@ impl Eye {
 
 /// How closely the fight in a closed circle is shown: below 1, the world is drawn smaller than life.
 const BATTLE: f32 = 0.72;
+/// The same for the giants of the painted maps, who are taken in from head to foot.
+const GIANT: f32 = 0.58;
 
 /// The screen's size. The tests have no window to ask, so they play on a phone's.
 fn screen() -> Vec2 {
@@ -138,6 +140,10 @@ impl Game {
         self.called = (if self.eye.wide { "WIDE CAMERA" } else { "CLOSE CAMERA" }, 1.4);
     }
 
+    fn battle(&self) -> f32 {
+        if self.map.is_painting() && self.enemies.iter().any(|e| e.boss) { GIANT } else { BATTLE }
+    }
+
     /// Where the wide camera would look and how far in, and notes which zone that is.
     fn shot_wanted(&mut self) -> (Vec2, f32) {
         let p = self.player.pos;
@@ -148,7 +154,7 @@ impl Game {
             None => (p + CAMERA.open_shot, CAMERA.widest),
         };
         // A Guardian's fight is taken in from as far back by either camera.
-        let closeness = if self.sealed { BATTLE } else { closeness };
+        let closeness = if self.sealed { self.battle() } else { closeness };
         (at, closeness / crate::mirror::closeness())
     }
 
@@ -197,8 +203,9 @@ impl Game {
         // In a closed circle it is the two of them, hero and Guardian, that the picture is about, with
         // room above for how tall it stands.
         if let Some(e) = self.enemies.iter().find(|e| e.boss && self.sealed) {
-            let off = (e.pos - p.pos) * 0.36 - vec2(0.0, 0.07 * reach / SQUASH);
-            let (across, up, down) = (0.15 * screen().x / near, 0.20 * reach / SQUASH, 0.16 * reach / SQUASH);
+            let above = if self.map.is_painting() { 0.15 } else { 0.07 };
+            let off = (e.pos - p.pos) * 0.36 - vec2(0.0, above * reach / SQUASH);
+            let (across, up, down) = (0.15 * screen().x / near, (above + 0.13) * reach / SQUASH, 0.16 * reach / SQUASH);
             lead = vec2(off.x.clamp(-across, across), off.y.clamp(-up, down));
         }
 
@@ -225,7 +232,7 @@ impl Game {
         let zoom = if self.map.is_painting() { zoom * 0.88 } else { zoom };
 
         // The closed circle is taken in from further back.
-        let zoom = if self.sealed { BATTLE / crate::mirror::closeness() } else { zoom * (1.0 - 0.45 * awe) };
+        let zoom = if self.sealed { self.battle() / crate::mirror::closeness() } else { zoom * (1.0 - 0.45 * awe) };
         let held = rest(p.pos, self.eye.follow.1) + self.eye.lead;
         let lag = self.eye.follow.0 - held;
         // The swing ahead changes gently; the hero is followed closely, so they never drift.

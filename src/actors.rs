@@ -1003,8 +1003,8 @@ impl Foe {
             Foe::Sythra => radius * 4.6,
             Foe::Gorath => radius * 4.4,
             Foe::Troll => radius * 5.0,
-            Foe::NorthOne | Foe::NorthThree => radius * 5.2,
-            Foe::NorthFour | Foe::NorthFive => radius * 4.9,
+            Foe::NorthOne | Foe::NorthThree => radius * 4.5,
+            Foe::NorthFour | Foe::NorthFive => radius * 4.3,
         }
     }
 }
