@@ -99,19 +99,30 @@ pub fn great_gates() -> [(Solid, Texture2D); 2] {
     [(a, soft(picture(include_bytes!("../assets/gates/companions_gate_cut.png")))), (b, soft(picture(include_bytes!("../assets/gates/northeast_portal_small.png"))))]
 }
 
-/// Lays a piece of a painted ground, its corners given in the world. `clear` is how solid it is.
+/// Lays a piece of a painted ground, its corners given in the world. `clear` is how solid it is. Past its edge the
+/// painting is seen as in a dark mirror, so that it never simply stops.
 fn lay(b: &mut Batch, eye: (&Art, &View, &Lights), ring: [Vec2; 4], all: Vec2, clear: f32) {
     let (art, view, lights) = eye;
-    let (from, to) = (ring[0] / all, ring[2] / all);
+    let turned = |v: f32, all: f32| if v < 0.0 { -v } else if v > all { 2.0 * all - v } else { v } / all;
+    let at = |p: Vec2| vec2(turned(p.x, all.x), turned(p.y, all.y));
+    let (from, to) = (at(ring[0]), at(ring[2]));
     let mut uv = (from.x, from.y, to.x - from.x, to.y - from.y);
-    let mut c = [alpha(WHITE, clear); 4];
+    let mut c = ring.map(|p| {
+        let past = (-p).max(p - all).max(Vec2::ZERO).length();
+        let dim = (1.0 - past / PAST).clamp(0.0, 1.0);
+        Color::new(dim, dim, dim, clear)
+    });
     if !art.gpu.on() {
         // Without shaders the sheet's first two thirds are the picture, and every corner is lit here.
         uv = (uv.0 * 2.0 / 3.0, uv.1, uv.2 * 2.0 / 3.0, uv.3);
-        c = ring.map(|p| lights.lit(alpha(WHITE, clear), p));
+        for (c, p) in c.iter_mut().zip(ring) {
+            *c = lights.lit(*c, p);
+        }
     }
     b.quad(ring.map(|p| view.screen(p)), c, uv, [WHOLE; 4]);
 }
+/// How far past its edges a painting goes on, darker and darker.
+const PAST: f32 = 640.0;
 
 /// Draws a cut-out standing with its foot at `feet`.
 fn upright(t: &Texture2D, feet: Vec2, w: f32, c: Color) -> Rect {
@@ -137,13 +148,19 @@ impl Game {
         const TILE: f32 = 128.0;
         let all = self.map.painting_size();
         let mut b = Batch::new(art::Ink::Ground, Some(g.sheet.clone()));
-        let cell = |v: f32| (v / TILE).floor() as i32;
-        for y in cell(view.min.y.max(0.0))..=cell(view.max.y.min(all.y - 1.0)) {
-            for x in cell(view.min.x.max(0.0))..=cell(view.max.x.min(all.x - 1.0)) {
-                let from = vec2(x as f32, y as f32) * TILE;
-                let to = (from + vec2(TILE, TILE)).min(all);
-                let ring = [from, vec2(to.x, from.y), to, vec2(from.x, to.y)];
-                lay(&mut b, eye, ring, all, 1.0);
+        // Cut at both edges, so that no piece lies half inside and half past them.
+        let cuts = |low: f32, high: f32, all: f32| -> Vec<f32> {
+            let (low, high) = (low.max(-PAST), high.min(all + PAST));
+            let mut out: Vec<f32> = ((low / TILE).floor() as i32..=(high / TILE).ceil() as i32).map(|k| k as f32 * TILE).collect();
+            out.push(all);
+            out.sort_by(f32::total_cmp);
+            out.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+            out
+        };
+        let (across, down) = (cuts(view.min.x, view.max.x, all.x), cuts(view.min.y, view.max.y, all.y));
+        for y in down.windows(2) {
+            for x in across.windows(2) {
+                lay(&mut b, eye, [vec2(x[0], y[0]), vec2(x[1], y[0]), vec2(x[1], y[1]), vec2(x[0], y[1])], all, 1.0);
             }
         }
         b.flush();
