@@ -47,6 +47,7 @@ pub fn parts(story: &Story, sites: &[u32], depth: u32) -> Vec<Part> {
         ("Golden Mask", mask, u32::from(crate::gold::GRANTED), 6.0),
         ("Golden Quests", quests, crate::errands::COUNT, 10.0),
         ("Storm Quests", u32::from(story.storm).min(crate::errands::STORMS), crate::errands::STORMS, 6.0),
+        ("Duce's Quests", u32::from(story.duce).min(crate::errands::DUCES), crate::errands::DUCES, 5.0),
         // Its altars, vaults and waystones.
         ("The Reach", altars + vaults + stones, ALTARS + VAULTS + WAYSTONES, 7.0),
         ("Secrets", doors, crate::secrets::DOORS.len() as u32 + 1, 4.0),
@@ -65,6 +66,7 @@ pub fn whole(heroes: &[Hero]) -> Vec<Part> {
         story.golden = story.golden.max(s.golden);
         story.errand = story.errand.max(s.errand);
         story.storm = story.storm.max(s.storm);
+        story.duce = story.duce.max(s.duce);
         story.done |= s.done;
         story.secrets |= s.secrets;
         story.roads |= s.roads;
@@ -75,7 +77,7 @@ pub fn whole(heroes: &[Hero]) -> Vec<Part> {
         }
     }
     let mut all = parts(&story, &sites, depth);
-    // The Golden Mask is what all of it is for, and not part of it.
+    // The Golden Mask is what all of it is for, and not part of it; nor is Duce The Maker, whose quests are.
     let classes = &crate::player::CLASSES[..12];
     let raised = classes.iter().filter(|&&c| heroes.iter().any(|h| h.class == c && h.level >= RAISED)).count();
     all.push(("Heroes", raised as u32, classes.len() as u32, 4.0));
@@ -85,6 +87,11 @@ pub fn whole(heroes: &[Hero]) -> Vec<Part> {
 /// Whether the Golden Mask may be worn: once any hero has felled Malachor, at the end of the Oblivion Gate.
 pub fn mask_earned(heroes: &[Hero]) -> bool {
     heroes.iter().any(|h| h.class == crate::player::Class::Mask) || heroes.iter().any(|h| h.story.isle_open())
+}
+
+/// Whether Duce The Maker may be played: once any hero has done all five of his quests.
+pub fn duce_earned(heroes: &[Hero]) -> bool {
+    heroes.iter().any(|h| h.class == crate::player::Class::Duce || u32::from(h.story.duce) >= crate::errands::DUCES)
 }
 
 /// The whole of it in hundredths, rounded down, so that 100 is only ever seen when nothing is left.
@@ -123,7 +130,7 @@ mod tests {
         let new = Story::default();
         assert_eq!(percent(&parts(&new, &[], 1)), 0);
         assert_eq!(percent(&whole(&[])), 0);
-        let mut done = Story { chapter: 37, golden: 6, errand: 10, storm: 6, secrets: 7, roads: 0x1ffff, ..Default::default() };
+        let mut done = Story { chapter: 37, golden: 6, errand: 10, storm: 6, duce: 5, secrets: 7, roads: 0x1ffff, ..Default::default() };
         for i in 0..4 {
             done.open_chest(i);
             done.wake_stone(i + 1);

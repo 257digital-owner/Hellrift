@@ -92,6 +92,10 @@ pub struct Story {
     pub storm: u8,
     pub storm_on: bool,
     pub storm_met: bool,
+    /// The same of Duce The Maker's quests, given in the lobby once he has shown the hero round it.
+    pub duce: u8,
+    pub duce_on: bool,
+    pub duce_met: bool,
     /// The land of the tale the hero was last in, from 0.
     pub trod: u8,
     /// How many levels of the Inter-Dimensional Plane have been won in a row, round and round.
@@ -211,6 +215,7 @@ pub enum Who {
     Mask,
     /// The Great Stormcaller, by the Oblivion Gate.
     Dea,
+    Duce,
 }
 
 impl Who {
@@ -226,6 +231,7 @@ impl Who {
             Who::Mort => "Mort the Gravekeeper",
             Who::Mask => "The Golden Mask",
             Who::Dea => "Dea O'Duble, Great Stormcaller",
+            Who::Duce => "Duce The Maker",
         }
     }
 }
@@ -244,6 +250,27 @@ pub const DEA_GREETS: &[Line] = &[
     (Who::Dea, "Mind the staff, friend. It bites. Dea O'Duble, Great Stormcaller, at your service."),
     (Who::Dea, "That gate behind me spits out more than fire. I hold the sky off this town, and I cannot do it from everywhere at once."),
     (Who::Dea, "I have storm quests, if you have the nerve. Come back to me when you are ready, and I will send you by lightning."),
+];
+
+/// Duce The Maker's lesson, the first time a hero comes up to him in the lobby and whenever it is asked for again.
+pub const DUCE_LESSON: &[Line] = &[
+    (Who::Duce, "First time here? I am Duce The Maker. This is the lobby, where you meet other players. Let me show you round."),
+    (Who::Duce, "The people walking about are real players. To make a friend, tap one, or press FRIENDS at the top and open HERE NOW. Then press ADD FRIEND."),
+    (Who::Duce, "They have to accept. After that they are in your FRIENDS list, and you can press INVITE to call them into a match."),
+    (Who::Duce, "In that list you can also choose the name others see. If somebody bothers you, press BLOCK and you will not see each other."),
+    (Who::Duce, "Press CHAT to talk. The ready-made phrases go to everybody here. What you type yourself goes to your friends only."),
+    (Who::Duce, "Press VOICE to speak out loud. Only your friends hear you. Press it again to mute yourself, and once more to turn it off."),
+    (Who::Duce, "Now the gates. Each one has its name under it. Walk in and stand still until the bar fills."),
+    (Who::Duce, "Three are for playing online: Co-op for up to four together, Battle Royale for up to four, and Versus, one against one."),
+    (Who::Duce, "There, QUICK MATCH finds anybody. OPEN A ROOM FOR FRIENDS gives you a code to share, and ENTER A FRIEND'S CODE takes you to theirs."),
+    (Who::Duce, "The gate marked Map 1 starts the road through the gate maps. The one marked Lastlight takes you back to town."),
+    (Who::Duce, "That is all of it. I have five quests for you as well. Finish them and I will fight beside your other heroes. Come back when you are ready."),
+];
+
+/// What is said when the last of his quests is done.
+pub const DUCE_JOINS: &[Line] = &[
+    (Who::Duce, "Five out of five. You did everything I asked."),
+    (Who::Duce, "I am with you now. You can play as me: DUCE THE MAKER is on the last page of the hero screen."),
 ];
 
 /// What is said when Malachor, at the end of the Oblivion Gate, has fallen for the first time.

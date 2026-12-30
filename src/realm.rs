@@ -321,6 +321,11 @@ impl Game {
         }
     }
 
+    #[cfg(test)]
+    pub fn walk_up_to(&mut self, who: Who) {
+        self.meet(who);
+    }
+
     /// The hero has walked up to one of the townsfolk.
     fn meet(&mut self, who: Who) {
         if self.story.now().goal == Goal::Meet(who) {
@@ -341,6 +346,13 @@ impl Game {
             self.story.storm_met = true;
             self.save_wanted = true;
             self.open_talk(crate::story::DEA_GREETS, false);
+            return;
+        }
+        // Duce The Maker shows a hero round the lobby once, and then has quests. The last one makes him theirs to play.
+        if who == Who::Duce && !self.story.duce_met {
+            self.story.duce_met = true;
+            self.save_wanted = true;
+            self.open_talk(crate::story::DUCE_LESSON, false);
             return;
         }
         let tale = match who {
@@ -394,6 +406,15 @@ impl Game {
         }
         if who == Who::Dea {
             self.take_storm();
+            return;
+        }
+        if who == Who::Duce {
+            if choice == 1 {
+                self.take_duce();
+            } else {
+                self.shop = None;
+                self.open_talk(crate::story::DUCE_LESSON, false);
+            }
             return;
         }
         let price = self.price(who, choice);

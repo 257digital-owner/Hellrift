@@ -103,6 +103,10 @@ impl Game {
         if who == Who::Dea {
             return (self.storm_says(), if self.storms_done() { &[] } else { &[("SEND ME BY LIGHTNING", 1)] });
         }
+        if who == Who::Duce {
+            const AGAIN: (&str, usize) = ("TELL ME ABOUT THE LOBBY AGAIN", 2);
+            return (self.duce_says(), if self.duces_done() { &[AGAIN] } else { &[("SEND ME THERE", 1), AGAIN] });
+        }
         if who != Who::Maera {
             return counter(who);
         }
@@ -257,7 +261,7 @@ impl Game {
             }
             named.push((at, crate::art::text_width(name, 19.0) / 2.0));
             // The tale waits on Maera until a hero has met her.
-            if who == Who::Maren && self.story.now().goal == Goal::Speak || who == Who::Maera && !self.story.name_heard || who == Who::Mask && (self.story.golden == 0 || self.errands_open()) || who == Who::Dea && !self.storms_done() {
+            if who == Who::Maren && self.story.now().goal == Goal::Speak || who == Who::Maera && !self.story.name_heard || who == Who::Mask && (self.story.golden == 0 || self.errands_open()) || who == Who::Dea && !self.storms_done() || who == Who::Duce && !self.duces_done() {
                 let bob = (self.time * 4.0).sin() * 4.0;
                 centered_text("!", at.x, at.y - if called.is_empty() { 20.0 } else { 35.0 } + bob, 40.0, GOLD);
             }

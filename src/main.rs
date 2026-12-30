@@ -329,7 +329,7 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
         let d = class_def(*class);
         let r = card_rect(i, of);
         let on = r.contains(mouse);
-        let shut = *class == Class::Mask && !journey::mask_earned(&save.heroes);
+        let shut = *class == Class::Mask && !journey::mask_earned(&save.heroes) || *class == Class::Duce && !journey::duce_earned(&save.heroes);
         let latest = save.latest() == Some(*class) && !(0..of).any(|i| card_rect(i, of).contains(mouse));
         menu_art::frame(r, d.color, on || latest);
         let stand = vec2(r.x + r.w / 2.0, r.y + 168.0);
@@ -362,7 +362,8 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
         centered_text(d.name, r.x + r.w / 2.0, r.y + 200.0, 24.0, if on { GOLD } else { WHITE });
         // Life, damage and reach at a glance.
         if shut {
-            for (n, line) in ["Fell Malachor behind", "the Oblivion Gate", "to wear his face"].into_iter().enumerate() {
+            let how = if *class == Class::Duce { ["Finish all five of", "Duce's quests, given", "in the lobby"] } else { ["Fell Malachor behind", "the Oblivion Gate", "to wear his face"] };
+            for (n, line) in how.into_iter().enumerate() {
                 centered_text(line, r.x + r.w / 2.0, r.y + 224.0 + n as f32 * 18.0, 17.0, LIGHTGRAY);
             }
             menu_art::plate(Rect::new(r.x + 16.0, r.y + r.h - 31.0, r.w - 32.0, 22.0), Color::new(0.09, 0.07, 0.06, 1.0), Color::new(0.42, 0.35, 0.24, 1.0));
@@ -905,6 +906,7 @@ fn backstory(name: &str) -> &'static str {
         "Bogweaver" => "Bogweaver: she knows the hags' names. They were her neighbours.",
         "Longspear" => "Longspear: she hunts the one creature that got past the Warden's door.",
         "Golden Mask" => "Golden Mask: Who am I? Whoever fells Malachor may wear his face.",
+        "Duce The Maker" => "Duce The Maker: He made his own armor and his own hammer. Finish his five quests and he fights for you.",
         "Veilblade" => "Veilblade: once paid to kill the Warden, she stayed to guard him.",
         _ => "The Rift is open and Lastlight's lamps are burning low. Who will answer?",
     }

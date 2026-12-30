@@ -163,6 +163,7 @@ impl Art {
             // His light is gold, like the sun's and the crusader's.
             (Class::Mask, n @ 3..=5) => (Class::Monk, n),
             (Class::Mask, 6) => (Class::Crusader, 6),
+            (Class::Duce, 5) => (Class::Monk, 5),
             (c, n) => (c.kin(), n),
         };
         b.quad([at + vec2(-r, -r), at + vec2(r, -r), at + vec2(r, r), at + vec2(-r, r)], [tint; 4],

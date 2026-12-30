@@ -89,6 +89,7 @@ pub fn title(class: Class, form: usize) -> &'static str {
         Class::Huntress => ["Longspear", "Hawkeye", "Spear Matron", "Avatar of the Hunt"],
         Class::Assassin => ["Veilblade", "Nightblade", "Silent Hand", "Avatar of the Veil"],
         Class::Mask => ["Golden Mask", "Keeper of Silence", "Keeper of Dawn", "Avatar of Gold"],
+        Class::Duce => ["Duce The Maker", "Forgehand", "Hammer Lord", "Avatar of the Forge"],
         Class::Crusader => ["Aegisborn", "Oathkeeper", "Winged Champion", "Avatar of Dawn"],
     };
     let last = match class {
@@ -104,6 +105,7 @@ pub fn title(class: Class, form: usize) -> &'static str {
         Class::Huntress => "Hunt Ascendant",
         Class::Assassin => "Veil Ascendant",
         Class::Mask => "Golden Ascendant",
+        Class::Duce => "Forge Ascendant",
         Class::Crusader => "Dawn Ascendant",
     };
     names.get(form).copied().unwrap_or(last)

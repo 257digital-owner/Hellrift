@@ -419,7 +419,7 @@
           var hero = (ask.get("hero") || "").toLowerCase().replace(/[^a-z]/g, "");
           // The names the classes go by now; the old words still work in a saved link.
           var now = ["ravager", "stormcaller", "sunfist", "gravewright", "duskstalker", "aegisborn",
-            "briarkin", "pyrewitch", "dawnsworn", "bogweaver", "longspear", "veilblade", "goldenmask"];
+            "briarkin", "pyrewitch", "dawnsworn", "bogweaver", "longspear", "veilblade", "goldenmask", "ducethemaker"];
           if (now.indexOf(hero) >= 0) { return now.indexOf(hero); }
           var later = short.indexOf(hero);
           return later < 0 ? names.indexOf(hero) : 6 + later;

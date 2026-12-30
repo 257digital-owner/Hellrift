@@ -173,11 +173,14 @@ impl Game {
             Door::Region(n) => Map::of_region(n, seed),
             _ => Map::floor(seed, self.wave, boss, only),
         };
-        // Back from one of the Golden Mask's side quests, a hero stands before him.
-        let homeward = lobby && self.hunt.job.homeward;
+        // Back from a side quest, a hero stands before whoever sent them.
+        let (homeward, giver) = (lobby && self.hunt.job.homeward, self.hunt.job.giver);
         self.clear_floor();
-        self.set_down(self.mask_stands().filter(|_| homeward).map_or(self.map.start, |p| p + vec2(40.0, 170.0)));
+        self.set_down(self.giver_stands(giver).filter(|_| homeward).map_or(self.map.start, |p| p + vec2(40.0, 170.0)));
         self.near_folk = self.map.folk.iter().position(|p| p.distance(self.player.pos) < crate::realm::HAIL);
+        if homeward && giver == crate::errands::Giver::Duce && self.duces_done() {
+            self.pending_talk = Some((0.8, crate::story::DUCE_JOINS));
+        }
 
         let shrines = self.map.shrines.iter().map(|&pos| Shrine { pos, blessing: Blessing::ALL[self.rng.below(5)], used: None }).collect();
         let vaults = self.map.vaults.iter().map(|&pos| Vault { pos, waves: None, open: None }).collect();
