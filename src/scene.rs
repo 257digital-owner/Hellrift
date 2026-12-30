@@ -333,6 +333,13 @@ impl Game {
         let player = &self.player;
         let near = self.effects.iter().filter(|f| f.pos.distance(player.pos) < 240.0).count();
         let hidden = self.enemies.iter().filter(|e| e.kind.height(foe_size(e.radius)) > 190.0).map(|e| self.hides_hero(e)).fold(0.0, f32::max);
+        // Or behind the fountain of the lobby, which never turns to glass for it.
+        let stone = self.map.wonders.iter().filter(|w| w.1 == crate::wonders::Wonder::Fountain).map(|&(at, _)| {
+            let (him, feet) = (view.screen(player.pos), view.screen(at));
+            let size = crate::art::depth().size(feet.y);
+            crate::wonders::hidden((feet.y - him.y) / size, (him.x - feet.x) / size)
+        }).fold(0.0, f32::max);
+        let hidden = hidden.max(stone);
         if self.dead || player.roll > 0.0 || (near == 0 && hidden < 0.05) || self.mirror_open() {
             return;
         }
@@ -344,7 +351,7 @@ impl Game {
         stage.hand = lights.lit(WHITE, player.pos);
         let fade = if near > 0 { (0.38 + 0.12 * near as f32).min(0.68) } else { 0.0 }.max(hidden * 0.72);
         // Dimmed a little, so that it reads against the glare.
-        stage.hero(&art.cast, player.class, feet, HERO_SIZE, Color::new(0.80, 0.80, 0.80, fade), pose, 0.0);
+        stage.hero_over(&art.cast, player.class, feet, HERO_SIZE, Color::new(0.80, 0.80, 0.80, fade), pose);
         stage.flush();
     }
 
@@ -537,6 +544,13 @@ impl Game {
         let mut stage = Stage::new(&art.gpu);
 
         let seen = |p: Vec2, pad: f32| view.sees(p, pad);
+        // A thin light under a shelf that will give, which is all that tells it from its neighbours.
+        for d in self.map.secrets.iter().filter(|d| d.open == 0.0 && self.door_gives(d.which) && seen(d.shelf, 90.0)) {
+            let at = view.screen(d.shelf) + vec2(0.0, 12.0);
+            let k = 0.34 + 0.12 * (self.time * 2.2 + d.which as f32).sin() + 0.5 * (d.stood / 0.7).min(1.0);
+            stage.flush();
+            glow(at, 74.0, 20.0, alpha(Color::new(0.45, 0.95, 1.0, 1.0), k));
+        }
         for m in self.map.monuments.iter().filter(|m| seen(m.pos, 220.0)) {
             m.shadow(&mut stage, cast, view, lights);
         }

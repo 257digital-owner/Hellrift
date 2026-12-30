@@ -73,6 +73,8 @@ pub struct Story {
     pub whisper: u8,
     /// How far the hero has come with the Golden Mask: see `gold.rs`.
     pub golden: u8,
+    /// The hidden ways of Lastlight: the low bits are doors opened, the high ones what was heard behind them.
+    pub secrets: u8,
     /// His arrow is set aside, and the tale's own is shown.
     pub golden_aside: bool,
     /// A riddle was answered wrong: the quest begins over once the hero has gone back to him.

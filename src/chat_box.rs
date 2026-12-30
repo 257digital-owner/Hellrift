@@ -32,6 +32,23 @@ pub enum Mark {
     Badge,
     Fold,
     Grow,
+    // For the game menu and the friends panel.
+    Play,
+    Speaker,
+    Shake,
+    Screen,
+    Skull,
+    Disk,
+    Leave,
+    Map,
+    Home,
+    Book,
+    Captions,
+    Person,
+    People,
+    Block,
+    Headset,
+    Plus,
 }
 /// Those of the phrases, in their order.
 pub const PHRASED: [Mark; 12] = [
@@ -158,13 +175,95 @@ pub fn mark(m: Mark, p: Vec2, k: f32, c: Color) {
                 slab(-3.2, y, 6.4, 1.5, INK);
             }
         }
+        Mark::Play => wedge((-4.0, -6.0), (6.4, 0.0), (-4.0, 6.0)),
+        Mark::Speaker => {
+            slab(-7.0, -2.6, 3.6, 5.2, c);
+            wedge((-3.8, -2.4), (1.6, -6.8), (1.6, 6.8));
+            wedge((-3.8, -2.4), (1.6, 6.8), (-3.8, 2.4));
+            arc(p + vec2(1.0, 0.0) * k, 3.2 * k, 4.6 * k, -0.9, 0.9, c);
+            arc(p + vec2(1.0, 0.0) * k, 6.2 * k, 7.6 * k, -0.9, 0.9, c);
+        }
+        Mark::Shake => {
+            draw_rectangle_lines(p.x - 3.4 * k, p.y - 6.6 * k, 6.8 * k, 13.2 * k, 1.8 * k, c);
+            for x in [-6.6, 6.6] {
+                line(x, -3.4, x, 3.4, 1.6);
+            }
+        }
+        Mark::Screen => {
+            draw_rectangle_lines(p.x - 7.4 * k, p.y - 6.0 * k, 14.8 * k, 10.0 * k, 1.8 * k, c);
+            line(0.0, 4.0, 0.0, 6.6, 2.0);
+            line(-4.0, 7.0, 4.0, 7.0, 1.8);
+        }
+        Mark::Skull => {
+            dot(0.0, -1.4, 5.8);
+            slab(-3.4, 1.8, 6.8, 5.0, c);
+            for x in [-2.3, 2.3] {
+                draw_circle(p.x + x * k, p.y - 0.8 * k, 1.8 * k, INK);
+            }
+            slab(-0.5, 4.2, 1.0, 2.6, INK);
+        }
+        Mark::Disk => {
+            slab(-6.6, -6.6, 13.2, 13.2, c);
+            slab(-3.6, -6.6, 7.2, 4.6, INK);
+            slab(-4.0, 1.4, 8.0, 5.2, INK);
+        }
+        Mark::Leave => {
+            for (x1, y1, x2, y2) in [(1.0, -6.6, -6.0, -6.6), (-6.0, -6.6, -6.0, 6.6), (-6.0, 6.6, 1.0, 6.6), (-2.0, 0.0, 6.6, 0.0), (3.4, -3.2, 6.8, 0.2), (3.4, 3.2, 6.8, -0.2)] {
+                line(x1, y1, x2, y2, 1.8);
+            }
+        }
+        Mark::Map => {
+            for (x, up) in [(-7.2, -1.0), (-2.4, 1.0), (2.4, -1.0)] {
+                wedge((x, -5.0 - up), (x + 4.4, -5.0 + up), (x + 4.4, 6.0 + up));
+                wedge((x, -5.0 - up), (x + 4.4, 6.0 + up), (x, 6.0 - up));
+            }
+        }
+        Mark::Home => {
+            wedge((-7.6, -0.6), (0.0, -7.4), (7.6, -0.6));
+            slab(-5.2, -1.0, 10.4, 7.8, c);
+            slab(-1.5, 2.0, 3.0, 4.8, INK);
+        }
+        Mark::Book => {
+            slab(-5.8, -6.8, 11.6, 13.6, c);
+            slab(-3.4, -6.8, 1.0, 13.6, INK);
+            slab(-0.8, -3.6, 4.6, 1.3, INK);
+        }
+        Mark::Captions => {
+            slab(-7.4, -5.6, 14.8, 11.2, c);
+            for (x, y, w) in [(-5.2, -0.4, 4.0), (0.2, -0.4, 5.0), (-5.2, 2.4, 6.4), (2.4, 2.4, 2.8)] {
+                slab(x, y, w, 1.5, INK);
+            }
+        }
+        Mark::Person => {
+            dot(0.0, -3.4, 3.4);
+            dot(0.0, 6.4, 5.6);
+        }
+        Mark::People => {
+            dot(-2.6, -3.2, 3.1);
+            dot(-2.6, 5.8, 4.8);
+            dot(4.4, -4.0, 2.4);
+            dot(5.0, 3.6, 3.4);
+        }
+        Mark::Block => {
+            arc(p, 5.4 * k, 7.4 * k, 0.0, std::f32::consts::TAU, c);
+            line(-4.4, -4.4, 4.4, 4.4, 2.0);
+        }
+        Mark::Headset => {
+            arc(p + vec2(0.0, 0.4) * k, 5.4 * k, 7.2 * k, std::f32::consts::PI, std::f32::consts::TAU, c);
+            slab(-7.6, -0.2, 3.8, 6.4, c);
+            slab(3.8, -0.2, 3.8, 6.4, c);
+        }
+        Mark::Plus => {
+            line(-5.4, 0.0, 5.4, 0.0, 2.2);
+            line(0.0, -5.4, 0.0, 5.4, 2.2);
+        }
         Mark::Fold => line(-5.6, 3.0, 5.6, 3.0, 2.2),
         Mark::Grow => draw_rectangle_lines(p.x - 5.4 * k, p.y - 5.0 * k, 10.8 * k, 10.0 * k, 1.8 * k, c),
     }
 }
 
 /// The slate itself, with its edge and a turn of leaf in every corner.
-fn slate(r: Rect) {
+pub fn slate(r: Rect) {
     draw_rectangle(r.x - 4.0, r.y - 4.0, r.w + 8.0, r.h + 8.0, Color::new(0.0, 0.0, 0.0, 0.34));
     shade(r, HIGH, LOW);
     edge(r, 1.6, EDGE);
@@ -179,7 +278,7 @@ fn slate(r: Rect) {
 }
 
 /// The turned leaf in the middle of a line that fades to both sides.
-fn filigree(mid: Vec2, half: f32) {
+pub fn filigree(mid: Vec2, half: f32) {
     for s in [-1.0, 1.0] {
         fading(mid + vec2(20.0 * s, 0.0), mid + vec2(half * s, 0.0), 1.3, EDGE);
         // Two curls that lean on each other.
@@ -203,6 +302,53 @@ fn key(r: Rect, m: Mark, text: &str, first: bool) {
     let left = r.x + (r.w - wide - 26.0) / 2.0;
     mark(m, vec2(left + 8.0, r.y + r.h / 2.0), 1.0, LEAF);
     shadow_text(text, left + 26.0, r.y + r.h / 2.0 + size * 0.31, size, if first { WHITE } else { PALE });
+}
+
+/// How a button is to be taken.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
+    Plain,
+    /// The one that matters most: warm gold.
+    First,
+    /// The tab that is open.
+    Open,
+    /// Not to be had just now.
+    Off,
+}
+
+/// A button of the menus: the same slate, a mark and a word, the two set in the middle of it.
+pub fn tile(r: Rect, m: Option<Mark>, text: &str, kind: Kind) {
+    let (top, foot, rim) = match kind {
+        Kind::First => (Color::new(0.85, 0.69, 0.40, 1.0), Color::new(0.56, 0.41, 0.19, 1.0), Color::new(0.98, 0.87, 0.60, 1.0)),
+        Kind::Open => (Color::new(0.24, 0.20, 0.14, 0.95), Color::new(0.15, 0.125, 0.09, 0.95), LEAF),
+        Kind::Plain => (Color::new(0.165, 0.152, 0.138, 0.90), Color::new(0.115, 0.107, 0.098, 0.92), alpha(EDGE, 0.62)),
+        Kind::Off => (Color::new(0.11, 0.105, 0.10, 0.80), Color::new(0.09, 0.085, 0.08, 0.82), alpha(EDGE, 0.28)),
+    };
+    shade(r, top, foot);
+    edge(r, 1.5, rim);
+    let ink = match kind {
+        Kind::First => INK,
+        Kind::Off => alpha(PALE, 0.45),
+        _ => PALE,
+    };
+    let room = if m.is_some() { 26.0 } else { 0.0 };
+    let size = crate::world_map::fitting(text, 21.0, r.w - 20.0 - room);
+    let left = r.x + (r.w - text_width(text, size) - room) / 2.0;
+    if let Some(m) = m {
+        let c = match kind {
+            Kind::First => INK,
+            Kind::Off => alpha(LEAF, 0.4),
+            _ => LEAF,
+        };
+        mark(m, vec2(left + 8.0, r.y + r.h / 2.0), 1.0, c);
+    }
+    let base = r.y + r.h / 2.0 + size * 0.31;
+    if kind == Kind::First {
+        // Dark letters on gold want no shadow behind them.
+        crate::art::centered_text(text, left + room + text_width(text, size) / 2.0, base, size, ink);
+    } else {
+        shadow_text(text, left + room, base, size, ink);
+    }
 }
 
 /// Something said: who, what, and the colour of who.

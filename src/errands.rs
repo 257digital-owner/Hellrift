@@ -57,7 +57,9 @@ struct Errand {
     says: &'static str,
 }
 
-const ERRANDS: [Errand; 10] = [
+/// How many of his side quests there are.
+pub const COUNT: u32 = 10;
+const ERRANDS: [Errand; COUNT as usize] = [
     Errand { region: 0, task: Task::Coins(6), says: "Side quest 1 of 10. Six golden coins lie about the ruined village. Find them all." },
     Errand { region: 1, task: Task::Trolls(3), says: "Side quest 2 of 10. Three bands of Algorithm Trolls hold the drowned towers. Break them." },
     Errand { region: 2, task: Task::Riddle(0), says: "Side quest 3 of 10. A riddle waits by the church in the lake. You will have one answer." },

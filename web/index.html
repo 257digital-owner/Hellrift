@@ -364,18 +364,36 @@
         }
         var kind = ASK[what];
         if (!kind || document.getElementById("hr-ask")) { return; }
-        var box = document.createElement("form"), field = document.createElement("input"), line = document.createElement("div");
+        var box = document.createElement("form"), field = document.createElement("input"), line = document.createElement("p"), card = document.createElement("div"), head = document.createElement("h2"), rule = document.createElement("div");
         box.id = "hr-ask";
-        box.style.cssText = "position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:24px;gap:14px;background:rgba(5,0,12,.88);color:#fff;font:18px serif";
+        // The same dark slate, thin gold edge and turned leaf as the windows the game draws itself.
+        var gold = "#8f7547", leaf = "#d6b575", pale = "#ccc4b3";
+        box.style.cssText = "position:fixed;inset:0;z-index:60;display:flex;justify-content:center;align-items:flex-start;padding-top:24px;background:rgba(6,5,4,.62);font:18px serif;color:" + pale;
+        card.style.cssText = "width:min(520px,86vw);padding:18px 22px 20px;text-align:center;background:linear-gradient(rgba(26,24,22,.95),rgba(20,19,18,.97));border:1px solid " + gold + ";outline:1px solid rgba(143,117,71,.28);outline-offset:-6px;box-shadow:0 8px 30px rgba(0,0,0,.55)";
+        var icon = { p: '<path d="M4 15v-3a8 8 0 0 1 16 0v3" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M3 13h4v7H3zM17 13h4v7h-4z" fill="currentColor"/>',
+          n: '<circle cx="12" cy="8" r="4.4" fill="currentColor"/><path d="M3.5 21a8.5 7.5 0 0 1 17 0z" fill="currentColor"/>',
+          h: '<path d="M5 3h14v11l-7 7-7-7z" fill="currentColor"/>',
+          t: '<path d="M3 4h18v13H10l-6 4v-4H3z" fill="currentColor"/>' };
+        head.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:10px">' + icon[what] + "</svg>";
+        head.appendChild(document.createTextNode({ p: "ADD DISCORD", n: "CHOOSE A NAME", h: "SET A STATUS", t: "SAY SOMETHING" }[what]));
+        head.style.cssText = "margin:0 0 6px;font:600 24px serif;letter-spacing:.5px;color:" + leaf;
+        rule.innerHTML = '<svg width="100%" height="14" viewBox="0 0 400 14" preserveAspectRatio="xMidYMid meet"><path d="M20 7H178M222 7H380" stroke="' + gold + '" stroke-width="1"/><path d="M200 2l5 5-5 5-5-5z" fill="' + leaf + '"/><path d="M178 7c6-7 14-4 13 2M222 7c-6-7-14-4-13 2" fill="none" stroke="' + leaf + '" stroke-width="1.4"/></svg>';
         line.textContent = kind[1];
+        line.style.cssText = "margin:8px 0 14px;line-height:1.35";
         field.value = text; field.maxLength = kind[3]; field.autocapitalize = "none"; field.autocomplete = "off"; field.spellcheck = false; field.placeholder = kind[2];
-        field.style.cssText = "font:22px sans-serif;padding:10px 14px;width:min(420px,80vw);background:#150c22;color:#fff;border:2px solid #b08d4a;border-radius:6px";
-        var row = document.createElement("div"), button = function (words, does) { var b = document.createElement("button"); b.type = "button"; b.textContent = words; b.style.cssText = "font:18px serif;padding:10px 26px;margin:0 6px;background:#241638;color:#fff;border:2px solid #b08d4a;border-radius:6px"; b.onclick = does; row.appendChild(b); };
+        field.style.cssText = "box-sizing:border-box;width:100%;font:21px serif;padding:10px 14px;background:rgba(0,0,0,.34);color:#efe8d8;border:1px solid " + gold + ";border-radius:3px;outline:1px solid rgba(214,181,117,.45);outline-offset:1px";
+        var row = document.createElement("div"), button = function (words, mark, first, does) {
+          var b = document.createElement("button"); b.type = "button";
+          b.innerHTML = '<span aria-hidden="true" style="margin-right:8px">' + mark + "</span>";
+          b.appendChild(document.createTextNode(words));
+          b.style.cssText = "font:600 18px serif;padding:10px 26px;margin:0 7px;border-radius:3px;border:1px solid " + (first ? "#f6dc9c;background:linear-gradient(#d9b066,#8f6930);color:#1a1612" : gold + ";background:linear-gradient(#2a2723,#1d1b19);color:" + pale);
+          b.onclick = does; row.appendChild(b); };
+        row.style.cssText = "margin-top:16px";
         var done = function (keep) { if (keep) { said.push(JSON.stringify({ t: kind[0], name: field.value.trim() })); } else if (what === "n") { said.push(JSON.stringify({ t: "named", name: "" })); } box.remove(); var c = document.querySelector("canvas"); if (c) { c.focus(); } };
         box.onsubmit = function (e) { e.preventDefault(); done(true); };
-        button(kind[4], function () { done(true); }); button("CANCEL", function () { done(false); });
+        button(kind[4], what === "t" ? "\u27a4" : "\u2714", true, function () { done(true); }); button("CANCEL", "\u2715", false, function () { done(false); });
         ["keydown", "keyup", "keypress", "touchstart", "touchend", "mousedown"].forEach(function (n) { box.addEventListener(n, function (e) { e.stopPropagation(); }); });
-        box.append(line, field, row); document.body.appendChild(box); field.focus();
+        card.append(head, rule, line, field, row); box.appendChild(card); document.body.appendChild(box); field.focus();
       };
       imports.env.hellrift_net = function (at, len) {
         var text = new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice()), what = text.slice(1);

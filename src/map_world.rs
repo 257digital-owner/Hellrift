@@ -90,6 +90,9 @@ impl Map {
             }
         }
         map.pave(rows, rng);
+        let (mid, half) = map.slot(TOWN);
+        let behind: Vec<Vec2> = map.rooms.iter().filter(|r| r.role == Role::Secret).map(|r| r.mid).collect();
+        map.shelve(mid.x, mid.y - half.y, &behind);
         Some(map)
     }
 
@@ -138,7 +141,7 @@ impl Map {
         }
         // Carpets lead out of the town along the four roads.
         let town_room = index(TOWN);
-        for h in self.passages.iter().filter(|h| h.rooms.0 == town_room || h.rooms.1 == town_room) {
+        for h in self.passages.iter().filter(|h| (h.rooms.0 == town_room || h.rooms.1 == town_room) && h.half == WIDE) {
             let (a, b) = h.doors;
             let way = (b - a).normalize_or_zero();
             self.runners.push(Runner { a: a + way * 24.0, b: b - way * 24.0, zone: Zone::Hall });
@@ -193,6 +196,7 @@ impl Map {
                 Role::Start | Role::Shrine => 0,
                 _ if CORNERS.contains(&slot) => 0,
                 Role::Vault => 1,
+                Role::Secret => 0,
                 // Gentler going right outside the walls.
                 _ if ROADS.contains(&slot) => 1,
                 _ => 4,
@@ -334,6 +338,18 @@ fn lay_world(rng: &mut Rng) -> (Vec<Room>, Vec<Passage>) {
             Passage { a, b, half: WIDE, rooms: (i, j), doors: (door(b, a, &rooms[i]), door(a, b, &rooms[j])) }
         })
         .collect();
+    // The hidden rooms behind the town's north wall, each with a narrow way down to it. They come after the places of
+    // the land, which are found by their number.
+    let mut passages: Vec<Passage> = passages;
+    let (town, mid, top) = (index(TOWN), rooms[index(TOWN)].mid, rooms[index(TOWN)].mid.y - rooms[index(TOWN)].half.y);
+    for x in crate::secrets::DOORS {
+        let (hide, way) = (crate::secrets::ROOM, crate::secrets::WAY);
+        let room = vec2(mid.x + x, top - crate::secrets::ROCK - hide.y);
+        rooms.push(Room { mid: room, half: hide, inner: vec2(0.0, 2.0) * SLAB, form: Form::Cut, role: Role::Secret, zone: Zone::Hall, salt: 0 });
+        let foot = vec2(room.x, top + 60.0);
+        let door = vec2(room.x, top + 24.0);
+        passages.push(Passage { a: room, b: foot, half: way, rooms: (rooms.len() - 1, town), doors: (room + vec2(0.0, hide.y - 24.0), door) });
+    }
     (rooms, passages)
 }
 
@@ -350,7 +366,8 @@ mod tests {
         for seed in 0..12u64 {
             let m = Map::world(seed * 977 + 5);
             assert!(m.joined(), "world {seed} is cut apart");
-            assert_eq!(m.rooms.len(), 25);
+            // Twenty-five places, and the three rooms behind the town's shelves.
+            assert_eq!(m.rooms.len(), 28);
             assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (3, 8, 3, 5, 4));
             assert_eq!((m.shrines.len(), m.vaults.len()), (4, 4), "world {seed}");
             // Enough prowling each land for the chapters that count kills there.

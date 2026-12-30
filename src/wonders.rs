@@ -83,6 +83,17 @@ impl Wonder {
     }
 }
 
+/// How much of the hero the fountain's shrine and spire hide, from 0 to 1. `over` is how far up the screen the hero's feet
+/// are from the foot of the fountain and `side` how far off to one side, both at the size of things there. The basin is low
+/// and never hides anyone, so standing well off to a side, or far behind the tip of the spire, leaves it solid.
+pub fn hidden(over: f32, side: f32) -> f32 {
+    // Narrower the higher up: the shrine, then the spire alone.
+    let half = if over < 250.0 { 92.0 } else { 44.0 };
+    let across = ((half + 26.0 - side.abs()) / 30.0).clamp(0.0, 1.0);
+    let up = ((over - 36.0) / 40.0).min((420.0 - over) / 40.0).clamp(0.0, 1.0);
+    across * up
+}
+
 /// How high an ordinary gate stands.
 const GATE: f32 = 214.0;
 
@@ -119,7 +130,8 @@ impl WonderArt {
         let feet = view.screen(at);
         let (high, wide) = (which.high(), which.wide());
         stamp(SHADE, feet, vec2(wide * 1.12, wide * 0.62), 0.0, alpha(WHITE, 0.55), 0.0, 0.0);
-        let behind = (hero.x - at.x).abs() < wide * 0.9 && hero.y < at.y - 12.0 && hero.y > at.y - high * 1.05;
+        // The fountain stays stone: whoever it hides is shown over it instead (see `Game::draw_through`).
+        let behind = which != Wonder::Fountain && (hero.x - at.x).abs() < wide * 0.9 && hero.y < at.y - 12.0 && hero.y > at.y - high * 1.05;
         let c = lights.lit(WHITE, at);
         let tint = Color::new(c.r.max(0.62), c.g.max(0.62), c.b.max(0.62), if behind { 0.5 } else { 1.0 });
         stage.standing(solid, feet, high, tint);
@@ -129,5 +141,21 @@ impl WonderArt {
             let beat = 0.85 + 0.15 * (view.time * 1.7 + at.x).sin();
             glow(feet - vec2(0.0, up * size), wide * 0.95 * size, up * 1.5 * size, alpha(Color::new(c.r.min(1.0), c.g.min(1.0), c.b.min(1.0), 1.0), 0.20 * beat));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hero_is_shown_through_the_fountain_only_where_it_covers_them() {
+        // In front of it, far off to a side, and far behind its tip: solid.
+        for (over, side) in [(-120.0, 0.0), (150.0, 190.0), (320.0, 100.0), (520.0, 0.0)] {
+            assert_eq!(hidden(over, side), 0.0, "{over} {side}");
+        }
+        // Right behind the shrine or the spire: covered.
+        assert_eq!(hidden(150.0, 0.0), 1.0);
+        assert_eq!(hidden(300.0, 20.0), 1.0);
     }
 }

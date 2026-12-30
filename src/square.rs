@@ -5,12 +5,10 @@
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::art::{alpha, centered_text, draw_rectangle, mix, GOLD};
-use crate::bag::button;
+use crate::art::{alpha, centered_text, draw_rectangle, GOLD};
 use crate::dungeon::View;
 use crate::fx::{burst, Effect, Shape};
 use crate::game::Game;
-use crate::hud::{panel, BRONZE};
 use crate::player::Class;
 use crate::online::{introduced, Mode, Named, Peer, Told, SERVER};
 use crate::save::Save;
@@ -958,15 +956,15 @@ impl Game {
         }
         if let Some(n) = self.notice() {
             let r = notice_rect();
-            panel(r.x, r.y, r.w, r.h, mix(BRONZE, GOLD, 0.5));
+            crate::chat_box::slate(r);
             let text = match (n.call, n.mode) {
                 (false, _) => format!("{} wants to be your friend", n.from.name),
                 (true, None) => format!("{} calls you to the lobby", n.from.name),
                 (true, Some(m)) => format!("{} calls you to play {}", n.from.name, m.spoken_as()),
             };
             centered_text(&text, r.x + r.w / 2.0, r.y + 29.0, 22.0, WHITE);
-            button(reply_rect(0), if n.call { "JOIN" } else { "ACCEPT" }, true);
-            button(reply_rect(1), "NOT NOW", true);
+            crate::chat_box::tile(reply_rect(0), Some(crate::chat_box::Mark::Tick), if n.call { "JOIN" } else { "ACCEPT" }, crate::chat_box::Kind::First);
+            crate::chat_box::tile(reply_rect(1), Some(crate::chat_box::Mark::Cross), "NOT NOW", crate::chat_box::Kind::Plain);
         }
     }
 
@@ -1027,17 +1025,22 @@ impl Game {
         draw_rectangle(0.0, 0.0, screen().x, screen().y, Color::new(0.02, 0.0, 0.05, 0.55));
         let r = sheet_rect();
         let mid = r.x + r.w / 2.0;
+        use crate::chat_box::{filigree, slate, tile, Kind, Mark, LEAF};
         if *sheet != Sheet::Chat {
-            panel(r.x, r.y, r.w, r.h, mix(BRONZE, GOLD, 0.4));
+            slate(r);
         }
+        let key = |r: Rect, m: Mark, text: &str, on: bool| tile(r, Some(m), text, if on { Kind::Plain } else { Kind::Off });
         let q = &self.square;
         match sheet {
             Sheet::List(tab, page) => {
                 let there = q.others().count();
-                button(tab_rect(0), &format!("FRIENDS  {}", q.friends.len()), *tab == Tab::Friends);
-                button(tab_rect(1), &format!("HERE NOW  {there}"), *tab == Tab::Here);
-                button(tab_rect(2), &format!("BLOCKED  {}", q.blocked.len()), *tab == Tab::Blocked);
-                button(close_rect(), "CLOSE", true);
+                let open = |t: bool| if t { Kind::Open } else { Kind::Plain };
+                tile(tab_rect(0), Some(Mark::People), &format!("FRIENDS  {}", q.friends.len()), open(*tab == Tab::Friends));
+                tile(tab_rect(1), Some(Mark::Person), &format!("HERE NOW  {there}"), open(*tab == Tab::Here));
+                tile(tab_rect(2), Some(Mark::Block), &format!("BLOCKED  {}", q.blocked.len()), open(*tab == Tab::Blocked));
+                tile(close_rect(), None, "CLOSE  \u{d7}", Kind::Plain);
+                // Under the row of tabs, in the middle of the sheet.
+                filigree(vec2(mid, r.y + 7.0), r.w / 2.0 - 30.0);
                 let rows: Vec<(String, String, Named, bool)> = match tab {
                     Tab::Friends => q.listed().into_iter().map(|(f, p)| (f.soul, f.name, p.cloned().unwrap_or_default(), p.is_some())).collect(),
                     Tab::Here => q.others().map(|w| (w.soul.clone(), w.name.clone(), w.clone(), true)).collect(),
@@ -1050,7 +1053,7 @@ impl Game {
                         Tab::Here if !q.known => ("Calling the server...", "If nobody has played for a while it takes up to a minute to wake."),
                         Tab::Here => ("Nobody else is here just now", "Whoever comes into the lobby is seen here at once."),
                     };
-                    centered_text(a, mid, r.y + 190.0, 28.0, GOLD);
+                    centered_text(a, mid, r.y + 190.0, 28.0, LEAF);
                     centered_text(b, mid, r.y + 226.0, 19.0, LIGHTGRAY);
                 }
                 let page = (*page).min(rows.len().saturating_sub(1) / ROWS);
@@ -1064,39 +1067,39 @@ impl Game {
                     let state = if *tab == Tab::Blocked { "You do not see each other" } else if *tab == Tab::Friends { doing(&who.at) } else if friend { "Your friend" } else { "In the lobby" };
                     draw_text_fit(state, b.x + 16.0, b.y + 46.0, 17.0, most, LIGHTGRAY);
                     if *tab == Tab::Here {
-                        button(part_rect(i), "BLOCK", false);
+                        key(part_rect(i), Mark::Block, "BLOCK", true);
                     }
                     if *tab == Tab::Blocked {
-                        button(act_rect(i), "UNBLOCK", true);
+                        key(act_rect(i), Mark::Tick, "UNBLOCK", true);
                     } else if friend {
                         let sent = self.room_open() && q.called.contains(soul);
-                        button(act_rect(i), if sent { "CALLED" } else { "INVITE" }, *on && !sent);
+                        key(act_rect(i), Mark::Arrow, if sent { "CALLED" } else { "INVITE" }, *on && !sent);
                         if *tab == Tab::Friends {
-                            button(part_rect(i), "REMOVE", false);
+                            key(part_rect(i), Mark::Cross, "REMOVE", true);
                             if !who.discord.is_empty() {
-                                button(discord_rect(i), "DISCORD", true);
+                                key(discord_rect(i), Mark::Headset, "DISCORD", true);
                             }
                         }
                     } else {
                         let sent = q.asked.contains(soul);
-                        button(act_rect(i), if sent { "ASKED" } else { "ADD FRIEND" }, !sent);
+                        key(act_rect(i), Mark::Plus, if sent { "ASKED" } else { "ADD FRIEND" }, !sent);
                     }
                 }
                 if *tab == Tab::Friends {
                     let own = if q.discord.is_empty() { "ADD YOUR DISCORD".to_owned() } else { format!("DISCORD: {}", q.discord.trim_start_matches("https://")) };
                     let name = if q.name.is_empty() { "CHOOSE A NAME".to_owned() } else { format!("NAME: {}", q.name) };
-                    button(own_rect(0), &name, true);
-                    button(own_rect(1), &own, true);
+                    key(own_rect(0), Mark::Quill, &name, true);
+                    key(own_rect(1), Mark::Headset, &own, true);
                 }
                 if rows.len() > ROWS {
-                    button(page_rect(0), "BACK", page > 0);
-                    button(page_rect(1), "MORE", (page + 1) * ROWS < rows.len());
+                    key(page_rect(0), Mark::Fold, "BACK", page > 0);
+                    key(page_rect(1), Mark::Plus, "MORE", (page + 1) * ROWS < rows.len());
                 }
             }
             Sheet::Call(_, name) => {
-                centered_text(&format!("CALL {} TO", name.to_uppercase()), mid, r.y + 70.0, 32.0, GOLD);
+                centered_text(&format!("CALL {} TO", name.to_uppercase()), mid, r.y + 70.0, 32.0, LEAF);
                 for (i, text) in ["CO-OP", "BATTLE ROYALE", "VERSUS", "THE LOBBY", "BACK"].into_iter().enumerate() {
-                    button(answer_rect(i), text, true);
+                    tile(answer_rect(i), None, text, Kind::Plain);
                 }
             }
             Sheet::Chat => {
@@ -1108,26 +1111,26 @@ impl Game {
                 crate::chat_box::window(&places, &q.last(4), &PHRASES, &status);
             }
             Sheet::Block(_, name) => {
-                centered_text(&format!("BLOCK {}?", name.to_uppercase()), mid, r.y + 60.0, 32.0, GOLD);
+                centered_text(&format!("BLOCK {}?", name.to_uppercase()), mid, r.y + 60.0, 32.0, LEAF);
                 centered_text("You will not see each other again. A report also goes to the makers of the game.", mid, r.y + 94.0, 17.0, LIGHTGRAY);
                 for (i, text) in ["BLOCK", "BLOCK AND REPORT THE NAME", "BLOCK AND REPORT WHAT THEY WROTE", "BLOCK AND REPORT WHAT THEY SAID ALOUD", "BACK"].into_iter().enumerate() {
-                    button(answer_rect(i), text, true);
+                    tile(answer_rect(i), None, text, Kind::Plain);
                 }
             }
             Sheet::Discord(name, there) => {
                 let server = there.starts_with("discord.gg/");
-                centered_text(&format!("{} ON DISCORD", name.to_uppercase()), mid, r.y + 58.0, 30.0, GOLD);
+                centered_text(&format!("{} ON DISCORD", name.to_uppercase()), mid, r.y + 58.0, 30.0, LEAF);
                 centered_text(there, mid, r.y + 96.0, 26.0, WHITE);
-                button(answer_rect(0), if server { "JOIN THEIR SERVER" } else { "COPY THE NAME" }, true);
+                tile(answer_rect(0), None, if server { "JOIN THEIR SERVER" } else { "COPY THE NAME" }, Kind::Plain);
                 if !server {
-                    button(answer_rect(1), "OPEN DISCORD", true);
+                    tile(answer_rect(1), None, "OPEN DISCORD", Kind::Plain);
                 }
-                button(answer_rect(2), "BACK", true);
+                tile(answer_rect(2), None, "BACK", Kind::Plain);
             }
             Sheet::Part(_, name) => {
-                centered_text(&format!("REMOVE {}?", name.to_uppercase()), mid, r.y + 70.0, 32.0, GOLD);
-                button(answer_rect(0), "REMOVE", true);
-                button(answer_rect(1), "KEEP", true);
+                centered_text(&format!("REMOVE {}?", name.to_uppercase()), mid, r.y + 70.0, 32.0, LEAF);
+                tile(answer_rect(0), None, "REMOVE", Kind::Plain);
+                tile(answer_rect(1), None, "KEEP", Kind::Plain);
             }
         }
     }

@@ -73,6 +73,8 @@ pub enum Role {
     Arena,
     /// A turn in a walk: nothing lives there.
     Way,
+    /// Behind a shelf that slides.
+    Secret,
 }
 
 pub struct Room {
@@ -257,6 +259,7 @@ pub struct Map {
     pub vaults: Vec<Vec2>,
     /// Where corridors open through the tall back wall of a room.
     pub arches: Vec<Vec2>,
+    pub secrets: Vec<crate::secrets::Door>,
     /// Nodes across and down in the distance grids.
     pub size: (usize, usize),
     wall: Vec<f32>,
@@ -396,7 +399,7 @@ impl Map {
         Self {
             rooms, passages, size,
             pools: Vec::new(), edges: Vec::new(), lamps: Vec::new(), runners: Vec::new(), medals: Vec::new(),
-            monuments: Vec::new(), packs: Vec::new(), start: Vec2::ZERO, gate: Vec2::ZERO, shrines: Vec::new(), vaults: Vec::new(), arches: Vec::new(),
+            monuments: Vec::new(), packs: Vec::new(), start: Vec2::ZERO, gate: Vec2::ZERO, shrines: Vec::new(), vaults: Vec::new(), arches: Vec::new(), secrets: Vec::new(),
             solid: wall.clone(), water: vec![-FAR; wall.len()], wall,
             slabs: Vec::new(), cols, nav, open: Vec::new(), links: Vec::new(), seen: vec![false; nav.0 * nav.1], sketch: 0,
             open_world: false, portals: Vec::new(), folk: Vec::new(), who: Vec::new(), altars: Vec::new(), stones: Vec::new(), thrones: Vec::new(),
@@ -782,7 +785,7 @@ impl Map {
                 let at = self.cell_mid(i);
                 let far = at.distance(p);
                 // Look a little short of the cell, so walls themselves come into view.
-                if self.wall(at) > -NAV && far < 620.0 && self.sight(p, at.lerp(p, 36.0 / far.max(37.0))) {
+                if self.wall(at) > -NAV && far < 620.0 && !self.hidden_at(at) && self.sight(p, at.lerp(p, 36.0 / far.max(37.0))) {
                     self.seen[i] = true;
                     news = true;
                 }
@@ -942,7 +945,7 @@ impl Map {
         self.shrines = self.rooms.iter().filter(|r| r.role == Role::Shrine).map(|r| r.mid).collect();
         self.vaults = self.rooms.iter().filter(|r| r.role == Role::Vault).map(|r| r.mid).collect();
 
-        self.arches = self.passages.iter().filter(|h| !h.across())
+        self.arches = self.passages.iter().filter(|h| !h.across() && [h.rooms.0, h.rooms.1].iter().all(|&r| self.rooms[r].role != Role::Secret))
             .map(|h| if h.a.y > h.b.y { h.doors.0 } else { h.doors.1 } - vec2(0.0, 24.0)).collect();
         for h in &self.passages {
             // Each half of a corridor is dressed in the colours of the room it leads to.
@@ -1056,6 +1059,11 @@ impl Map {
             let r = &self.rooms[room];
             (r.mid, r.role, r.zone, r.half.x * r.half.y)
         };
+        if role == Role::Secret {
+            return;
+        }
+        // The town of the open land has its shelves set out along its north wall: see `secrets.rs`.
+        let town = self.open_world && zone == Zone::Hall;
         let list: &[Scenery] = match zone {
             Zone::Hall => &[Scenery::Bookshelf, Scenery::Candelabra, Scenery::Statue, Scenery::Bookshelf, Scenery::Candelabra],
             Zone::Crypt => &[Scenery::Tomb, Scenery::Sarcophagus, Scenery::Bones, Scenery::Skulls, Scenery::Lamp, Scenery::Tomb],
@@ -1082,7 +1090,7 @@ impl Map {
             while self.wall(p + way * 12.0) > near && p.distance(mid) < 1700.0 {
                 p += way * 12.0;
             }
-            if self.stand(p, kind) {
+            if !(town && kind == Scenery::Bookshelf) && self.stand(p, kind) {
                 set += 1;
             }
         }
@@ -1114,6 +1122,7 @@ impl Map {
             let huddles = match r.role {
                 Role::Vault => 3,
                 Role::Shrine => 1,
+                Role::Secret => 0,
                 _ => 2 + rng.below(3),
             };
             for _ in 0..huddles {
@@ -1239,7 +1248,7 @@ impl Map {
     }
 
     /// Writes pools and solid things into the grids once everything stands.
-    fn settle(&mut self) {
+    pub fn settle(&mut self) {
         let (w, h) = self.size;
         self.solid.clone_from(&self.wall);
         self.water.fill(-FAR);
@@ -1310,7 +1319,9 @@ impl Map {
         let front = vec2(0.0, 80.0);
         let goals = self.shrines.iter().chain(&self.vaults).chain([&self.gate]).filter(|p| **p != Vec2::ZERO).map(|&p| p + front);
         let world = self.landmarks().map(|p| p + front);
-        self.doors().chain(self.packs.iter().map(|p| p.pos)).chain(goals).chain(world)
+        // The ways behind the town's shelves are meant to be shut.
+        let doors = self.passages.iter().filter(|h| self.rooms.get(h.rooms.0).is_none_or(|r| r.role != Role::Secret)).flat_map(|h| [h.doors.0, h.doors.1]);
+        doors.chain(self.packs.iter().map(|p| p.pos)).chain(goals).chain(world)
             .all(|p| self.cell_mid(self.footing(p)).distance(p) < 85.0)
     }
 
@@ -1465,7 +1476,7 @@ fn lay_out(rng: &mut Rng, rift: u32, boss: bool) -> (Vec<Room>, Vec<Passage>) {
             Role::Vault => (10, 8, Form::Hall),
             Role::Arena => (20, 14, Form::Round),
             // Only the painted places have turns in a walk.
-            Role::Way => (8, 8, Form::Round),
+            Role::Way | Role::Secret => (8, 8, Form::Round),
             Role::Gate => (pick(rng, 16, 18), 12, if zone == Zone::Grotto { Form::Cave } else { Form::Cut }),
             Role::Fight => {
                 let form = match (zone, rng.below(5)) {
@@ -1652,7 +1663,8 @@ mod tests {
             let mut rng = Rng::new(seed);
             for _ in 0..drops {
                 let raw = vec2(rng.range(0.0, map.extent().x), rng.range(0.0, map.extent().y));
-                if map.wall(raw) < 1.0 {
+                // Nobody stands in a room whose door has never been opened.
+                if map.wall(raw) < 1.0 || map.hidden_at(raw) {
                     continue;
                 }
                 let mut p = map.slide(raw, 18.0);

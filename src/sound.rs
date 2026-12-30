@@ -67,7 +67,7 @@ sounds![
     Potion 0.70 0.20 ["potion"],
     Bless 0.74 0.25 ["bless"],
     Gate 0.80 0.60 ["gate"],
-    Click 0.60 0.05 ["click1" "click2"],
+    Click 0.50 0.05 ["click1" "click2"],
     // Feet.
     StepStone 0.16 0.10 ["stone1" "stone2" "stone3" "stone4" "stone5"],
     StepWet 0.16 0.10 ["wet1" "wet2" "wet3" "wet4"],
