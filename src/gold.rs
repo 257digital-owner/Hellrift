@@ -462,12 +462,7 @@ impl Game {
             // Out of the picture altogether, or as far as this device can go.
             Door::Between if through => {
                 self.sfx.push(Sfx::Gate);
-                if crate::phone::HAS_3D {
-                    self.over_to = crate::sites::Site::from_3d(usize::from(self.story.plane) % 6 + 1);
-                } else {
-                    self.banner = "THE INTER-DIMENSIONAL PLANE IS IN THE BROWSER AND THE ANDROID APP".to_owned();
-                    self.banner_timer = 4.0;
-                }
+                self.over_to = crate::sites::Site::from_3d(usize::from(self.story.plane) % 6 + 1);
             }
             Door::Match(mode) if through => {
                 self.sfx.push(Sfx::Gate);

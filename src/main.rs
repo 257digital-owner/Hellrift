@@ -49,6 +49,8 @@ mod loot;
 mod map;
 mod mirror;
 mod controls;
+#[cfg(not(target_arch = "wasm32"))]
+mod outside;
 mod pad;
 mod panes;
 mod glb;
@@ -815,10 +817,26 @@ async fn main() {
                     // A press counts once, however many steps the frame takes.
                     g.thumbs.once();
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let theirs: Vec<_> = spoils::read(&phone::spoils()).into_iter().filter(|v| v.class == g.player.class).collect();
+                    if !theirs.is_empty() {
+                        g.bring_back(&theirs);
+                        g.paused = false;
+                        g.cut_camera();
+                        save.put(g.to_save());
+                    }
+                }
                 if let Some(site) = g.over_to.take() {
                     // Their place in town is kept; coming back, they stand by the gate.
                     save.put(g.to_save());
                     phone::gate3d(site.in_3d().unwrap_or(1), &g.for_3d());
+                    // A PC shows it in the browser, and the game waits here.
+                    if cfg!(not(target_arch = "wasm32")) {
+                        g.paused = true;
+                        g.banner = "THE INTER-DIMENSIONAL PLANE IS OPEN IN YOUR BROWSER".to_owned();
+                        g.banner_timer = 6.0;
+                    }
                 }
                 // A test bot has no time for stories.
                 if let Some((wait, scene)) = &mut g.pending_cut {

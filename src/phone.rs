@@ -73,9 +73,20 @@ mod page {
     pub fn filming() -> bool {
         false
     }
-    pub fn gate3d(_level: u32, _hero: &str) {}
+    thread_local!(static WAY: std::cell::RefCell<Option<crate::outside::Way>> = const { std::cell::RefCell::new(None) });
+    /// Here the player's own browser shows it.
+    pub fn gate3d(level: u32, hero: &str) {
+        WAY.with(|w| *w.borrow_mut() = crate::outside::Way::open(level, hero));
+    }
+    /// What has come home from there, once.
     pub fn spoils() -> String {
-        String::new()
+        WAY.with(|w| {
+            let said = w.borrow().as_ref().and_then(crate::outside::Way::back);
+            if said.is_some() {
+                *w.borrow_mut() = None;
+            }
+            said.unwrap_or_default()
+        })
     }
     pub fn loading(_share: f32) {}
     /// Without a page there is no address: `HELLRIFT_BOT`, `_HERO` and `_SECS` stand in for it.
@@ -109,9 +120,6 @@ pub fn weight(sound: Sfx) -> u32 {
         _ => 0,
     }
 }
-
-/// Only the page has the painted levels in 3D beside it.
-pub const HAS_3D: bool = cfg!(target_arch = "wasm32");
 
 /// Only the page can reach the online server.
 pub const HAS_NET: bool = cfg!(target_arch = "wasm32");
