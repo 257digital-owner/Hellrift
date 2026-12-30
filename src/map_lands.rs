@@ -10,7 +10,7 @@ use crate::map::painted::ARENA;
 use crate::online::Mode;
 use crate::rng::Rng;
 use crate::scenery::Monument;
-use crate::story::Door;
+use crate::story::{Door, Who};
 use crate::zones::Zone;
 
 /// How many maps a world has, and how many there are in both: the Companion's Gate's, then the Oblivion Gate's. The server holds its matches on the same ones: see `MAPS` in `server/match.js`.
@@ -176,7 +176,7 @@ impl Map {
         let (from, circle) = (find(Role::Start)?, find(Role::Arena)?);
         map.arena = circle;
         let back = match region {
-            0 => Door::Companions,
+            0 => Door::Home,
             WORLD => Door::Oblivion,
             _ => Door::Region(region - 1),
         };
@@ -225,6 +225,9 @@ impl Map {
         map.arena = mid + vec2(0.0, 60.0);
         map.colossus = Some(map.arena);
         map.start = map.arena + vec2(0.0, 330.0);
+        // The Golden Mask is here once his gate is open, beside the way in.
+        map.who = vec![Who::Mask];
+        map.folk = vec![map.start + vec2(-250.0, -60.0)];
         map.portals = gates.iter().map(|&(x, door)| (mid + vec2(x, -520.0), door)).collect();
         map.build_walls(&loops, &mut rng);
         // Fires round the plaza, as in the painting.
@@ -270,6 +273,7 @@ mod tests {
     fn every_gate_of_the_lobby_can_be_walked_to() {
         let m = Map::lobby();
         assert!(m.joined() && m.packs.is_empty() && m.portals.len() == Mode::ALL.len() + 2);
+        assert!(m.who == [Who::Mask] && m.free(m.folk[0] + vec2(40.0, 100.0)) > 30.0 && m.folk[0].distance(m.start) > 150.0);
         reachable(&m);
     }
 
@@ -355,9 +359,7 @@ mod tests {
         both(&mut g, WORLD, Door::Oblivion);
         assert!(g.place == Place::Reach && g.player.pos.distance(gate) < 260.0);
         g.enter_rift(Door::Companions);
-        both(&mut g, 0, Door::Companions);
-        assert_eq!(g.place, Place::Rift(Door::Companions));
-        through(&mut g, Door::Home);
+        both(&mut g, 0, Door::Home);
         assert_eq!(g.place, Place::Reach);
         assert_eq!((g.player.level, g.player.gold), level, "the same hero all the way");
     }

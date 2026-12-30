@@ -720,7 +720,7 @@ impl Game {
             Place::Rift(Door::Golden) => "The Golden Gate".to_owned(),
             Place::Rift(Door::Region(n)) => format!("{}, map {}", if n < WORLD { "The Companion's Gate" } else { "The Oblivion Gate" }, n % WORLD + 1),
             Place::Rift(Door::Oblivion) => "The Oblivion Gate".to_owned(),
-            Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "The Companion's Gate".to_owned(),
+            Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "The Lobby".to_owned(),
         };
         centered_text(&format!("{place}   Level {}   Kills {}   Gold {}", self.player.level, self.kills, self.player.gold),
             sw / 2.0, sh / 2.0 + 4.0, 28.0, alpha(WHITE, a));

@@ -84,6 +84,12 @@ impl Game {
             Place::Reach => self.player.pos,
             Place::Rift(door) => {
                 let door = if matches!(door, Door::Map(_) | Door::Shadow | Door::Maps) { Door::Pilgrim } else { door };
+                let door = match door {
+                    Door::Companions | Door::Match(_) => Door::Golden,
+                    Door::Region(n) if n < crate::map::lands::WORLD => Door::Companions,
+                    Door::Region(_) => Door::Oblivion,
+                    d => d,
+                };
                 map.portals.iter().find(|p| p.1 == door).map_or(map.start, |p| p.0)
             }
         }

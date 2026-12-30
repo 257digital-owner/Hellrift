@@ -75,6 +75,15 @@ struct Part {
     faces: Vec<[u16; 3]>,
     /// Paint that gives light of its own.
     glow: bool,
+    /// Skin, hair and footwear: they keep their painter's colours, and light lies calm on them.
+    own: bool,
+}
+
+impl Part {
+    /// What the shader reads from where the paint is taken: fours for paint that gives light, twos for calm skin.
+    fn mark(&self) -> f32 {
+        if self.glow { 4.0 } else if self.own { 2.0 } else { 0.0 }
+    }
 }
 
 pub struct Solid {
@@ -206,7 +215,7 @@ impl Solid {
                 let mut share = binds.map(|b| (b.1 * 255.0).round() as i32);
                 // Rounded, they still have to make a whole.
                 share[0] += 255 - share.iter().sum::<i32>();
-                corners.push(Corner { place: p.points[usize::from(*i)], paint: [uv.x + if p.glow { 4.0 } else { 0.0 }, uv.y], way: *way, joint: binds.map(|b| b.0), share: share.map(|v| v.clamp(0, 255) as u8) });
+                corners.push(Corner { place: p.points[usize::from(*i)], paint: [uv.x + p.mark(), uv.y], way: *way, joint: binds.map(|b| b.0), share: share.map(|v| v.clamp(0, 255) as u8) });
             }
         }
         (corners, faces)
@@ -238,7 +247,7 @@ impl Solid {
                 corners.push((i, c.normal, c.uv));
             }
             let outline = p.faces.iter().map(|f| f.map(|i| corners[i as usize].0)).filter(|[a, b, c]| a != b && b != c && a != c).collect();
-            Part { corners, points, binds, outline, faces: p.faces, glow: p.glow > 0.0 }
+            Part { corners, points, binds, outline, faces: p.faces, glow: p.glow > 0.0, own: p.own }
         }).collect();
         let tip = [0, 1].map(|s| {
             let from = pivot[HELD[s]];
@@ -272,6 +281,33 @@ impl Solid {
     /// The painting in a model's file.
     pub fn painting(bytes: &[u8]) -> Option<Image> {
         Glb::read(bytes)?.painting.map(|b| crate::art::picture(&b))
+    }
+
+    /// Puts back what a dye should not have reached. `was` is the painting before it.
+    pub fn keep_own(&self, dyed: &mut Image, was: &[u8]) {
+        let (w, h) = (f32::from(dyed.width), f32::from(dyed.height));
+        for p in self.parts.iter().filter(|p| p.own) {
+            for f in &p.faces {
+                let [a, b, c] = f.map(|i| p.corners[usize::from(i)].2 * vec2(w, h));
+                let (from, to) = (a.min(b).min(c) - 1.5, a.max(b).max(c) + 1.5);
+                let cross = |a: Vec2, b: Vec2| a.x * b.y - a.y * b.x;
+                let whole = cross(b - a, c - a);
+                if whole.abs() < 1e-6 {
+                    continue;
+                }
+                // A little past every edge, where neighbours are blended in.
+                let out = |p: Vec2, a: Vec2, b: Vec2| cross(b - a, p - a) * whole.signum() < -1.5 * (b - a).length();
+                for y in from.y.max(0.0) as usize..(to.y.min(h) as usize) {
+                    for x in from.x.max(0.0) as usize..(to.x.min(w) as usize) {
+                        let q = vec2(x as f32 + 0.5, y as f32 + 0.5);
+                        if !(out(q, a, b) || out(q, b, c) || out(q, c, a)) {
+                            let i = (y * usize::from(dyed.width) + x) * 4;
+                            dyed.bytes[i..i + 4].copy_from_slice(&was[i..i + 4]);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Puts on another painting, for a hero who has changed colours.
@@ -819,7 +855,7 @@ impl Solid {
         for p in &self.parts {
             points.clear();
             points.extend(p.points.iter().zip(&p.binds).map(|(at, b)| Vec3::from(carry(&shown, *at, b))));
-            let lamp = if p.glow { 4.0 } else { 0.0 };
+            let lamp = p.mark();
             out.solid(&points, p.corners.len(), &p.faces, |i| p.corners[i as usize].0, |i, position| {
                 let (at, normal, uv) = p.corners[i as usize];
                 let mut n = Vec2::ZERO;
@@ -884,6 +920,27 @@ mod tests {
             span = (span.0.min(x), span.1.max(x));
         }
         span.1 - span.0
+    }
+
+    #[test]
+    fn no_dye_reaches_a_face_or_a_boot() {
+        for bytes in [&include_bytes!("../models/painted/ravager.glb")[..], &include_bytes!("../models/painted/sunfist.glb")[..], &include_bytes!("../models/painted/assassin.glb")[..]] {
+            let m = Solid::shaped(Glb::read(bytes).unwrap(), Fight::Strike, None);
+            assert!(m.parts.iter().any(|p| p.own && p.faces.len() > 600), "a head and boots");
+            let was = Solid::painting(bytes).unwrap();
+            assert!(was.width == was.height && was.width.is_power_of_two(), "or browsers make no small copies");
+            let mut dyed = Image { bytes: vec![7; was.bytes.len()], width: was.width, height: was.height };
+            m.keep_own(&mut dyed, &was.bytes);
+            let (w, side) = (usize::from(was.width), f32::from(was.width));
+            for p in m.parts.iter().filter(|p| p.own) {
+                for f in &p.faces {
+                    let at = f.map(|i| p.corners[usize::from(i)].2 * side).iter().fold(Vec2::ZERO, |a, b| a + *b / 3.0);
+                    let i = (at.y as usize * w + at.x as usize) * 4;
+                    assert_eq!(dyed.bytes[i..i + 4], was.bytes[i..i + 4]);
+                }
+            }
+            assert!(dyed.bytes.chunks(4).filter(|p| p[0] == 7 && p[1] == 7).count() * 2 > w * w, "clothes still take it");
+        }
     }
 
     #[test]

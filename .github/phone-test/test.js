@@ -117,12 +117,17 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   for (let i = 0; i < 4; i++) { await page.waitForTimeout(6000); await shot(page, 'gold-fight' + i); }
   await touch('touchEnd', []);
   await quest(4, 3360, 4330, 'gold-gate'); await page.waitForTimeout(3000); await shot(page, 'gold-scene');
-  await tap(sw / 2, sh / 2, 2500); await shot(page, 'gold-scene2');
-  await quest(5, 4690, 4650, 'gold-companions'); await quest(5, 4690, 4570, 'gold-modes'); await shot(page, 'gold-modes');
+  await tap(sw / 2, sh / 2, 2500); await shot(page, 'gold-scene2'); await tap(sw - 70, 35, 6000); await shot(page, 'gold-lobby');
+  // The Golden Gate stands in town now, and leads to the lobby.
+  await quest(5, 5610, 4420, 'gold-town'); await quest(5, 5610, 4246, 'gold-in'); await page.waitForTimeout(6000); await shot(page, 'gold-lobby2');
+  await quest(6, 4690, 4650, 'gold-companions');
   console.log(`MEASURE golden quest came to: ${await come()}`);
   await quest(6, 5865, 4110, 'oblivion-gate');
   // Both gates open and five levels won: he sends the hero on, map by map.
-  await quest(6, 5560, 4320, 'town-mask'); await walk(45, -75, 450); await shot(page, 'gold-send');
+  await quest(6, 5560, 4320, 'town-mask');
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save')); const h = s.heroes.find(h => h.class === 'Crusader');
+    h.mark = { door: 'Companions', inn: false, measure: 2, x: 1500, y: 1830, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] }; localStorage.setItem('hellrift-save', JSON.stringify(s)); });
+  await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(4000); await shot(page, 'lobby-mask'); await walk(-10, -85, 450); await shot(page, 'gold-send');
   for (const [n, region, x, y] of [[0, 0, 5900, 5440], [3, 3, 10290, 7330], [5, 5, 1500, 1600]]) {
     await page.evaluate(([n, region, x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
@@ -131,6 +136,17 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [n, region, x, y]);
     await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(4000); await shot(page, `errand${n + 1}`); await page.waitForTimeout(3500); await shot(page, `errand${n + 1}-later`);
   }
+  // Faces and boots, seen close by, coming towards the viewer. The first of them wears a dye, which is to stay off his face.
+  const kept = await page.evaluate(() => localStorage.getItem('hellrift-save'));
+  for (const [i, cls, outfit] of [[0, 'Barbarian', 4], [2, 'Monk', 0], [3, 'Necromancer', 0], [4, 'DemonHunter', 0], [1, 'Wizard', 0]]) {
+    await page.evaluate(([kept, cls, outfit]) => { const s = JSON.parse(kept); const h = s.heroes.find(h => h.class === 'Crusader');
+      h.class = cls; h.level = 28; h.look = { ...h.look, outfit, wings: 0, aura: 0, build: 0 }; h.story.errand_on = false;
+      h.mark = { door: null, inn: false, measure: 2, x: 5290, y: 4250, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      s.heroes = [h]; localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [kept, cls, outfit]);
+    await page.reload(); await page.waitForTimeout(15000); await card(i); await page.waitForTimeout(5000);
+    await walk(8, 85, 700); await shot(page, `close-${cls}`); await walk(-85, 20, 500); await shot(page, `close-${cls}-side`);
+  }
+  await page.evaluate(kept => localStorage.setItem('hellrift-save', kept), kept);
   // Everyone in town, from close by.
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save')); s.heroes.find(h => h.class === 'Crusader').story.errand_on = false; localStorage.setItem('hellrift-save', JSON.stringify(s)); });
   for (const [name, x, y] of [['square', 5290, 4400], ['west', 4950, 4420], ['north', 5230, 4250]]) await quest(6, x, y, 'folk-' + name);

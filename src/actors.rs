@@ -554,7 +554,9 @@ impl Cast {
             let look = *look;
             let i = class as usize;
             if let (Some(m), Some(mut p)) = (self.solids.get_mut(i), Solid::painting(MODELS[i].1)) {
+                let was = p.bytes.clone();
                 dye::repaint(&mut p.bytes, class, &look);
+                m.keep_own(&mut p, &was);
                 m.repaint(crate::solid::canvas(&p));
             }
         }

@@ -347,6 +347,7 @@ impl Game {
             self.story.errand_on = false;
             self.hunt.job.homeward = true;
             self.hunt.job.over = true;
+            self.diving = Some(Door::Companions);
             self.save_wanted = true;
             self.banner = "WRONG - THIS SIDE QUEST BEGINS AGAIN".to_owned();
             self.banner_timer = 4.0;
@@ -620,7 +621,7 @@ mod tests {
             stand(&mut g, gate + vec2(0.0, 44.0), 40);
             while g.departing(0.1) {}
             clear(&mut g);
-            assert!(g.place == Place::Reach && !g.on_errand());
+            assert!(g.in_lobby() && !g.on_errand());
             assert!(g.mask_stands().is_some_and(|p| p.distance(g.player.pos) < 260.0), "before him");
         }
         assert!(g.errands_done() && !g.errands_open() && g.mask_wares().1.is_empty());
@@ -638,7 +639,7 @@ mod tests {
         g.answer_mask((RIDDLES[0].right + 1) % 3);
         while g.departing(0.1) {}
         clear(&mut g);
-        assert!(g.place == Place::Reach && g.story.errand == 2 && !g.story.errand_on && g.errands_open());
+        assert!(g.in_lobby() && g.story.errand == 2 && !g.story.errand_on && g.errands_open());
         sent(&mut g);
         assert_eq!(g.errand_marks().count(), 1, "and it is all to do again");
     }

@@ -173,8 +173,11 @@ impl Game {
             Door::Region(n) => Map::of_region(n, seed),
             _ => Map::floor(seed, self.wave, boss, only),
         };
+        // Back from one of the Golden Mask's side quests, a hero stands before him.
+        let homeward = lobby && self.hunt.job.homeward;
         self.clear_floor();
-        self.set_down(self.map.start);
+        self.set_down(self.mask_stands().filter(|_| homeward).map_or(self.map.start, |p| p + vec2(40.0, 170.0)));
+        self.near_folk = self.map.folk.iter().position(|p| p.distance(self.player.pos) < crate::realm::HAIL);
 
         let shrines = self.map.shrines.iter().map(|&pos| Shrine { pos, blessing: Blessing::ALL[self.rng.below(5)], used: None }).collect();
         let vaults = self.map.vaults.iter().map(|&pos| Vault { pos, waves: None, open: None }).collect();
@@ -306,11 +309,11 @@ impl Game {
                     self.over_to = Some(site);
                     return true;
                 }
-                let from = self.place;
+                let (from, homeward) = (self.place, self.hunt.job.homeward);
                 self.enter_rift(door);
                 // Out of the gate that leads back to where they were.
                 let back = self.map.portals.iter().find(|p| from == Place::Rift(p.1)).map(|p| p.0);
-                if let (Some(at), true) = (back, self.map.land.is_some()) {
+                if let (Some(at), true) = (back, self.map.land.is_some() && !homeward) {
                     self.set_down(at + vec2(0.0, 180.0));
                 }
                 return true;

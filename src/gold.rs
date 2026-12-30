@@ -143,23 +143,31 @@ pub fn riddle_place(map: &Map, n: usize) -> Vec2 {
     open_place(map, room, vec2(0.0, 130.0))
 }
 
-/// Stands the quest's gates: the Golden Gate while it is sought, and the Companion's Gate ever after.
+/// Stands the quest's gates. The Golden Gate waits west of town while it is sought. Ever after it stands in town where
+/// the Golden Mask stood, and leads to the lobby, where he is now; and the Companion's Gate opens on its own maps.
 pub fn raise_gates(map: &mut Map, story: &Story) {
     map.portals.retain(|p| p.1 != Door::Golden);
     if story.golden == GATE {
         let at = open_place(map, WEST_ROOM, Vec2::ZERO);
         map.portals.push((at, Door::Golden));
-    } else if story.golden >= GRANTED && !map.portals.iter().any(|p| p.1 == Door::Companions) {
+    } else if story.golden >= GRANTED {
         let town = map.rooms[WEST_ROOM + 1].mid;
-        map.portals.push((town + COMPANIONS, Door::Companions));
+        map.portals.push((town + STAND, Door::Golden));
+        if !map.portals.iter().any(|p| p.1 == Door::Companions) {
+            map.portals.push((town + COMPANIONS, Door::Companions));
+        }
+        if let Some(i) = map.who.iter().position(|&w| w == Who::Mask) {
+            map.who.remove(i);
+            map.folk.remove(i);
+        }
     }
 }
 
 /// The words of the scene at the Golden Gate.
 pub const SCENE: [&str; 3] = [
     "THE GOLDEN MASK: Silence. Dawn. Friendship. You have found what is golden.",
-    "THE GOLDEN MASK: You have been granted access to the Companion's Gate, in town.",
-    "THE GOLDEN MASK: Walk through it to play with others, up to four of you. Co-op. Battle Royale. Versus.",
+    "THE GOLDEN MASK: The Golden Gate opens on the lobby. You will find me there.",
+    "THE GOLDEN MASK: Play with others there, up to four of you. Co-op. Battle Royale. Versus.",
 ];
 
 impl Game {
@@ -236,7 +244,7 @@ impl Game {
             _ if self.story.golden_again => "Return to The Golden Mask, in Lastlight, and begin again".to_owned(),
             (Some(n), _) => format!("Find what is golden: riddle {} of 3", n + 1),
             (_, GATE) => "Go to the Golden Gate, west of town".to_owned(),
-            _ => "Enter the Companion's Gate, in town".to_owned(),
+            _ => "Enter the Golden Gate, in town".to_owned(),
         }
     }
 
@@ -247,8 +255,7 @@ impl Game {
             Some(_) if self.hunt.woken && !self.hunt.fallen => None,
             Some(n) => Some(riddle_place(&self.map, n)),
             None if self.story.golden_again => self.mask_stands(),
-            None if self.story.golden == GATE => gate(Door::Golden),
-            None => gate(Door::Companions),
+            None => gate(Door::Golden),
         }
     }
 
@@ -263,7 +270,22 @@ impl Game {
         }
     }
 
-    /// The hero has walked up to the Golden Mask in town.
+    /// The first time in the lobby, his words about it are heard.
+    pub fn first_in_lobby(&mut self) {
+        if self.story.golden != GRANTED {
+            return;
+        }
+        self.story.golden = DONE;
+        self.save_wanted = true;
+        // The page plays the film of it; elsewhere it is told in still pictures.
+        if crate::phone::HAS_FILMS {
+            crate::phone::film("08_golden_mask_grants", "");
+        } else {
+            self.pending_cut = Some((0.0, Cut::GoldenGate));
+        }
+    }
+
+    /// The hero has walked up to the Golden Mask, in town or in the lobby.
     pub fn meet_mask(&mut self) {
         if self.story.golden == 0 {
             self.story.golden = 1;
@@ -395,35 +417,22 @@ impl Game {
     pub fn golden_gates(&mut self, door: Door, before: f32) -> bool {
         let through = before < crate::realm::GATE_HOLD && self.at_gate >= crate::realm::GATE_HOLD;
         match door {
-            Door::Golden if through && self.story.golden == GATE => {
-                self.story.golden = GRANTED;
-                self.save_wanted = true;
-                raise_gates(&mut self.map, &self.story);
-                let gate = self.map.rooms[WEST_ROOM + 1].mid + COMPANIONS;
-                self.props.retain(|p| p.pos.distance(gate) > 150.0);
-                self.sfx.push(Sfx::Gate);
-                // The page plays the film of it; elsewhere it is told in still pictures.
-                if crate::phone::HAS_FILMS {
-                    crate::phone::film("08_golden_mask_grants", "");
-                } else {
-                    self.pending_cut = Some((0.0, Cut::GoldenGate));
-                }
-                self.banner = "THE COMPANION'S GATE IS OPEN IN TOWN".to_owned();
-                self.banner_timer = 6.0;
-            }
-            // Home from a side quest, to where he stands.
-            Door::Golden if through && self.on_the_road() => {
-                self.hunt.job.homeward = true;
-                self.quest.depart = Some(crate::rift::LEAVE);
-                self.sfx.push(Sfx::Gate);
-            }
-            // Into the lobby, and from there through the gate of a mode, or home.
-            Door::Companions if through => {
-                if self.story.golden != DONE {
-                    self.story.golden = DONE;
+            // To the lobby, from west of town the first time and from the town itself ever after. A side quest's own
+            // golden gate leads there as well, to where the Golden Mask stands.
+            Door::Golden if through && (self.story.golden >= GATE || self.on_the_road()) => {
+                if self.on_the_road() {
+                    self.hunt.job.homeward = true;
+                } else if self.story.golden == GATE {
+                    self.story.golden = GRANTED;
                     self.save_wanted = true;
                 }
                 self.diving = Some(Door::Companions);
+                self.quest.depart = Some(crate::rift::LEAVE);
+                self.sfx.push(Sfx::Gate);
+            }
+            // To the first of its five maps.
+            Door::Companions if through => {
+                self.diving = Some(Door::Region(0));
                 self.quest.depart = Some(crate::rift::LEAVE);
                 self.sfx.push(Sfx::Gate);
             }
@@ -488,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn the_quest_runs_from_the_golden_mask_to_the_companions_gate() {
+    fn the_quest_runs_from_the_golden_mask_to_the_lobby() {
         let mut g = Game::new(Class::Monk);
         g.enter_reach(None);
         let gates = |g: &Game| g.map.portals.iter().filter(|p| matches!(p.1, Door::Golden | Door::Companions)).map(|p| p.1).collect::<Vec<_>>();
@@ -514,19 +523,31 @@ mod tests {
         let gate = g.golden_goal().expect("the arrow leads to it");
         assert!(gate.x < g.map.rooms[WEST_ROOM + 1].mid.x, "west of town");
         stand(&mut g, gate, 40);
-        assert!(g.pending_cut.is_some_and(|c| c.1 == Cut::GoldenGate));
-        assert_eq!(gates(&g), [Door::Companions]);
-        // It is still there when the hero comes back, and trolls may be met anywhere from now on.
-        g.enter_reach(None);
-        clear(&mut g);
-        assert!(gates(&g) == [Door::Companions] && g.trolls() == EVER_AFTER);
-        let gate = g.golden_goal().expect("the arrow leads to town");
-        stand(&mut g, gate, 40);
-        assert!(g.quest.depart.is_some() && !g.golden_road());
+        assert!(g.quest.depart.is_some());
         while g.departing(0.1) {}
         assert_eq!(g.place, Place::Rift(Door::Companions), "it opens on the lobby");
+        g.update_tale(1.0 / 30.0);
+        assert!(g.pending_cut.is_some_and(|c| c.1 == Cut::GoldenGate) && !g.golden_road());
+        let him = g.mask_stands().expect("he is there again");
+        stand(&mut g, him + vec2(0.0, 80.0), 2);
+        assert!(g.shop.as_ref().is_some_and(|s| s.who == Who::Mask), "and speaks");
+        g.shop = None;
+        // Both gates stand in town ever after, he is gone from there, and trolls may be met anywhere from now on.
+        g.enter_reach(None);
+        clear(&mut g);
+        assert!(gates(&g) == [Door::Golden, Door::Companions] && g.trolls() == EVER_AFTER && g.mask_stands().is_none());
+        let gate = |g: &Game, d: Door| g.map.portals.iter().find(|p| p.1 == d).expect("it stands").0 + vec2(0.0, 44.0);
+        let at = gate(&g, Door::Companions);
+        stand(&mut g, at, 40);
+        while g.departing(0.1) {}
+        assert_eq!(g.place, Place::Rift(Door::Region(0)), "the Companion's Gate leads to its maps");
+        g.enter_reach(None);
+        clear(&mut g);
+        let at = gate(&g, Door::Golden);
+        stand(&mut g, at, 40);
+        while g.departing(0.1) {}
+        assert_eq!(g.place, Place::Rift(Door::Companions));
         assert!(g.enemies.is_empty() && g.map.portals.len() == 5);
-        let gate = |g: &Game, d: Door| g.map.portals.iter().find(|p| p.1 == d).expect("the lobby has it").0 + vec2(0.0, 44.0);
         for mode in crate::online::Mode::ALL {
             let at = gate(&g, Door::Match(mode));
             g.banner.clear();
@@ -538,7 +559,7 @@ mod tests {
         let at = gate(&g, Door::Home);
         stand(&mut g, at, 40);
         while g.departing(0.1) {}
-        assert_eq!(g.place, Place::Reach, "and leads home");
+        assert!(g.place == Place::Reach && g.player.pos.distance(gate(&g, Door::Golden)) < 200.0, "and leads home");
         g.enter_rift(Door::Deep);
         let trolls = (0..600).filter(|_| { let i = g.spawn_at(g.map.start, false, false, 0); g.enemies[i].kind == Foe::Troll }).count();
         assert!((15..100).contains(&trolls), "{trolls} trolls among 600");

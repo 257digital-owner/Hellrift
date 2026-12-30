@@ -428,22 +428,22 @@ varying vec2 wp; uniform sampler2D Grain; uniform float Fine; uniform vec4 Here;
 float bright(vec3 c) { return dot(c, vec3(0.35, 0.5, 0.15)); }
 void main() {
   // nd: which way the surface faces on the screen, and the feet. Tens in uv.y are the flash of a blow, fours
-  // in uv.x are paint that gives light.
-  float flash = floor((uv.y + 0.02) / 10.0); float lamp = step(3.5, uv.x);
-  vec2 t = vec2(uv.x - lamp * 4.0, uv.y - flash * 10.0);
+  // in uv.x are paint that gives light, twos are faces, hair and boots, which are painted finely already.
+  float flash = floor((uv.y + 0.02) / 10.0); float lamp = step(3.5, uv.x); float own = step(1.5, uv.x) * (1.0 - lamp);
+  vec2 t = vec2(uv.x - lamp * 4.0 - own * 2.0, uv.y - flash * 10.0);
   vec3 a = texture2D(Texture, t).rgb;
   // The paint tells its own relief: what the painter lit stands proud, what he darkened lies deep. So every
   // rivet, scar and fold turns the light a little, whichever way it comes.
   vec2 e = vec2(0.0009765625, 0.0);
   vec2 g = vec2(bright(texture2D(Texture, t + e.xy).rgb), bright(texture2D(Texture, t + e.yx).rgb)) - bright(a);
-  g = clamp(g * clamp((max(abs(g.x), abs(g.y)) - 0.008) / 0.03, 0.0, 1.0) * 1.7, -0.55, 0.55) * (1.0 - lamp);
+  g = clamp(g * clamp((max(abs(g.x), abs(g.y)) - 0.008) / 0.03, 0.0, 1.0) * mix(1.7, 0.7, own), -0.55, 0.55) * (1.0 - lamp);
   vec2 f = nd.xy + vec2(-g.x, g.y); f *= min(1.0, 0.985 / max(length(f), 0.001));
   // From the screen's directions to the floor's: across, towards the viewer, and up.
   float z = sqrt(max(1.0 - dot(f, f), 0.0));
   vec3 n = normalize(vec3(f.x, z * 0.8253 - f.y * 0.5646, f.y * 0.8253 + z * 0.5646));
   vec3 c = min(a * tint.rgb * 1.22, 1.0);
   // Hide, bark and rock have pores and scratches of their own.
-  c *= mix(1.0, clamp(texture2D(Grain, fract(t * 4.3)).b * 1.75 + 0.04, 0.35, 1.5), Fine * (1.0 - lamp));
+  c *= mix(1.0, clamp(texture2D(Grain, fract(t * 4.3)).b * 1.75 + 0.04, 0.35, 1.5), Fine * (1.0 - lamp) * (1.0 - own));
   c = pow(c, vec3(1.76));
   // A menu brings a light of its own.
   vec3 L = mix(light(at), Here.rgb, Here.a); vec3 D = mix(way(at), vec3(-0.45, 0.45, 0.77), Here.a);
@@ -456,7 +456,7 @@ void main() {
   float rim = pow(1.0 - z, 3.0);
   col += L / (1.0 + 0.4 * L) * (0.05 + c) * rim * max(dot(n, D) + 0.35, 0.0);
   // Close to the ground less gets in.
-  col *= mix(0.60, 1.0, smoothstep(0.0, 46.0, -wp.y));
+  col *= mix(mix(0.60, 0.90, own), 1.0, smoothstep(0.0, 46.0, -wp.y));
   col = sqrt(soft(col) * 1.06);
   col *= 0.76 + 0.46 * max(dot(n, normalize(vec3(-0.62, 0.35, 0.70))), 0.0);
   col = mix(min(col, vec3(0.94)), sqrt(c) * 1.02 + 0.05, lamp * 0.92);

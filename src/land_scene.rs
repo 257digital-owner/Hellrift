@@ -154,7 +154,7 @@ impl Game {
         let ink = Color::new(0.01, 0.0, 0.03, 0.82 * k);
         art::patch(art::SOLID, [vec2(0.0, sh * 0.58), vec2(sw, sh * 0.58), vec2(sw, sh * 0.80), vec2(0.0, sh * 0.80)], [alpha(ink, 0.0), alpha(ink, 0.0), ink, ink], 0.0, 0.0);
         draw_rectangle(0.0, sh * 0.80, sw, sh * 0.20 + 1.0, ink);
-        centered_text(if a.land > WORLD { "THE OBLIVION GATE" } else { "THE COMPANION'S GATE" }, sw / 2.0, sh * 0.82, 26.0, alpha(WHITE, k));
+        centered_text(if a.land > WORLD { "THE OBLIVION GATE" } else if a.land == 0 { "THE GOLDEN GATE" } else { "THE COMPANION'S GATE" }, sw / 2.0, sh * 0.82, 26.0, alpha(WHITE, k));
         let name = if a.land == 0 { "THE LOBBY".to_owned() } else { format!("MAP {} OF {WORLD}", (a.land - 1) % WORLD + 1) };
         centered_text(&name, sw / 2.0, sh * 0.92, 50.0, alpha(GOLD, k));
     }
@@ -186,7 +186,8 @@ impl Game {
         for &(p, door) in &self.map.portals {
             mark(p, crate::realm_ui::gate_color(door), &match door {
                 Door::Region(n) => format!("To map {}", n % WORLD + 1),
-                Door::Oblivion | Door::Golden => "To Lastlight".to_owned(),
+                Door::Oblivion | Door::Home => "To Lastlight".to_owned(),
+                Door::Golden => "To the Golden Mask".to_owned(),
                 _ => "To the lobby".to_owned(),
             });
         }
