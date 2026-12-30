@@ -29,8 +29,8 @@ pub const LEFT: u32 = 14;
 pub const RIGHT: u32 = 15;
 
 /// What is done once with each press in the field. Which button it is on is chosen: see `controls.rs`.
-const FIELD: [usize; 13] = [
-    touch::DODGE, 1, 2, 3, 4, touch::POTION, touch::ULT, touch::FATAL, touch::BLESS, touch::MAP, touch::BAG, touch::PAUSE, touch::CAMERA,
+const FIELD: [usize; 14] = [
+    touch::DODGE, 1, 2, 3, 4, touch::POTION, touch::ULT, touch::FATAL, touch::BLESS, touch::MAP, touch::BAG, touch::PAUSE, touch::CAMERA, touch::LOCK,
 ];
 /// How far a stick may lean by itself, and how fast it carries the pointer over a menu.
 const SLACK: f32 = 0.22;

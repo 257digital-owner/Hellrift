@@ -15,18 +15,19 @@ use crate::touch;
 
 /// Everything that can be put on another key or button, in the order of the page and of the save.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Act { Up, Left, Down, Right, Attack, Skill1, Skill2, Skill3, Skill4, Ultimate, Dodge, Block, Fatal, Potion, Blessing, Bag, Map, Pause, Camera, Recall }
+pub enum Act { Up, Left, Down, Right, Attack, Skill1, Skill2, Skill3, Skill4, Ultimate, Dodge, Block, Fatal, Potion, Blessing, Bag, Map, Pause, Camera, Recall, Lock }
 
 use Act::*;
-const ALL: [Act; 20] = [Up, Left, Down, Right, Attack, Skill1, Skill2, Skill3, Skill4, Ultimate, Dodge, Block, Fatal, Potion, Blessing, Bag, Map, Pause, Camera, Recall];
-const NAMES: [&str; 20] = [
+const ACTS: usize = 21;
+const ALL: [Act; ACTS] = [Up, Left, Down, Right, Attack, Skill1, Skill2, Skill3, Skill4, Ultimate, Dodge, Block, Fatal, Potion, Blessing, Bag, Map, Pause, Camera, Recall, Lock];
+const NAMES: [&str; ACTS] = [
     "Walk up", "Walk left", "Walk down", "Walk right", "Attack", "Skill 1", "Skill 2", "Skill 3", "Skill 4", "Ultimate",
-    "Roll", "Block", "Fatal Blow", "Potion", "Blessing", "Hero and bag", "Map", "Pause", "Camera", "Recall to town",
+    "Roll", "Block", "Fatal Blow", "Potion", "Blessing", "Hero and bag", "Map", "Pause", "Camera", "Recall to town", "Lock on",
 ];
 /// The touch button each of them is, where there is one, by which the controller knows them. Walking is the stick's.
-const TOUCH: [Option<usize>; 20] = [
+const TOUCH: [Option<usize>; ACTS] = [
     None, None, None, None, Some(touch::ATTACK), Some(1), Some(2), Some(3), Some(4), Some(touch::ULT),
-    Some(touch::DODGE), Some(touch::GUARD), Some(touch::FATAL), Some(touch::POTION), Some(touch::BLESS), Some(touch::BAG), Some(touch::MAP), Some(touch::PAUSE), Some(touch::CAMERA), None,
+    Some(touch::DODGE), Some(touch::GUARD), Some(touch::FATAL), Some(touch::POTION), Some(touch::BLESS), Some(touch::BAG), Some(touch::MAP), Some(touch::PAUSE), Some(touch::CAMERA), None, Some(touch::LOCK),
 ];
 
 /// The keys that may be chosen. Those the game keeps for itself, such as Escape, the numbers and the lobby's, are not here.
@@ -49,19 +50,19 @@ const SIZES: [(&str, f32); 3] = [("NORMAL", 1.0), ("LARGE", 1.09), ("SMALL", 0.8
 #[derive(Clone, PartialEq, Debug)]
 struct Choice {
     /// Places in `KEYS`, and numbers of buttons, for each act.
-    keys: [u8; 20],
-    pads: [u8; 20],
+    keys: [u8; ACTS],
+    pads: [u8; ACTS],
     size: u8,
     left_handed: bool,
 }
 
 impl Default for Choice {
     fn default() -> Self {
-        let mut keys = [0; 20];
-        (0..20).for_each(|i| keys[i] = i as u8);
-        let mut pads = [NONE; 20];
+        let mut keys = [0; ACTS];
+        (0..ACTS).for_each(|i| keys[i] = i as u8);
+        let mut pads = [NONE; ACTS];
         for (a, b) in [(Attack, pad::A), (Dodge, pad::B), (Skill1, pad::X), (Skill2, pad::Y), (Skill3, pad::RB), (Skill4, pad::RT), (Potion, pad::LB), (Block, pad::LT), (Ultimate, pad::UP),
-            (Fatal, pad::RIGHT), (Blessing, pad::LEFT), (Map, pad::DOWN), (Bag, pad::VIEW), (Pause, pad::MENU), (Camera, pad::RIGHT_STICK)] {
+            (Fatal, pad::RIGHT), (Blessing, pad::LEFT), (Map, pad::DOWN), (Bag, pad::VIEW), (Pause, pad::MENU), (Camera, pad::RIGHT_STICK), (Lock, pad::LEFT_STICK)] {
             pads[a as usize] = b as u8;
         }
         Self { keys, pads, size: 0, left_handed: false }
@@ -87,12 +88,18 @@ impl Choice {
     /// Read back from a save; anything that makes no sense is as it was at first.
     fn read(from: &[u8]) -> Self {
         let first = Self::default();
-        if from.len() != 42 {
+        // Written before one could lock on: that goes on a key and a button nothing else has.
+        let older = from.len() == 2 + 2 * (ACTS - 1);
+        if from.len() != 2 + 2 * ACTS && !older {
             return first;
         }
-        let part = |at: usize| -> [u8; 20] { std::array::from_fn(|i| from[at + i]) };
-        let (keys, pads) = (part(2), part(22));
-        let twice = |all: &[u8; 20]| all.iter().enumerate().any(|(i, k)| *k != NONE && all[..i].contains(k));
+        let many = if older { ACTS - 1 } else { ACTS };
+        let part = |at: usize| -> [u8; ACTS] {
+            let had = &from[at..at + many];
+            std::array::from_fn(|i| had.get(i).copied().unwrap_or_else(|| (0..KEYS.len() as u8).map(|k| if at == 2 { (k + i as u8) % KEYS.len() as u8 } else { k }).find(|k| !had.contains(k)).unwrap_or(NONE)))
+        };
+        let (keys, pads) = (part(2), part(2 + many));
+        let twice = |all: &[u8; ACTS]| all.iter().enumerate().any(|(i, k)| *k != NONE && all[..i].contains(k));
         let sound = keys.iter().all(|&k| usize::from(k) < KEYS.len()) && !twice(&keys) && !twice(&pads)
             && pads.iter().zip(&first.pads).all(|(&b, &f)| if f == NONE { b == NONE } else { b < 16 });
         if sound { Self { keys, pads, size: from[0] % 3, left_handed: from[1] == 1 } } else { first }
@@ -141,10 +148,11 @@ pub fn way_in(lift: f32) -> Rect {
 fn foot(i: usize) -> Rect {
     Rect::new(screen_width() / 2.0 - 402.0 + 203.0 * i as f32, screen_height() / 2.0 + 214.0, 195.0, 46.0)
 }
+const ROWS: usize = ACTS.div_ceil(2);
 /// The two things that can be tapped in a row: the key, then the button.
 fn cell(act: usize, on_pad: bool) -> Rect {
-    let (x, y) = (screen_width() / 2.0 - 402.0 + 410.0 * (act / 10) as f32, screen_height() / 2.0 - 172.0);
-    Rect::new(x + if on_pad { 278.0 } else { 162.0 }, y + 37.0 * (act % 10) as f32, 110.0, 33.0)
+    let (x, y) = (screen_width() / 2.0 - 402.0 + 410.0 * (act / ROWS) as f32, screen_height() / 2.0 - 172.0);
+    Rect::new(x + if on_pad { 278.0 } else { 162.0 }, y + 33.5 * (act % ROWS) as f32, 110.0, 30.0)
 }
 
 impl Game {
@@ -202,18 +210,18 @@ impl Game {
         centered_text("CONTROLS", sw / 2.0, sh / 2.0 - 228.0, 38.0, LEAF);
         filigree(vec2(sw / 2.0, sh / 2.0 - 212.0), 240.0);
         for half in 0..2 {
-            let r = cell(half * 10, false);
+            let r = cell(half * ROWS, false);
             centered_text("KEY", r.x + 55.0, r.y - 8.0, 16.0, DIM);
             centered_text("CONTROLLER", r.x + 171.0, r.y - 8.0, 16.0, DIM);
         }
         let now = chosen(|c| c.clone());
         for (act, name) in NAMES.iter().enumerate() {
             let r = cell(act, false);
-            shadow_text(name, r.x - 158.0, r.y + 23.0, 20.0, WHITE);
+            shadow_text(name, r.x - 158.0, r.y + 21.0, 20.0, WHITE);
             for on_pad in [false, true] {
                 let r = cell(act, on_pad);
                 if on_pad && TOUCH[act].is_none() {
-                    centered_text(if act < 4 { "LEFT STICK" } else { "MENU" }, r.x + r.w / 2.0, r.y + 22.0, 16.0, DIM);
+                    centered_text(if act < 4 { "LEFT STICK" } else { "MENU" }, r.x + r.w / 2.0, r.y + 20.0, 16.0, DIM);
                     continue;
                 }
                 let waits = page.waiting == Some((on_pad, act));
@@ -252,6 +260,12 @@ mod tests {
         assert_eq!((c.pads[Attack as usize], c.pads[Skill4 as usize]), (pad::RT as u8, pad::A as u8));
         (c.size, c.left_handed) = (1, true);
         assert_eq!(Choice::read(&c.written()), c);
+        // One from before there was a lock keeps what was chosen, and gets a key and a button for it.
+        let new = c.written();
+        let old: Vec<u8> = new[..22].iter().chain(&new[23..43]).copied().collect();
+        let read = Choice::read(&old);
+        assert_eq!((&read.keys[..20], &read.pads[..20]), (&c.keys[..20], &c.pads[..20]));
+        assert!(KEYS[usize::from(read.keys[Lock as usize])].1 == "C" && u32::from(read.pads[Lock as usize]) == pad::LEFT_STICK);
         // A spoilt save does not leave anybody without controls.
         let mut bad = c.written();
         bad[5] = bad[6];
