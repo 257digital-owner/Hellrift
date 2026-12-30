@@ -154,7 +154,7 @@ impl Game {
 
     /// A person or monster standing still in a panel.
     fn draw_likeness(&self, art: &Art, who: Who, feet: Vec2) {
-        let pose = self.likeness_pose();
+        let (pose, calm) = (self.likeness_pose(), self.duce_calm());
         // The Golden Mask brings his light with him. A panel is drawn flat, so its glow needs the effect ink.
         if who == Who::Mask {
             crate::art::flat(false);
@@ -162,12 +162,18 @@ impl Game {
         }
         if who == Who::Duce {
             crate::art::flat(false);
-            crate::adorn::forged(feet, 128.0, pose.time, false);
+            crate::adorn::forged(feet, 128.0, pose.time, false, 1.0 - calm);
+            crate::adorn::settled(feet, 128.0, pose.time, calm);
         }
         let mut stage = Stage::plain(&art.gpu);
         match who {
             Who::Tale => {}
-            _ => stage.folk(&art.cast, who, feet, 128.0, WHITE, 0.0, pose.time, true),
+            _ => {
+                if who == Who::Duce && calm > 0.0 {
+                    stage.folk_halo(&art.cast, who, feet, 128.0, 0.0, pose.time, true, calm);
+                }
+                stage.folk(&art.cast, who, feet, 128.0, WHITE, 0.0, pose.time, true);
+            }
         }
         stage.flush();
         if who == Who::Mask {
@@ -175,7 +181,7 @@ impl Game {
             crate::art::flat(true);
         }
         if who == Who::Duce {
-            crate::adorn::forged(feet, 128.0, pose.time, true);
+            crate::adorn::forged(feet, 128.0, pose.time, true, 1.0 - calm);
             crate::art::flat(true);
         }
     }
@@ -347,7 +353,12 @@ impl Game {
         }
         if who == Who::Duce {
             stage.flush();
-            crate::adorn::forged(feet, high * 1.10, self.time, false);
+            let calm = self.duce_calm();
+            crate::adorn::forged(feet, high * 1.10, self.time, false, 1.0 - calm);
+            crate::adorn::settled(feet, high * 1.10, self.time, calm);
+            if calm > 0.0 {
+                stage.folk_halo(&art.cast, who, feet, high, yaw, self.time + i as f32 * 1.7, false, calm);
+            }
         }
         stage.folk(&art.cast, who, feet, high, WHITE, yaw, self.time + i as f32 * 1.7, false);
         if who == Who::Dea {
@@ -364,7 +375,7 @@ impl Game {
         }
         if who == Who::Duce {
             stage.flush();
-            crate::adorn::forged(feet, high * 1.10, self.time, true);
+            crate::adorn::forged(feet, high * 1.10, self.time, true, 1.0 - self.duce_calm());
         }
     }
 

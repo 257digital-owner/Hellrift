@@ -296,6 +296,8 @@ pub enum Ink {
     Liquid,
     /// The water of the fountain, which keeps a depth like the stone about it.
     Water,
+    /// Light about a shape, worked out from a picture of the shape alone.
+    Halo,
 }
 
 /// Collects quads and draws them in as few calls as possible.

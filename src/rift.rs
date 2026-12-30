@@ -191,6 +191,7 @@ impl Game {
             self.populate(boss);
         }
         self.begin_errand();
+        self.duce_heard = None;
         let zone = theme(self.map.zone_at(self.player.pos));
         self.banner = match door {
             _ if self.on_errand() => std::mem::take(&mut self.banner),

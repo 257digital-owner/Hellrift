@@ -852,7 +852,7 @@ impl Game {
         self.draw_aura(feet, false);
         let forged = player.class == Class::Duce && !self.dead;
         if forged {
-            adorn::forged(feet, 118.0, self.time, false);
+            adorn::settled(feet, 118.0, self.time, 1.0);
         }
         self.draw_blessed(feet, false);
         let size = HERO_SIZE;
@@ -869,6 +869,9 @@ impl Game {
                 adorn::weapon(charm, &marks, fists, own, t);
             }
         }
+        if forged {
+            stage.hero_halo(&art.cast, player.class, stand, size, pose, 1.0);
+        }
         stage.hero(&art.cast, player.class, stand, size, WHITE, pose, if player.sure_crit > 0.0 { 0.22 } else { 0.0 });
         stage.flush();
         if worn && pose.swing > 0.0 {
@@ -882,9 +885,6 @@ impl Game {
             adorn::aura(look.get(Part::Aura), feet, 1.0, own, t, true);
         }
         self.draw_aura(feet, true);
-        if forged {
-            adorn::forged(feet, 118.0, self.time, true);
-        }
         self.draw_blessed(feet, true);
         self.draw_guard(view);
         if player.ward > 0.0 || player.blessed(crate::boons::Blessing::Stone) {

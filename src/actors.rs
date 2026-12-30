@@ -84,6 +84,39 @@ impl<'a> Stage<'a> {
         m.draw(b, pose, show);
         true
     }
+    /// Light that lies close about a figure and follows its shape: green against it, and gold outside that. The shape is
+    /// drawn into a small picture of its own, and the light worked out from how far each spot is from it.
+    fn halo(&mut self, m: &Solid, pose: &Pose, feet: Vec2, size: Vec2, k: f32) {
+        self.flush();
+        if !self.gpu.on() {
+            return;
+        }
+        let window = Rect::new(feet.x - size.y * 0.60, feet.y - size.y * 1.17, size.y * 1.20, size.y * 1.44);
+        let picture = self.gpu.aside(window, self.flat, || {
+            let mut alone = Batch::new(Ink::Solid, None);
+            m.draw(&mut alone, pose, &Showing { feet, size, tint: WHITE, flash: 0.0, behind: 0.0, shape: true });
+            alone.flush();
+        });
+        let (l, t, r, b) = (window.x, window.y, window.x + window.w, window.y + window.h);
+        let mut light = Batch::new(Ink::Halo, Some(picture));
+        light.quad([vec2(l, t), vec2(r, t), vec2(r, b), vec2(l, b)], [Color::new(1.0, 1.0, 1.0, k); 4], (0.0, 0.0, 1.0, 1.0), [vec4(1.0 / window.w, 1.0 / window.h, size.y / 142.0, 0.0); 4]);
+        light.flush();
+    }
+    /// That light about a hero, to be drawn before them.
+    pub fn hero_halo(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, pose: Pose, k: f32) {
+        if let (Some(m), true) = (cast.model(class), self.solid()) {
+            self.halo(m, &pose, feet, cast.solid_size(class, feet, s), k);
+        }
+    }
+    /// The same about one of the townsfolk.
+    #[allow(clippy::too_many_arguments)]
+    pub fn folk_halo(&mut self, cast: &Cast, who: Person, feet: Vec2, high: f32, yaw: f32, time: f32, talks: bool, k: f32) {
+        if let Some((m, tall)) = townsman(who).and_then(|(i, tall)| Some((cast.guests[i - HEROES].as_ref()?, tall))).filter(|_| self.solid()) {
+            let manner = idling(ways(who), time, if talks { 3.7 } else { 6.5 }, who as u32);
+            let pose = Pose { yaw, manner, ..Pose::still(vec2(yaw.sin(), yaw.cos()), time) };
+            self.halo(m, &pose, feet, vec2(high, high) * tall, k);
+        }
+    }
     /// The shadow of one, along the floor.
     fn shade(&mut self, m: &Solid, pose: &Pose, feet: Vec2, size: Vec2, light: (Vec2, f32)) {
         self.batch.flush();
@@ -105,7 +138,7 @@ impl<'a> Stage<'a> {
     fn stood(&mut self, m: &Solid, feet: Vec2, high: f32, tint: Color, turned: f32) -> bool {
         let pose = Pose::still(vec2(turned, 1.0), 0.0);
         let size = vec2(high, high) * crate::art::depth().size(feet.y);
-        self.figure(m, &pose, &Showing { feet, size, tint, flash: 0.0, behind: (1.0 - tint.a) * high })
+        self.figure(m, &pose, &Showing { feet, size, tint, flash: 0.0, behind: (1.0 - tint.a) * high, shape: false })
     }
     /// The batch for solid figures, once whatever comes before them is drawn.
     fn carve(&mut self, ink: Ink) -> Option<&mut Batch> {
@@ -654,7 +687,7 @@ impl Stage<'_> {
             // Whoever is speaking uses their hands more.
             let manner = idling(ways(who), time, if talks { 3.7 } else { 6.5 }, who as u32);
             let pose = Pose { yaw, manner, ..Pose::still(vec2(yaw.sin(), yaw.cos()), time) };
-            self.figure(m, &pose, &Showing { feet, size: vec2(high, high) * tall, tint, flash: 0.0, behind: 0.0 });
+            self.figure(m, &pose, &Showing { feet, size: vec2(high, high) * tall, tint, flash: 0.0, behind: 0.0, shape: false });
             return;
         }
         if who == Person::Mask {
@@ -734,7 +767,7 @@ impl Stage<'_> {
     #[allow(clippy::too_many_arguments)]
     pub fn hero(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, tint: Color, pose: Pose, flash: f32) {
         if let Some(m) = cast.model(class).filter(|_| self.solid()) {
-            let show = Showing { feet, size: cast.solid_size(class, feet, s), tint, flash, behind: 0.0 };
+            let show = Showing { feet, size: cast.solid_size(class, feet, s), tint, flash, behind: 0.0, shape: false };
             self.figure(m, &pose, &show);
             return;
         }
@@ -751,7 +784,7 @@ impl Stage<'_> {
     /// The hero brought to the front of everything that keeps a depth, to be seen through it.
     pub fn hero_over(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, tint: Color, pose: Pose) {
         if let Some(m) = cast.model(class).filter(|_| self.solid()) {
-            let show = Showing { feet, size: cast.solid_size(class, feet, s), tint, flash: 0.0, behind: -700.0 };
+            let show = Showing { feet, size: cast.solid_size(class, feet, s), tint, flash: 0.0, behind: -700.0, shape: false };
             self.figure(m, &pose, &show);
             return;
         }
@@ -772,7 +805,7 @@ impl Stage<'_> {
             let high = kind.height(radius) * crate::art::depth().size(feet.y);
             // Someone seen through stands back, so as not to hide what is around them.
             let behind = (1.0 - tint.a) * high * 2.2;
-            self.figure(m, &pose, &Showing { feet, size: bent * high, tint, flash, behind });
+            self.figure(m, &pose, &Showing { feet, size: bent * high, tint, flash, behind, shape: false });
             return;
         }
         let who = stand_in(kind);
