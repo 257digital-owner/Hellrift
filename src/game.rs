@@ -98,6 +98,8 @@ pub struct Game {
     pub lock: crate::lock::Lock,
     /// When Duce The Maker was spoken to on this visit to the lobby: his aura is another from then on.
     pub duce_heard: Option<f32>,
+    /// Seconds for which the hero still counts as fighting.
+    pub fight: f32,
     /// Venom sacs lying about.
     pub tokens: Vec<Vec2>,
     /// For each band of the open world, how long it has been wiped out.
@@ -283,6 +285,7 @@ impl Game {
             near_folk: None,
             lock: crate::lock::Lock::default(),
             duce_heard: None,
+            fight: 0.0,
             tokens: Vec::new(),
             lairs: Vec::new(),
             altar_fight: None,
@@ -623,6 +626,7 @@ impl Game {
         }));
         let ask = crate::lock::Asked { button: thumbs.pressed[touch::LOCK] || self.struck(key(Act::Lock)), tap: tap.map(place), cursor: (!thumbs.active).then_some(mouse_world), push: want };
         self.update_lock(&ask, dt);
+        self.keep_fight(dt);
         if self.player.guard.up {
             // Braced: slow on their feet.
             want *= 0.4;
