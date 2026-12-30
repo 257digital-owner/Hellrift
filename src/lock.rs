@@ -45,7 +45,21 @@ pub struct Asked {
     pub push: Vec2,
 }
 
+/// An enemy this near, and awake, means there is a fight on.
+const FIGHT_REACH: f32 = 520.0;
+/// How long a fight is remembered after the last of them, and how much of that is spent fading.
+const FIGHT_LINGERS: f32 = 2.5;
+pub const FIGHT_FADES: f32 = 0.8;
+
 impl Game {
+    pub fn keep_fight(&mut self, dt: f32) {
+        self.fight = if self.foe_near(self.player.pos) { FIGHT_LINGERS } else { (self.fight - dt).max(0.0) };
+    }
+
+    pub fn foe_near(&self, at: Vec2) -> bool {
+        self.enemies.iter().any(|e| e.awake && e.hp > 0.0 && e.pos.distance(at) < FIGHT_REACH + e.radius)
+    }
+
     /// Whoever is locked on to, by their place in the list.
     pub fn locked(&self) -> Option<usize> {
         self.enemies.iter().position(|e| e.locked && e.hp > 0.0)
@@ -262,5 +276,23 @@ mod tests {
         assert_eq!(g.locked_at(), Some(at));
         g.update_lock(&Asked { tap: Some(at + vec2(0.0, 900.0)), ..STILL }, 0.02);
         assert_eq!(g.locked(), Some(1), "the floor means nothing");
+    }
+
+    #[test]
+    fn a_fight_is_on_only_while_an_awake_enemy_is_close_and_a_moment_after() {
+        let mut g = between();
+        g.keep_fight(0.016);
+        assert!(g.fight > FIGHT_FADES, "enemies at his side");
+        for e in g.enemies.iter_mut() {
+            e.awake = false;
+        }
+        assert!(!g.foe_near(g.player.pos), "sleepers are no fight");
+        g.enemies.clear();
+        g.keep_fight(1.0);
+        assert!(g.fight > 0.0, "it lingers");
+        for _ in 0..4 {
+            g.keep_fight(1.0);
+        }
+        assert_eq!(g.fight, 0.0);
     }
 }

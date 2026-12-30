@@ -15,6 +15,7 @@ use crate::enemy::{Affix, Enemy};
 use crate::foes::Mood;
 use crate::fx::streak;
 use crate::game::{Game, foe_size, HERO_SIZE, TAU};
+use crate::lock::FIGHT_FADES;
 use crate::gpu;
 use crate::loot::Rarity;
 use crate::look::Part;
@@ -852,9 +853,14 @@ impl Game {
         }
         stage.flush();
         self.draw_aura(feet, false);
-        let forged = player.class == Class::Duce && !self.dead;
-        if forged {
-            adorn::settled(feet, 118.0, self.time, 1.0);
+        // Duce stands in his blue circle always; his aura comes out only for a fight.
+        let duce = player.class == Class::Duce && !self.dead;
+        let aura = if duce { (self.fight / FIGHT_FADES).min(1.0) } else { 0.0 };
+        if duce {
+            adorn::circle(feet, self.time);
+        }
+        if aura > 0.0 {
+            adorn::settled(feet, 118.0, self.time, aura);
         }
         self.draw_blessed(feet, false);
         let size = HERO_SIZE;
@@ -871,8 +877,8 @@ impl Game {
                 adorn::weapon(charm, &marks, fists, own, t);
             }
         }
-        if forged {
-            stage.hero_halo(&art.cast, player.class, stand, size, pose, 1.0);
+        if aura > 0.0 {
+            stage.hero_halo(&art.cast, player.class, stand, size, pose, aura);
         }
         stage.hero(&art.cast, player.class, stand, size, WHITE, pose, if player.sure_crit > 0.0 { 0.22 } else { 0.0 });
         stage.flush();

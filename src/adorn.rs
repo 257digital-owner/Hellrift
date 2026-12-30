@@ -96,6 +96,14 @@ pub fn gilded(feet: Vec2, high: f32, t: f32, front: bool, flare: f32) {
     circling(feet, high, t, false, flare);
 }
 
+/// The blue circle a played Duce always stands in, flat on the ground.
+pub fn circle(feet: Vec2, t: f32) {
+    let c = Color::new(0.45, 0.72, 1.0, 1.0);
+    decal(GLOW, feet, vec2(96.0, 96.0), 0.0, alpha(c, 0.22), 1.0, 0.0);
+    decal(RUNE, feet, vec2(64.0, 64.0), t * 0.35, alpha(c, 0.75), 1.0, 0.3);
+    decal(RING, feet, vec2(76.0, 76.0), 0.0, alpha(c, 0.95), 1.0, 0.4);
+}
+
 const JADE: Color = Color::new(0.16, 0.95, 0.34, 1.0);
 const PITCH: Color = Color::new(0.004, 0.010, 0.006, 1.0);
 

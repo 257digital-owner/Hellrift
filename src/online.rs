@@ -1188,8 +1188,11 @@ impl Game {
         let forged = q.class == Class::Duce;
         if forged {
             stage.flush();
-            crate::adorn::settled(feet, 118.0, self.time, 1.0);
-            stage.hero_halo(&art.cast, q.class, feet, HERO_SIZE, self.peer_pose(q), 1.0);
+            crate::adorn::circle(feet, self.time);
+            if self.foe_near(q.pos) {
+                crate::adorn::settled(feet, 118.0, self.time, 1.0);
+                stage.hero_halo(&art.cast, q.class, feet, HERO_SIZE, self.peer_pose(q), 1.0);
+            }
         }
         stage.hero(&art.cast, q.class, feet, HERO_SIZE, WHITE, self.peer_pose(q), 0.0);
         if q.blocking {
