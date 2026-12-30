@@ -389,6 +389,14 @@ def places():
         place(name, loud, make)
 
 
+def glass():
+    """A bottle broken over a head: the knock, the burst, the pieces on the floor and the froth."""
+    for i in range(3):
+        bits = [later(metal(pick(.10, .34), (pick(2600, 4200), pick(4700, 6600), pick(7000, 9200)), pick(16, 34)) * pick(.10, .34), .012 + pick(0, .62) ** 1.5) for _ in range(26)]
+        effect(out, f"bottle{i + 1}", room(mix(thud(150 + 16 * i, .14, 30) * 1.3, ring(snap(.07, 500, 4200, 60), 760 + 70 * i, 6) * .9, snap(.10, 2600, 11000, 42) * 1.5, *bits,
+                                               later(high(noise(.55), 3400) * env(T(.55), .05, .08, .40) * .10, .05)), wet=.14), -15)
+
+
 if __name__ == "__main__":
     out = sys.argv[1]
     want = sys.argv[2:] or ["effects", "music", "places"]
@@ -397,5 +405,7 @@ if __name__ == "__main__":
     if "music" in want:
         for tune in (theme, town, wilds, battle, boss, companions):
             tune()
+    if "glass" in want:
+        glass()
     if "places" in want:
         places()

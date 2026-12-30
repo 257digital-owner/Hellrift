@@ -3,8 +3,8 @@
 
 use macroquad::prelude::*;
 
-use crate::art::{alpha, decal, glow, hash, mix, patch, smoke, stamp, unit, Piece};
-use crate::art::{BEAM, CHIP, CRACK, EMBER, GLOW, LEAF, MIST, RAYS, RING, RUNE, SCORCH, SHAFT, SHARD, SLASH, SOLID, SPARK, STAR, WISP};
+use crate::art::{alpha, decal, depth, glow, hash, mix, patch, smoke, stamp, unit, Piece};
+use crate::art::{BEAM, BUBBLE, CHIP, CRACK, EMBER, GLOW, LEAF, MIST, RAYS, RING, RUNE, SCORCH, SHAFT, SHARD, SLASH, SOLID, SPARK, STAR, WISP};
 use crate::dungeon::{View, SQUASH};
 use crate::enemy::Enemy;
 use crate::fx::{arc_of_lightning, streak};
@@ -568,6 +568,104 @@ pub fn toss(view: &View, pos: Vec2, t: f32, c: Color) {
         streak(s + vec2(x, 6.0), s + vec2(x * 1.2, -40.0 - 70.0 * t - 14.0 * unit(i, 3)), 4.0 * k + 1.0, c, k);
     }
     stamp(SHARD, s - vec2(0.0, 90.0 * t), vec2(8.0, 8.0) * k, t * 8.0, alpha(WHITE, k), 0.6, 0.3);
+}
+
+/// So far above someone's feet: figures stand straight up, and do not lean as walls do.
+fn above(foot: Vec2, h: f32) -> Vec2 {
+    foot - vec2(0.0, h * depth().size(foot.y))
+}
+
+/// A brown glass bottle, held by the neck like a club: lifted from the hip, shown to whoever it
+/// is meant for, and brought down. `t` runs from the reach for it to the blow.
+pub fn bottle(from: Vec2, to: Vec2, hand: f32, t: f32) {
+    let side = if to.x < from.x { -1.0 } else { 1.0 };
+    let rise = crate::rig::ease((t / 0.30).min(1.0));
+    let fall = ((t - 0.68) / 0.32).clamp(0.0, 1.0).powf(1.7);
+    let held = above(from + vec2(side * 20.0, 0.0), hand * (0.42 + 0.33 * rise));
+    let struck = above(to + vec2(-side * 30.0, 0.0), 92.0);
+    let grip = held.lerp(struck, fall) - vec2(0.0, 34.0 * (fall * std::f32::consts::PI).sin());
+    let turn = side * (-0.42 * rise + (t * 26.0).sin() * 0.05 * (1.0 - fall) + 2.15 * fall);
+    let size = 0.80 * depth().size(from.y).max(0.85);
+    let (sin, cos) = turn.sin_cos();
+    let at = |x: f32, y: f32| grip + vec2(x * cos - y * sin, x * sin + y * cos) * size;
+    let shape = |low: f32, high: f32, a: f32, z: f32, left: Color, right: Color| {
+        patch(SOLID, [at(-z, -high), at(z, -high), at(a, -low), at(-a, -low)], [left, right, right, left], 0.0, 0.0);
+    };
+    let (lit, dark) = (Color::new(0.62, 0.33, 0.09, 1.0), Color::new(0.23, 0.09, 0.02, 1.0));
+    // A dark edge first, so that it reads on any floor.
+    let ink = Color::new(0.05, 0.02, 0.01, 0.9);
+    shape(-7.0, 17.0, 5.4, 5.4, ink, ink);
+    shape(17.0, 27.0, 5.4, 11.2, ink, ink);
+    shape(27.0, 60.0, 11.2, 11.2, ink, ink);
+    shape(-5.5, -1.0, 4.4, 4.4, Color::new(0.95, 0.80, 0.34, 1.0), Color::new(0.62, 0.42, 0.10, 1.0));
+    shape(-1.0, 17.0, 3.8, 3.8, lit, dark);
+    shape(17.0, 27.0, 3.8, 9.6, lit, dark);
+    shape(27.0, 58.5, 9.6, 9.6, lit, dark);
+    // A plain paper label, and the light down one side of the glass.
+    shape(33.0, 50.0, 9.6, 9.6, Color::new(0.93, 0.87, 0.70, 1.0), Color::new(0.62, 0.52, 0.34, 1.0));
+    shape(38.0, 45.0, 6.0, 6.0, Color::new(0.80, 0.42, 0.08, 1.0), Color::new(0.52, 0.24, 0.05, 1.0));
+    patch(SOLID, [at(-6.6, -57.0), at(-4.4, -57.0), at(-4.4, -28.0), at(-6.6, -28.0)], [Color::new(1.0, 0.92, 0.70, 0.55); 4], 0.4, 0.0);
+    if fall > 0.0 {
+        let tip = at(0.0, -52.0);
+        streak(tip - vec2(side * 70.0, 56.0) * fall, tip, 10.0, Color::new(1.0, 0.72, 0.30, 1.0), 0.45 * fall);
+    }
+}
+
+/// The puddle a broken bottle leaves, for as long as it takes to sink into the floor.
+pub fn suds_floor(s: Vec2, t: f32, c: Color) {
+    let k = (1.0 - t).sqrt();
+    let wide = 30.0 + 34.0 * (t * 5.0).min(1.0);
+    decal(crate::art::splat(3), s, vec2(wide, wide), 0.7, alpha(mix(c, Color::new(0.40, 0.20, 0.03, 1.0), 0.45), 0.75 * k), 0.0, 0.0);
+    decal(RING, s, vec2(1.0, 1.0) * (20.0 + 50.0 * (t * 3.0).min(1.0)), 0.0, alpha(c, 0.7 * (1.0 - t * 3.0).max(0.0)), 1.0, 0.3);
+}
+
+/// Glass flying and froth running, from the height of a head.
+pub fn suds(s: Vec2, t: f32, seed: u32) {
+    let head = above(s, 84.0);
+    let age = t * 1.1;
+    let k = 1.0 - t;
+    if t < 0.16 {
+        let f = 1.0 - t / 0.16;
+        stamp(STAR, head, vec2(58.0, 58.0) * (0.6 + 0.6 * (1.0 - f)), 0.4, Color::new(1.0, 0.86, 0.52, f), 1.0, 0.8);
+        glow(head, 60.0, 52.0, Color::new(1.0, 0.66, 0.20, 0.5 * f));
+    }
+    for i in 0..22u32 {
+        let (a, fast) = (unit(seed, i) * TAU, 90.0 + 190.0 * unit(seed, 40 + i));
+        // Thrown out and up, then pulled down until it lies on the floor.
+        let floor = 84.0 + 26.0 * (unit(seed, 80 + i) - 0.5);
+        let drop = (420.0 * age * age - (60.0 + 130.0 * unit(seed, 60 + i)) * age).min(floor);
+        let out = fast * age.min(0.55);
+        let p = head + vec2(a.cos() * out, a.sin() * out * 0.45 + drop);
+        if i % 3 == 0 {
+            // Beer in drops.
+            stamp(BUBBLE, p, vec2(6.0, 7.5) * (0.6 + 0.6 * unit(seed, 90 + i)), 0.0, Color::new(1.0, 0.78, 0.30, 0.9 * k), 0.15, 0.2);
+        } else {
+            let spin = a + age * 11.0 * if drop < floor { 1.0 } else { 0.0 };
+            let half = vec2(5.0, 9.5) * (0.6 + 0.8 * unit(seed, 90 + i));
+            stamp(SHARD, p, half * 1.2, spin, Color::new(0.10, 0.04, 0.01, 0.8 * k.sqrt()), 0.0, 0.0);
+            stamp(SHARD, p, half, spin, Color::new(0.60, 0.31, 0.09, k.sqrt()), 0.10, 0.35);
+        }
+    }
+    // White froth over the crown, running down the shoulders.
+    for i in 0..14u32 {
+        let x = (unit(seed, 120 + i) - 0.5) * 40.0;
+        let p = head + vec2(x * (1.0 + 0.3 * t), x.abs() * 0.35 - 6.0 + 66.0 * t * t.sqrt() * (0.4 + unit(seed, 160 + i)));
+        let r = (9.0 + 8.0 * unit(seed, 180 + i)) * (0.55 + 0.6 * (t * 8.0).min(1.0)) * (0.6 + 0.4 * k);
+        stamp(smoke(i), p, vec2(r, r), unit(seed, 200 + i) * TAU, Color::new(1.0, 0.96, 0.86, 0.95 * k), 0.0, 0.0);
+        if i % 3 == 0 {
+            stamp(BUBBLE, p, vec2(r, r) * 0.45, 0.0, Color::new(1.0, 0.98, 0.90, 0.8 * k), 0.1, 0.3);
+        }
+    }
+}
+
+/// Stars going round over the head of someone who has been hit with a bottle.
+pub fn stars(feet: Vec2, time: f32, k: f32) {
+    let head = above(feet, 98.0);
+    for i in 0..4 {
+        let a = time * 5.2 + i as f32 / 4.0 * TAU;
+        let near = 0.75 + 0.25 * a.sin();
+        stamp(STAR, head + vec2(a.cos() * 27.0, a.sin() * 9.0), vec2(24.0, 24.0) * near, a * 0.3, Color::new(1.0, 0.84, 0.36, k * near), 1.0, 0.7);
+    }
 }
 
 #[cfg(test)]

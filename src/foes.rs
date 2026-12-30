@@ -10,7 +10,7 @@ use crate::combat::turned;
 use crate::dungeon::{View, SQUASH};
 use crate::enemy::Affix;
 use crate::fx::{burst, streak, Effect, FloatText, Shape};
-use crate::game::{Game, TAU};
+use crate::game::{foe_size, Game, TAU};
 use crate::map::Ground;
 use crate::sound::Sfx;
 use crate::stones::Stone;
@@ -58,6 +58,11 @@ pub struct Danger {
     /// Spat poison: it leaves a pool behind.
     pub venom: bool,
 }
+
+/// The colour of what is in Oz Jacobson's bottles; nothing else is marked with it.
+pub const BEER: Color = Color::new(1.0, 0.66, 0.14, 1.0);
+/// How long a bottle over the head keeps a hero unsteady.
+const WOOZY: f32 = 1.4;
 
 /// Burning ground.
 pub struct Blaze {
@@ -460,6 +465,12 @@ impl Game {
                         // The ball goes out along its chain.
                         let to = map.throw(e.pos, e.pos + dir * 370.0);
                         self.dangers.push(Danger { to: Some(to), pos: e.pos, tint: Some(SLAG), ..blow(e.pos, 54.0, wind, 1.7) });
+                    } else if kind == Foe::Orc && e.pattern % 2 == 1 {
+                        // Every other time he reaches for a bottle, and it is meant for the hero's head.
+                        let over = map.throw(e.pos, e.pos + dir * dist.min(105.0));
+                        self.dangers.push(Danger { tint: Some(BEER), ..blow(over, 52.0, wind, 1.0) });
+                        let hand = e.kind.height(foe_size(e.radius));
+                        self.effects.push(Effect { life: wind, ..Effect::new(Shape::Bottle { to: over, hand }, e.pos, BEER) });
                     } else if kind == Foe::Orc {
                         self.dangers.push(blow(e.pos + dir * dist.min(72.0), 78.0, wind, 1.25));
                     } else if kind.brute() || matches!(kind, Foe::Troll | Foe::Skeleton) {
@@ -538,6 +549,7 @@ impl Game {
             self.dangers = waiting;
             done
         };
+        let mut soaked = false;
         for d in landed {
             if d.damage <= 0.0 {
                 continue;
@@ -560,6 +572,14 @@ impl Game {
             if d.venom {
                 self.sfx.push(Sfx::Bug);
                 burst(&mut self.particles, d.pos, LIME, 16, 200.0);
+                continue;
+            }
+            if d.tint == Some(BEER) {
+                let caught = d.covers(ppos);
+                soaked |= caught;
+                self.sfx.push(Sfx::Bottle);
+                self.feel.quake(4.0);
+                self.effects.push(Effect::new(Shape::Suds, if caught { ppos } else { d.pos }, BEER));
                 continue;
             }
             self.sfx.push(Sfx::Slam);
@@ -614,7 +634,13 @@ impl Game {
         self.shots.retain(|s| s.life > 0.0);
         if blows > 0 {
             // Blows that land in the same instant count as one, so no moment takes more than one may.
+            let before = self.player.hp;
             self.wound(hurt.min(worst));
+            // A bottle that is rolled under or caught on a guard only makes a mess of the floor.
+            if soaked && self.player.hp < before {
+                self.player.woozy = WOOZY;
+                self.texts.push(FloatText { pos: ppos + vec2(0.0, -128.0), text: "SMASHED!".to_owned(), life: 1.1, color: BEER });
+            }
         }
         if std::mem::take(&mut self.near_miss) {
             self.perfect_dodge();
@@ -766,6 +792,28 @@ mod tests {
         let share = |i: usize| g.enemies[set[i]].hp / g.enemies[set[i]].max_hp;
         assert!(share(1) > 0.6, "{}", share(1));
         assert!((share(2) - 0.5).abs() < 0.001, "{}", share(2));
+    }
+
+    #[test]
+    fn a_bottle_over_the_head_leaves_a_hero_unsteady_unless_it_is_dodged() {
+        for dodged in [false, true] {
+            let mut g = Game::new(crate::player::Class::Barbarian);
+            g.enter_rift(crate::story::Door::Map(crate::sites::Site::Coast));
+            g.enemies.clear();
+            let i = g.spawn_at(g.player.pos + vec2(60.0, 0.0), false, false, crate::enemy::LONE);
+            let e = &mut g.enemies[i];
+            (e.kind, e.awake, e.pattern, e.special_cd, e.attack_cd) = (Foe::Orc, true, 0, 0.0, 99.0);
+            let full = g.player.hp;
+            g.update_foes(1.0 / 60.0);
+            assert!(g.dangers.len() == 1 && g.dangers[0].tint == Some(BEER));
+            for _ in 0..50 {
+                g.player.roll = if dodged { 0.3 } else { 0.0 };
+                g.update_foes(1.0 / 60.0);
+            }
+            assert!(g.dangers.is_empty());
+            assert_eq!((g.player.hp < full, g.player.woozy > 0.0), (!dodged, !dodged));
+            assert!(full - g.player.hp <= g.player.max_hp * WORST_HIT + 0.01);
+        }
     }
 
     #[test]

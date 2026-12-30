@@ -310,6 +310,9 @@ impl Game {
         }
         self.draw_strikes(view, false);
         self.works.draw_air(view, color, self.player.pos, self.player.class);
+        if self.player.woozy > 0.0 {
+            crate::blows::stars(view.screen(self.player.seen_at()), self.time, self.player.woozy.min(1.0));
+        }
         for f in &self.effects {
             f.draw_air(view);
         }
