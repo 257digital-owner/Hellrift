@@ -320,12 +320,15 @@ fn ways(who: Person) -> &'static [Manner] {
         Person::Mort => &[Manner::Show, Manner::Look, Manner::Shift],
         Person::Mask => &[Manner::Show, Manner::Bow, Manner::Show, Manner::Look],
         Person::Dea => &[Manner::Show, Manner::Look, Manner::Raise, Manner::Look],
+        Person::Duce => &[Manner::Raise, Manner::Look, Manner::Show, Manner::Shift],
         Person::Tale => &[],
     }
 }
 
 /// The Golden Mask is one of the townsfolk and one of the heroes, from the same model.
 static MASK: &[u8] = figure!("golden_mask");
+/// So is Duce The Maker.
+static DUCE: &[u8] = figure!("duce");
 /// The solid models: heroes in the order of their classes, then monsters in the order of their kinds,
 /// then the townsfolk in the order of `FOLK`.
 pub static MODELS: [(&str, &[u8], Fight); HEROES + Foe::KINDS + FOLK.len()] = [
@@ -342,6 +345,7 @@ pub static MODELS: [(&str, &[u8], Fight); HEROES + Foe::KINDS + FOLK.len()] = [
     ("huntress", figure!("huntress"), Fight::Strike),
     ("assassin", figure!("assassin"), Fight::Strike),
     ("golden_mask", MASK, Fight::Cast),
+    ("duce", DUCE, Fight::Strike),
     ("imp", figure!("imp"), Fight::Strike),
     ("spider", figure!("spider"), Fight::Bite),
     ("bonewarrior", figure!("bonewarrior"), Fight::Strike),
@@ -398,13 +402,14 @@ pub static MODELS: [(&str, &[u8], Fight); HEROES + Foe::KINDS + FOLK.len()] = [
     ("maera", figure!("maera"), Fight::Cast),
     ("mort", figure!("mort"), Fight::Cast),
     ("golden_mask", MASK, Fight::Cast),
+    ("duce", DUCE, Fight::Strike),
     ("dea", figure!("dea"), Fight::Cast),
 ];
 /// The Companion's Gate and the Oblivion Gate, which stand like figures so that others pass before and behind them.
 pub static GATES: [&[u8]; 2] = [figure!("gate_companions"), figure!("gate_oblivion")];
 /// The townsfolk, and how tall each is beside someone of ordinary height, with whatever they wear on their heads.
-const FOLK: [(Person, f32); 9] = [
-    (Person::Maren, 1.08), (Person::Tovin, 1.02), (Person::Ysolde, 1.04), (Person::Fizz, 1.0), (Person::Silas, 1.0), (Person::Maera, 1.08), (Person::Mort, 0.97), (Person::Mask, 1.12), (Person::Dea, 1.14),
+const FOLK: [(Person, f32); 10] = [
+    (Person::Maren, 1.08), (Person::Tovin, 1.02), (Person::Ysolde, 1.04), (Person::Fizz, 1.0), (Person::Silas, 1.0), (Person::Maera, 1.08), (Person::Mort, 0.97), (Person::Mask, 1.12), (Person::Duce, 1.10), (Person::Dea, 1.14),
 ];
 fn townsman(who: Person) -> Option<(usize, f32)> {
     FOLK.iter().position(|f| f.0 == who).map(|i| (HEROES + Foe::KINDS + i, FOLK[i].1))
@@ -442,6 +447,7 @@ pub struct Cast {
     folk: Option<Album>,
     /// The Golden Mask's picture, for menus and where solids cannot be drawn.
     mask: Option<Album>,
+    duce: Option<Album>,
     dea: Option<Album>,
     /// Companions: five kinds with four frames each, seen from five directions.
     pets: Option<Furniture>,
@@ -496,7 +502,7 @@ impl Cast {
     pub const PIECES: usize = HEROES + 4;
 
     pub fn new() -> Self {
-        Self { studio: Studio::new(), solids: Vec::new(), guests: [const { None }; MODELS.len() - HEROES], champions: None, heads: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, mask: None, dea: None, pets: None }
+        Self { studio: Studio::new(), solids: Vec::new(), guests: [const { None }; MODELS.len() - HEROES], champions: None, heads: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, mask: None, duce: None, dea: None, pets: None }
     }
 
     /// Loads one more picture, dressing each hero in the given look and form. Returns how many
@@ -525,6 +531,7 @@ impl Cast {
             FOLK => {
                 self.folk.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/folk.jpg"), include_bytes!("../assets/sprites/folk.a.png"), include_bytes!("../assets/sprites/folk.idx"), 4));
                 self.mask.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/golden_mask.jpg"), include_bytes!("../assets/sprites/golden_mask.a.png"), include_bytes!("../assets/sprites/golden_mask.idx"), 4));
+                self.duce.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/duce.jpg"), include_bytes!("../assets/sprites/duce.a.png"), include_bytes!("../assets/sprites/duce.idx"), 4));
                 self.dea.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/dea.jpg"), include_bytes!("../assets/sprites/dea.a.png"), include_bytes!("../assets/sprites/dea.idx"), 4));
             }
             _ => {
@@ -652,6 +659,12 @@ impl Stage<'_> {
             let k = high * 1.08 / h;
             return self.breathing(&album.texture, [x, y, w, h], 0.43 * w, h * 0.985, feet, vec2(k, k), yaw < 0.0, tint, time);
         }
+        if who == Person::Duce {
+            let Some(album) = &cast.duce else { return };
+            let [x, y, w, h, ..] = album.boxes[0];
+            let k = high * 1.10 / h;
+            return self.breathing(&album.texture, [x, y, w, h], 0.55 * w, h * 0.985, feet, vec2(k, k), yaw < 0.0, tint, time);
+        }
         if who == Person::Dea {
             let Some(album) = &cast.dea else { return };
             let [x, y, w, h, ..] = album.boxes[0];
@@ -704,7 +717,7 @@ impl Stage<'_> {
     #[allow(clippy::too_many_arguments)]
     fn painted(&mut self, cast: &Cast, i: usize, feet: Vec2, size: Vec2, flip: bool, tint: Color, time: f32) {
         if i >= 12 {
-            let Some(album) = &cast.mask else { return };
+            let Some(album) = (if i == 12 { &cast.mask } else { &cast.duce }) else { return };
             let [x, y, w, h, ..] = album.boxes[0];
             return self.breathing(&album.texture, [x, y, w, h], 0.43 * w, h * 0.985, feet, size * HERO_HIGH / h, flip, tint, time);
         }

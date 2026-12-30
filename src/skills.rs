@@ -149,8 +149,15 @@ pub fn skills(class: Class) -> &'static [SkillDef; 4] {
         skill("Friendship", 13.0, 0.0, Ward { heal: 24.0, secs: 4.5 }),
         skill("Dawn", 11.5, 4.1, Slam { radius: 172.0 }),
     ];
+    static DUCE: [SkillDef; 4] = [
+        skill("Hammer Spin", 8.0, 0.68, Whirl { radius: 145.0, secs: 2.5 }),
+        skill("Anvil Charge", 5.0, 1.9, Dash { reach: 280.0, width: 90.0 }),
+        skill("Forge Guard", 13.5, 0.0, Ward { heal: 20.0, secs: 4.5 }),
+        skill("Great Hammer", 11.5, 4.1, Slam { radius: 175.0 }),
+    ];
     match class {
         Class::Mask => &MASK,
+        Class::Duce => &DUCE,
         Class::Druid => &DRUID,
         Class::Sorceress => &SORCERESS,
         Class::Paladin => &PALADIN,

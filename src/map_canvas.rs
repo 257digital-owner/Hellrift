@@ -98,6 +98,9 @@ pub(super) fn lobby(rng: &mut Rng) -> Option<Map> {
     painted(0)?.grow(rng)
 }
 
+/// Where Duce The Maker stands in the lobby, on its picture: by the fountain, in sight of whoever comes in.
+const DUCE: (f32, f32) = (1110.0, 600.0);
+
 impl Canvas {
     /// The view from above squeezes the way north, and the painter had already done so.
     fn dots(&self) -> Vec2 {
@@ -155,7 +158,7 @@ impl Canvas {
         // On the road, with the gate one came by standing beside it.
         map.start = self.start.map_or(map.rooms[0].mid, at);
         if let Some(p) = self.folk {
-            (map.who, map.folk) = (vec![Who::Mask], vec![at(p)]);
+            (map.who, map.folk) = (vec![Who::Mask, Who::Duce], vec![at(p), at(DUCE)]);
         }
         let find = |role: Role| map.rooms.iter().filter(|r| r.role == role).map(|r| r.mid).collect::<Vec<_>>();
         (map.shrines, map.vaults) = (find(Role::Shrine), find(Role::Vault));

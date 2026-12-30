@@ -46,6 +46,7 @@ pub fn combo(class: Class) -> [Blow; 3] {
         Class::Huntress => [Blow::Shot, Blow::Twin, Blow::Fan],
         Class::Assassin => [Blow::Cut, Blow::BackCut, Blow::Spin],
         Class::Mask => [Blow::Shot, Blow::Twin, Blow::Great],
+        Class::Duce => [Blow::Cut, Blow::BackCut, Blow::Smash],
     }
 }
 

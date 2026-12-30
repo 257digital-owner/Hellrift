@@ -15,7 +15,7 @@ use crate::loot::Rarity;
 use crate::map::{Flow, Role};
 use crate::rift::LEAVE;
 use crate::sound::Sfx;
-use crate::story::{Door, Place};
+use crate::story::{Door, Place, Who};
 
 /// Whoever comes to one of a side quest's places; one band to each place.
 const BANDS: usize = GUARDS * 5;
@@ -84,6 +84,27 @@ const STORM_QUESTS: [Errand; STORMS as usize] = [
     Errand { region: 8, task: Task::Fires(4), says: "Storm Quest 5 of 6. Four braziers under the skull cliff have gone cold. Wake them all." },
     Errand { region: 9, task: Task::Ring(5), says: "Storm Quest 6 of 6. The worst of the storm comes down at the black throne. Hold it against five waves." },
 ];
+/// How many quests Duce The Maker has, and what they are.
+pub const DUCES: u32 = 5;
+const DUCE_QUESTS: [Errand; DUCES as usize] = [
+    Errand { region: 1, task: Task::Coins(6), says: "Duce's Quest 1 of 5. Six lumps of my iron were lost in the drowned towers. Find them all." },
+    Errand { region: 3, task: Task::Trolls(3), says: "Duce's Quest 2 of 5. Three packs robbed my cart by the bridges. Put them down." },
+    Errand { region: 5, task: Task::Fires(3), says: "Duce's Quest 3 of 5. Three of my forges went cold in the burning marsh. Light them. Something will come for the light." },
+    Errand { region: 7, task: Task::Ring(4), says: "Duce's Quest 4 of 5. My anvil stood by the mound of skulls. Hold the place against four waves." },
+    Errand { region: 9, task: Task::Guardian, says: "Duce's Quest 5 of 5. Something strong waits at the black throne. Clear the halls, then bring it down." },
+];
+/// The orange of his forge.
+pub const FORGE: Color = Color::new(1.0, 0.50, 0.16, 1.0);
+
+/// Who sent the hero.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Giver {
+    #[default]
+    Mask,
+    Dea,
+    Duce,
+}
+
 /// The violet of his lightning.
 pub const STORM: Color = Color::new(0.74, 0.46, 1.0, 1.0);
 
@@ -124,11 +145,10 @@ struct Spot {
 #[derive(Default)]
 pub struct Job {
     which: Option<usize>,
-    /// It is one of Dea O'Duble's.
-    storm: bool,
+    pub giver: Giver,
     spots: Vec<Spot>,
     over: bool,
-    /// The hero is on the way back to the Golden Mask.
+    /// The hero is on the way back to whoever sent them, in the lobby.
     pub homeward: bool,
 }
 
@@ -154,10 +174,18 @@ impl Game {
     }
     /// The quests of whoever sent the hero here.
     fn quests(&self) -> &'static [Errand] {
-        if self.hunt.job.storm { &STORM_QUESTS } else { &ERRANDS }
+        match self.hunt.job.giver {
+            Giver::Mask => &ERRANDS,
+            Giver::Dea => &STORM_QUESTS,
+            Giver::Duce => &DUCE_QUESTS,
+        }
     }
     fn light(&self) -> Color {
-        if self.hunt.job.storm { STORM } else { GOLD }
+        match self.hunt.job.giver {
+            Giver::Mask => GOLD,
+            Giver::Dea => STORM,
+            Giver::Duce => FORGE,
+        }
     }
 
     pub fn storms_done(&self) -> bool {
@@ -171,7 +199,7 @@ impl Game {
     pub fn take_storm(&mut self) {
         let Some(e) = STORM_QUESTS.get(usize::from(self.story.storm)) else { return };
         self.shop = None;
-        (self.story.storm_on, self.story.errand_on) = (true, false);
+        (self.story.storm_on, self.story.errand_on, self.story.duce_on) = (true, false, false);
         self.save_wanted = true;
         self.diving = Some(Door::Region(e.region));
         self.quest.depart = Some(LEAVE);
@@ -184,7 +212,7 @@ impl Game {
     /// The hero takes the next one up, and he sends them there.
     pub fn take_errand(&mut self) {
         let Some(e) = ERRANDS.get(usize::from(self.story.errand)) else { return };
-        (self.story.errand_on, self.story.storm_on) = (true, false);
+        (self.story.errand_on, self.story.storm_on, self.story.duce_on) = (true, false, false);
         self.save_wanted = true;
         self.diving = Some(Door::Region(e.region));
         self.quest.depart = Some(LEAVE);
@@ -194,13 +222,44 @@ impl Game {
         self.sfx.push(Sfx::Gate);
     }
 
+    pub fn duces_done(&self) -> bool {
+        u32::from(self.story.duce) >= DUCES
+    }
+    /// What Duce The Maker says of his next quest.
+    pub fn duce_says(&self) -> &'static str {
+        DUCE_QUESTS.get(usize::from(self.story.duce)).map_or("Nothing left to ask of you. You can play as me now.", |e| e.says)
+    }
+    /// The hero takes his next one up, and he sends them there.
+    pub fn take_duce(&mut self) {
+        let Some(e) = DUCE_QUESTS.get(usize::from(self.story.duce)) else { return };
+        self.shop = None;
+        (self.story.duce_on, self.story.errand_on, self.story.storm_on) = (true, false, false);
+        self.save_wanted = true;
+        self.diving = Some(Door::Region(e.region));
+        self.quest.depart = Some(LEAVE);
+        let at = self.player.pos;
+        self.effects.push(Effect::new(Shape::Pillar, at, FORGE));
+        self.effects.push(Effect::new(Shape::Nova { radius: 220.0 }, at, FORGE));
+        self.sfx.push(Sfx::Gate);
+    }
+    /// Where whoever sent the hero stands, on a map that has them.
+    pub fn giver_stands(&self, giver: Giver) -> Option<Vec2> {
+        let who = match giver {
+            Giver::Mask => Who::Mask,
+            Giver::Dea => Who::Dea,
+            Giver::Duce => Who::Duce,
+        };
+        self.map.who.iter().position(|&w| w == who).map(|i| self.map.folk[i])
+    }
+
     /// Lays the side quest out on a floor just entered, if it is the one it is about.
     pub fn begin_errand(&mut self) {
         self.hunt.job = Job::default();
-        let storm = self.story.storm_on;
-        self.hunt.job.storm = storm;
-        let i = usize::from(if storm { self.story.storm } else { self.story.errand });
-        let Some(e) = self.quests().get(i).filter(|e| (storm || self.story.errand_on) && self.online.is_none() && self.place == Place::Rift(Door::Region(e.region))) else { return };
+        let s = &self.story;
+        let (giver, on, i) = if s.storm_on { (Giver::Dea, true, s.storm) } else if s.duce_on { (Giver::Duce, true, s.duce) } else { (Giver::Mask, s.errand_on, s.errand) };
+        let i = usize::from(i);
+        self.hunt.job.giver = giver;
+        let Some(e) = self.quests().get(i).filter(|e| on && self.online.is_none() && self.place == Place::Rift(Door::Region(e.region))) else { return };
         let spots = self.errand_places(e.task.places());
         self.hunt.job.which = Some(i);
         self.hunt.job.spots = spots.into_iter().map(|pos| Spot { pos, step: Step::Waiting, waves: 0, held: 0.0 }).collect();
@@ -209,7 +268,7 @@ impl Game {
                 let at = self.hunt.job.spots[k].pos;
                 let from = self.spawn_group(at, 7, true, BANDS + k);
                 for e in &mut self.enemies[from..] {
-                    if !storm {
+                    if giver == Giver::Mask {
                         make_troll(e);
                     }
                     e.awake = false;
@@ -324,7 +383,7 @@ impl Game {
     fn errand_place_done(&mut self, pos: Vec2) {
         self.effects.push(Effect::new(Shape::Pillar, pos, self.light()));
         self.effects.push(Effect::new(Shape::Nova { radius: 170.0 }, pos, self.light()));
-        if self.hunt.job.storm {
+        if self.hunt.job.giver == Giver::Dea {
             self.effects.push(Effect::new(Shape::Bolt { to: pos }, pos - vec2(80.0, 460.0), STORM));
         }
         self.sfx.push(Sfx::Quest);
@@ -344,16 +403,16 @@ impl Game {
     /// The side quest is done: it is paid for, and a golden gate opens for the way back to him.
     fn errand_won(&mut self, at: Vec2) {
         self.hunt.job.over = true;
-        let storm = self.hunt.job.storm;
-        let done = if storm {
-            self.story.storm += 1;
-            self.story.storm_on = false;
-            self.story.storm
-        } else {
-            self.story.errand += 1;
-            self.story.errand_on = false;
-            self.story.errand
+        let giver = self.hunt.job.giver;
+        let s = &mut self.story;
+        let (count, on) = match giver {
+            Giver::Mask => (&mut s.errand, &mut s.errand_on),
+            Giver::Dea => (&mut s.storm, &mut s.storm_on),
+            Giver::Duce => (&mut s.duce, &mut s.duce_on),
         };
+        *count += 1;
+        *on = false;
+        let done = *count;
         self.save_wanted = true;
         self.gain_xp(self.player.xp_next * 0.25);
         self.spill(at, 150 + 45 * self.wave, 18);
@@ -363,8 +422,8 @@ impl Game {
             self.drop_stone(self.map.slide(at + vec2(-70.0, 60.0), 12.0));
         }
         let gate = self.gate_place(at);
-        // Back to whoever sent them: the Golden Mask in the lobby, or Dea O'Duble in town.
-        self.map.portals.push((gate, if storm { Door::Home } else { Door::Golden }));
+        // Back to whoever sent them: Dea O'Duble in town, and the others in the lobby.
+        self.map.portals.push((gate, if giver == Giver::Dea { Door::Home } else { Door::Golden }));
         self.props.retain(|p| p.pos.distance(gate) > 130.0);
         self.effects.push(Effect::new(Shape::Pillar, gate, self.light()));
         self.effects.push(Effect::new(Shape::Nova { radius: 280.0 }, gate, self.light()));
@@ -422,7 +481,7 @@ impl Game {
     pub fn errand_goal(&self) -> Option<Vec2> {
         self.errand()?;
         if self.hunt.job.over {
-            let home = if self.hunt.job.storm { Door::Home } else { Door::Golden };
+            let home = if self.hunt.job.giver == Giver::Dea { Door::Home } else { Door::Golden };
             return self.map.portals.iter().rfind(|p| p.1 == home).map(|p| p.0 + vec2(0.0, 60.0));
         }
         let far = |p: Vec2| self.map.trek(&self.flow, p).unwrap_or(f32::MAX);
@@ -439,21 +498,23 @@ impl Game {
         let i = self.hunt.job.which?;
         let (done, all) = self.errand_count();
         let share = done as f32 / all.max(1) as f32;
-        let storm = self.hunt.job.storm;
+        let giver = self.hunt.job.giver;
+        // What each of the three calls it.
+        let word = |mask: &'static str, dea: &'static str, duce: &'static str| match giver { Giver::Mask => mask, Giver::Dea => dea, Giver::Duce => duce };
         let task = self.quests()[i].task;
         let (what, share) = match task {
-            _ if self.hunt.job.over => (if storm { "done: go back through the gate" } else { "done: go home through the golden gate" }.to_owned(), 1.0),
+            _ if self.hunt.job.over => (word("done: go home through the golden gate", "done: go back through the gate", "done: go back to Duce through the gate").to_owned(), 1.0),
             // His part is done; the map's own is not.
             _ if task != Task::Guardian && done == all && all > 0 => match self.halls_left() {
                 0 => ("put the Guardian down".to_owned(), 1.0),
                 n => (format!("now clear the halls, {n} left"), self.waking().unwrap_or(0.0)),
             },
-            Task::Coins(_) => (format!("{} {done} of {all}", if storm { "storm shards" } else { "golden coins" }), share),
-            Task::Trolls(_) => (format!("{} beaten {done} of {all}", if storm { "packs" } else { "Algorithm Troll bands" }), share),
-            Task::Fires(_) => (format!("{} {done} of {all}", if storm { "braziers woken" } else { "golden fires lit" }), share),
+            Task::Coins(_) => (format!("{} {done} of {all}", word("golden coins", "storm shards", "lumps of iron")), share),
+            Task::Trolls(_) => (format!("{} beaten {done} of {all}", word("Algorithm Troll bands", "packs", "packs")), share),
+            Task::Fires(_) => (format!("{} {done} of {all}", word("golden fires lit", "braziers woken", "forges lit")), share),
             Task::Ring(n) => {
                 let waves = self.hunt.job.spots.first().map_or(0, |s| s.waves);
-                (if waves == 0 { (if storm { "stand where the lightning falls" } else { "stand in the golden ring" }).to_owned() } else { format!("hold the ring, wave {waves} of {n}") }, waves as f32 / n as f32)
+                (if waves == 0 { word("stand in the golden ring", "stand where the lightning falls", "stand in the burning ring").to_owned() } else { format!("hold the ring, wave {waves} of {n}") }, waves as f32 / n as f32)
             }
             Task::Riddle(_) => ("find the riddle. One answer".to_owned(), 0.0),
             Task::Guardian => match self.halls_left() {
@@ -468,7 +529,7 @@ impl Game {
 
     /// What heads the screen while one of them is under way, in place of the map's number.
     pub fn errand_title(&self) -> Option<String> {
-        self.hunt.job.which.map(|i| format!("{} QUEST {} OF {}", if self.hunt.job.storm { "STORM" } else { "GOLDEN" }, i + 1, self.quests().len()))
+        self.hunt.job.which.map(|i| format!("{} QUEST {} OF {}", match self.hunt.job.giver { Giver::Mask => "GOLDEN", Giver::Dea => "STORM", Giver::Duce => "DUCE'S" }, i + 1, self.quests().len()))
     }
 
     // ------------------------------------------------------------ how it looks
@@ -482,7 +543,11 @@ impl Game {
                 _ => 0.8,
             };
             let flicker = 0.94 + 0.06 * (self.time * 7.0 + s.pos.x).sin();
-            lights.lamp(s.pos, 52.0, if self.hunt.job.storm { Color::new(1.05 * k * flicker, 0.70 * k * flicker, 1.70 * k * flicker, 1.0) } else { Color::new(1.75 * k * flicker, 1.20 * k * flicker, 0.40 * k * flicker, 1.0) }, 250.0 + 90.0 * k);
+            lights.lamp(s.pos, 52.0, match self.hunt.job.giver {
+                Giver::Dea => Color::new(1.05 * k * flicker, 0.70 * k * flicker, 1.70 * k * flicker, 1.0),
+                Giver::Mask => Color::new(1.75 * k * flicker, 1.20 * k * flicker, 0.40 * k * flicker, 1.0),
+                Giver::Duce => Color::new(1.80 * k * flicker, 0.90 * k * flicker, 0.30 * k * flicker, 1.0),
+            }, 250.0 + 90.0 * k);
         }
     }
 
@@ -527,7 +592,12 @@ impl Game {
         }
         let Some(e) = self.errand() else { return };
         let hue = self.light();
-        let metal = |k: Color| if self.hunt.job.storm { mix(k, STORM, 0.72) } else { k };
+        let metal = |k: Color| match self.hunt.job.giver {
+            Giver::Mask => k,
+            Giver::Dea => mix(k, STORM, 0.72),
+            // Iron, not gold.
+            Giver::Duce => mix(k, Color::new(0.42, 0.40, 0.42, 1.0), 0.80),
+        };
         for (i, s) in self.hunt.job.spots.iter().enumerate().filter(|(_, s)| s.step != Step::Done && view.sees(s.pos, 320.0)) {
             let feet = view.screen(s.pos) + vec2(0.0, 10.0);
             match e.task {
@@ -740,6 +810,49 @@ mod tests {
             assert_eq!(g.place, Place::Reach, "back in town");
         }
         assert!(g.storms_done());
+    }
+
+    #[test]
+    fn duce_teaches_then_sends_the_hero_out_five_times_and_then_joins() {
+        let mut g = Game::new(Class::Monk);
+        g.enter_rift(Door::Companions);
+        let at = g.giver_stands(Giver::Duce).expect("he is in the lobby");
+        assert!(g.map.free(at) > 24.0 && at.distance(g.mask_stands().expect("so is the Mask")) > 200.0);
+        assert!(g.map.portals.iter().all(|p| p.0.distance(at) > 200.0) && at.distance(g.map.start) > crate::realm::HAIL);
+        clear(&mut g);
+        g.walk_up_to(Who::Duce);
+        assert!(g.talk.is_some() && g.shop.is_none() && g.story.duce_met, "the lesson comes first");
+        clear(&mut g);
+        g.walk_up_to(Who::Duce);
+        assert!(g.shop.is_some() && g.talk.is_none(), "and then there is work");
+        g.buy(2);
+        assert!(g.shop.is_none() && g.talk.is_some(), "the lesson can be heard again");
+        for (i, e) in DUCE_QUESTS.iter().enumerate() {
+            assert!(e.says.starts_with(&format!("Duce's Quest {} of 5.", i + 1)));
+            clear(&mut g);
+            assert!(!g.duces_done());
+            g.walk_up_to(Who::Duce);
+            g.buy(1);
+            while g.departing(0.1) {}
+            clear(&mut g);
+            assert_eq!(g.place, Place::Rift(Door::Region(e.region)));
+            assert_eq!(g.errand_title(), Some(format!("DUCE'S QUEST {} OF 5", i + 1)));
+            assert_eq!(g.errand_marks().count(), e.task.places());
+            for s in &mut g.hunt.job.spots {
+                s.step = Step::Done;
+            }
+            let start = g.map.start;
+            stand(&mut g, start, 2);
+            assert_eq!(usize::from(g.story.duce), i, "not before the Guardian is down");
+            g.quest.open = Some(0.0);
+            stand(&mut g, start, 1);
+            assert_eq!((usize::from(g.story.duce), g.story.errand, g.story.storm), (i + 1, 0, 0));
+            let gate = g.map.portals.last().expect("a gate opens").0;
+            stand(&mut g, gate + vec2(0.0, 44.0), 40);
+            while g.departing(0.1) {}
+            assert!(g.in_lobby() && g.giver_stands(Giver::Duce).is_some_and(|p| p.distance(g.player.pos) < 260.0), "before him");
+        }
+        assert!(g.duces_done() && g.pending_talk.is_some(), "he says that he can be played");
     }
 
     #[test]

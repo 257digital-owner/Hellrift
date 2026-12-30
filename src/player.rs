@@ -45,6 +45,8 @@ pub enum Class {
     Assassin,
     /// The Golden Mask, for whoever has finished everything there is to finish.
     Mask,
+    /// Duce The Maker, for whoever has done all five of his quests.
+    Duce,
 }
 
 impl Class {
@@ -52,7 +54,7 @@ impl Class {
     /// effects, in the class's own colours.
     pub fn kin(self) -> Class {
         match self {
-            Class::Druid => Class::Barbarian,
+            Class::Druid | Class::Duce => Class::Barbarian,
             Class::Sorceress | Class::Mask => Class::Wizard,
             Class::Paladin => Class::Crusader,
             Class::Hexer => Class::Necromancer,
@@ -136,17 +138,21 @@ pub fn class_def(c: Class) -> ClassDef {
             name: "Golden Mask", hp: 145.0, speed: 245.0, damage: 22.0, range: 470.0,
             attacks_per_sec: 1.9, melee: false, color: Color::new(1.00, 0.78, 0.26, 1.0),
         },
+        Class::Duce => ClassDef {
+            name: "Duce The Maker", hp: 170.0, speed: 218.0, damage: 25.0, range: 104.0,
+            attacks_per_sec: 1.35, melee: true, color: Color::new(1.00, 0.50, 0.16, 1.0),
+        },
     }
 }
 
 /// How many heroes there are to choose from.
-pub const HEROES: usize = 13;
+pub const HEROES: usize = 14;
 pub const CLASSES: [Class; HEROES] = [
     Class::Barbarian, Class::Wizard, Class::Monk,
     Class::Necromancer, Class::DemonHunter, Class::Crusader,
     Class::Druid, Class::Sorceress, Class::Paladin,
     Class::Hexer, Class::Huntress, Class::Assassin,
-    Class::Mask,
+    Class::Mask, Class::Duce,
 ];
 
 // ---------------------------------------------------------------- player

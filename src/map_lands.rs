@@ -123,7 +123,7 @@ mod tests {
     fn every_gate_of_the_lobby_can_be_walked_to() {
         let m = Map::lobby();
         assert!(m.joined() && m.packs.is_empty() && m.portals.len() == Mode::ALL.len() + 2);
-        assert!(m.who == [Who::Mask] && m.free(m.folk[0] + vec2(40.0, 100.0)) > 30.0 && m.folk[0].distance(m.start) > 150.0);
+        assert!(m.who == [Who::Mask, Who::Duce] && m.free(m.folk[0] + vec2(40.0, 100.0)) > 30.0 && m.folk[0].distance(m.start) > 150.0);
         reachable(&m);
     }
 

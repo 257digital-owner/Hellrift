@@ -23,8 +23,8 @@ def form(th,v,k):
     w=r[...,3]*(1+(k.get('jaw',1)-1)*np.exp(-((v-.22)/.13)**2)); y=np.where(f,r[...,1]+(r[...,0]-r[...,1])*np.abs(c)**1.5,r[...,1]+(r[...,2]-r[...,1])*np.abs(c)**1.5)
     x=w*np.sign(s)*side**.90; mid=-.03; z=np.where(f,mid+(r[...,4]-mid)*np.abs(c)**.82,mid+(r[...,5]-mid)*np.abs(c)**.92)
     a=np.abs(x); on=np.clip((c-.12)/.3,0,1); on=on*on*(3-2*on); n=k.get('nose',1)
-    ry=np.interp(y,[.325,.345,.372,.44,.53,.575],[0,.075,.138,.090,.034,0]); wd=np.interp(y,[.33,.372,.44,.53],[.036,.034,.026,.021]); d=n*ry*np.exp(-.5*(x/wd)**2)
-    d+=n*.040*G(a,y,.047,.352,.020,.018)-.016*G(a,y,.088,.36,.022,.03)
+    ry=np.interp(y,[.325,.345,.372,.44,.53,.575],[0,.075,.138,.090,.034,0]); wd=np.interp(y,[.33,.372,.44,.53],[.036,.034,.026,.021]); d=n*ry*np.exp(-.5*(x/(wd*k.get('broad',1)))**2)
+    d+=n*.040*G(a,y,.047*k.get('broad',1),.352,.020*k.get('broad',1),.018)-.016*G(a,y,.088,.36,.022,.03)
     d-=.044*G(a,y,.140,.520,.066,.030); d+=.032*G(a,y,.150,.511,.044,.022)
     d+=k.get('brow',1)*(.022*G(a,y,.13,.572,.085,.018)+.012*G(x,y,0,.575,.05,.022))
     d+=.022*G(a,y,.205,.43,.055,.045)-.012*G(a,y,.20,.27,.05,.06)
@@ -61,6 +61,7 @@ def under(P,lab,on,near,size):
     """The face under a cap with a visor: of the pieces near it, the one that reaches lowest."""
     c=[l for l in np.nonzero(size>60)[0] if near[l]<np.where(size>60,near,9).min()+.06]; return min(c,key=lambda l:np.percentile(P[on&(lab==l)][:,1],3))
 FACES={
+ 'duce':dict(full=1,uneven=1,hat=worn,shrink=0,hair=1,deep=1.16,rich=1.02,crisp=.25,S=(352,512),mesh=((45,42),(73,68)),locks=1,side=.42,ahead=(0,3),k=dict(beard=.6,brow=.95,jaw=1.12,nose=.80,broad=1.45,lips=1.15,ears=.6),close=dict(ailL=(1610,442),aiiL=(1657,445),aiiR=(1730,445),ailR=(1787,442),tip=(1698,512),base=(1698,530),wingL=(1655,517),wingR=(1739,517),mouthL=(1648,583),mouthR=(1749,583),lips=(1698,580),chin=(1699,686),browL=(1627,405),browR=(1770,405),mid=(1698,424))),
  'skelezar':dict(full=1,hat=worn,shrink=.30,back=.50,nape=.45,wear=(0,.014,.004),dome=(98,122,142),ahead=(0,4),eyes=0,k=dict(skull=1,brow=.6,nose=0,lips=0,ears=0,jaw=.98),close=dict(aicL=(1078,320),aicR=(1175,320),hole=(1126,384),mid=(1126,304),lips=(1126,432),chin=(1126,504),cheekL=(1030,345),cheekR=(1224,345))),
  'bloq':dict(full=1,hat=worn,shrink=0,back=.84,nape=.42,dome=(140,172,190),ahead=(0,4),eyes=0,k=dict(skull=1,brow=.6,nose=0,lips=0,ears=0,jaw=1.0),close=dict(aicL=(1072,304),aicR=(1180,304),hole=(1126,380),mid=(1126,288),lips=(1126,428),chin=(1126,508),cheekL=(1018,330),cheekR=(1234,330))),
  'nathan':dict(full=1,hat=worn,shrink=0,hair=1,ahead=(0,4),k=dict(beard=.85,brow=1.3,jaw=1.05,lips=.6,ears=.6),close=dict(ailL=(1052,290),aiiL=(1101,293),aiiR=(1147,293),ailR=(1197,288),tip=(1124,338),base=(1124,353),wingL=(1098,345),wingR=(1151,345),mouthL=(1096,392),mouthR=(1158,392),lips=(1127,393),browL=(1070,264),browR=(1178,262),mid=(1124,282))),
@@ -152,8 +153,8 @@ def head(n,m,kind):
         d=np.hypot(*(old[on][:,:2]-p[:2]).T); z=old[on][d<.035][:,2]
         if len(z): near.append(np.percentile(z,85)-p[2])
     push=np.median(near)-(0 if full else F.get('deep',.012)); put=lambda X:lay(X)+[0,0,push]
-    nu,nv=((33,30),(65,60))[kind=='fine'] if full else ((27,27),(53,53))[kind=='fine']; th,v=angles(nu,full),rows(nv,full,F.get('rows',(0,.86))); X=form(th[None]*np.ones((nv,1)),v[:,None]*np.ones((1,nu)),k); V=put(X.reshape(-1,3)); C=put(np.array([[0,.5,-.04]]))[0]
-    tri=T[(wh[T]>.5).all(1)]; A,B,Cc=(old[tri[:,i]] for i in range(3)); S=(256,512)[kind=='fine']
+    nu,nv=F.get('mesh',((33,30),(65,60)))[kind=='fine'] if full else ((27,27),(53,53))[kind=='fine']; th,v=angles(nu,full),rows(nv,full,F.get('rows',(0,.86))); X=form(th[None]*np.ones((nv,1)),v[:,None]*np.ones((1,nu)),k); V=put(X.reshape(-1,3)); C=put(np.array([[0,.5,-.04]]))[0]
+    tri=T[(wh[T]>.5).all(1)]; A,B,Cc=(old[tri[:,i]] for i in range(3)); S=F.get('S',(256,512))[kind=='fine']
     D=V-C; r=np.linalg.norm(D,axis=1); D/=r[:,None]; back,_,_,_=rays(C,D,A,B,Cc); tg,vg=np.meshgrid(th,v)
     if full:                # hair keeps the body the model gave it
         hair=np.maximum(smooth(.80,.92,vg),smooth(np.radians(100),np.radians(128),np.abs(tg))*smooth(.30,.5,vg)).ravel()*F.get('hair',0); hair=np.maximum(hair,0); want=np.clip(np.where(back>0,back,r),r*1.0,r*F.get('crown',1.16)); r2=r+(want-r)*hair
@@ -194,10 +195,11 @@ def head(n,m,kind):
     was=was.astype(np.float32); m1=sure.astype(np.float32); pa=[new.astype(np.float32),was]; out=np.zeros_like(was); sg=[0,2,6,16]; lv=[]     # broad colours meet softly, fine ones sharply
     for pi in pa: g=[cv2.GaussianBlur(pi,(0,0),x*S/320) if x else pi for x in sg]; lv.append([g[0]-g[1],g[1]-g[2],g[2]-g[3],g[3]])
     for x,(l1,l2) in enumerate(zip(*lv)): mm=cv2.GaussianBlur(m1,(0,0),[1,3,8,16][x]*S/320)[...,None]; mm=np.minimum(mm,np.clip(m1*[1,1.3,2,3][x],0,1)[...,None]); out+=l1*mm+l2*(1-mm)
-    out=np.clip(out,0,255); e=cv2.GaussianBlur(out,(0,0),S/320*1.1); out=np.clip(out+(out-e)*.55,0,255)
+    out=np.clip(out,0,255); e=cv2.GaussianBlur(out,(0,0),S/320*1.1); out=np.clip(out+(out-e)*.55*F.get('crisp',1),0,255)
     if 'eyes' not in F or F['eyes']:
-        ex=np.abs(Xt[...,0]); g=np.exp(-.5*((ex-.150)/.055)**2-.5*((Xt[...,1]-.511)/.020)**2)*(np.cos(tt)>.2)*F.get('eyes',1); lm=out.mean(-1,keepdims=True); ctr=cv2.GaussianBlur(out,(0,0),S/40.); out=np.clip(out+(out-ctr)*.7*g[...,None]+out*.28*g[...,None],0,255)
+        ex=np.abs(Xt[...,0]); g=np.exp(-.5*((ex-.150)/.055)**2-.5*((Xt[...,1]-.511)/.020)**2)*(np.cos(tt)>.2)*F.get('eyes',1); lm=out.mean(-1,keepdims=True); ctr=cv2.GaussianBlur(out,(0,0),S/40.); out=np.clip(out+((out-ctr)*.7*g[...,None]+out*.28*g[...,None])*F.get('crisp',1),0,255)
     if F.get('paint'): out=F['paint'](out.astype(np.float32),Xt,tt)
+    if F.get('side'): out=out*(1-F['side']*smooth(np.radians(52),np.radians(74),np.abs(tt))*smooth(22,60,cv2.GaussianBlur(out.mean(-1).astype(np.float32),(0,0),S/90)))[...,None]      # skin by the ear is in the shade of the hair
     out=np.clip(out*F.get('bright',1),0,250)
     if 'tint' in F: out=np.clip(out*np.array(F['tint'],np.float32),0,250)
     if F.get('void'): out=out*0+np.array([12,10,8.])
