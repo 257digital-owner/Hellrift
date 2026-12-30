@@ -177,6 +177,8 @@ pub struct Player {
     pub fifth: u8,
     /// Seconds in which the next blow is sure to be critical, after a perfect dodge.
     pub sure_crit: f32,
+    /// Seconds left reeling from a bottle over the head: slower on their feet.
+    pub woozy: f32,
     /// This dodge has already been rewarded.
     pub graceful: bool,
     pub facing: Vec2,
@@ -247,6 +249,7 @@ impl Player {
             unhurt: 0.0,
             fifth: 0,
             sure_crit: 0.0,
+            woozy: 0.0,
             graceful: false,
             facing: vec2(1.0, 0.0),
             hp: d.hp,

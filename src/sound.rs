@@ -37,6 +37,7 @@ sounds![
     Hit 0.60 0.06 ["hit1" "hit2" "hit3" "hit4" "hit5"],
     Crunch 0.70 0.09 ["crunch1" "crunch2" "crunch3" "crunch4"],
     Smash 0.60 0.08 ["smash1" "smash2" "smash3"],
+    Bottle 0.74 0.20 ["bottle1" "bottle2" "bottle3"],
     Hurt 0.72 0.26 ["hurt1" "hurt2" "hurt3"],
     // Skills.
     Nova 0.72 0.15 ["nova1" "nova2"],

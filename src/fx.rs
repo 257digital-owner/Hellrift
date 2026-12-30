@@ -125,6 +125,10 @@ pub enum Shape {
     Gale { radius: f32 },
     /// Something flying off its feet.
     Toss,
+    /// A bottle held up by someone so tall, and brought down on a place.
+    Bottle { to: Vec2, hand: f32 },
+    /// What is left of it: glass, froth and a puddle.
+    Suds,
 }
 
 /// A short-lived visual. It has no effect on play.
@@ -156,6 +160,9 @@ impl Effect {
             Shape::Frost { .. } => 0.75,
             Shape::Gale { .. } => 0.70,
             Shape::Toss => 0.35,
+            // Its owner says how long it is held.
+            Shape::Bottle { .. } => 0.70,
+            Shape::Suds => 1.10,
         };
         Self { shape, pos, color, age: 0.0, life }
     }
@@ -213,6 +220,7 @@ impl Effect {
                 decal(RING, s, flat(34.0 + 66.0 * out), 0.0, alpha(c, k), 1.0, 0.6);
                 decal(GLOW, s, flat(90.0), 0.0, alpha(c, 0.7 * k), 1.0, 0.0);
             }
+            Shape::Suds => blows::suds_floor(s, t, c),
             Shape::Smash { dir, reach } => blows::smash_floor(view, self.pos, dir, reach, t, c),
             Shape::Crash { radius, class } => blows::crash_floor(view, self.pos, radius, class, t, c),
             Shape::Frost { radius } | Shape::Gale { radius } => {
@@ -233,6 +241,8 @@ impl Effect {
         let seed = hash(self.pos.x as i32, self.pos.y as i32);
         match self.shape {
             Shape::Thrust { dir, reach } => blows::thrust(view, self.pos, dir, reach, t, c),
+            Shape::Bottle { to, hand } => blows::bottle(s, view.screen(to), hand, t),
+            Shape::Suds => blows::suds(s, t, seed),
             Shape::Smash { dir, reach } => blows::smash(view, self.pos, dir, reach, t, c),
             Shape::Spin { dir, reach } => blows::spin(view, self.pos, dir, reach, t, c),
             Shape::Crash { radius, class } => blows::crash(view, self.pos, radius, class, t, c),

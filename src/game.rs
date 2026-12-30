@@ -517,6 +517,7 @@ impl Game {
         self.evolve_age = 0.0;
         self.player.roll_cd = (self.player.roll_cd - dt).max(0.0);
         self.player.sure_crit = (self.player.sure_crit - dt).max(0.0);
+        self.player.woozy = (self.player.woozy - dt).max(0.0);
         self.player.ward = (self.player.ward - dt).max(0.0);
         self.player.leap.0 = (self.player.leap.0 - dt).max(0.0);
         self.player.rush.1 = (self.player.rush.1 - dt).max(0.0);
@@ -629,7 +630,7 @@ impl Game {
             // Quick to start, quicker to stop: weighty, but never sluggish.
             let grip = if want == Vec2::ZERO { 18.0 } else { 13.0 };
             let underfoot = self.map.ground(self.player.pos);
-            let goal = want * speed * if underfoot == Some(Ground::Shallows) { 0.78 } else { 1.0 };
+            let goal = want * speed * if underfoot == Some(Ground::Shallows) { 0.78 } else { 1.0 } * if self.player.woozy > 0.0 { 0.62 } else { 1.0 };
             // Ice gives little to push against, going or stopping.
             let grip = if underfoot == Some(Ground::Ice) { 2.2 } else { grip };
             let v = self.player.vel;
