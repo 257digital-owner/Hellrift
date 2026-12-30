@@ -170,6 +170,7 @@ impl Game {
         self.map = match door {
             Door::Map(site) => Map::site(site, seed),
             Door::Companions => Map::lobby(),
+            Door::Region(n) if self.online.is_some() => Map::of_match(n, seed),
             Door::Region(n) => Map::of_region(n, seed),
             _ => Map::floor(seed, self.wave, boss, only),
         };

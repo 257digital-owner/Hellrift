@@ -67,10 +67,12 @@ function hear(who, m) {
     quit(who);
     const name = String(m.name || '').replace(/[^\p{L}\p{N} '-]/gu, '').trim().slice(0, 16) || 'Pilgrim';
     const cls = String(m.cls || '').replace(/[^A-Za-z]/g, '').slice(0, 16);
-    let match = [...matches].find(x => x.open && x.mode === m.mode);
+    // Games from before the painted platforms still play on a round one, among themselves.
+    const oval = Number(m.v) >= 2;
+    let match = [...matches].find(x => x.open && x.mode === m.mode && x.oval === oval);
     if (!match) {
       if (matches.size >= MOST_MATCHES) { who.send({ t: 'full' }); return; }
-      match = Object.assign(new Match(m.mode), { crowd: new Set() });
+      match = Object.assign(new Match(m.mode, Math.random, oval), { crowd: new Set() });
       matches.add(match);
     }
     match.crowd.add(who);
@@ -99,7 +101,7 @@ const clock = setInterval(() => {
     match.step(dt);
     if (match.phase === 'wait') { if (beat % 8 === 0) tell(match, match.waiting()); }
     else {
-      if (before === 'wait') tell(match, { t: 'start', map: match.map, mode: match.mode });
+      if (before === 'wait') tell(match, { t: 'start', map: match.map, mode: match.mode, rim: match.rim });
       tell(match, match.view());
     }
     if (match.phase === 'over') {

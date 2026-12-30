@@ -266,6 +266,8 @@ pub struct Map {
     pub water: Vec<f32>,
     /// Water that is part of a painting, as `water` is. Empty on every other map.
     lake: Vec<f32>,
+    /// How much larger than elsewhere its painting is laid out.
+    stretch: f32,
     slabs: Vec<Option<Slab>>,
     cols: usize,
     nav: (usize, usize),
@@ -402,7 +404,7 @@ impl Map {
             solid: wall.clone(), water: vec![-FAR; wall.len()], wall,
             slabs: Vec::new(), cols, nav, open: Vec::new(), links: Vec::new(), seen: vec![false; nav.0 * nav.1], sketch: 0,
             open_world: false, portals: Vec::new(), folk: Vec::new(), who: Vec::new(), altars: Vec::new(), stones: Vec::new(), thrones: Vec::new(),
-            site: None, land: None, patches: Vec::new(), arena: Vec2::ZERO, colossus: None, marks: Vec::new(), lake: Vec::new(),
+            site: None, land: None, patches: Vec::new(), arena: Vec2::ZERO, colossus: None, marks: Vec::new(), lake: Vec::new(), stretch: 1.0,
         }
     }
 
@@ -1141,7 +1143,8 @@ impl Map {
 
     /// The round things that always stand where they are: shrines, vaults, altars, stones and gateposts.
     fn fixtures(&self) -> Vec<(Vec2, f32)> {
-        let gates: Vec<Vec2> = if self.gate == Vec2::ZERO || self.open_world { self.portals.iter().map(|p| p.0).collect() } else { vec![self.gate] };
+        // In a painting the road runs through the gate, and is hardly wider.
+        let gates: Vec<Vec2> = if self.is_painting() { Vec::new() } else if self.gate == Vec2::ZERO || self.open_world { self.portals.iter().map(|p| p.0).collect() } else { vec![self.gate] };
         let posts = [(-62.0, 30.0), (0.0, 26.0), (62.0, 30.0)];
         let gate = gates.iter().flat_map(|&g| posts.map(|(x, r)| (g + vec2(x, 0.0), r)));
         self.shrines.iter().chain(&self.vaults).map(|&p| (p, 30.0))

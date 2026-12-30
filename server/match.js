@@ -7,6 +7,19 @@
 const MODES = { coop: { least: 1, most: 4 }, royale: { least: 2, most: 4 }, versus: { least: 2, most: 2 } };
 const MAPS = 10;                // the maps of the Companion's Gate and of the Oblivion Gate: `REGIONS` in the game
 const CIRCLE = 640;
+// How far the platform of each map reaches, across and down, in games that know them: ovals, as they are painted.
+const RIMS = [
+  [567, 344],
+  [500, 368],
+  [548, 239],
+  [567, 298],
+  [640, 438],
+  [640, 286],
+  [640, 426],
+  [640, 415],
+  [640, 380],
+  [640, 473],
+];
 const TICK = 1 / 15;
 // The same guard as the game's `guard.rs`: seconds it holds, and what a blow on it costs.
 const GUARD = 2, TOLL = 0.25, BROKEN = 1.5;
@@ -25,9 +38,14 @@ const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const short = v => Math.round(v * 1000) / 1000;
 
 class Match {
-  constructor(mode, luck = Math.random) {
-    Object.assign(this, { mode, luck, players: new Map(), phase: 'wait', time: 0, start: null, foes: [], falls: [], news: [], wave: 0, rest: 0, ring: CIRCLE, round: 0, map: Math.floor(luck() * MAPS), ids: 1, winners: null });
+  constructor(mode, luck = Math.random, oval = false) {
+    Object.assign(this, { mode, luck, players: new Map(), phase: 'wait', time: 0, start: null, foes: [], falls: [], news: [], wave: 0, rest: 0, ring: CIRCLE, round: 0, map: Math.floor(luck() * MAPS), ids: 1, winners: null, oval });
+    this.rim = oval ? RIMS[this.map] : [CIRCLE, CIRCLE];
   }
+  // How far out something is: 1 at the edge.
+  out(p) { return Math.hypot(p.x / this.rim[0], p.y / this.rim[1]); }
+  // The place `far` lengths out, or as far as that goes on an oval.
+  at(a, far) { const k = far / CIRCLE; return { x: Math.cos(a) * k * this.rim[0], y: Math.sin(a) * k * this.rim[1] }; }
   get most() { return MODES[this.mode].most; }
   get least() { return MODES[this.mode].least; }
   get open() { return this.phase === 'wait' && this.players.size < this.most; }
@@ -59,8 +77,8 @@ class Match {
     this.falls = [];
     const all = [...this.players.values()];
     all.forEach((p, i) => {
-      const a = Math.PI / 2 + i * 2 * Math.PI / all.length, far = this.mode === 'coop' ? 110 : 420;
-      Object.assign(p, { x: Math.cos(a) * far, y: Math.sin(a) * far, life: 1, alive: true, guard: GUARD, broken: 0, roll: 0, potions: this.round === 1 ? 3 : p.potions, stride: 300, fixes: p.fixes + 1 });
+      const a = Math.PI / 2 + i * 2 * Math.PI / all.length, far = this.mode === 'coop' ? 110 : 420, at = this.mode === 'coop' ? { x: Math.cos(a) * far, y: Math.sin(a) * far } : this.at(a, far);
+      Object.assign(p, { ...at, life: 1, alive: true, guard: GUARD, broken: 0, roll: 0, potions: this.round === 1 ? 3 : p.potions, stride: 300, fixes: p.fixes + 1 });
     });
     if (this.mode === 'coop') { this.wave = 0; this.rest = 3; }
   }
@@ -78,7 +96,7 @@ class Match {
     // Their word is taken for where they walked, but not for how fast.
     if (far <= p.stride + 20) {
       p.stride -= far;
-      const out = Math.hypot(to.x, to.y), k = out > CIRCLE ? CIRCLE / out : 1;
+      const out = this.out(to), k = out > 1 ? 1 / out : 1;
       p.x = to.x * k; p.y = to.y * k;
     } else {
       p.fixes += 1;
@@ -156,13 +174,13 @@ class Match {
     this.judge(dt);
   }
   closing(dt) {
-    if (this.time > 20) this.ring = Math.max(150, CIRCLE - (this.time - 20) * 7);
-    for (const p of this.standing()) if (Math.hypot(p.x, p.y) > this.ring) { p.roll = 0; const b = p.blocking; p.blocking = false; this.hurt(p, 0.07 * dt, null); p.blocking = b && p.alive; }
+    if (this.time > 20) this.ring = Math.max(this.oval ? 260 : 150, CIRCLE - (this.time - 20) * 7);
+    for (const p of this.standing()) if (this.out(p) * CIRCLE > this.ring) { p.roll = 0; const b = p.blocking; p.blocking = false; this.hurt(p, 0.07 * dt, null); p.blocking = b && p.alive; }
   }
   raise(kind, grade) {
     const n = this.players.size, a = this.luck() * 2 * Math.PI, far = grade === 'boss' ? 200 : 380 + this.luck() * 200;
     const life = FOES[grade].life * (grade === 'lesser' ? 1 : 1 + 0.6 * (n - 1));
-    this.foes.push({ id: 1000 + this.ids++, kind, grade, x: Math.cos(a) * far, y: Math.sin(a) * far, life, full: life, wind: 0, rest: 1 + this.luck() * 2 });
+    this.foes.push({ id: 1000 + this.ids++, kind, grade, ...this.at(a, far), life, full: life, wind: 0, rest: 1 + this.luck() * 2 });
   }
   creatures(dt) {
     if (!this.foes.length) {
@@ -238,4 +256,4 @@ class Match {
   }
 }
 
-module.exports = { Match, MODES, MAPS, CIRCLE, TICK, WAVES };
+module.exports = { Match, MODES, MAPS, RIMS, CIRCLE, TICK, WAVES };

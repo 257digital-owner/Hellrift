@@ -158,7 +158,7 @@ def head(n,m,kind):
     ah,up=F.get('ahead',(0,0)); yaw,down=np.degrees(q[0]),np.degrees(q[1])+0; ty=np.radians(ah-yaw); tp=np.radians(-up)-q[1]+a; tr=-q[2]     # nod already lifts by `a`; bring it to `up` in all
     lift=np.radians(up)+q[1]; L=lambda ang:np.array([[1,0,0],[0,np.cos(ang),np.sin(ang)],[0,-np.sin(ang),np.cos(ang)]]); Rt=L(np.radians(up))@turned(np.radians(ah),0,0)@R.T
     ro,_=cv2.Rodrigues(Rt); lim_=np.radians(38); an=np.linalg.norm(ro); ro=ro*min(1,lim_/max(an,1e-6)); Rt,_=cv2.Rodrigues(ro); base=piv+np.array([0,.01,0]); share=wh.copy()
-    def swing(Q,s): r1=np.stack([cv2.Rodrigues(ro*x)[0] for x in np.linspace(0,1,17)]); b=np.round(s*16).astype(int); return base+np.einsum('nab,nb->na',r1[b],Q-base)
+    def swing(Q,s): r1=np.stack([cv2.Rodrigues(ro*x)[0] for x in np.linspace(0,1,17)]); b=np.round(s*16).astype(int); return base+np.einsum('nab,nb->na',r1[b],Q-base)*(1+.10*s)[:,None]      # a face has to be read from above, on a phone
     P2=np.where(wh[:,None]>0,swing(old2,share),P); un=(N@M); r1=np.stack([cv2.Rodrigues(ro*x)[0] for x in np.linspace(0,1,17)]); N2=np.where(wh[:,None]>0,np.einsum('nab,nb->na',r1[np.round(share*16).astype(int)],np.where(wh[:,None]>.5,un,N)),N)
     # half-carried corners were lifted by half: put those back the same way
     part=(wh>0)&(wh<=.999); P2[part]=swing(P[part]+(old2[part]-P[part])*wh[part][:,None],share[part])

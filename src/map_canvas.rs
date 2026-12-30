@@ -3,37 +3,44 @@
 
 use macroquad::prelude::*;
 
-use super::lands::{REGIONS, WORLD};
+use super::lands::REGIONS;
 use super::{distances, outline, Form, Lamp, Map, Pack, Passage, Role, Room, FAR, SLAB, STEP};
 use crate::rng::Rng;
-use crate::story::Door;
+use crate::story::{Door, Who};
 use crate::zones::Zone;
 
-/// How much of the world one dot of a painting covers. The view from above squeezes the way north, and the painter
-/// had already done so.
-const DOT: Vec2 = Vec2::new(4.8, 4.8 / 0.82);
+#[path = "map_canvases.rs"]
+mod others;
 
 pub struct Canvas {
+    /// The lobby is 0, then the maps in their order.
+    land: u8,
     /// Where one can walk (red) and where there is ground or water (green), at half size.
     walk: &'static [u8],
     /// Dots across and down.
     size: (f32, f32),
+    /// How much of the world one dot covers.
+    dot: f32,
     /// Its places, in dots: what for, the middle, half the width and height, and the land whose air it has.
     halls: &'static [(Role, f32, f32, f32, f32, Zone)],
     /// Which of them lie next to each other.
     roads: &'static [(usize, usize)],
-    /// Where the roads in and on have their gates.
-    gates: [(f32, f32); 2],
+    /// The gates, that of the road in first, and where each leads.
+    gates: &'static [(Door, f32, f32)],
+    /// Where one comes in, if not just before the first of them.
+    start: Option<(f32, f32)>,
     circle: (f32, f32),
+    /// Where the Golden Mask stands, if he is here.
+    folk: Option<(f32, f32)>,
     fires: &'static [(f32, f32)],
 }
 
-/// The maps that have been made so, by their number.
-const CANVASES: [(u8, Canvas); 1] = [
-    // The burning ring over the marsh, and the gravel road to the north-east.
-    (WORLD, Canvas {
+/// The burning ring over the marsh, and the gravel road to the north-east: the one with a height map of its own.
+static RING: Canvas = Canvas {
+        land: 6,
         walk: include_bytes!("../assets/maps/northeast_world_map_01.walk.png"),
         size: (2048.0, 1152.0),
+        dot: 3.4,
         halls: &[
             (Role::Start, 1700.0, 1080.0, 130.0, 60.0, Zone::Mire),
             (Role::Fight, 1430.0, 890.0, 110.0, 80.0, Zone::Mire),
@@ -56,24 +63,38 @@ const CANVASES: [(u8, Canvas); 1] = [
             (Role::Way, 1840.0, 250.0, 50.0, 50.0, Zone::Heath),
         ],
         roads: &[(0, 1), (1, 2), (2, 3), (2, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (1, 9), (7, 18), (18, 10), (3, 11), (11, 12), (5, 16), (16, 13), (13, 17), (17, 14), (14, 15)],
-        gates: [(1790.0, 1022.0), (1965.0, 52.0)],
+        gates: &[(Door::Oblivion, 1790.0, 1022.0), (Door::Region(6), 1965.0, 52.0)],
+        start: None,
         circle: (610.0, 163.0),
+        folk: None,
         fires: &[(412.0, 157.0), (622.0, 72.0), (787.0, 155.0), (545.0, 237.0), (1360.0, 860.0), (1430.0, 815.0), (1650.0, 960.0), (1825.0, 1055.0), (650.0, 890.0), (1915.0, 685.0), (930.0, 600.0)],
-    }),
-];
+};
 
-/// Whether a map is its painting.
-pub fn painted(region: u8) -> Option<&'static Canvas> {
-    CANVASES.iter().find(|c| c.0 == region % REGIONS).map(|c| &c.1)
+/// The painting of a land, if it has one to walk on.
+fn painted(land: u8) -> Option<&'static Canvas> {
+    std::iter::once(&RING).chain(&others::OTHERS).find(|c| c.land == land)
+}
+
+/// Lays out one of the ten maps, or nothing if chance has shut a place off.
+pub(super) fn region(region: u8, stretch: f32, rng: &mut Rng) -> Option<Map> {
+    painted(region % REGIONS + 1)?.grow(stretch, rng)
+}
+pub(super) fn lobby(rng: &mut Rng) -> Option<Map> {
+    painted(0)?.grow(1.0, rng)
 }
 
 impl Canvas {
-    pub fn wide(&self) -> Vec2 {
-        vec2(self.size.0, self.size.1) * DOT
+    /// The view from above squeezes the way north, and the painter had already done so.
+    fn dots(&self) -> Vec2 {
+        vec2(self.dot, self.dot / 0.82)
+    }
+    fn wide(&self) -> Vec2 {
+        vec2(self.size.0, self.size.1) * self.dots()
     }
 
-    pub(super) fn grow(&self, region: u8, rng: &mut Rng) -> Option<Map> {
-        let at = |(x, y): (f32, f32)| vec2(x, y) * DOT;
+    fn grow(&self, stretch: f32, rng: &mut Rng) -> Option<Map> {
+        let dots = self.dots() * stretch;
+        let at = |(x, y): (f32, f32)| vec2(x, y) * dots;
         let rooms: Vec<Room> = self.halls.iter().map(|&(role, x, y, w, h, zone)| {
             Room { mid: at((x, y)), half: at((w, h)), inner: Vec2::ZERO, form: Form::Round, role, zone, salt: 0 }
         }).collect();
@@ -82,7 +103,7 @@ impl Canvas {
             Passage { a, b, half: 150.0, rooms: (i, j), doors: (a, b) }
         }).collect();
 
-        let all = self.wide();
+        let all = self.wide() * stretch;
         let (cols, rows) = ((all.x / SLAB).ceil() as usize + 1, (all.y / SLAB).ceil() as usize + 1);
         let per = (SLAB / STEP) as usize;
         let size = (cols * per + 1, rows * per + 1);
@@ -94,7 +115,7 @@ impl Canvas {
             let mut out = vec![-0.5; size.0 * size.1];
             for j in 1..size.1 - 1 {
                 for i in 1..size.0 - 1 {
-                    let p = vec2(i as f32, j as f32) * STEP / DOT / 2.0 - vec2(0.5, 0.5);
+                    let p = vec2(i as f32, j as f32) * STEP / dots / 2.0 - vec2(0.5, 0.5);
                     if p.x < 0.0 || p.y < 0.0 || p.x >= w as f32 - 1.0 || p.y >= h as f32 - 1.0 {
                         continue;
                     }
@@ -112,14 +133,13 @@ impl Canvas {
         let mut map = Map::bare(rooms, passages, cols, rows, size, wall);
         // Water is where there is floor but no ground.
         map.lake = dry.iter().zip(&map.wall).map(|(d, w)| if *w > 0.0 { (-d).max(-FAR) } else { -FAR }).collect();
-        map.land = Some(region + 1);
+        (map.land, map.stretch) = (Some(self.land), stretch);
         map.arena = at(self.circle);
-        let back = if region.is_multiple_of(WORLD) { if region == 0 { Door::Home } else { Door::Oblivion } } else { Door::Region(region - 1) };
-        map.portals = vec![(at(self.gates[0]), back)];
-        if region % WORLD + 1 < WORLD {
-            map.portals.push((at(self.gates[1]), Door::Region(region + 1)));
+        map.portals = self.gates.iter().map(|&(door, x, y)| (at((x, y)), door)).collect();
+        map.start = self.start.map_or(map.portals[0].0 + vec2(0.0, 180.0), at);
+        if let Some(p) = self.folk {
+            (map.who, map.folk) = (vec![Who::Mask], vec![at(p)]);
         }
-        map.start = map.portals[0].0 + vec2(0.0, 180.0);
         let find = |role: Role| map.rooms.iter().filter(|r| r.role == role).map(|r| r.mid).collect::<Vec<_>>();
         (map.shrines, map.vaults) = (find(Role::Shrine), find(Role::Vault));
         for &(x, y) in self.fires {
@@ -128,6 +148,11 @@ impl Canvas {
             map.lamps.push(Lamp { pos, hook: pos, high: 40.0, color: Color::new(1.5, 0.62, 0.20, 1.0), radius: 420.0, flame: 0.8, salt: rng.below(1000) as u32 });
         }
         map.settle();
+        // A statue may stand in the very middle of a place: its road ends beside that.
+        for i in 0..map.passages.len() {
+            let beside = |p: Vec2| map.cell_mid(map.footing(p));
+            map.passages[i].doors = (beside(map.passages[i].a), beside(map.passages[i].b));
+        }
         // Two bands to a hall.
         for i in 0..map.rooms.len() {
             let (mid, half, role) = (map.rooms[i].mid, map.rooms[i].half, map.rooms[i].role);
@@ -158,7 +183,7 @@ impl Map {
     }
     /// The size of that painting in the world.
     pub fn painting_size(&self) -> Vec2 {
-        self.region().and_then(painted).map_or(Vec2::ONE, Canvas::wide)
+        self.land.and_then(painted).map_or(Vec2::ONE, |c| c.wide() * self.stretch)
     }
 }
 
@@ -169,9 +194,11 @@ mod tests {
 
     #[test]
     fn a_painting_can_be_walked() {
-        for (region, c) in &CANVASES {
-            let map = c.grow(*region, &mut Rng::new(7));
-            assert!(map.is_some(), "map {region}: a place is cut off or its outline crosses itself");
+        for land in 0..=REGIONS {
+            for seed in 0..4 {
+                let map = painted(land).expect("every land has its painting").grow(1.0, &mut Rng::new(seed));
+                assert!(map.is_some(), "land {land}: a place is cut off or its outline crosses itself");
+            }
         }
     }
 }

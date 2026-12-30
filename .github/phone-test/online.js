@@ -20,11 +20,11 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   {
     const players = [];
     // Each phone wakes in the lobby, standing in the gate of its mode.
-    const GATES = { coop: 1728, royale: 2138, versus: 2548 };
+    const GATES = { coop: [2048, 944], royale: [4704, 1452], versus: [4390, 2595] };
     const enter = async (cls, name, mode) => {
       const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
       await context.addInitScript(([hero, cls, x]) => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [{ ...hero, class: cls, level: 60, perks: ['WideReach', 'IronWill', 'Echo', 'Devout'], sockets: [null, null, null, null, null, null], gear: [null, null, null, null, null, null],
-        story: { golden: 6 }, mark: { door: 'Companions', inn: false, measure: 2, x, y: 868, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls, GATES[mode]]);
+        story: { golden: 6 }, mark: { door: 'Companions', inn: false, measure: 2, x: x[0], y: x[1], life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls, GATES[mode]]);
       const p = await context.newPage();
       p.on('pageerror', e => problems.push(`online: ${e.message}`));
       // What the server tells this phone, so that the test can see where everybody is.

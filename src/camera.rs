@@ -221,6 +221,8 @@ impl Game {
                 // Close in on a quiet walk, back as the crowd thickens.
                 1.34 - 0.24 * (close as f32 / 9.0).min(1.0)
             };
+        // A painting is looked at from a little further off, so that its towers and bridges can be made out.
+        let zoom = if self.map.is_painting() { zoom * 0.88 } else { zoom };
 
         // The closed circle is taken in from further back.
         let zoom = if self.sealed { BATTLE / crate::mirror::closeness() } else { zoom * (1.0 - 0.45 * awe) };

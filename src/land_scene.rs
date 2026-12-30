@@ -1,5 +1,5 @@
-//! The pictures of what lies behind the Companion's Gate and the Oblivion Gate: the plaza and its fountain, the circles of the
-//! five maps, each map's painting on the way in and on the map, and the great gate itself.
+//! The pictures of what lies behind the Golden Gate, the Companion's Gate and the Oblivion Gate: paintings to walk on,
+//! each of them on the way in and on the chart, and the great gates themselves.
 
 use macroquad::prelude::*;
 
@@ -8,23 +8,21 @@ use crate::dungeon::{Lights, View};
 use crate::actors::{Stage, GATES};
 use crate::game::Game;
 use crate::map::lands::{REGIONS, WORLD};
-use crate::map::painted::ARENA;
 use crate::solid::{Fight, Solid};
 use crate::site_scene::{burning_ring, soft, textured};
 use crate::story::{Door, Place};
 
-/// How wide the great gate stands, and the fountain.
+/// How wide the great gates stand.
 const GATE: f32 = 268.0;
 const OBLIVION: f32 = 316.0;
-const FOUNTAIN: f32 = 250.0;
 
 macro_rules! land {
     ($n:literal) => {
-        [include_bytes!(concat!("../assets/maps/", $n, ".jpg")) as &[u8], include_bytes!(concat!("../assets/maps/", $n, "_floor.jpg"))]
+        include_bytes!(concat!("../assets/maps/", $n, ".jpg"))
     };
 }
-/// The lobby, then the maps of both worlds in their order: the painting, and what lies in its circle.
-static LANDS: [[&[u8]; 2]; REGIONS as usize + 1] = [
+/// The lobby, then the maps of both worlds in their order, as they are shown on the way in and on the chart.
+static LANDS: [&[u8]; REGIONS as usize + 1] = [
     land!("companions_lobby"), land!("companions_world_map_01"), land!("companions_world_map_02"), land!("companions_world_map_03"),
     land!("companions_world_map_04"), land!("companions_world_map_05"),
     land!("northeast_world_map_01"), land!("northeast_world_map_02"), land!("northeast_world_map_03"), land!("northeast_world_map_04"), land!("northeast_world_map_05"),
@@ -54,12 +52,19 @@ macro_rules! ground {
         ]
     };
 }
-/// By the number of the land they are.
-static GROUNDS: [(u8, [&[u8]; 4]); 1] = [(6, ground!("northeast_world_map_01"))];
+/// In the order of the lands.
+static GROUNDS: [[&[u8]; 4]; REGIONS as usize + 1] = [
+    ground!("companions_lobby"), ground!("companions_world_map_01"),
+    ground!("companions_world_map_02"), ground!("companions_world_map_03"),
+    ground!("companions_world_map_04"), ground!("companions_world_map_05"),
+    ground!("northeast_world_map_01"), ground!("northeast_world_map_02"),
+    ground!("northeast_world_map_03"), ground!("northeast_world_map_04"),
+    ground!("northeast_world_map_05"),
+];
 
 impl Ground {
-    fn load(land: u8) -> Option<Self> {
-        let [color, relief, glow, covers] = GROUNDS.iter().find(|g| g.0 == land)?.1;
+    fn load(land: u8) -> Self {
+        let [color, relief, glow, covers] = GROUNDS[usize::from(land) % GROUNDS.len()];
         let color = picture(color);
         let size = vec2(f32::from(color.width), f32::from(color.height));
         let mut words = covers.chunks_exact(2).map(|b| f32::from(u16::from_le_bytes([b[0], b[1]])));
@@ -69,7 +74,7 @@ impl Ground {
             let (foot, n) = (next(), next() as usize);
             Cover { from, to, foot, spans: (0..n).map(|_| [next(), next(), next()]).collect() }
         }).collect();
-        Some(Self { sheet: art::sheet([color, picture(relief), picture(glow)]), size, covers })
+        Self { sheet: art::sheet([color, picture(relief), picture(glow)]), size, covers }
     }
 }
 
@@ -78,25 +83,13 @@ const WHOLE: Vec4 = vec4(1.0, 0.0, 0.0, 1.0);
 
 pub struct LandArt {
     pub land: u8,
-    ground: Option<Ground>,
+    ground: Ground,
     painting: Texture2D,
-    circle: Texture2D,
-    fountain: Option<Texture2D>,
 }
 
 impl LandArt {
     pub fn load(land: u8) -> Self {
-        let [whole, floor] = LANDS[usize::from(land) % LANDS.len()];
-        let mut floor = picture(floor);
-        let (w, h) = (floor.width as usize, floor.height as usize);
-        for (i, p) in floor.bytes.chunks_exact_mut(4).enumerate() {
-            let d = vec2((i % w) as f32 / w as f32, (i / w) as f32 / h as f32) * 2.0 - Vec2::ONE;
-            p[3] = (((1.0 - d.length()) / 0.12).clamp(0.0, 1.0) * 240.0) as u8;
-        }
-        Self {
-            land, ground: Ground::load(land), painting: soft(picture(whole)), circle: soft(floor),
-            fountain: (land == 0).then(|| soft(picture(include_bytes!("../assets/maps/companions_lobby_statue.png")))),
-        }
+        Self { land, ground: Ground::load(land), painting: soft(picture(LANDS[usize::from(land) % LANDS.len()])) }
     }
 }
 
@@ -129,27 +122,10 @@ fn upright(t: &Texture2D, feet: Vec2, w: f32, c: Color) -> Rect {
 }
 
 impl Game {
-    /// What lies on the floor in the middle of the plaza, or in a map's circle.
+    /// The painted ground of the lobby or of a map, under everyone.
     pub fn draw_land_floor(&self, art: &Art, view: &View, lights: &Lights) {
         let Some(a) = art.land.as_ref().filter(|a| self.map.land == Some(a.land)) else { return };
-        if let Some(g) = &a.ground {
-            self.draw_ground(g, (art, view, lights));
-            if self.sealed {
-                burning_ring(view, self.map.arena, crate::zones::theme(self.map.zone_at(self.map.arena)).flame);
-            }
-            return;
-        }
-        const N: usize = 8;
-        let r = if a.land == 0 { 560.0 } else { ARENA * 0.82 };
-        if view.sees(self.map.arena, r) {
-            for k in 0..N * N {
-                let (u, v, n) = ((k % N) as f32, (k / N) as f32, N as f32);
-                let at = |x: f32, y: f32| self.map.arena + (vec2(x, y) / n * 2.0 - Vec2::ONE) * r;
-                let w = [at(u, v), at(u + 1.0, v), at(u + 1.0, v + 1.0), at(u, v + 1.0)];
-                let c = w.map(|p| lights.lit(WHITE, p));
-                textured(&a.circle, w.map(|p| view.screen(p)), c, (u / n, v / n, 1.0 / n, 1.0 / n));
-            }
-        }
+        self.draw_ground(&a.ground, (art, view, lights));
         if self.sealed {
             burning_ring(view, self.map.arena, crate::zones::theme(self.map.zone_at(self.map.arena)).flame);
         }
@@ -175,7 +151,7 @@ impl Game {
 
     /// How many things in the painting a walker can pass behind, and where the foot of each is.
     pub fn covers<'a>(&'a self, art: &'a Art, view: &'a View) -> impl Iterator<Item = (usize, f32)> + 'a {
-        let ground = art.land.as_ref().filter(|a| self.map.land == Some(a.land)).and_then(|a| a.ground.as_ref());
+        let ground = art.land.as_ref().filter(|a| self.map.land == Some(a.land)).map(|a| &a.ground);
         ground.into_iter().flat_map(move |g| {
             let k = self.map.painting_size() / g.size;
             g.covers.iter().enumerate().filter(move |(_, c)| {
@@ -187,7 +163,7 @@ impl Game {
 
     /// Draws one of them again, over whoever is behind it. It is seen through when that is the hero.
     pub fn draw_cover(&self, art: &Art, view: &View, lights: &Lights, i: usize) {
-        let Some(g) = art.land.as_ref().and_then(|a| a.ground.as_ref()) else { return };
+        let Some(g) = art.land.as_ref().map(|a| &a.ground) else { return };
         let (all, c) = (self.map.painting_size(), &g.covers[i]);
         let k = all / g.size;
         let hero = self.player.pos;
@@ -199,21 +175,6 @@ impl Game {
             lay(&mut b, (art, view, lights), [from, vec2(to.x, from.y), to, vec2(from.x, to.y)], all, clear);
         }
         b.flush();
-    }
-
-    /// The fountain of the plaza, with light rising in it.
-    pub fn draw_fountain(&self, art: &Art, view: &View, lights: &Lights, at: Vec2) {
-        let Some(t) = art.land.as_ref().and_then(|a| a.fountain.as_ref()) else { return };
-        let feet = view.screen(at) + vec2(0.0, 44.0);
-        let w = FOUNTAIN * view.depth().size(feet.y);
-        let hero = self.player.pos;
-        let behind = hero.y < at.y - 10.0 && hero.y > at.y - 420.0 && (hero.x - at.x).abs() < FOUNTAIN * 0.45;
-        let c = lights.lit(WHITE, at);
-        let r = upright(t, feet, w, Color::new(c.r.max(0.86), c.g.max(0.86), c.b.max(0.86), if behind { 0.45 } else { 1.0 }));
-        let beat = 0.85 + 0.15 * (view.time * 1.9).sin();
-        let teal = Color::new(0.10, 0.62, 0.52, 0.34 * beat);
-        glow(vec2(feet.x, r.y + r.h * 0.34), w * 0.42, r.h * 0.42, teal);
-        glow(feet - vec2(0.0, 36.0), w * 0.8, w * 0.26, teal);
     }
 
     /// A great gate, wherever a portal of its name stands. Returns whether `door` has one.

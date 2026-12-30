@@ -620,8 +620,8 @@ impl Game {
                 }
                 Figure::Portal(i) => {
                     let (p, door) = self.map.portals[i];
-                    // The gate one comes in by is in the painting.
-                    if i == 0 && self.map.is_painting() {
+                    // Where the painting has a gate of its own, that is the one.
+                    if i == 0 && self.map.land.is_some_and(|l| l == 0 || l > crate::map::lands::WORLD) {
                         continue;
                     }
                     stage.hand = lights.lit(WHITE, p);

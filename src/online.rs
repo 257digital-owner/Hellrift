@@ -71,6 +71,8 @@ struct Told {
     time: f32,
     wave: u32,
     ring: f32,
+    /// How far the platform reaches, across and down.
+    rim: (f32, f32),
     round: u32,
     news: Vec<News>,
     p: Vec<There>,
@@ -183,6 +185,7 @@ pub struct Online {
     down: Option<f32>,
     wave: (u32, u32),
     ring: f32,
+    rim: Vec2,
     round: u32,
     wins: (u32, u32),
     time: f32,
@@ -192,7 +195,7 @@ impl Online {
     fn new(mode: Mode) -> Self {
         Self {
             mode, phase: Phase::Calling, age: 0.0, me: 0, map: 0, names: Vec::new(), crowd: (1, 0, -1), peers: Vec::new(), beat: 0.0, rolled: false, lives: Vec::new(),
-            falls: Vec::new(), fixes: 0, potions: 0, down: None, wave: (0, 6), ring: CIRCLE, round: 1, wins: (0, 0), time: 0.0,
+            falls: Vec::new(), fixes: 0, potions: 0, down: None, wave: (0, 6), ring: CIRCLE, rim: vec2(CIRCLE, CIRCLE), round: 1, wins: (0, 0), time: 0.0,
         }
     }
 }
@@ -213,7 +216,7 @@ impl Game {
     pub fn go_online(&mut self, mode: Mode) {
         crate::phone::net(&format!("o{SERVER}"));
         let name = serde_json::to_string(&self.player.look.name().to_owned()).unwrap_or_default();
-        crate::phone::net(&format!("s{{\"t\":\"join\",\"mode\":\"{}\",\"name\":{name},\"cls\":\"{:?}\"}}", mode.word(), self.player.class));
+        crate::phone::net(&format!("s{{\"t\":\"join\",\"mode\":\"{}\",\"name\":{name},\"cls\":\"{:?}\",\"v\":2}}", mode.word(), self.player.class));
         self.online = Some(Online::new(mode));
         self.shop = None;
     }
@@ -293,14 +296,17 @@ impl Game {
             "you" => (o.me, o.map, o.phase) = (m.id, m.map, Phase::Waiting),
             "wait" => (o.crowd, o.names) = ((m.n, m.of, m.soon), m.who),
             "full" => self.leave_online("THE SERVER IS FULL - TRY AGAIN SOON"),
-            "start" => self.enter_match(m.map),
+            "start" => self.enter_match(m.map, m.rim),
             "w" if o.phase == Phase::Playing => self.shown(m),
             "end" => self.match_over(m.won > 0, m.felled),
             _ => {}
         }
     }
 
-    fn enter_match(&mut self, map: usize) {
+    fn enter_match(&mut self, map: usize, rim: (f32, f32)) {
+        if let Some(o) = self.online.as_mut().filter(|_| rim.0 > 0.0 && rim.1 > 0.0) {
+            o.rim = vec2(rim.0, rim.1);
+        }
         // Every match is held on one of the ten maps, in its Guardian's circle.
         let region = (map % usize::from(REGIONS)) as u8;
         self.place = Place::Rift(Door::Region(region));
@@ -560,9 +566,10 @@ impl Game {
         self.loot.clear();
         self.orbs.clear();
         // Nobody leaves the circle.
-        let out = self.player.pos - self.map.arena;
-        if out.length() > CIRCLE - 8.0 {
-            self.player.pos = self.map.slide(self.map.arena + out.normalize_or_zero() * (CIRCLE - 8.0), 18.0);
+        let rim = self.online.as_ref().map_or(vec2(CIRCLE, CIRCLE), |o| o.rim) - vec2(8.0, 8.0);
+        let out = (self.player.pos - self.map.arena) / rim;
+        if out.length() > 1.0 {
+            self.player.pos = self.map.slide(self.map.arena + out.normalize_or_zero() * rim, 18.0);
         }
         let Some(o) = &mut self.online else { return };
         if let Some(down) = &mut o.down {
@@ -646,7 +653,7 @@ impl Game {
         let Some(o) = self.online.as_ref().filter(|o| o.phase == Phase::Playing && o.mode == Mode::Royale) else { return };
         for k in 0..72 {
             let a = crate::game::TAU * k as f32 / 72.0;
-            let p = self.map.arena + vec2(a.cos(), a.sin()) * o.ring;
+            let p = self.map.arena + vec2(a.cos(), a.sin()) * o.rim * (o.ring / CIRCLE);
             if view.sees(p, 60.0) {
                 decal(GLOW, view.screen(p), vec2(34.0, 34.0), 0.0, Color::new(1.0, 0.22, 0.14, 0.75), 1.0, 0.2);
             }

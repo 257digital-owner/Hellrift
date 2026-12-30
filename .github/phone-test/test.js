@@ -119,16 +119,16 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   await quest(4, 3360, 4330, 'gold-gate'); await page.waitForTimeout(3000); await shot(page, 'gold-scene');
   await tap(sw / 2, sh / 2, 2500); await shot(page, 'gold-scene2'); await tap(sw - 70, 35, 6000); await shot(page, 'gold-lobby');
   // The Golden Gate stands in town now, and leads to the lobby.
-  await quest(5, 5610, 4420, 'gold-town'); await quest(5, 5610, 4246, 'gold-in'); await page.waitForTimeout(6000); await shot(page, 'gold-lobby2');
+  await quest(5, 5610, 4420, 'gold-town'); await quest(5, 5610, 4246, 'gold-in'); await page.waitForTimeout(9000); await tap(sw - 70, 35, 6000); await shot(page, 'gold-lobby2');
   await quest(6, 4690, 4650, 'gold-companions');
   console.log(`MEASURE golden quest came to: ${await come()}`);
   await quest(6, 5865, 4110, 'oblivion-gate');
   // Both gates open and five levels won: he sends the hero on, map by map.
   await quest(6, 5560, 4320, 'town-mask');
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save')); const h = s.heroes.find(h => h.class === 'Crusader');
-    h.mark = { door: 'Companions', inn: false, measure: 2, x: 1500, y: 1830, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] }; localStorage.setItem('hellrift-save', JSON.stringify(s)); });
-  await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(4000); await shot(page, 'lobby-mask'); await walk(-10, -85, 450); await shot(page, 'gold-send');
-  for (const [n, region, x, y] of [[0, 0, 5900, 5440], [3, 3, 10290, 7330], [5, 5, 6864, 5210]]) {
+    h.mark = { door: 'Companions', inn: false, measure: 2, x: 2436, y: 2347, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] }; localStorage.setItem('hellrift-save', JSON.stringify(s)); });
+  await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(4000); await shot(page, 'lobby-mask'); await walk(0, -85, 450); await shot(page, 'gold-send');
+  for (const [n, region, x, y] of [[0, 0, 2890, 2160], [3, 3, 3196, 3525], [5, 5, 4862, 3690]]) {
     await page.evaluate(([n, region, x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
       h.story.golden = 6; h.story.fifth_rift = true; h.story.errand = n; h.story.errand_on = true;
@@ -144,16 +144,24 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       h.mark = { door: null, inn: false, measure: 2, x: 5290, y: 4250, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       s.heroes = [h]; localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [kept, cls, outfit]);
     await page.reload(); await page.waitForTimeout(15000); await card(i); await page.waitForTimeout(5000);
-    await walk(8, 85, 700); await shot(page, `close-${cls}`); await walk(-85, 20, 500); await shot(page, `close-${cls}-side`);
+    await walk(8, 85, 700); await shot(page, `close-${cls}`); 
   }
   await page.evaluate(kept => localStorage.setItem('hellrift-save', kept), kept);
   // The map that is its painting, at places one can hold beside it.
   for (const [name, x, y] of [['gate', 1720, 1080], ['house', 830, 372], ['arch', 1730, 372], ['lake', 1230, 560], ['bridge', 740, 830], ['ring', 610, 200], ['chasm', 330, 530]]) {
     await page.evaluate(([x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader'); h.story.errand_on = false;
-      h.mark = { door: { Region: 5 }, inn: false, measure: 2, x: x * 4.8, y: y * 4.8 / 0.82, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      h.mark = { door: { Region: 5 }, inn: false, measure: 2, x: x * 3.4, y: y * 3.4 / 0.82, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [x, y]);
     await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(5500); await shot(page, `canvas-${name}`);
+  }
+  // The lobby at its gates and about its fountain.
+  for (const [name, x, y] of [['plaza', 1000, 560], ['horns', 690, 740], ['north', 1200, 250], ['east', 1440, 385]]) {
+    await page.evaluate(([x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
+      const h = s.heroes.find(h => h.class === 'Crusader'); h.story.errand_on = false;
+      h.mark = { door: 'Companions', inn: false, measure: 2, x: x * 3.2, y: y * 3.2 / 0.82, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [x, y]);
+    await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(5500); await shot(page, `lobby-${name}`);
   }
   // Everyone in town, from close by.
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save')); s.heroes.find(h => h.class === 'Crusader').story.errand_on = false; localStorage.setItem('hellrift-save', JSON.stringify(s)); });
@@ -172,7 +180,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   if (has[1] !== 1 || has[2] !== '90' || has[0] <= had[0]) problems.push('salvage all: ' + JSON.stringify([had, has]));
   // The five maps behind the lobby, and the five behind the Oblivion Gate: the painting on the way in, the ground, and the map.
   for (let n = 0; n < 10; n++) {
-    const [x, y] = [[5620, 7240], [5620, 7240], [3412, 7240], [5620, 7240], [5620, 7240], [10036, 7240], [10036, 7240], [3412, 7240], [1204, 7240], [10036, 1480]][n];
+    const [x, y] = [[840, 520], [885, 890], [820, 740], [940, 850], [1060, 560], [1720, 1080], [1200, 760], [830, 760], [560, 740], [1120, 580]][n].map((v, i) => i ? v * 3.4 / 0.82 : v * 3.4);
     await page.evaluate(([n, x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
       h.mark = { door: { Region: n }, inn: false, measure: 2, x, y, life: 1, wave: 5 + n, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
@@ -184,7 +192,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     if (!at || !at.door || at.door.Region !== n) problems.push(`map ${n + 1} behind the lobby did not open`);
   }
   // The Guardians beyond the Oblivion Gate, each met in its circle with every hall behind the hero cleared.
-  for (const [n, x, y] of [[5, 3412, 1480], [7, 7828, 1480], [8, 7828, 1480], [9, 1204, 1480]]) {
+  for (const [n, x, y] of [[5, 610, 163], [7, 1370, 165], [8, 1390, 100], [9, 310, 262]].map(([n, x, y]) => [n, x * 3.4, y * 3.4 / 0.82])) {
     await page.evaluate(([n, x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
       h.mark = { door: { Region: n }, inn: false, measure: 2, x, y: y + 60, life: 1, wave: 5 + n, seed: 7, toll: 0, open: false, cleared: [...Array(60).keys()], shrines: [], vaults: [] };
