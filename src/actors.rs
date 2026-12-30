@@ -397,14 +397,6 @@ fn great(kind: Foe) -> usize {
 fn stand_in(kind: Foe) -> Who {
     (0, (kind as usize).min(Foe::Guardian as usize))
 }
-/// Where the middle of a hero's face is in their picture, up from the feet, and how much of the
-/// picture a portrait shows to each side of it.
-const FACES: [(Vec2, f32); HEROES] = [
-    (vec2(6.0, -357.0), 46.0), (vec2(15.0, -342.0), 50.0), (vec2(-1.0, -362.0), 42.0),
-    (vec2(19.0, -348.0), 50.0), (vec2(-2.0, -338.0), 46.0), (vec2(4.0, -338.0), 48.0),
-    (vec2(0.0, -376.0), 52.0), (vec2(2.0, -374.0), 42.0), (vec2(1.0, -378.0), 46.0),
-    (vec2(5.0, -334.0), 56.0), (vec2(1.0, -372.0), 44.0), (vec2(-1.0, -372.0), 46.0),
-];
 /// How tall a hero is in their picture.
 const PICTURED: f32 = 400.0;
 /// The height of a hero on the screen at their own size, in the same terms as `HERO_SCALE`.
@@ -419,6 +411,8 @@ pub struct Cast {
     guests: [Option<Solid>; MODELS.len() - HEROES],
     /// The paintings the heroes were made from, for the menus.
     champions: Option<Album>,
+    /// The heads of the solid heroes, six to a row.
+    heads: Option<Texture2D>,
     /// Which heroes wear colours other than their painter's.
     dyed: [bool; HEROES],
     /// How large each hero is drawn, from their build and form.
@@ -482,7 +476,7 @@ impl Cast {
     pub const PIECES: usize = 16;
 
     pub fn new() -> Self {
-        Self { studio: Studio::new(), solids: Vec::new(), guests: [const { None }; MODELS.len() - HEROES], champions: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, mask: None, pets: None }
+        Self { studio: Studio::new(), solids: Vec::new(), guests: [const { None }; MODELS.len() - HEROES], champions: None, heads: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, mask: None, pets: None }
     }
 
     /// Loads one more picture, dressing each hero in the given look and form. Returns how many
@@ -498,6 +492,12 @@ impl Cast {
             }
             MODELLED => {
                 self.champions.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/champions.jpg"), include_bytes!("../assets/sprites/champions.a.png"), include_bytes!("../assets/sprites/champions.idx"), 6));
+                self.heads.get_or_insert_with(|| {
+                    let i = crate::art::picture(include_bytes!("../assets/sprites/portraits.jpg"));
+                    let t = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
+                    t.set_filter(FilterMode::Linear);
+                    t
+                });
                 for (i, (look, form)) in looks.iter().enumerate() {
                     self.dress(CLASSES[i], look, *form);
                 }
@@ -737,15 +737,23 @@ impl Stage<'_> {
         lay(self, texture, crate::rig::STUDIO, &f, &p, lean * (1.0 - pose.fallen.min(1.0) * 0.75));
     }
 
-    /// Head and shoulders of a hero facing the player, `r` pixels to each side of `mid`.
+    /// The head of a hero in a round frame of `r` pixels about `mid`, taken from their solid figure.
     pub fn portrait(&mut self, cast: &Cast, class: Class, mid: Vec2, r: f32) {
-        let Some(album) = &cast.champions else { return };
+        let Some(heads) = &cast.heads else { return };
         let i = class as usize;
-        let ([x, y, _, _, fx, fy], (face, half)) = (album.boxes[i], FACES[i]);
-        let (at, size) = (vec2(x + fx, y + fy) + face, vec2(album.texture.width(), album.texture.height()));
-        self.onto(&album.texture);
-        self.batch.quad([mid + vec2(-r, -r), mid + vec2(r, -r), mid + vec2(r, r), mid + vec2(-r, r)], [WHITE; 4],
-            ((at.x - half) / size.x, (at.y - half) / size.y, half * 2.0 / size.x, half * 2.0 / size.y), [Vec4::ZERO; 4]);
+        let from = vec2((i % 6) as f32, (i / 6) as f32) / vec2(6.0, 2.0);
+        self.onto(heads);
+        const BANDS: usize = 24;
+        let edge = |k: usize| {
+            let y = k as f32 / BANDS as f32 * 2.0 - 1.0;
+            ((1.0 - y * y).max(0.0).sqrt(), y)
+        };
+        for k in 0..BANDS {
+            let ((w0, y0), (w1, y1)) = (edge(k), edge(k + 1));
+            let w = w0.max(w1);
+            let (u, v) = (from.x + (1.0 - w) / 12.0, from.y + (y0 + 1.0) / 4.0);
+            self.batch.quad([mid + vec2(-w, y0) * r, mid + vec2(w, y0) * r, mid + vec2(w, y1) * r, mid + vec2(-w, y1) * r], [WHITE; 4], (u, v, w / 6.0, (y1 - y0) / 4.0), [Vec4::ZERO; 4]);
+        }
     }
 
     /// Draws a companion hovering at `at` and looking along `look`. `beat` runs through its frames.

@@ -57,6 +57,7 @@ FACES={
  'huntress':dict(full=1,ahead=(0,0),k=dict(brow=.55,jaw=.97,nose=.86,lips=1.15,chin=.9),hair=1,at=dict(ailL=(377,369),aiiL=(397,373),aiiR=(409,373),ailR=(429.5,368),tip=(404,385.5),base=(404,393),wingL=(396,391),wingR=(411.5,391),mouthL=(391,402),mouthR=(415.5,402),lips=(403,403),chin=(403,422),earL=(360,361),earR=(447,361),lobeR=(438,385),browL=(384,363),browR=(421,362),mid=(403,366))),
  'ysolde':dict(full=1,ahead=(6,0),hair=1,k=dict(brow=.4,jaw=.90,nose=.75,lips=1.0,chin=.75),at=dict(ailL=(416,180),aiiL=(433,182),aiiR=(449,180),ailR=(463,176),tip=(443,201),base=(441.5,204),wingL=(437.5,201),mouthL=(430,209),mouthR=(447.5,209),lips=(440,210),chin=(435.5,227),mid=(443,171))),
  'maera':dict(full=1,ahead=(0,4),hair=1,k=dict(brow=.8,jaw=1.0,nose=1.0,lips=.5,chin=.9),at=dict(ailL=(334.4,146.5),aiiL=(353.6,149),aiiR=(372,150.5),ailR=(386.8,150),tip=(364,165.5),base=(364,170.5),wingL=(353.6,168),wingR=(372.4,169),mouthL=(341.6,180),mouthR=(376.6,182),lips=(363,182.5),chin=(361,204),browL=(342,135),browR=(381,138),mid=(364,142))),
+ 'druid':dict(full=1,tear=1.3,crown=1.75,far=1.5,ahead=(0,4),hair=1,k=dict(beard=.9,brow=1.3,jaw=1.1,ears=0,lips=.5),at=dict(ailL=(341,397),aiiL=(361,399),aiiR=(384,398),ailR=(403,397),tip=(373,412),base=(373,418),wingL=(363,412),wingR=(384,412),mouthL=(359,430),mouthR=(386,430),lips=(373,431),chin=(373,455),mid=(373,392))),
  'stormcaller':dict(ahead=(10,4),rows=(.0,.74),glow=(255,150,60),lean=16,yaw=.62,bright=1.25,k=dict(beard=.8,brow=1.1),at=dict(aicL=(388,248),aicR=(410,248),tip=(404,266),base=(398.5,269),wingL=(389,266),mouthL=(376,276.5),mouthR=(398.5,274),lips=(389,275.5),chin=(390,301))),
  'duskstalker':dict(ahead=(0,2),rows=(.0,.74),eyes=0,k=dict(brow=.5,jaw=.95,nose=.85,lips=1.2,chin=.85),at=dict(aicL=(328,221),aicR=(352,221),tip=(340.5,239),base=(340.5,243.5),wingL=(334,241),wingR=(347,241),mouthL=(329,249),mouthR=(350.5,249),lips=(340.5,250),chin=(341,265))),
  'assassin':dict(ahead=(0,2),rows=(.36,.78),k=dict(brow=.55,jaw=.95,nose=.85,lips=.3,chin=.9),at=dict(ailL=(454,298),aiiL=(472,302),aiiR=(490,302),ailR=(507,298),aicL=(463,300),aicR=(498,299),browL=(462,290),browR=(500,290),mid=(481,297),tip=(481,319),chin=(481,349))),
@@ -103,7 +104,7 @@ def head(n,m,kind):
     tri=T[(wh[T]>.5).all(1)]; A,B,Cc=(old[tri[:,i]] for i in range(3)); S=(256,512)[kind=='fine']
     D=V-C; r=np.linalg.norm(D,axis=1); D/=r[:,None]; back,_,_,_=rays(C,D,A,B,Cc); tg,vg=np.meshgrid(th,v)
     if full:                # hair keeps the body the model gave it
-        hair=np.maximum(smooth(.80,.92,vg),smooth(np.radians(100),np.radians(128),np.abs(tg))*smooth(.30,.5,vg)).ravel()*F.get('hair',0); hair=np.maximum(hair,0); want=np.clip(np.where(back>0,back,r),r*1.0,r*1.16); r2=r+(want-r)*hair
+        hair=np.maximum(smooth(.80,.92,vg),smooth(np.radians(100),np.radians(128),np.abs(tg))*smooth(.30,.5,vg)).ravel()*F.get('hair',0); hair=np.maximum(hair,0); want=np.clip(np.where(back>0,back,r),r*1.0,r*F.get('crown',1.16)); r2=r+(want-r)*hair
         g=r2.reshape(nv,nu); g=cv2.GaussianBlur(g.astype(np.float32),(0,0),.8)*(hair.reshape(nv,nu)>0)+g*(hair.reshape(nv,nu)<=0); V=C+D*g.reshape(-1,1)
     else:                   # inside a hood: never through it
         out_=~F_open(n,V,U,fx,gy); r2=np.where(out_&(back>0),np.minimum(r,back*.86),r); g=r2.reshape(nv,nu).astype(np.float32); g=np.minimum(g,cv2.GaussianBlur(g,(0,0),1.2)*1.02); V=C+D*g.reshape(-1,1)
@@ -148,7 +149,7 @@ def head(n,m,kind):
     if full: lum=cv2.GaussianBlur(out.mean(-1),(0,0),S/9); sym=(lum+lum[:,::-1])/2; out=np.clip(out*(1+(sym/np.maximum(lum,6)-1)*.7)[...,None],0,255)
     # the old, flat face draws back behind the new one
     tree=cKDTree(D); rr=np.linalg.norm(V-C,axis=1); od=old-C; ol=np.linalg.norm(od,axis=1)+1e-9; dist,ix=tree.query(od/ol[:,None]); tq=tg.ravel()[ix]; vq=vg.ravel()[ix]; inside=(wh>.5)&(dist<(.14 if full else .10))
-    if full: cut=inside&((ol<rr[ix]*(1.22 if F.get('hair') else 1.6))|((np.abs(tq)<np.radians(100))&(vq<.86)))
+    if full: cut=inside&((ol<rr[ix]*(1.22 if F.get('hair') else 1.6))|((np.abs(tq)<np.radians(100))&(vq<.86)&(ol<rr[ix]*F.get('far',9))))
     else: cut=inside&(old[:,2]>C[2])&F_open(n,old,U,fx,gy)
     lim=rr[ix]*.95; go=np.where(cut,np.minimum(ol,lim),ol); old2=C+od*(go/ol)[:,None]
     if not full:            # the hood ends where the painter let it end
@@ -171,7 +172,7 @@ def head(n,m,kind):
     J2=np.zeros((len(V),4),int); J2[:,0]=h; W2=np.zeros((len(V),4)); W2[:,0]=1
     uv=np.stack(np.meshgrid(np.linspace(.5/S,1-.5/S,nu),np.linspace(1-.5/S,.5/S,nv)),-1).reshape(-1,2)
     if not full: uv=np.r_[uv,np.ones((LIN,2))*np.array(dark_at)]
-    el=lambda Q:np.max([np.linalg.norm(Q[T[:,a_]]-Q[T[:,b_]],axis=1) for a_,b_ in ((0,1),(1,2),(2,0))],axis=0); torn=(el(P2)>np.maximum(1.8*el(P),.03))&cut[T].any(1)
+    el=lambda Q:np.max([np.linalg.norm(Q[T[:,a_]]-Q[T[:,b_]],axis=1) for a_,b_ in ((0,1),(1,2),(2,0))],axis=0); torn=(el(P2)>np.maximum(F.get('tear',1.8)*el(P),.03/1.8*F.get('tear',1.8)))&cut[T].any(1)
     gone=cut[T].all(1)|(torn&bool(full)); dark=None if full else ((~(wh>.5)&(old[:,2]>C[2])&(old[:,1]<C[1]+.05)&F_open(n,old,U,fx,gy))[T].any(1)&~gone)
     rim_=None if full else (cut[T].any(1)&~cut[T].all(1)); F['rim']=rim_
     return P2,N2,(V,Nn,uv,t2,J2,W2,out),dark,wh,gone
