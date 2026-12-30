@@ -23,6 +23,7 @@ mod camera;
 mod chat_box;
 mod secrets;
 mod journey;
+mod menu_art;
 mod checkpoint;
 mod guard;
 mod combat;
@@ -85,7 +86,7 @@ use macroquad::prelude::*;
 
 use crate::art::GOLD;
 use actors::Stage;
-use art::{alpha, centered_text, glow, mix, scale, shadow_text, stamp, Art, RAYS, SHADE};
+use art::{alpha, centered_text, glow, mix, shadow_text, stamp, Art, RAYS, SHADE};
 use game::Game;
 use gait::Pose;
 use look::{Look, Part};
@@ -285,20 +286,13 @@ fn card_pose(i: usize, time: f32) -> Pose {
 }
 
 /// `sure` is the class whose hero is one more tap away from being erased.
-fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize, time: f32) -> Option<Choice> {
+fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option<Class>, page: &mut usize, time: f32) -> Option<Choice> {
     // A tap arrives as a mouse click as well, so the cards need nothing extra for phones.
     let (sw, sh) = (screen_width(), screen_height());
     let mut out = None;
+    // His lettering, above the cards however tall the screen is.
+    hall.title(sw / 2.0, (sh / 2.0 - 284.0).max(4.0), 104.0);
     art::flat(true);
-    glow(vec2(sw / 2.0, 70.0), 420.0, 110.0, Color::new(1.0, 0.34, 0.05, 0.50));
-    let w = crate::art::text_width("HELLRIFT", 92.0);
-    for i in 0..11u32 {
-        let x = sw / 2.0 - w / 2.0 + w * (i as f32 + 0.5) / 11.0;
-        let half = vec2(20.0, 44.0) * (0.8 + 0.3 * art::unit(i, 3));
-        stamp(art::fire(time, i * 5), vec2(x, 84.0 - half.y * 0.75), half, 0.0, Color::new(1.0, 0.42, 0.08, 0.75), 1.0, 1.0);
-    }
-    art::layer();
-    centered_text("HELLRIFT", sw / 2.0, 104.0, 92.0, Color::new(1.0, 0.84, 0.36, 1.0));
     let mouse = pad::pointer();
     // The story of whoever is pointed at, and otherwise of each of the six on show in turn.
     let shown = (0..6).find(|&i| card_rect(i).contains(mouse)).unwrap_or((time / 5.0) as usize % 6);
@@ -312,9 +306,8 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize,
         let way = if back { pages - 1 } else { 1 };
         let r = Rect::new(x.clamp(4.0, sw - 64.0), sh / 2.0 - 60.0, 60.0, 120.0);
         let on = r.contains(mouse);
-        hud::panel(r.x, r.y, r.w, r.h, if on { GOLD } else { hud::BRONZE });
-        let (mid, k) = (vec2(r.x + r.w / 2.0, r.y + r.h / 2.0), if back { -1.0 } else { 1.0 });
-        art::draw_triangle(mid + vec2(-10.0 * k, -20.0), mid + vec2(-10.0 * k, 20.0), mid + vec2(14.0 * k, 0.0), if on { GOLD } else { WHITE });
+        art::layer();
+        hall.arrow(back, r, on);
         if (on && click) || is_key_pressed(if back { KeyCode::Left } else { KeyCode::Right }) || pad::pressed(if back { pad::LB } else { pad::RB }) {
             *page = (*page + way) % pages;
             *sure = None;
@@ -329,12 +322,13 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize,
         let d = class_def(*class);
         let r = card_rect(i);
         let on = r.contains(mouse);
-        let edge = if on { mix(d.color, WHITE, 0.4) } else { scale(mix(hud::BRONZE, d.color, 0.35), 0.8) };
-        hud::panel(r.x, r.y, r.w, r.h, edge);
+        let latest = save.latest() == Some(*class) && !(0..6).any(|i| card_rect(i).contains(mouse));
+        menu_art::frame(r, d.color, on || latest);
         let stand = vec2(r.x + r.w / 2.0, r.y + 168.0);
         glow(stand - vec2(0.0, 70.0), 104.0, 104.0, alpha(d.color, if on { 0.75 } else { 0.45 }));
         stamp(RAYS, stand - vec2(0.0, 74.0), vec2(96.0, 96.0), time * 0.15 + i as f32, alpha(d.color, if on { 0.7 } else { 0.35 }), 1.0, 0.0);
         stamp(SHADE, stand, vec2(44.0, 17.0), 0.0, WHITE, 0.0, 0.0);
+        menu_art::step(stand, mix(d.color, WHITE, 0.2));
         let pose = card_pose(i, time);
         let look = save.hero(*class).map(|h| h.look).unwrap_or_default();
         let own = look.magic().unwrap_or(d.color);
@@ -366,12 +360,13 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize,
         }
         let hero = save.hero(*class);
         let line = hero.map_or_else(|| "New hero".to_owned(), |h| format!("Level {}   {}%", h.level, journey::percent(&journey::parts(&h.story, &h.sites))));
-        art::draw_rectangle(r.x + 6.0, r.y + r.h - 30.0, r.w - 12.0, 23.0, if hero.is_some() { Color::new(0.46, 0.28, 0.08, 0.95) } else { Color::new(0.20, 0.15, 0.30, 0.95) });
+        let (fill, metal) = if hero.is_some() { (Color::new(0.46, 0.28, 0.08, 1.0), chat_box::LEAF) } else { (mix(Color::new(0.09, 0.07, 0.06, 1.0), d.color, 0.16), Color::new(0.42, 0.35, 0.24, 1.0)) };
+        menu_art::plate(Rect::new(r.x + 16.0, r.y + r.h - 31.0, r.w - 32.0, 22.0), fill, metal);
         centered_text(&line, r.x + r.w / 2.0, r.y + r.h - 13.0, 17.0, WHITE);
         if hero.is_some() {
             let area = Rect::new(r.x + 14.0, r.y + r.h + 10.0, r.w - 28.0, 32.0);
             let asking = *sure == Some(*class);
-            hud::panel(area.x, area.y, area.w, area.h, if asking { RED } else { Color::new(0.34, 0.28, 0.34, 1.0) });
+            chat_box::slate(area);
             centered_text(if asking { "Tap again to erase" } else { "Start over" }, r.x + r.w / 2.0, area.y + 21.0, 16.0, if asking { RED } else { LIGHTGRAY });
             if click && area.contains(mouse) {
                 if asking {
@@ -447,6 +442,7 @@ async fn main() {
         }
     }
     let mut art = Art::new();
+    let hall = menu_art::MenuArt::new();
     let mut loading = Loading::new();
     loop {
         let done = loading.step().await;
@@ -566,14 +562,15 @@ async fn main() {
             }
             None => {
                 let time = get_time() as f32;
-                backdrop.draw(&mut art, time);
+                hall.hall();
+                backdrop.ready = false;
                 if guest && pad::back() {
                     return;
                 }
                 if guest {
                     shadow_text("Esc  Back to the arcade", 18.0, 30.0, 19.0, LIGHTGRAY);
                 }
-                let choice = draw_menu(&art, &save, &mut sure, &mut page, time);
+                let choice = draw_menu(&art, &hall, &save, &mut sure, &mut page, time);
                 pad::draw_pointer(time);
                 if let Some(choice) = choice {
                     audio.play(Sfx::Click);
