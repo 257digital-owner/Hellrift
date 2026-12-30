@@ -95,6 +95,7 @@ pub struct Game {
     pub sites_won: Vec<u32>,
     /// Which of the townsfolk the hero is standing by.
     pub near_folk: Option<usize>,
+    pub lock: crate::lock::Lock,
     /// When Duce The Maker was spoken to on this visit to the lobby: his aura is another from then on.
     pub duce_heard: Option<f32>,
     /// Venom sacs lying about.
@@ -280,6 +281,7 @@ impl Game {
             rite: 0.0, giant: (0, 0),
             sites_won: Vec::new(),
             near_folk: None,
+            lock: crate::lock::Lock::default(),
             duce_heard: None,
             tokens: Vec::new(),
             lairs: Vec::new(),
@@ -418,7 +420,8 @@ impl Game {
         let ahead = from + self.player.facing.normalize_or_zero() * 260.0;
         match skills(self.player.class)[slot].kind {
             Kind::Dash { .. } if self.thumbs.stick != Vec2::ZERO => from + self.thumbs.stick.normalize() * 260.0,
-            Kind::Dash { .. } => ahead,
+            Kind::Dash { .. } => self.locked_at().unwrap_or(ahead),
+            _ if self.locked_at().is_some_and(|p| p.distance(from) < 700.0) => self.locked_at().unwrap_or(ahead),
             _ => self
                 .enemies
                 .iter()
@@ -612,6 +615,14 @@ impl Game {
         let block = thumbs.guard || is_key_down(key(Act::Block));
         let free = self.player.roll <= 0.0;
         self.player.guard.tick(block, free, dt);
+        let place = |s: Vec2| View::tilted(self.cam, 0.0, 1.0, self.eye.scale()).world(middle + (s - middle) * lens);
+        // A finger that came down on the field, and neither on a button nor to walk.
+        let tap = thumbs.tap.filter(|&t| thumbs.origin.is_none_or(|o| o.distance(t) > 1.0) && (0..touch::BUTTONS).all(|b| {
+            let (at, r) = touch::button(b, screen_width(), screen_height());
+            at.distance(t) > r + 14.0
+        }));
+        let ask = crate::lock::Asked { button: thumbs.pressed[touch::LOCK] || self.struck(key(Act::Lock)), tap: tap.map(place), cursor: (!thumbs.active).then_some(mouse_world), push: want };
+        self.update_lock(&ask, dt);
         if self.player.guard.up {
             // Braced: slow on their feet.
             want *= 0.4;
@@ -652,7 +663,7 @@ impl Game {
         // The hero looks where they strike, and otherwise where they are going.
         let busy = self.player.swing > 0.0 || self.player.attack_cd > 0.0;
         let gone = (self.player.pos - before) / dt.max(0.001);
-        let look = if busy || !self.player.moving { self.player.facing } else { self.player.vel };
+        let look = if busy || !self.player.moving || self.locked().is_some() { self.player.facing } else { self.player.vel };
         let landed = self.player.gait.tick(look, gone, speed, 102.0, true, dt);
         self.player.gait.reel = self.player.gait.reel.max(self.feel.hurt * 0.45);
         if landed && self.player.moving && self.player.roll <= 0.0 {
@@ -679,6 +690,8 @@ impl Game {
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         let seen = near.into_iter().find(|&(_, i)| self.map.sight(self.player.pos, self.enemies[i].pos));
+        // Whoever is locked on to comes before the nearest, however far off.
+        let seen = self.locked().map(|i| (self.enemies[i].pos.distance(self.player.pos) - (self.enemies[i].radius - 28.0).max(0.0), i)).or(seen);
         self.mark = seen.map(|(_, i)| i);
         let nearest = seen.map(|(d, i)| (d, self.enemies[i].pos));
         if let Some((_, epos)) = nearest {
@@ -699,6 +712,8 @@ impl Game {
         self.tick_recall(busy, dt);
 
         // ---- skills / ultimate / potion
+        // Skills on keys go to the mouse, or to whoever is locked on to.
+        let mouse_world = self.locked_at().unwrap_or(mouse_world);
         if self.struck(key(Act::Skill1)) { self.try_skill(0, mouse_world); }
         if self.struck(key(Act::Skill2)) { self.try_skill(1, mouse_world); }
         if self.struck(key(Act::Skill3)) { self.try_skill(2, mouse_world); }

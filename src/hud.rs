@@ -64,6 +64,15 @@ fn boot(p: Vec2) {
     }
 }
 
+fn sight(p: Vec2) {
+    let c = Color::new(1.0, 0.72, 0.42, 1.0);
+    draw_circle_lines(p.x, p.y, 10.0, 3.0, c);
+    draw_circle(p.x, p.y, 3.0, Color::new(1.0, 0.32, 0.20, 1.0));
+    for (x, y) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+        draw_rectangle(p.x + x * 11.5 - 1.5 - 3.0 * f32::abs(x), p.y + y * 11.5 - 1.5 - 3.0 * f32::abs(y), 3.0 + 6.0 * f32::abs(x), 3.0 + 6.0 * f32::abs(y), c);
+    }
+}
+
 fn shield(p: Vec2) {
     let steel = Color::new(0.74, 0.80, 0.90, 1.0);
     draw_rectangle(p.x - 12.0, p.y - 13.0, 24.0, 15.0, steel);
@@ -353,6 +362,12 @@ impl Game {
         let spent = 1.0 - g.left / crate::guard::STRENGTH;
         knob(&Knob { at, r, wait: spent, secs: g.lock, ready: g.up || g.lock <= 0.0, lit: SKYBLUE, label: "" }, shield);
         label("BLOCK", at + vec2(0.0, r - 1.0), 14.0, WHITE);
+        if !self.in_town() && !self.in_lobby() {
+            let (at, r) = place(touch::LOCK);
+            let held = self.locked().is_some();
+            knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: held, lit: Color::new(1.0, 0.42, 0.22, 1.0), label: "" }, sight);
+            label(if held { "LOCKED" } else { "LOCK" }, at + vec2(0.0, r - 1.0), 14.0, WHITE);
+        }
         if !self.in_town() {
             let (at, r) = place(touch::HOME);
             knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: self.recalling.is_some(), lit: SKYBLUE, label: "" }, house);
@@ -456,6 +471,7 @@ impl Game {
                 touch::FATAL => !self.fatal.ready(),
                 touch::BLESS => self.player.held.is_empty(),
                 touch::HOME => true,
+                touch::LOCK => self.in_town() || self.in_lobby(),
                 _ => false,
             };
             let text = crate::pad::sign(which);
@@ -865,8 +881,8 @@ impl Game {
         label(&format!("x{}", self.player.potions), at + vec2(26.0, -26.0), 18.0, GREEN);
         let cd = self.player.roll_cd;
         knob(&Knob { at: vec2(x(7.0), y), r: 34.0, wait: cd / 1.4, secs: cd, ready: cd <= 0.0, lit: SKYBLUE, label: sign(Act::Dodge) }, boot);
-        centered_text(&format!("{}{}{}{} or right-click: move    Hold left mouse: attack    Hold {}: block    {} blessing    {} recall    {} camera    {} map    {} hero    {} pause    N sound",
-            sign(Act::Up), sign(Act::Left), sign(Act::Down), sign(Act::Right), sign(Act::Block), sign(Act::Blessing), sign(Act::Recall), sign(Act::Camera), sign(Act::Map), sign(Act::Bag), sign(Act::Pause)),
+        centered_text(&format!("{}{}{}{} or right-click: move    Hold left mouse: attack    Hold {}: block    {} lock on    {} blessing    {} recall    {} camera    {} map    {} hero    {} pause    N sound",
+            sign(Act::Up), sign(Act::Left), sign(Act::Down), sign(Act::Right), sign(Act::Block), sign(Act::Lock), sign(Act::Blessing), sign(Act::Recall), sign(Act::Camera), sign(Act::Map), sign(Act::Bag), sign(Act::Pause)),
             sw / 2.0, sh - 126.0, 16.0, Color::new(0.82, 0.80, 0.90, 0.75));
     }
 

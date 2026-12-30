@@ -98,6 +98,9 @@ impl Game {
                 worth(a).total_cmp(&worth(b))
             })
             .map(|e| (e.pos, e.radius));
+        // Whoever is locked on to, if they are in reach.
+        let held = self.locked().map(|i| &self.enemies[i]).filter(|e| e.pos.distance(from) < SEEK + e.radius && self.map.sight(from, e.pos)).map(|e| (e.pos, e.radius));
+        let mark = held.or(mark);
         let Some((at, wide)) = mark else {
             // It is kept, but say why nothing happens.
             self.called = ("No foe in reach for the Fatal Blow", 1.4);

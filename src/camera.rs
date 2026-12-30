@@ -198,6 +198,10 @@ impl Game {
         if p.swing > 0.0 || p.attack_cd > 0.0 {
             lead += p.facing * 42.0;
         }
+        // A little towards whoever is locked on to.
+        if let Some(at) = self.locked_at() {
+            lead += (at - p.pos).clamp_length_max(360.0) * 0.14;
+        }
         // Up the screen is foreshortened, so it takes more of the world to look as far.
         lead.y *= 1.15;
 

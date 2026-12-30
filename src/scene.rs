@@ -381,7 +381,9 @@ impl Game {
         for (i, e) in self.enemies.iter().enumerate().filter(|(_, e)| !alone && view.sees(e.pos, 200.0)) {
             let feet = self.feet(view, e);
             stamp(SHADE, feet, vec2(e.radius * 1.35, e.radius * 0.62), 0.0, alpha(WHITE, 0.62), 0.0, 0.0);
-            if self.mark == Some(i) {
+            if e.locked {
+                self.draw_lock_ring(feet, e.radius * 1.75);
+            } else if self.mark == Some(i) {
                 let r = e.radius * 1.75;
                 let c = mix(self.player.color(), WHITE, 0.25);
                 decal(TARGET, feet, vec2(r, r), self.time * 1.4, alpha(c, 0.85), 1.0, 0.5);
@@ -887,6 +889,7 @@ impl Game {
         self.draw_aura(feet, true);
         self.draw_blessed(feet, true);
         self.draw_guard(view);
+        self.draw_lock(view);
         if player.ward > 0.0 || player.blessed(crate::boons::Blessing::Stone) {
             let shell = feet - vec2(0.0, 50.0);
             let a = player.ward.max(player.blessings[crate::boons::Blessing::Stone as usize]).min(1.0);

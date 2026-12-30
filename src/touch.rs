@@ -20,7 +20,9 @@ pub const FATAL: usize = 13;
 pub const CAMERA: usize = 14;
 /// The blessings carried.
 pub const BLESS: usize = 15;
-pub const BUTTONS: usize = 16;
+/// Locks on to an enemy.
+pub const LOCK: usize = 16;
+pub const BUTTONS: usize = 17;
 
 /// How far a thumb travels for full speed.
 pub const STICK_REACH: f32 = 70.0;
@@ -67,6 +69,7 @@ fn laid(which: usize, sw: f32, sh: f32) -> (Vec2, f32) {
         // Round on the outside of the small map, so a tap anywhere on it counts.
         MAP => (vec2(sw - 109.0, 80.0), 80.0),
         GUARD => (vec2(sw - 182.0, sh - 348.0), 36.0),
+        LOCK => (vec2(sw - 60.0, sh - 352.0), 31.0),
         FATAL => (vec2(sw - 488.0, sh - 76.0), 50.0),
         BLESS => (vec2(sw - 488.0, sh - 196.0), 38.0),
         HOME => (vec2(sw - 240.0, 156.0), 24.0),

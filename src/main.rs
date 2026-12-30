@@ -33,6 +33,7 @@ mod dungeon;
 mod enemy;
 mod dye;
 mod basin;
+mod lock;
 mod errands;
 mod evolve;
 mod fatal;
