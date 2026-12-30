@@ -4,7 +4,7 @@
 const http = require('http');
 const { createHash, randomUUID, randomInt } = require('crypto');
 const { Match, MODES, TICK } = require('./match');
-const { Journey, LANDS } = require('./journey');
+const { Journey } = require('./journey');
 const { Squares } = require('./square');
 const words = require('./words');
 
@@ -93,7 +93,7 @@ function back(who, key) {
     // Their old line may not know yet that it is dead.
     for (const old of [...match.crowd]) if (old.id === p.id) { old.match = null; match.crowd.delete(old); old.close(); }
     p.away = 0; p.fixes += 1;
-    Object.assign(who, { match, id: p.id, v: match.wide ? 4 : 3, card: { name: p.name, cls: p.cls, level: p.level } });
+    Object.assign(who, { match, id: p.id, v: p.v || (match.wide ? 4 : 3), card: { name: p.name, cls: p.cls, level: p.level } });
     match.crowd.add(who);
     who.send({ t: 'back' });
     return;
@@ -112,12 +112,22 @@ function enter(who, match) {
   match.crowd.add(who);
   who.match = match;
   who.id = match.join(who.card.name, who.card.cls, who.card.level);
-  const key = match.players.get(who.id).key = randomUUID();
+  const p = match.players.get(who.id), key = p.key = randomUUID();
+  p.v = who.v;
   who.send({ t: 'you', id: who.id, mode: match.mode, map: match.map, room: match.room, key });
 }
 function freeRoom() {
   const taken = new Set([...matches].map(x => x.room));
   for (;;) { const code = String(randomInt(1000, 10000)); if (!taken.has(code)) return code; }
+}
+
+// The secret isle, and the fortress of Malachor, whose fall opens it. Games from before it do not know the way there.
+const FORTRESS = 10, ISLE = 16;
+function onward(match) {
+  if (!match.wide) return 0;
+  if (!match.winners.length) return match.map;
+  if (match.map === FORTRESS && [...match.wants].every(who => who.v >= 5)) return ISLE;
+  return match.map === ISLE ? FORTRESS + 1 : (match.map + 1) % ISLE;
 }
 
 // What a hero goes by, made fit to be shown to others.
@@ -138,7 +148,7 @@ function hear(who, m) {
     who.v = Math.floor(Number(m.v) || 1);
     who.card = card(m);
     // Games from before the painted platforms still play on a round one, among themselves.
-    const oval = who.v >= 2, wide = who.v >= 4 && m.mode === 'coop', fits = x => x.oval === oval && (x.mode !== 'coop' || !!x.wide === (who.v >= 4)), map = Number.isInteger(m.map) ? m.map : Math.floor(Math.random() * 10), code = /^\d{4}$/.test(m.room) ? String(m.room) : '';
+    const oval = who.v >= 2, wide = who.v >= 4 && m.mode === 'coop', fits = x => x.oval === oval && (x.mode !== 'coop' || !!x.wide === (who.v >= 4)) && (!x.wide || x.map !== ISLE || who.v >= 5), map = Number.isInteger(m.map) ? m.map : Math.floor(Math.random() * 10), code = /^\d{4}$/.test(m.room) ? String(m.room) : '';
     let match;
     if (code) {
       match = [...matches].find(x => x.room === code && x.open && fits(x));
@@ -173,7 +183,7 @@ function afterwards(match, dt) {
   if (wants.size >= match.least && (wants.size === crowd.size || match.hurry <= 0)) {
     matches.delete(match);
     // Won, the way leads on to the next map; lost, it is tried again.
-    const next = found(match.mode, match.oval, match.room, match.wide, match.wide ? (match.map + (match.winners.length ? 1 : 0)) % LANDS.length : 0);
+    const next = found(match.mode, match.oval, match.room, match.wide, onward(match));
     for (const who of wants) { crowd.delete(who); enter(who, next); }
     waiting(next);
     next.go();

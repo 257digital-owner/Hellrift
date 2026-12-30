@@ -880,7 +880,7 @@ enum Step {
 pub const TALE_GATE: Vec2 = Vec2::new(550.0, 400.0);
 /// Where the Inter-Dimensional Gate stands, from the same place: between Dea O'Duble, the Golden Gate and the circle.
 pub const BETWEEN_GATE: Vec2 = Vec2::new(390.0, -396.0);
-/// Where the gate to the Isle Of Ruins stands once the giant has fallen, from the same place: south of the Oblivion Gate.
+/// Where the gate to the Isle Of Ruins stands once Malachor has fallen, from the same place: south of the Oblivion Gate.
 pub const ISLE_GATE: Vec2 = Vec2::new(1000.0, -80.0);
 /// Where a lodge's gate stands, from the same place.
 pub const LODGE_GATE: Vec2 = Vec2::new(900.0, 334.0);

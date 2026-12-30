@@ -14,7 +14,9 @@ use crate::story::Place;
 use crate::combat::turned;
 use crate::sound::Sfx;
 
-/// The colour of the giant's fire.
+/// How large Malachor stands at the end of the game: the others reach 70.
+pub const GIANT_SIZE: f32 = 110.0;
+/// The colour of his fire.
 const FIRE: Color = Color::new(1.0, 0.42, 0.08, 1.0);
 /// The colours of the five who keep the story lands: sand, the light in a lantern, bone, drowned light, crystal.
 const KEEPERS: [Color; 5] = [
@@ -95,6 +97,10 @@ impl Game {
             e.kind = site.guardian();
             e.radius = site.girth();
             e.gait.solid = true;
+            if e.kind == crate::actors::Foe::Giant {
+                // He stands in the fire to his waist, and wades.
+                e.speed = 52.0;
+            }
         }
         if let Some(region) = self.map.region() {
             e.kind = crate::map::lands::guardian(region);
@@ -107,12 +113,13 @@ impl Game {
                 e.hp = e.max_hp;
             }
             if region == FORTRESS {
-                // The hardest fight in the game: a giant twice as large, and slow, with three times the life.
-                e.radius = 100.0;
-                e.max_hp *= 3.0;
+                // Malachor, the last and hardest fight in the game: a giant, with nearly four times the life of any other.
+                e.name = crate::map::lands::boss_name(region);
+                e.radius = GIANT_SIZE;
+                e.max_hp *= 3.8;
                 e.hp = e.max_hp;
-                e.damage *= 1.3;
-                e.speed = 46.0;
+                e.damage *= 1.45;
+                e.speed = 62.0;
             }
         }
         let called = e.name.map_or_else(|| format!("the {}", e.kind.title()), crate::sites::called);
@@ -361,7 +368,7 @@ impl Game {
         }
     }
 
-    /// The giant's rites. He has four and goes through them in turn, faster with each third of his life that is gone; and
+    /// Malachor's rites. He has five and goes through them in turn, faster with each third of his life that is gone; and
     /// each time a third is gone he calls up a band out of the fire.
     fn giant_rites(&mut self, dt: f32) {
         let Some((at, harm, life)) = self.enemies.iter().find(|e| e.boss && e.hp > 0.0).map(|e| (e.pos, e.damage, e.hp / e.max_hp)) else { return };
@@ -375,7 +382,7 @@ impl Game {
                 self.spawn_at(p, false, k == 0, LONE);
                 self.effects.push(Effect::new(Shape::Pillar, p, FIRE));
             }
-            self.banner = if phase == 1 { "THE GIANT CALLS UP THE FIRE" } else { "THE GIANT BURNS HOTTER" }.to_owned();
+            self.banner = if phase == 1 { "MALACHOR CALLS UP THE FIRE" } else { "MALACHOR BURNS HOTTER" }.to_owned();
             self.banner_timer = 3.0;
             self.sfx.push(Sfx::Roar);
             self.feel.quake(14.0);
@@ -384,14 +391,14 @@ impl Game {
         if self.rite > 0.0 {
             return;
         }
-        self.rite = [6.2, 5.0, 4.0][phase];
+        self.rite = [5.6, 4.4, 3.5][phase];
         self.sfx.push(Sfx::Gate);
         let hero = self.player.pos;
         let damage = (harm * 1.6).min(self.player.max_hp * WORST_HIT);
         let a = self.rng.range(0.0, TAU);
         let mark = |pos: Vec2, radius: f32, delay: f32| Danger { pos, radius, delay, damage, tint: Some(FIRE), ..Default::default() };
         let within = |p: Vec2| middle + (p - middle).clamp_length_max(ARENA - 70.0);
-        match self.giant.1 % 4 {
+        match self.giant.1 % 5 {
             // Both fists on the hero, one after the other, and then the ground between them.
             0 => {
                 let way = (hero - at + vec2(0.0, 1.0)).normalize_or_zero();
@@ -417,6 +424,15 @@ impl Game {
                     let far = ARENA * self.rng.range(0.15, 0.95);
                     let p = middle + turned(vec2(far, 0.0), a + k as f32 * 2.4);
                     self.dangers.push(mark(within(p), 78.0, 1.20 + 0.13 * k as f32));
+                }
+            }
+            // The rift opens round the circle, and each door in turn looses its fire through where the hero stands.
+            3 => {
+                let n = 4 + phase;
+                for k in 0..n {
+                    let from = middle + turned(vec2(ARENA * 0.92, 0.0), a + k as f32 * TAU / n as f32);
+                    let through = hero + (hero - from).normalize_or_zero() * 230.0;
+                    self.dangers.push(Danger { to: Some(within(through)), ..mark(from, 40.0, 1.10 + 0.34 * k as f32) });
                 }
             }
             // A wall of fire closes on the hero from every side but one.
@@ -543,7 +559,7 @@ mod tests {
     }
 
     #[test]
-    fn the_giant_is_hard_but_every_blow_can_be_walked_out_of() {
+    fn malachor_is_hard_but_every_blow_can_be_walked_out_of() {
         let mut g = Game::new(Class::Barbarian);
         g.enter_reach(None);
         g.enter_rift(Door::Region(FORTRESS));
@@ -551,7 +567,7 @@ mod tests {
         g.enemies.clear();
         g.raise_warden();
         let boss = g.enemies.iter().position(|e| e.boss).expect("he rises once the halls are clear");
-        assert!(g.enemies[boss].kind == crate::actors::Foe::Giant);
+        assert!(g.enemies[boss].kind == crate::actors::Foe::Malachor);
         g.sealed = true;
         for turn in 0..120 {
             if turn == 40 || turn == 80 {

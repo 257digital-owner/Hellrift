@@ -11,7 +11,7 @@ pub type Part = (&'static str, u32, u32, f32);
 const RAISED: u32 = 10;
 /// The Rift has no bottom: its Guardians are counted every fifth floor, down to where the last peril opens.
 const GUARDIANS: u32 = 4;
-/// The maps behind the Companion's Gate, then those behind the Oblivion Gate, the giant's last.
+/// The maps behind the Companion's Gate, then those behind the Oblivion Gate, Malachor's last.
 pub const ROADS: u32 = crate::map::lands::MAPS as u32;
 /// The Reach's altars, treasure vaults, and waystones beyond the town's own.
 const ALTARS: u32 = 3;
@@ -82,9 +82,9 @@ pub fn whole(heroes: &[Hero]) -> Vec<Part> {
     all
 }
 
-/// Whether the Golden Mask may be worn: every gate, rift and quest in the game is done.
+/// Whether the Golden Mask may be worn: once any hero has felled Malachor, at the end of the Oblivion Gate.
 pub fn mask_earned(heroes: &[Hero]) -> bool {
-    heroes.iter().any(|h| h.class == crate::player::Class::Mask) || whole(heroes).iter().all(|p| p.0 == "Heroes" || p.1 >= p.2)
+    heroes.iter().any(|h| h.class == crate::player::Class::Mask) || heroes.iter().any(|h| h.story.isle_open())
 }
 
 /// The whole of it in hundredths, rounded down, so that 100 is only ever seen when nothing is left.
@@ -100,6 +100,23 @@ pub fn percent(parts: &[Part]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn felling_malachor_is_what_unlocks_the_golden_mask() {
+        let mut g = crate::game::Game::new(crate::player::Class::Monk);
+        g.story.roads = 0b11_1111_1111;
+        assert!(!mask_earned(&[]) && !g.story.isle_open());
+        g.story.roads |= 1 << crate::map::lands::FORTRESS;
+        assert!(g.story.isle_open());
+        g.enter_reach(None);
+        g.enter_rift(crate::story::Door::Region(crate::map::lands::FORTRESS));
+        g.story.roads = 0;
+        (g.enemies, g.quest.toll) = (Vec::new(), g.quest.whole());
+        g.raise_warden();
+        assert!(g.banner.contains("MALACHOR"));
+        g.pay_toll(1.0, true);
+        assert!(g.banner.contains("GOLDEN MASK IS UNLOCKED") && g.story.isle_open());
+    }
 
     #[test]
     fn a_new_hero_has_come_nowhere_and_a_finished_one_all_the_way() {

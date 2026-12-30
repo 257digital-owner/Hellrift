@@ -50,7 +50,7 @@ const CODEX: [(&str, &str); 8] = [
     ("THE HOLLOW SAINT", "He turned around. That is how saints get hollow."),
     ("TWO LODGES", "Two locks for the same door. The Oathkeepers hold your name in the open. Occulti Opus Dei bury it where nothing can say it. Choose once. Choose forever."),
     ("MALACHOR'S OFFER", "He does not want the nail pulled. He wants you to want it pulled."),
-    ("WHAT THE NAILS BECAME", "The Pilgrim Church drove eight nails into the land: stone, root, chain, candle, tide, furnace, sky and throne. For a hundred years they held. Then they began to feed on what they were buried in. Stone became Vharghul. Root became Sythra. Chain became Gorath. Candle became the Hollow Saint. Tide became Vesskar. Furnace became Kharzuul. Sky became Azh'Gorath. And the throne nail, the one meant to rule the others, became Malachor."),
+    ("WHAT THE NAILS BECAME", "The Pilgrim Church drove eight nails into the land: stone, root, chain, candle, tide, furnace, sky and throne. For a hundred years they held. Then they began to feed on what they were buried in. Stone became Vharghul. Root became Sythra. Chain became Gorath. Candle became the Hollow Saint. Tide became Vesskar. Furnace became Kharzuul. Sky became Azh'Gorath. The throne nail was meant to rule the others, and the Oblivion Giant was set over it. What all eight held down is Malachor."),
 ];
 
 fn entry_rect(i: usize) -> Rect {

@@ -361,14 +361,14 @@ impl Game {
             }
             // The map is remembered as cleared, for the hero's journey.
             if let Some(n) = self.map.region().filter(|&n| n < crate::map::lands::EVERY && self.online.is_none()) {
-                // The first time the giant falls, the tale says what it was.
+                // The first time Malachor falls, the tale says what is won by it.
                 if n == crate::map::lands::FORTRESS && self.story.roads & (1 << n) == 0 {
-                    self.pending_talk = Some((2.6, crate::story::GIANT_FELL));
+                    self.pending_talk = Some((2.6, crate::story::MALACHOR_FELL));
                 }
                 self.story.roads |= 1 << n;
                 self.save_wanted = true;
             }
-            self.banner = self.map.region().map_or_else(|| "THE GATE IS OPEN".to_owned(), |n| if n == crate::map::lands::FORTRESS { "THE GIANT IS DOWN - A SECRET GATE HAS RISEN IN LASTLIGHT".to_owned() } else if n == crate::map::lands::ISLE {
+            self.banner = self.map.region().map_or_else(|| "THE GATE IS OPEN".to_owned(), |n| if n == crate::map::lands::FORTRESS { "MALACHOR IS DOWN - THE GOLDEN MASK IS UNLOCKED, AND A SECRET GATE HAS RISEN".to_owned() } else if n == crate::map::lands::ISLE {
                 "THE ISLE OF RUINS IS CLEARED - ITS SECRET IS YOURS".to_owned()
             } else if crate::map::lands::title(n).is_some() {
                 format!("{} IS CLEARED - STORY LANDS {} OF 5", crate::map::lands::called(n).to_uppercase(), crate::journey::story_lands(&self.story))
