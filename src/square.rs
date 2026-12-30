@@ -117,6 +117,17 @@ fn plain(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
 }
 
+/// Tests have neither a window nor keys.
+fn screen() -> Vec2 {
+    if cfg!(test) { vec2(1280.0, 720.0) } else { vec2(screen_width(), screen_height()) }
+}
+fn key(k: KeyCode) -> bool {
+    !cfg!(test) && is_key_pressed(k)
+}
+fn back_key() -> bool {
+    !cfg!(test) && crate::pad::back()
+}
+
 fn friends_rect() -> Rect {
     Rect::new(18.0, 108.0, 196.0, 44.0)
 }
@@ -124,7 +135,7 @@ fn voice_rect() -> Rect {
     Rect::new(18.0, 158.0, 196.0, 40.0)
 }
 fn sheet_rect() -> Rect {
-    Rect::new(screen_width() / 2.0 - 380.0, screen_height() / 2.0 - 222.0, 760.0, 444.0)
+    Rect::new(screen().x / 2.0 - 380.0, screen().y / 2.0 - 222.0, 760.0, 444.0)
 }
 fn tab_rect(i: usize) -> Rect {
     let r = sheet_rect();
@@ -165,7 +176,7 @@ fn answer_rect(i: usize) -> Rect {
     Rect::new(r.x + r.w / 2.0 - 200.0, r.y + 118.0 + 60.0 * i as f32, 400.0, 52.0)
 }
 fn notice_rect() -> Rect {
-    Rect::new(screen_width() / 2.0 - 250.0, 92.0, 500.0, 96.0)
+    Rect::new(screen().x / 2.0 - 250.0, 92.0, 500.0, 96.0)
 }
 /// Yes, and no.
 fn reply_rect(i: usize) -> Rect {
@@ -174,7 +185,7 @@ fn reply_rect(i: usize) -> Rect {
 }
 /// On the panel of a room: the friends who can be called into it.
 pub fn call_rect() -> Rect {
-    Rect::new(screen_width() / 2.0 + 146.0, screen_height() / 2.0 - 150.0, 132.0, 42.0)
+    Rect::new(screen().x / 2.0 + 146.0, screen().y / 2.0 - 150.0, 132.0, 42.0)
 }
 
 /// How a friend is doing.
@@ -457,7 +468,7 @@ impl Game {
                 return true;
             }
         }
-        if (self.in_lobby() || self.in_match()) && self.square.known && (on(voice_rect()) || is_key_pressed(KeyCode::K)) {
+        if (self.in_lobby() || self.in_match()) && self.square.known && (on(voice_rect()) || key(KeyCode::K)) {
             let next = match self.square.voice { Voice::Off => Voice::Asking, Voice::On => Voice::Muted, Voice::Asking | Voice::Muted => Voice::Off };
             // Remembered for the next time online.
             (self.square.speaks, self.square.changed) = (next != Voice::Off, true);
@@ -468,7 +479,7 @@ impl Game {
         if !self.in_lobby() {
             return false;
         }
-        if on(friends_rect()) || is_key_pressed(KeyCode::O) || crate::pad::pressed(crate::pad::LEFT_STICK) {
+        if on(friends_rect()) || key(KeyCode::O) || crate::pad::pressed(crate::pad::LEFT_STICK) {
             let tab = if self.square.friends.is_empty() { Tab::Here } else { Tab::Friends };
             self.square.sheet = Some(Sheet::List(tab, 0));
             self.sfx.push(Sfx::Click);
@@ -508,7 +519,7 @@ impl Game {
         let on = |r: Rect| tap.is_some_and(|at| r.contains(at));
         let Some(sheet) = self.square.sheet.clone() else { return };
         let room = self.room_open();
-        let back = crate::pad::back() || is_key_pressed(KeyCode::O);
+        let back = back_key() || key(KeyCode::O);
         let next = match sheet {
             Sheet::List(..) if back || on(close_rect()) => None,
             Sheet::List(tab, page) => {
@@ -671,7 +682,7 @@ impl Game {
 
     fn draw_sheet(&self, sheet: &Sheet) {
         crate::art::layer();
-        draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.02, 0.0, 0.05, 0.55));
+        draw_rectangle(0.0, 0.0, screen().x, screen().y, Color::new(0.02, 0.0, 0.05, 0.55));
         let r = sheet_rect();
         let mid = r.x + r.w / 2.0;
         panel(r.x, r.y, r.w, r.h, mix(BRONZE, GOLD, 0.4));
