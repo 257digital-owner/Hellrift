@@ -118,12 +118,12 @@ impl Enemy {
             return name.to_owned();
         }
         let names: Vec<&str> = self.affixes.iter().map(|a| a.name()).collect();
-        format!("{} {}", names.join(" "), self.kind.rank())
+        format!("{} {}", names.join(" "), self.kind.rank()).trim_start().to_owned()
     }
 }
 
 /// Which lesser monsters haunt a region, as chances in this order; the rest are skeletons.
-fn haunts(zone: Zone) -> [(Foe, f32); 4] {
+fn haunts(zone: Zone) -> [(Foe, f32); 5] {
     let [imp, spider, cultist, goat] = match zone {
         Zone::Hall => [0.28, 0.14, 0.16, 0.14],
         Zone::Crypt => [0.05, 0.22, 0.20, 0.08],
@@ -148,7 +148,9 @@ fn haunts(zone: Zone) -> [(Foe, f32); 4] {
         Zone::Library => [0.10, 0.24, 0.40, 0.04],
         Zone::Mine => [0.18, 0.36, 0.08, 0.20],
     };
-    [(Foe::Imp, imp), (Foe::Spider, spider), (Foe::Cultist, cultist), (Foe::Goatman, goat)]
+    // Orcs go everywhere, and like it best out under the sky and by a fire.
+    let orc = if zone.wild() || matches!(zone, Zone::Forge | Zone::Crater) { 0.13 } else { 0.08 };
+    [(Foe::Imp, imp), (Foe::Spider, spider), (Foe::Cultist, cultist), (Foe::Goatman, goat), (Foe::Orc, orc)]
 }
 
 /// How a region stains the monsters that live there.

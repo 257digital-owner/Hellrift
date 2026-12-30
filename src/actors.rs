@@ -382,6 +382,7 @@ pub static MODELS: [(&str, &[u8], Fight); HEROES + Foe::KINDS + FOLK.len()] = [
     ("bloq", figure!("bloq"), Fight::Strike),
     ("daom", figure!("daom"), Fight::Cast),
     ("odin", figure!("odin"), Fight::Strike),
+    ("orc", figure!("orc"), Fight::Strike),
     ("maren", figure!("maren"), Fight::Strike),
     ("tovin", figure!("tovin"), Fight::Strike),
     ("ysolde", figure!("ysolde"), Fight::Cast),
@@ -537,7 +538,7 @@ impl Cast {
     pub fn invite(&mut self, map: &crate::map::Map) -> bool {
         // The common ones may turn up anywhere, trolls too, and the Golden Mask is never far.
         let mut wanted: Vec<usize> = (0..=Foe::Guardian as usize).map(|i| HEROES + i).collect();
-        wanted.extend([great(Foe::Troll), MODELS.len() - 1]);
+        wanted.extend([great(Foe::Troll), great(Foe::Orc), MODELS.len() - 1]);
         wanted.extend(map.who.iter().filter_map(|w| townsman(*w)).map(|t| t.0));
         match (map.site, map.region()) {
             (Some(s), _) => wanted.extend(std::iter::once(s.guardian()).chain(s.beasts().iter().map(|b| b.1)).map(great)),
@@ -929,13 +930,15 @@ pub enum Foe {
     Bloq,
     Daom,
     Odin,
+    /// One of the common ones: an orc in a cap, with a sword as wide as he is stubborn.
+    Orc,
 }
 
 impl Foe {
     /// Everyone who may guard the way out: the great ones, and giants of the lesser kinds. No brutes:
     /// those are met on the way.
     /// How many kinds there are.
-    pub const KINDS: usize = Foe::Odin as usize + 1;
+    pub const KINDS: usize = Foe::Orc as usize + 1;
     pub const GUARDIANS: [Foe; 8] = [Foe::Hag, Foe::Skeleton, Foe::Maw, Foe::Spider, Foe::Valkyrie, Foe::Goatman, Foe::Guardian, Foe::Cultist];
     /// Who guards the floor grown from this seed, so that every new attempt may meet another, and a
     /// floor come back to has the same one.
@@ -958,6 +961,7 @@ impl Foe {
             Foe::RiftBrute => "Ogre",
             Foe::Brute => "Brute",
             Foe::Troll => "Algorithm Troll",
+            Foe::Orc => "Oz Jacobson",
             _ => "Champion",
         }
     }
@@ -1060,6 +1064,7 @@ impl Foe {
             Foe::Sythra => radius * 4.6,
             Foe::Gorath => radius * 4.4,
             Foe::Troll => radius * 5.0,
+            Foe::Orc => radius * 4.5,
             Foe::NorthOne | Foe::NorthThree => radius * 4.5,
             Foe::NorthFour | Foe::NorthFive => radius * 4.3,
             Foe::Giant => radius * 4.7,
@@ -1085,7 +1090,7 @@ mod tests {
     fn every_painting_comes_with_its_figures() {
         assert_eq!(crate::rig::tests::read(PAINTINGS[2]).len(), 8);
         assert!(MODELS[..HEROES].iter().zip(CLASSES).all(|(m, c)| !m.0.is_empty() && (c as usize) < HEROES));
-        for (kind, name) in [(Foe::Imp, "imp"), (Foe::Skeleton, "bonewarrior"), (Foe::Guardian, "ironguard"), (Foe::RiftBrute, "riftbrute"), (Foe::Troll, "troll"), (Foe::NorthFive, "oblivion5"), (Foe::Skelezar, "skelezar"), (Foe::Odin, "odin")] {
+        for (kind, name) in [(Foe::Imp, "imp"), (Foe::Skeleton, "bonewarrior"), (Foe::Guardian, "ironguard"), (Foe::RiftBrute, "riftbrute"), (Foe::Troll, "troll"), (Foe::NorthFive, "oblivion5"), (Foe::Skelezar, "skelezar"), (Foe::Odin, "odin"), (Foe::Orc, "orc")] {
             assert_eq!(MODELS[great(kind)].0, name);
         }
         for (who, name) in [(Person::Maren, "maren"), (Person::Mort, "mort"), (Person::Mask, "golden_mask")] {

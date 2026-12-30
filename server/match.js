@@ -28,7 +28,7 @@ const BLOW = 0.055;             // life one ordinary blow takes from another pla
 const WAVES = 5;
 // A fallen friend is lifted by whoever stands this near for this long.
 const LIFT = 2.5, NEAR = 95;
-const KINDS = ['Skeleton', 'Imp', 'Goatman', 'Troll'];
+const KINDS = ['Skeleton', 'Imp', 'Goatman', 'Troll', 'Orc'];
 const FOES = {
   lesser: { life: 4, speed: 125, size: 20, reach: 78, wind: 0.85, rest: 2.0, wide: 72, harm: 0.06, blows: 1 },
   elite: { life: 34, speed: 120, size: 28, reach: 120, wind: 1.0, rest: 2.6, wide: 112, harm: 0.12, blows: 1 },

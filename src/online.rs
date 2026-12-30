@@ -717,6 +717,7 @@ impl Game {
                 "Imp" => Foe::Imp,
                 "Goatman" => Foe::Goatman,
                 "Troll" => Foe::Troll,
+                "Orc" => Foe::Orc,
                 "Thief" => Foe::Thief,
                 "Guardian" => self.map.region().map_or(Foe::Guardian, guardian),
                 _ => Foe::Skeleton,

@@ -346,23 +346,23 @@ impl Site {
     /// Who haunts its halls, and how often each: every level has its own crowd. None where its
     /// land's own will do.
     pub fn roster(self) -> Option<&'static [(Foe, f32)]> {
-        use Foe::{Brute, Cultist, Goatman, Imp, Skeleton, Spider};
+        use Foe::{Brute, Cultist, Goatman, Imp, Orc, Skeleton, Spider};
         Some(match self {
             Site::Cathedral => &[(Skeleton, 0.60), (Cultist, 0.20), (Goatman, 0.20)],
-            Site::Forge => &[(Imp, 0.50), (Brute, 0.15), (Goatman, 0.35)],
+            Site::Forge => &[(Imp, 0.45), (Brute, 0.15), (Goatman, 0.25), (Orc, 0.15)],
             Site::Temple => &[(Cultist, 0.35), (Spider, 0.25), (Skeleton, 0.40)],
             Site::Ruins => &[(Spider, 0.55), (Goatman, 0.30), (Imp, 0.15)],
             Site::Catacombs => &[(Skeleton, 0.70), (Spider, 0.20), (Brute, 0.10)],
             Site::Coast => &[(Goatman, 0.40), (Imp, 0.35), (Cultist, 0.25)],
             Site::Gallows => &[(Skeleton, 0.35), (Cultist, 0.45), (Imp, 0.20)],
-            Site::Foundry => &[(Brute, 0.20), (Skeleton, 0.45), (Imp, 0.35)],
+            Site::Foundry => &[(Brute, 0.15), (Skeleton, 0.40), (Imp, 0.30), (Orc, 0.15)],
             Site::Maw => &[(Spider, 0.45), (Imp, 0.45), (Brute, 0.10)],
-            Site::Fen => &[(Spider, 0.40), (Cultist, 0.30), (Goatman, 0.30)],
-            Site::Ironroot => &[(Brute, 0.20), (Goatman, 0.50), (Skeleton, 0.30)],
+            Site::Fen => &[(Spider, 0.35), (Cultist, 0.25), (Goatman, 0.20), (Orc, 0.20)],
+            Site::Ironroot => &[(Brute, 0.15), (Goatman, 0.35), (Skeleton, 0.25), (Orc, 0.25)],
             Site::Dock => &[(Imp, 0.45), (Skeleton, 0.35), (Cultist, 0.20)],
             Site::Chapel => &[(Skeleton, 0.50), (Cultist, 0.35), (Imp, 0.15)],
             Site::Nest => &[(Spider, 0.70), (Skeleton, 0.20), (Cultist, 0.10)],
-            Site::Moor => &[(Goatman, 0.45), (Skeleton, 0.40), (Brute, 0.15)],
+            Site::Moor => &[(Goatman, 0.35), (Skeleton, 0.35), (Brute, 0.10), (Orc, 0.20)],
             _ => return None,
         })
     }
