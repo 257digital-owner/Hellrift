@@ -113,6 +113,79 @@ pub fn round(at: Vec2, r: f32, lit: Color, ready: bool) {
     knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready, lit, label: "" }, |_| {});
 }
 
+/// A round button of the lobby, like the others on the screen: lit while it is on, with a number on it if there is one.
+pub fn social(at: Vec2, r: f32, on: bool, text: &str, count: usize, icon: impl FnOnce(Vec2)) {
+    knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: on, lit: Color::new(0.45, 0.95, 0.52, 1.0), label: text }, icon);
+    if count > 0 {
+        let p = at + vec2(r, -r) * 0.72;
+        draw_circle(p.x, p.y, 11.0, NIGHT);
+        draw_circle(p.x, p.y, 9.5, Color::new(0.86, 0.22, 0.18, 1.0));
+        label(&count.min(99).to_string(), p, 15.0, WHITE);
+    }
+}
+
+/// A toothed wheel.
+fn gear(p: Vec2) {
+    for i in 0..8 {
+        let a = std::f32::consts::TAU * i as f32 / 8.0;
+        let way = vec2(a.cos(), a.sin());
+        let (from, to) = (p + way * 6.0, p + way * 11.5);
+        draw_line(from.x, from.y, to.x, to.y, 4.6, WHITE);
+    }
+    arc(p, 3.6, 8.6, 0.0, std::f32::consts::TAU, WHITE);
+}
+
+/// Somebody, from the shoulders up.
+fn bust(p: Vec2, k: f32, c: Color) {
+    draw_circle(p.x, p.y - 5.0 * k, 4.4 * k, c);
+    // The upper half of a circle, wider than it is high.
+    for i in 0..9 {
+        let h = i as f32 / 8.0;
+        let w = 8.4 * k * (1.0 - h * h).max(0.0).sqrt();
+        draw_rectangle(p.x - w, p.y + (7.4 - 7.0 * h) * k, w * 2.0, 1.1 * k, c);
+    }
+}
+pub fn friends_icon(p: Vec2) {
+    bust(p + vec2(6.0, -1.5), 0.86, Color::new(0.62, 0.60, 0.70, 1.0));
+    draw_circle(p.x - 3.6, p.y - 4.0, 6.4, NIGHT);
+    bust(p + vec2(-3.6, 1.5), 1.08, WHITE);
+}
+
+/// A microphone, struck through while it is off.
+pub fn mic_icon(p: Vec2, live: bool) {
+    let c = if live { WHITE } else { Color::new(0.62, 0.60, 0.70, 1.0) };
+    draw_circle(p.x, p.y - 7.0, 4.3, c);
+    draw_rectangle(p.x - 4.3, p.y - 7.0, 8.6, 7.4, c);
+    draw_circle(p.x, p.y + 0.4, 4.3, c);
+    // The cradle, its stem and its foot.
+    let at = |i: usize| { let a = std::f32::consts::PI * i as f32 / 10.0; p + vec2(a.cos() * 7.8, a.sin() * 7.4 + 0.2) };
+    for i in 0..10 {
+        let (a, b) = (at(i), at(i + 1));
+        draw_line(a.x, a.y, b.x, b.y, 2.0, c);
+    }
+    draw_line(p.x, p.y + 7.4, p.x, p.y + 11.0, 2.0, c);
+    draw_line(p.x - 4.6, p.y + 11.4, p.x + 4.6, p.y + 11.4, 2.0, c);
+    if !live {
+        draw_line(p.x - 10.0, p.y - 11.0, p.x + 10.0, p.y + 11.0, 5.4, NIGHT);
+        draw_line(p.x - 10.0, p.y - 11.0, p.x + 10.0, p.y + 11.0, 2.4, Color::new(1.0, 0.34, 0.28, 1.0));
+    }
+}
+
+/// A speech bubble with three dots.
+pub fn chat_icon(p: Vec2) {
+    let (w, h, k) = (10.5, 7.2, 3.6);
+    let q = p - vec2(0.0, 1.8);
+    draw_rectangle(q.x - w + k, q.y - h, (w - k) * 2.0, h * 2.0, WHITE);
+    draw_rectangle(q.x - w, q.y - h + k, w * 2.0, (h - k) * 2.0, WHITE);
+    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        draw_circle(q.x + x * (w - k), q.y + y * (h - k), k, WHITE);
+    }
+    draw_triangle(q + vec2(-6.5, h - 0.6), q + vec2(0.5, h - 0.6), q + vec2(-6.5, h + 5.2), WHITE);
+    for i in 0..3 {
+        draw_circle(q.x + 5.0 * (i as f32 - 1.0), q.y, 1.6, NIGHT);
+    }
+}
+
 fn knob(k: &Knob, icon: impl FnOnce(Vec2)) {
     let Knob { at, r, .. } = *k;
     stamp(DISC, at, vec2(r, r) * 1.0, 0.0, NIGHT, 0.0, 0.0);
@@ -249,10 +322,8 @@ impl Game {
         label(&self.player.potions.to_string(), at + vec2(r * 0.72, -r * 0.72), 18.0, WHITE);
 
         let (at, r) = place(touch::PAUSE);
-        knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: false, lit: WHITE, label: "" }, |p| {
-            draw_rectangle(p.x - 6.0, p.y - 8.0, 4.0, 16.0, WHITE);
-            draw_rectangle(p.x + 2.0, p.y - 8.0, 4.0, 16.0, WHITE);
-        });
+        // It leads to all the settings.
+        knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: false, lit: WHITE, label: "" }, gear);
         let (at, r) = place(touch::CAMERA);
         knob(&Knob { at, r, wait: 0.0, secs: 0.0, ready: false, lit: WHITE, label: if self.eye.wide { "WIDE" } else { "CLOSE" } }, lens);
         let (at, r) = place(touch::BAG);

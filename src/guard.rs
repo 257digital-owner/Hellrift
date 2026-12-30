@@ -78,6 +78,7 @@ impl Game {
         self.feel.quake(1.5);
         burst(&mut self.particles, front, SKYBLUE, 14, 260.0);
         self.effects.push(Effect::new(Shape::Nova { radius: 46.0 }, front, WHITE));
+        self.feel.touch(26);
         self.texts.push(FloatText { pos: above, text: "BLOCKED".to_owned(), life: 0.7, color: SKYBLUE });
         None
     }

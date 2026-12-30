@@ -699,6 +699,16 @@ impl Stage<'_> {
         }
     }
 
+    /// The hero brought to the front of everything that keeps a depth, to be seen through it.
+    pub fn hero_over(&mut self, cast: &Cast, class: Class, feet: Vec2, s: f32, tint: Color, pose: Pose) {
+        if let Some(m) = cast.model(class).filter(|_| self.solid()) {
+            let show = Showing { feet, size: cast.solid_size(class, feet, s), tint, flash: 0.0, behind: -700.0 };
+            self.figure(m, &pose, &show);
+            return;
+        }
+        self.painted(cast, class as usize, feet, cast.hero_size(class, feet, s), pose.turn.left, tint, pose.time);
+    }
+
     /// Draws a monster with its feet at `feet`. `flash` whitens it when hit.
     #[allow(clippy::too_many_arguments)]
     pub fn monster(&mut self, cast: &Cast, kind: Foe, feet: Vec2, radius: f32, tint: Color, flash: f32, pose: Pose) {

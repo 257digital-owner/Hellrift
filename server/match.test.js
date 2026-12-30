@@ -103,3 +103,28 @@ test('a fallen friend is lifted by whoever stays by them', () => {
   a.x = b.x + 40; run(m, 2.5);
   assert.ok(b.alive && b.life === 0.5);
 });
+
+const begun = (mode, seed = 0) => { let n = seed; const m = new Match(mode, () => (n = (n * 16807 + 11) % 2147483647, n = n || 7, n / 2147483647), true); const ids = [m.join('A', 'Monk'), m.join('B', 'Monk')]; m.go(); while (m.phase === 'wait') m.step(); return [m, ...ids.map(i => m.players.get(i))]; };
+test('chests stand in versus and royale, never in co-op, and what they hold is for whoever comes first', () => {
+  const [m, a, b] = begun('versus'); for (let i = 0; i < 15 * 30; i++) m.step();
+  assert.equal(m.chests.length, 2, 'no more than two at once'); assert.ok(m.chests.every(o => m.out(o) <= 1)); assert.equal(m.view().c.length, 2);
+  m.chests = [{ id: 1, x: a.x, y: a.y, open: 0 }]; m.next = 999; m.step(); assert.equal(m.powers.length, 0, 'a lid takes a moment');
+  for (let i = 0; i < 12; i++) m.step(); assert.equal(m.chests.length, 0); assert.ok(m.view().news.some(n => n.e === 'chest'));
+  m.powers = [{ id: 1, kind: 'rage', x: a.x, y: a.y, fresh: 0 }]; m.step(); assert.ok(a.rage > 7 && !m.powers.length && m.view().news.some(n => n.e === 'power' && n.kind === 'rage'));
+  b.x = a.x + 60; b.y = a.y; m.strike(a.id, -b.id, 2); assert.ok(Math.abs(b.life - (1 - 2 * 0.055 * 1.4)) < 1e-9);
+  m.powers = [{ id: 2, kind: 'ward', x: a.x, y: a.y, fresh: 0 }]; b.x = a.x + 90; m.step(); m.strike(b.id, -a.id, 4); assert.equal(a.life, 1, 'the shell takes it'); assert.ok(a.shell < 0.35);
+  b.life = 0.5; m.powers = [{ id: 3, kind: 'mend', x: b.x + 1, y: b.y, fresh: 0 }]; m.step(); assert.ok(b.life > 0.84);
+  for (let i = 0; i < 15 * 9; i++) m.step(); assert.equal(a.rage + a.ward, 0, 'they pass');
+  const [c] = begun('coop'); for (let i = 0; i < 15 * 5; i++) c.step(); assert.equal(c.powers.length + c.chests.length, 0);
+});
+test('a thief runs through battle royale, keeps inside the ring, and spills power-ups when felled', () => {
+  for (let seed = 1; seed < 9; seed++) {
+    const [m, a, b] = begun('royale', seed); let seen = 0, fled = 0;
+    for (let i = 0; i < 15 * 60 && !seen; i++) { a.life = b.life = 1; m.step(); seen = m.foes.length; }
+    assert.equal(seen, 1); const t = m.foes[0]; assert.equal(m.view().m[0].kind, 'Thief');
+    for (let i = 0; i < 30; i++) { a.life = b.life = 1; a.x = t.x + 90; a.y = t.y; m.step(); assert.ok(m.out(t) * 640 <= m.ring * 0.96, 'inside the ring'); }
+    const felled = a.felled, had = m.powers.length; a.x = t.x; a.y = t.y; a.power = 14; m.strike(a.id, t.id, 10); a.power = 14; m.strike(a.id, t.id, 10);
+    assert.equal(m.foes.length, 0); assert.equal(m.powers.length, had + 3); assert.equal(a.felled, felled, 'no point on the board for a thief'); assert.ok(m.view().news.some(n => n.e === 'caught' && n.id === a.id));
+    m.prowl = 0; m.step(); if (m.foes.length) { for (let i = 0; i < 15 * 15; i++) { a.life = b.life = 1; a.x = b.x = 0; m.step(); fled ||= m.news.some(n => n.e === 'fled') || !m.foes.length; } assert.ok(fled, 'gone by itself'); }
+  }
+});

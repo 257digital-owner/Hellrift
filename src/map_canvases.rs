@@ -31,7 +31,7 @@ pub static OTHERS: [Canvas; 10] = [
         land: 1,
         walk: include_bytes!("../assets/maps/companions_world_map_01.plan.png"),
         size: (2048.0, 1152.0),
-        dot: 4.8,
+        dot: 6.0,
         halls: &[
             (Role::Start, 1150.0, 1085.0, 60.0, 50.0, Zone::Heath),
             (Role::Fight, 1190.0, 800.0, 60.0, 60.0, Zone::Heath),
@@ -61,7 +61,7 @@ pub static OTHERS: [Canvas; 10] = [
         land: 2,
         walk: include_bytes!("../assets/maps/companions_world_map_02.plan.png"),
         size: (2048.0, 1152.0),
-        dot: 4.8,
+        dot: 6.0,
         halls: &[
             (Role::Start, 765.0, 1085.0, 55.0, 45.0, Zone::Mire),
             (Role::Fight, 885.0, 850.0, 85.0, 60.0, Zone::Mire),
@@ -90,7 +90,7 @@ pub static OTHERS: [Canvas; 10] = [
         land: 3,
         walk: include_bytes!("../assets/maps/companions_world_map_03.plan.png"),
         size: (2048.0, 1152.0),
-        dot: 4.8,
+        dot: 6.0,
         halls: &[
             (Role::Start, 560.0, 1080.0, 55.0, 45.0, Zone::Mire),
             (Role::Fight, 690.0, 880.0, 60.0, 50.0, Zone::Mire),
@@ -121,7 +121,7 @@ pub static OTHERS: [Canvas; 10] = [
         land: 4,
         walk: include_bytes!("../assets/maps/companions_world_map_04.plan.png"),
         size: (2048.0, 1152.0),
-        dot: 4.8,
+        dot: 6.0,
         halls: &[
             (Role::Start, 1555.0, 1070.0, 60.0, 45.0, Zone::Heath),
             (Role::Fight, 1735.0, 830.0, 55.0, 60.0, Zone::Mire),
@@ -152,7 +152,7 @@ pub static OTHERS: [Canvas; 10] = [
         land: 5,
         walk: include_bytes!("../assets/maps/companions_world_map_05.plan.png"),
         size: (2048.0, 1152.0),
-        dot: 4.8,
+        dot: 6.0,
         halls: &[
             (Role::Start, 1025.0, 1080.0, 50.0, 50.0, Zone::Cinder),
             (Role::Fight, 945.0, 790.0, 50.0, 60.0, Zone::Heath),
@@ -183,7 +183,7 @@ pub static OTHERS: [Canvas; 10] = [
         land: 7,
         walk: include_bytes!("../assets/maps/northeast_world_map_02.plan.png"),
         size: (2048.0, 1152.0),
-        dot: 4.8,
+        dot: 6.0,
         halls: &[
             (Role::Start, 1710.0, 1045.0, 120.0, 55.0, Zone::Mire),
             (Role::Fight, 1500.0, 862.0, 80.0, 40.0, Zone::Mire),
@@ -213,7 +213,7 @@ pub static OTHERS: [Canvas; 10] = [
         land: 8,
         walk: include_bytes!("../assets/maps/northeast_world_map_03.plan.png"),
         size: (2048.0, 1152.0),
-        dot: 4.8,
+        dot: 6.0,
         halls: &[
             (Role::Start, 560.0, 1045.0, 160.0, 60.0, Zone::Mire),
             (Role::Fight, 830.0, 760.0, 50.0, 80.0, Zone::Heath),
@@ -244,7 +244,7 @@ pub static OTHERS: [Canvas; 10] = [
         land: 9,
         walk: include_bytes!("../assets/maps/northeast_world_map_04.plan.png"),
         size: (2048.0, 1152.0),
-        dot: 4.8,
+        dot: 6.0,
         halls: &[
             (Role::Start, 335.0, 1015.0, 125.0, 62.0, Zone::Mire),
             (Role::Fight, 560.0, 745.0, 90.0, 40.0, Zone::Mire),
@@ -276,7 +276,7 @@ pub static OTHERS: [Canvas; 10] = [
         land: 10,
         walk: include_bytes!("../assets/maps/northeast_world_map_05.plan.png"),
         size: (2048.0, 1152.0),
-        dot: 4.8,
+        dot: 6.0,
         halls: &[
             (Role::Start, 1690.0, 255.0, 120.0, 42.0, Zone::Mire),
             (Role::Fight, 1480.0, 295.0, 70.0, 36.0, Zone::Heath),

@@ -96,7 +96,16 @@ def effects():
     effect(out, "bless", room(mix(choir(69, .9, "oo", .2, 1.0, 5), choir(76, .9, "oo", .25, 1.0, 5) * .8, chime([81, 88, 93], .12, 1.8, 1) * .4), VAST, .4), -17)
     effect(out, "gate", room(mix(slide(T(1.7), 48, 130, 1.1) * env(T(1.7), .3, .4, 1.0) * 1.1, moving(noise(1.7), 180 + 1800 * np.sin(np.pi * T(1.7) / 1.7) ** 2, 2.5) * env(T(1.7), .4, .3, 1.0), choir(57, .9, "oh", .3, .7, 5) * .5, choir(64, .9, "oh", .3, .7, 5) * .4), VAST, .45), -15, 4)
     effect(out, "fallen", room(mix(bell(38, 4.0, .7) * .9, skin(42, 2.0, .3, 2.2) * 1.3, *(choir(n, 1.6, "oh", .3, 1.8, 5) * .6 for n in (45, 50, 53))), VAST, .55), -14, 4)
-    many("click", 2, lambda i: mix(ring(snap(.04, 500, 5000, 130), 1150 + 180 * i, 5), thud(210, .04, 90) * .4), -23)
+    # The menus: a small soft wooden tap with a note in it, rounded at the front so nothing snaps.
+    def tap(i):
+        t = T(.16)
+        swell = np.sin(np.clip(t / .007, 0, 1) * np.pi / 2) ** 2
+        note = hz(74 + 2 * i)
+        tone = np.sin(TAU * note * t) * decay(t, 38) + .28 * np.sin(TAU * note * 1.5 * t) * decay(t, 55)
+        body = np.sin(TAU * 190 * t) * decay(t, 60) * .45
+        return low(room((tone + body) * swell, wet=.16), 2600, 2)
+
+    many("click", 2, tap, -27)
 
     # Feet, by what is under them. They repeat all the time, so each is a dull, soft thump with
     # nothing sharp or ringing in it, which on a small speaker sounds like treading on glass.

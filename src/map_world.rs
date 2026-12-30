@@ -5,7 +5,7 @@
 
 use macroquad::prelude::*;
 
-use super::{Form, Map, Pack, Passage, Role, Room, Runner, MARGIN, SLAB, SLOT};
+use super::{Form, Map, Pack, Passage, Role, Room, Runner, MARGIN, SLAB};
 use crate::actors::Scenery;
 use crate::rng::Rng;
 use crate::scenery::Monument;
@@ -13,6 +13,8 @@ use crate::story::{Door, Who};
 use crate::zones::Zone;
 
 pub const SIDE: i32 = 5;
+/// Each of its places has this much room, in slabs: more than a Rift's.
+const SLOT: (i32, i32) = (26, 21);
 /// Half the width of a way between two places, far wider than a Rift's corridors.
 const WIDE: f32 = 200.0;
 const TOWN: (i32, i32) = (2, 2);
@@ -88,6 +90,9 @@ impl Map {
             }
         }
         map.pave(rows, rng);
+        let (mid, half) = map.slot(TOWN);
+        let behind: Vec<Vec2> = map.rooms.iter().filter(|r| r.role == Role::Secret).map(|r| r.mid).collect();
+        map.shelve(mid.x, mid.y - half.y, &behind);
         Some(map)
     }
 
@@ -136,7 +141,7 @@ impl Map {
         }
         // Carpets lead out of the town along the four roads.
         let town_room = index(TOWN);
-        for h in self.passages.iter().filter(|h| h.rooms.0 == town_room || h.rooms.1 == town_room) {
+        for h in self.passages.iter().filter(|h| (h.rooms.0 == town_room || h.rooms.1 == town_room) && h.half == WIDE) {
             let (a, b) = h.doors;
             let way = (b - a).normalize_or_zero();
             self.runners.push(Runner { a: a + way * 24.0, b: b - way * 24.0, zone: Zone::Hall });
@@ -165,7 +170,7 @@ impl Map {
                 [(-170.0, -640.0), (170.0, -300.0), (-1080.0, 170.0), (1080.0, 170.0), (-1080.0, -190.0), (1080.0, -190.0), (-190.0, 700.0), (190.0, 700.0), (-640.0, 610.0), (640.0, 610.0), (-420.0, 170.0), (420.0, 170.0), (780.0, -640.0)]
                     .map(|(x, y)| vec2(x, y)).to_vec()
             } else {
-                [(-0.45, -0.3), (0.45, -0.3), (-0.4, 0.45), (0.4, 0.45)].map(|(x, y)| half * vec2(x, y)).to_vec()
+                [(-0.45, -0.3), (0.45, -0.3), (-0.4, 0.45), (0.4, 0.45), (-0.78, 0.12), (0.78, 0.12), (0.16, -0.72), (-0.16, 0.76)].map(|(x, y)| half * vec2(x, y)).to_vec()
             };
             for at in spots {
                 let pos = mid + at;
@@ -191,9 +196,10 @@ impl Map {
                 Role::Start | Role::Shrine => 0,
                 _ if CORNERS.contains(&slot) => 0,
                 Role::Vault => 1,
+                Role::Secret => 0,
                 // Gentler going right outside the walls.
                 _ if ROADS.contains(&slot) => 1,
-                _ => 3,
+                _ => 4,
             };
             let mut set: Vec<Vec2> = Vec::new();
             for _ in 0..80 {
@@ -241,9 +247,9 @@ fn lay_world(rng: &mut Rng) -> (Vec<Room>, Vec<Passage>) {
             let (w, h, form) = if role == Role::Start {
                 (26, 18, Form::Cut)
             } else if CORNERS.contains(&(x, y)) {
-                (16, 13, Form::Round)
+                (22, 17, Form::Round)
             } else if (x, y) == FURNACE || STONES.contains(&(x, y)) || ALTARS.contains(&(x, y)) {
-                (15, 11, Form::Cut)
+                (20, 15, Form::Cut)
             } else {
                 let form = match (zone, rng.below(4)) {
                     (Zone::Grotto, 0..=2) | (Zone::Crypt, 0) => Form::Cave,
@@ -254,11 +260,11 @@ fn lay_world(rng: &mut Rng) -> (Vec<Room>, Vec<Passage>) {
                     _ => Form::Hall,
                 };
                 // Rough caves wander past their measure, so they are laid shallower.
-                let h = if form == Form::Cave { 10 } else { pick(rng, 10, 12) };
-                (pick(rng, 14, 16), h, form)
+                let h = if form == Form::Cave { 14 } else { pick(rng, 14, 16) };
+                (pick(rng, 19, 21), h, form)
             };
             // The places beside the town grow with it.
-            let (w, h) = if role == Role::Start { (w, h) } else { (w + if x == TOWN.0 { 6 } else { 0 }, h + if y == TOWN.1 { 3 } else { 0 }) };
+            let (w, h) = if role == Role::Start { (w, h) } else { (w + if x == TOWN.0 { 5 } else { 0 }, h + if y == TOWN.1 { 2 } else { 0 }) };
             let ((from, wide), (over, deep)) = (span(x, SLOT.0, MORE.0), span(y, SLOT.1, MORE.1));
             let left = from + (wide - w) / 2;
             let top = over + (deep - h) / 2;
@@ -332,6 +338,18 @@ fn lay_world(rng: &mut Rng) -> (Vec<Room>, Vec<Passage>) {
             Passage { a, b, half: WIDE, rooms: (i, j), doors: (door(b, a, &rooms[i]), door(a, b, &rooms[j])) }
         })
         .collect();
+    // The hidden rooms behind the town's north wall, each with a narrow way down to it. They come after the places of
+    // the land, which are found by their number.
+    let mut passages: Vec<Passage> = passages;
+    let (town, mid, top) = (index(TOWN), rooms[index(TOWN)].mid, rooms[index(TOWN)].mid.y - rooms[index(TOWN)].half.y);
+    for x in crate::secrets::DOORS {
+        let (hide, way) = (crate::secrets::ROOM, crate::secrets::WAY);
+        let room = vec2(mid.x + x, top - crate::secrets::ROCK - hide.y);
+        rooms.push(Room { mid: room, half: hide, inner: vec2(0.0, 2.0) * SLAB, form: Form::Cut, role: Role::Secret, zone: Zone::Hall, salt: 0 });
+        let foot = vec2(room.x, top + 60.0);
+        let door = vec2(room.x, top + 24.0);
+        passages.push(Passage { a: room, b: foot, half: way, rooms: (rooms.len() - 1, town), doors: (room + vec2(0.0, hide.y - 24.0), door) });
+    }
     (rooms, passages)
 }
 
@@ -348,7 +366,8 @@ mod tests {
         for seed in 0..12u64 {
             let m = Map::world(seed * 977 + 5);
             assert!(m.joined(), "world {seed} is cut apart");
-            assert_eq!(m.rooms.len(), 25);
+            // Twenty-five places, and the three rooms behind the town's shelves.
+            assert_eq!(m.rooms.len(), 28);
             assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (3, 8, 3, 5, 4));
             assert_eq!((m.shrines.len(), m.vaults.len()), (4, 4), "world {seed}");
             // Enough prowling each land for the chapters that count kills there.

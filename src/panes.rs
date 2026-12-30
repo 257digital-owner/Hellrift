@@ -198,12 +198,21 @@ impl Game {
         }
         let won = self.story.pilgrims_gate_defeated;
         let (count, foot, lift) = if deep { (12, FOOT, FOOT) } else { (11, 0.0, FOOT / 2.0) };
-        panel(sw / 2.0 - 292.0, sh / 2.0 - 212.0 - lift, 584.0, 516.0 + foot, EDGE);
-        centered_text("PAUSED", sw / 2.0, sh / 2.0 - 158.0 - lift, 46.0, GOLD);
+        use crate::chat_box::{filigree, slate, tile, Kind, Mark, LEAF};
+        slate(Rect::new(sw / 2.0 - 292.0, sh / 2.0 - 212.0 - lift, 584.0, 516.0 + foot));
+        centered_text("GAME MENU", sw / 2.0, sh / 2.0 - 166.0 - lift, 40.0, LEAF);
+        filigree(vec2(sw / 2.0, sh / 2.0 - 149.0 - lift), 240.0);
         let shake = if self.still { "VIBRATION: OFF" } else { "VIBRATION: ON" };
         let (graphics, peril) = (format!("GRAPHICS: {}", self.graphics), format!("PERIL: {}", self.peril.name()));
-        for (i, text) in ["RESUME", self.hear.label(), shake, &graphics, &peril, "SAVE GAME", "SAVE AND QUIT", "WORLD MAP", "RECALL TO TOWN", "CODEX", if self.subtitles { "SUBTITLES: ON" } else { "SUBTITLES: OFF" }, if won { "PLAY THIS LEVEL IN 3D" } else { "3D LOCKED: DEFEAT THE PILGRIM'S GATE" }].into_iter().take(count).enumerate() {
-            button(pause_rect(i, lift), text, i < 11 || won);
+        let rows = [
+            (Mark::Play, "RESUME"), (Mark::Speaker, self.hear.label()), (Mark::Shake, shake), (Mark::Screen, &graphics), (Mark::Skull, &peril),
+            (Mark::Disk, "SAVE GAME"), (Mark::Leave, "SAVE AND QUIT"), (Mark::Map, "WORLD MAP"), (Mark::Home, "RECALL TO TOWN"), (Mark::Book, "CODEX"),
+            (Mark::Captions, if self.subtitles { "SUBTITLES: ON" } else { "SUBTITLES: OFF" }),
+            (Mark::Screen, if won { "PLAY THIS LEVEL IN 3D" } else { "3D LOCKED: DEFEAT THE PILGRIM'S GATE" }),
+        ];
+        for (i, (mark, text)) in rows.into_iter().take(count).enumerate() {
+            let kind = if i == 0 { Kind::First } else if i < 11 || won { Kind::Plain } else { Kind::Off };
+            tile(pause_rect(i, lift), Some(mark), text, kind);
         }
         let last = pause_rect(count - 1, lift);
         let y = last.y + last.h;

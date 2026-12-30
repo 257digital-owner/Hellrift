@@ -50,7 +50,7 @@ static RING: Canvas = Canvas {
         land: 6,
         walk: include_bytes!("../assets/maps/northeast_world_map_01.plan.png"),
         size: (2048.0, 1152.0),
-        dot: 4.8,
+        dot: 6.0,
         halls: &[
             (Role::Start, 1700.0, 1080.0, 130.0, 60.0, Zone::Mire),
             (Role::Fight, 1430.0, 890.0, 110.0, 80.0, Zone::Mire),
@@ -215,7 +215,7 @@ impl Canvas {
         }
         for p in fires {
             let kind = Scenery::Brazier;
-            let free = map.wall(p) > 40.0 && map.monuments.iter().all(|m| m.pos.distance(p) > 100.0) && map.lamps.iter().all(|l| l.flame == 0.0 || l.pos.distance(p) > 240.0) && map.wonders.iter().all(|w| w.0.distance(p) > w.1.wide() + 60.0) && map.landmarks().all(|m| m.distance(p) > 170.0)
+            let free = map.wall(p) > 40.0 && off_road(map, p) > 100.0 && map.monuments.iter().all(|m| m.pos.distance(p) > 100.0) && map.lamps.iter().all(|l| l.flame == 0.0 || l.pos.distance(p) > 240.0) && map.wonders.iter().all(|w| w.0.distance(p) > w.1.wide() + 60.0) && map.landmarks().all(|m| m.distance(p) > 170.0)
                 && map.pools.iter().all(|w| w.depth(p) < -60.0) && map.start.distance(p) > 120.0;
             if free {
                 map.monuments.push(Monument { pos: p, kind, radius: kind.girth() });
@@ -257,13 +257,8 @@ impl Canvas {
     }
 }
 
-/// How far `p` is from the straight ways between the places.
 fn off_road(map: &Map, p: Vec2) -> f32 {
-    map.passages.iter().map(|h| {
-        let way = h.b - h.a;
-        let t = ((p - h.a).dot(way) / way.length_squared().max(1.0)).clamp(0.0, 1.0);
-        (h.a + way * t).distance(p)
-    }).fold(f32::MAX, f32::min)
+    map.off_road(p)
 }
 
 impl Canvas {

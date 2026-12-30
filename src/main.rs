@@ -20,6 +20,9 @@ mod blessings;
 mod blows;
 mod boons;
 mod camera;
+mod chat_box;
+mod secrets;
+mod journey;
 mod checkpoint;
 mod guard;
 mod combat;
@@ -362,7 +365,7 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize,
             art::draw_rectangle(r.x + 70.0, y + 1.0, 96.0 * share.min(1.0), 7.0, mix(d.color, WHITE, 0.15));
         }
         let hero = save.hero(*class);
-        let line = hero.map_or_else(|| "New hero".to_owned(), |h| format!("Level {}   Rift {}", h.level, h.rift));
+        let line = hero.map_or_else(|| "New hero".to_owned(), |h| format!("Level {}   {}%", h.level, journey::percent(&journey::parts(&h.story, &h.sites))));
         art::draw_rectangle(r.x + 6.0, r.y + r.h - 30.0, r.w - 12.0, 23.0, if hero.is_some() { Color::new(0.46, 0.28, 0.08, 0.95) } else { Color::new(0.20, 0.15, 0.30, 0.95) });
         centered_text(&line, r.x + r.w / 2.0, r.y + r.h - 13.0, 17.0, WHITE);
         if hero.is_some() {
@@ -384,10 +387,38 @@ fn draw_menu(art: &Art, save: &Save, sure: &mut Option<Class>, page: &mut usize,
             out = Some(Choice::Play(*class));
         }
     }
+    // How far along whoever is pointed at has come, or else whoever was played last.
+    let pointed = (0..6).find(|&i| card_rect(i).contains(mouse)).and_then(|i| CLASSES.get(*page * 6 + i).copied());
+    if let Some(h) = pointed.or_else(|| save.latest()).and_then(|c| save.hero(c)) {
+        draw_journey(h, sh);
+    }
     centered_text("Phone: left thumb moves, right thumb fights, drag a skill to aim it.    Computer: click a card or press 1 to 6.    Controller: stick and A.",
         sw / 2.0, sh - 26.0, 18.0, Color::new(0.82, 0.80, 0.90, 0.9));
     art::flat(false);
     out
+}
+
+/// The bar under the cards: how much of the whole game one hero has done, and of what it is made.
+fn draw_journey(hero: &save::Hero, sh: f32) {
+    use chat_box::{slate, LEAF};
+    let parts = journey::parts(&hero.story, &hero.sites);
+    let done = journey::percent(&parts);
+    let wide = 780.0;
+    // Clear of the "Start over" button above and the line of help below.
+    let r = Rect::new((screen_width() - wide) / 2.0, sh / 2.0 + 212.0, wide, 48.0);
+    slate(r);
+    let title = format!("YOUR JOURNEY  \u{2022}  {}", class_def(hero.class).name);
+    shadow_text(&title, r.x + 20.0, r.y + 21.0, 18.0, LEAF);
+    let left = r.x + 40.0 + art::text_width(&title, 18.0);
+    let bar = Rect::new(left, r.y + 10.0, r.x + wide - 92.0 - left, 11.0);
+    art::draw_rectangle(bar.x - 1.0, bar.y - 1.0, bar.w + 2.0, bar.h + 2.0, Color::new(0.56, 0.46, 0.28, 0.9));
+    art::draw_rectangle(bar.x, bar.y, bar.w, bar.h, Color::new(0.05, 0.045, 0.04, 1.0));
+    let full = bar.w * done as f32 / 100.0;
+    art::draw_rectangle(bar.x, bar.y, full, bar.h, Color::new(0.72, 0.54, 0.24, 1.0));
+    art::draw_rectangle(bar.x, bar.y, full, bar.h * 0.4, Color::new(0.93, 0.78, 0.46, 1.0));
+    shadow_text(&format!("{done}%"), bar.x + bar.w + 16.0, r.y + 23.0, 28.0, LEAF);
+    let each: Vec<String> = parts.iter().map(|p| format!("{} {}/{}", p.0, p.1, p.2)).collect();
+    centered_text(&each.join("     "), r.x + wide / 2.0, r.y + 40.0, 16.0, LIGHTGRAY);
 }
 
 #[macroquad::main(window_conf)]
@@ -790,6 +821,7 @@ async fn main() {
                     audio.play(s);
                     shake = shake.max(phone::weight(s));
                 }
+                shake = shake.max(std::mem::take(&mut g.feel.felt));
                 if !save.still && pilot.is_none() {
                     phone::buzz(shake);
                     pad::rumble(shake);

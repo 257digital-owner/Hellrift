@@ -25,8 +25,8 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
       // Kept in reach, so that a line can be cut.
       await context.addInitScript(() => { const Real = window.WebSocket; window.WebSocket = class extends Real { constructor(...a) { super(...a); window.line = this; } }; });
-      await context.addInitScript(([hero, cls, x]) => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [{ ...hero, class: cls, level: 60, perks: ['WideReach', 'IronWill', 'Echo', 'Devout'], sockets: [null, null, null, null, null, null], gear: [null, null, null, null, null, null],
-        story: { golden: 6 }, mark: { door: 'Companions', inn: false, measure: 2, x: x[0], y: x[1], life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls, GATES[mode]]);
+      await context.addInitScript(([hero, cls, x, named]) => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ named, heroes: [{ ...hero, class: cls, level: 60, perks: ['WideReach', 'IronWill', 'Echo', 'Devout'], sockets: [null, null, null, null, null, null], gear: [null, null, null, null, null, null],
+        story: { golden: 6 }, mark: { door: 'Companions', inn: false, measure: 2, x: x[0], y: x[1], life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls, GATES[mode], mode !== 'square']);
       const p = await context.newPage();
       p.on('pageerror', e => problems.push(`online: ${e.message}`));
       // What the server tells this phone, so that the test can see where everybody is.
@@ -55,16 +55,32 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       for (const [cls, name] of [['Crusader', 'Bobby'], ['Monk', 'Joe']]) pair.push(await enter(cls, name, 'square'));
       const [a, b] = pair, until = async (what, f) => { for (let i = 0; i < 60 && !f(); i++) await a.p.waitForTimeout(500); if (!f()) problems.push('the lobby: ' + what); };
       const tap = async (q, x, y) => { await q.p.touchscreen.tap(...at(x, y)); await rest(q.p, 1500, 10); };
-      for (const q of pair) { await begin(q); await rest(q.p, 4000, 30); }
+      for (const q of pair) {
+        await begin(q); await rest(q.p, 4000, 30);
+        // The first time among others they are asked what to be called.
+        const field = q.p.locator('#hr-ask input'); await field.waitFor({ timeout: 40000 }).catch(() => problems.push('the lobby: nobody was asked for a name'));
+        if (q === pair[0]) await shot(q.p, 'lobby-name'); await field.fill(q.name).catch(() => { }); await q.p.locator('#hr-ask button').first().click().catch(() => { }); await rest(q.p, 1500, 10);
+      }
+      await until('the names are not seen', () => a.told.crowd && ['Bobby', 'Joe'].every(n => a.told.crowd.who.some(w => w.name === n)));
       await until('the two phones did not meet', () => a.told.crowd && a.told.crowd.who.length === 2 && a.told.sq && b.told.sq);
       console.log('MEASURE lobby: ' + JSON.stringify([a.told.crowd, a.told.sq]));
       await down(b, [lean(0, 0)]); await lift(b, [lean(-80, 0)]); await b.p.waitForTimeout(1200); await lift(b, []); await rest(a.p, 1000, 10);
       for (const q of pair) await shot(q.p, `lobby-together-${q.name}`);
-      await tap(a, 116, 130); await shot(a.p, 'lobby-here'); await tap(a, sw / 2 + 270, sh / 2 - 121); await tap(a, sw / 2 + 299, sh / 2 - 183);
+      await tap(a, 46, 130); await shot(a.p, 'lobby-here'); await tap(a, sw / 2 + 270, sh / 2 - 121); await tap(a, sw / 2 + 299, sh / 2 - 183);
       await until('nobody was asked to be a friend', () => b.told.ask); await rest(b.p, 1000, 10); await shot(b.p, 'lobby-asked');
       await tap(b, sw / 2 - 116, 158); await until('they did not become friends', () => a.told.friend && b.told.friend);
       await until('a friend is not seen to be there', () => a.told.pals && a.told.pals.who.length === 1);
-      await tap(a, 116, 130); await shot(a.p, 'lobby-friends'); await tap(a, sw / 2 + 270, sh / 2 - 121); await shot(a.p, 'lobby-invite'); await tap(a, sw / 2, sh / 2 + 42);
+      // A phrase, and then words of their own.
+      await tap(a, 178, 130); await shot(a.p, 'lobby-chat'); await tap(a, sw / 2 - 272, sh / 2 + 32); await until('the phrase was not heard', () => b.told.phrase);
+      await tap(a, 178, 130); await tap(a, sw / 2 - 254, sh / 2 + 183); await a.p.locator('#hr-ask input').fill('meet me at the fountain').catch(() => problems.push('the lobby: nothing to write in')); await a.p.locator('#hr-ask button').first().click().catch(() => { });
+      await until('the words did not arrive', () => b.told.say && b.told.say.text === 'meet me at the fountain'); await rest(b.p, 1200, 12); await shot(b.p, 'lobby-words'); await tap(a, sw / 2 + 299, sh / 2 - 183);
+      // A status over the head, and a spell that the other sees.
+      await tap(b, 178, 130); await tap(b, sw / 2 - 34, sh / 2 + 183); await b.p.locator('#hr-ask input').fill('ready for a duel').catch(() => problems.push('the lobby: no status can be written')); await b.p.locator('#hr-ask button').first().click().catch(() => { });
+      await until('the status is not seen', () => a.told.crowd.who.some(w => w.status === 'ready for a duel')); await tap(b, sw / 2 + 299, sh / 2 - 183);
+      let spell = 0; const watch = setInterval(() => { if (a.told.sq && a.told.sq.p.some(p => p.k > 0)) spell += 1; }, 20);
+      for (let i = 0; i < 4 && !spell; i++) { await tap(b, sw - 280, sh - 112); await tap(b, sw - 112, sh - 112); }
+      clearInterval(watch); if (!spell) problems.push('the lobby: a spell was not seen'); await shot(a.p, 'lobby-spell');
+      await tap(a, 46, 130); await shot(a.p, 'lobby-friends'); await tap(a, sw / 2 + 270, sh / 2 - 121); await shot(a.p, 'lobby-invite'); await tap(a, sw / 2, sh / 2 + 42);
       await until('the friend was not called', () => b.told.call); await rest(b.p, 1000, 10); await shot(b.p, 'lobby-called');
       await tap(b, sw / 2 - 116, 158); await until('the call did not lead into the room', () => a.told.you && b.told.you && a.told.you.room === b.told.you.room);
       await rest(b.p, 1500, 10); await shot(b.p, 'lobby-room');
@@ -133,22 +149,27 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       if (pair[0].told.you) await pair[0].p.touchscreen.tap(...at(sw / 2 + 120, sh / 2 + 103));
       for (let i = 0; i < 40 && !pair[1].told.w; i++) await pair[0].p.waitForTimeout(1000);
       for (const q of pair) { await down(q, [lean(0, 0)]); await down(q, [lean(0, 0), hit]); }
-      let most = 0, wave = 0, together = 0;
+      let most = 0, wave = 0, together = 0, chests = 0, powers = 0, thief = 0;
       for (let i = 0; i < (mode === 'coop' ? 110 : 320) && !pair[0].told.end; i++) {
         for (const q of pair) {
           const w = q.told.w, me = w && q.told.you && w.p.find(x => x.id === q.told.you.id); if (!me) continue;
-          together = Math.max(together, w.p.length); most = Math.max(most, w.m.length); wave = Math.max(wave, w.wave);
-          const aims = mode === 'coop' ? w.m : w.p.filter(x => x.id !== me.id && x.up);
+          together = Math.max(together, w.p.length); most = Math.max(most, w.m.length); wave = Math.max(wave, w.wave); chests = Math.max(chests, (w.c || []).length); powers = Math.max(powers, (w.o || []).length);
+          if (w.m.some(x => x.kind === 'Thief') && !thief++) await shot(q.p, `net-${mode}-thief`);
+          if (mode === 'royale' && chests && !q.chest) { q.chest = 1; await shot(q.p, `net-royale-chest-${q.name}`); }
+          // In Battle Royale they go for the treasure first.
+          const aims = mode === 'coop' ? w.m : i < 60 && (w.o || []).length + (w.c || []).length ? [...w.o, ...w.c] : w.p.filter(x => x.id !== me.id && x.up);
           const to = aims.sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0]; if (!to) continue;
-          const dx = to.x - me.x, dy = to.y - me.y, d = Math.hypot(dx, dy) || 1, k = d > 60 ? 80 / d : 0;
+          const dx = to.x - me.x, dy = to.y - me.y, d = Math.hypot(dx, dy) || 1, k = d > 40 ? 80 / d : 0;
           await lift(q, [lean(dx * k, dy * k), hit]);
         }
         if (i === 30) for (const q of pair) await shot(q.p, `net-${mode}-${q.name}`);
         await pair[0].p.waitForTimeout(400);
       }
-      console.log(`MEASURE ${mode}: together ${together}, map ${JSON.stringify(pair[0].told.start && pair[0].told.start.map)}, wave ${wave}, creatures ${most}, ending ${JSON.stringify(pair.map(q => q.told.end || null))}`);
+      console.log(`MEASURE ${mode}: together ${together}, map ${JSON.stringify(pair[0].told.start && pair[0].told.start.map)}, wave ${wave}, creatures ${most}, chests ${chests}, powers ${powers}, thief ${thief}, ending ${JSON.stringify(pair.map(q => q.told.end || null))}`);
       if (together !== 2) problems.push(`${mode}: the two phones did not meet`);
       if (mode === 'coop' && (wave < 1 || most < 1)) problems.push('co-op: nothing came to fight');
+      if (mode === 'royale' && !chests) problems.push('Battle Royale: no chest stood anywhere');
+      if (mode === 'coop' && chests) problems.push('co-op has chests');
       if (mode === 'royale' && !pair[0].told.end) problems.push('Battle Royale did not end');
       for (const q of pair) { await lift(q, []); await shot(q.p, `net-${mode}-end-${q.name}`); await q.context.close(); }
     }

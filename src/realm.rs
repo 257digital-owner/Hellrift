@@ -78,7 +78,9 @@ impl Game {
         self.map = Map::world(self.story.seed);
         self.clear_floor();
         self.map.recall(self.story.found);
+        self.map.leave_open(self.story.secrets);
         self.props = self.map.clutter(&mut self.rng);
+        self.props.extend(self.map.hoards());
         raise_town_gates(&mut self.map, &self.story);
         // Out of a level, a hero comes up by the gate of their lodge, or by Pilgrim's Gate.
         let banner = match self.story.side {
@@ -451,6 +453,9 @@ impl Game {
                 self.pending_talk = None;
                 self.open_talk(lines, false);
             }
+        }
+        if self.place == Place::Reach {
+            self.update_secrets(dt);
         }
         if self.place != Place::Reach {
             let at = self.player.pos;
