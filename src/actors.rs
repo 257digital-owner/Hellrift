@@ -377,6 +377,11 @@ pub static MODELS: [(&str, &[u8], Fight); HEROES + Foe::KINDS + FOLK.len()] = [
     ("oblivion4", figure!("oblivion4"), Fight::Strike),
     ("oblivion5", figure!("oblivion5"), Fight::Strike),
     ("giant", figure!("giant"), Fight::Strike),
+    ("skelezar", figure!("skelezar"), Fight::Strike),
+    ("nathan", figure!("nathan"), Fight::Strike),
+    ("bloq", figure!("bloq"), Fight::Strike),
+    ("daom", figure!("daom"), Fight::Cast),
+    ("odin", figure!("odin"), Fight::Strike),
     ("maren", figure!("maren"), Fight::Strike),
     ("tovin", figure!("tovin"), Fight::Strike),
     ("ysolde", figure!("ysolde"), Fight::Cast),
@@ -918,13 +923,19 @@ pub enum Foe {
     NorthFive,
     /// The main boss, at the end of the Oblivion Gate: a giant of rock and fire who stands in it to the waist.
     Giant,
+    /// The keepers of the story lands, from Bobby Joe's sheets.
+    Skelezar,
+    Nathan,
+    Bloq,
+    Daom,
+    Odin,
 }
 
 impl Foe {
     /// Everyone who may guard the way out: the great ones, and giants of the lesser kinds. No brutes:
     /// those are met on the way.
     /// How many kinds there are.
-    pub const KINDS: usize = Foe::Giant as usize + 1;
+    pub const KINDS: usize = Foe::Odin as usize + 1;
     pub const GUARDIANS: [Foe; 8] = [Foe::Hag, Foe::Skeleton, Foe::Maw, Foe::Spider, Foe::Valkyrie, Foe::Goatman, Foe::Guardian, Foe::Cultist];
     /// Who guards the floor grown from this seed, so that every new attempt may meet another, and a
     /// floor come back to has the same one.
@@ -970,6 +981,11 @@ impl Foe {
             Foe::Gorath => "Chain Titan",
             Foe::Revenant => "Revenant",
             Foe::Giant => "Oblivion Giant",
+            Foe::Skelezar => "Skelezar the Undead",
+            Foe::Nathan => "Nathan the Shipwrecked",
+            Foe::Bloq => "Bloq the Bonecrusher",
+            Foe::Daom => "Daom Dominion",
+            Foe::Odin => "Odin Cristal",
             _ => "Rift Guardian",
         }
     }
@@ -1001,6 +1017,13 @@ impl Foe {
             Foe::NorthFive => &[1, 2, 0, 3],
             // He does not charge: his fists come down, and fire flies.
             Foe::Giant => &[0, 2, 0, 3],
+            // The king strides and cuts; the captain swings his anchor; the bonecrusher only ever hits harder;
+            // the librarian keeps away and casts; the miner charges with his pick.
+            Foe::Skelezar => &[1, 0, 1, 2],
+            Foe::Nathan => &[0, 2, 1, 2],
+            Foe::Bloq => &[0, 1, 0, 0],
+            Foe::Daom => &[2, 3, 2, 0],
+            Foe::Odin => &[1, 0, 2, 1],
             _ => &[0, 1, 2, 3],
         };
         turn[pattern as usize % turn.len()]
@@ -1040,6 +1063,8 @@ impl Foe {
             Foe::NorthOne | Foe::NorthThree => radius * 4.5,
             Foe::NorthFour | Foe::NorthFive => radius * 4.3,
             Foe::Giant => radius * 4.7,
+            Foe::Skelezar | Foe::Daom => radius * 4.7,
+            Foe::Nathan | Foe::Bloq | Foe::Odin => radius * 4.6,
         }
     }
 }
@@ -1060,7 +1085,7 @@ mod tests {
     fn every_painting_comes_with_its_figures() {
         assert_eq!(crate::rig::tests::read(PAINTINGS[2]).len(), 8);
         assert!(MODELS[..HEROES].iter().zip(CLASSES).all(|(m, c)| !m.0.is_empty() && (c as usize) < HEROES));
-        for (kind, name) in [(Foe::Imp, "imp"), (Foe::Skeleton, "bonewarrior"), (Foe::Guardian, "ironguard"), (Foe::RiftBrute, "riftbrute"), (Foe::Troll, "troll"), (Foe::NorthFive, "oblivion5")] {
+        for (kind, name) in [(Foe::Imp, "imp"), (Foe::Skeleton, "bonewarrior"), (Foe::Guardian, "ironguard"), (Foe::RiftBrute, "riftbrute"), (Foe::Troll, "troll"), (Foe::NorthFive, "oblivion5"), (Foe::Skelezar, "skelezar"), (Foe::Odin, "odin")] {
             assert_eq!(MODELS[great(kind)].0, name);
         }
         for (who, name) in [(Person::Maren, "maren"), (Person::Mort, "mort"), (Person::Mask, "golden_mask")] {

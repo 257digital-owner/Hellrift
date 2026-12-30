@@ -317,7 +317,7 @@ impl Game {
             self.sfx.push(match kind {
                 _ if boss => Sfx::Roar,
                 Foe::RiftBrute => Sfx::Brute,
-                Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie | Foe::Vharghul | Foe::Malachor | Foe::Vesskar | Foe::Azhgorath | Foe::Stalker | Foe::Sythra | Foe::Gorath | Foe::NorthOne | Foe::NorthThree | Foe::NorthFour | Foe::NorthFive | Foe::Giant => Sfx::Roar,
+                Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie | Foe::Vharghul | Foe::Malachor | Foe::Vesskar | Foe::Azhgorath | Foe::Stalker | Foe::Sythra | Foe::Gorath | Foe::NorthOne | Foe::NorthThree | Foe::NorthFour | Foe::NorthFive | Foe::Giant | Foe::Skelezar | Foe::Nathan | Foe::Bloq | Foe::Daom | Foe::Odin => Sfx::Roar,
                 Foe::Imp | Foe::Thief => Sfx::Imp,
                 Foe::Spider | Foe::Broodmother => Sfx::Bug,
                 Foe::Cultist | Foe::Priest | Foe::Acolyte | Foe::Herald | Foe::Toll | Foe::Oracle | Foe::Saint => Sfx::Cultist,
@@ -378,11 +378,11 @@ impl Game {
             Foe::Cultist => (Color::new(0.07, 0.20, 0.07, 0.80), Color::new(0.34, 0.55, 0.20, 1.0)),
             Foe::Goatman => (Color::new(0.34, 0.03, 0.02, 0.88), Color::new(0.55, 0.20, 0.10, 1.0)),
             // Stone and slag: they come apart in sparks.
-            Foe::Revenant | Foe::Vesskar | Foe::Acolyte | Foe::Toll | Foe::Reflection => (Color::new(0.02, 0.16, 0.20, 0.85), Color::new(0.40, 0.95, 1.0, 1.0)),
+            Foe::Revenant | Foe::Vesskar | Foe::Acolyte | Foe::Toll | Foe::Reflection | Foe::Odin => (Color::new(0.02, 0.16, 0.20, 0.85), Color::new(0.40, 0.95, 1.0, 1.0)),
             Foe::Vharghul | Foe::Azhgorath | Foe::Herald | Foe::Oracle => (Color::new(0.16, 0.05, 0.30, 0.90), Color::new(0.62, 0.30, 1.0, 1.0)),
             Foe::Giant | Foe::Furnace | Foe::Chained | Foe::Malachor | Foe::Usurper | Foe::Husk | Foe::Gorath | Foe::NorthThree | Foe::NorthFour => (Color::new(0.24, 0.05, 0.01, 0.90), Color::new(1.0, 0.42, 0.10, 1.0)),
-            Foe::Skeleton | Foe::Priest | Foe::Widow | Foe::Penitent | Foe::Saint | Foe::NorthOne | Foe::NorthFive => (Color::new(0.30, 0.27, 0.22, 0.55), Color::new(0.93, 0.89, 0.76, 1.0)),
-            Foe::Brute | Foe::RiftBrute | Foe::Troll | Foe::Executioner | Foe::Jailer => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
+            Foe::Skeleton | Foe::Priest | Foe::Widow | Foe::Penitent | Foe::Saint | Foe::NorthOne | Foe::NorthFive | Foe::Skelezar | Foe::Bloq | Foe::Daom => (Color::new(0.30, 0.27, 0.22, 0.55), Color::new(0.93, 0.89, 0.76, 1.0)),
+            Foe::Brute | Foe::RiftBrute | Foe::Troll | Foe::Executioner | Foe::Jailer | Foe::Nathan => (Color::new(0.42, 0.02, 0.02, 0.88), Color::new(0.82, 0.22, 0.06, 1.0)),
             Foe::Guardian | Foe::Hag | Foe::Maw | Foe::Valkyrie => (Color::new(0.30, 0.00, 0.26, 0.90), Color::new(0.70, 0.12, 0.62, 1.0)),
         };
         self.add_decal(Decal { pos, size: radius * 0.85, color: stain, age: 0.0 });

@@ -7,7 +7,7 @@ use crate::enemy::LONE;
 use crate::fx::{Effect, Shape};
 use crate::foes::{Danger, WORST_HIT};
 use crate::game::{Game, TAU};
-use crate::map::lands::{keeper, manner, FORTRESS};
+use crate::map::lands::{keeper, FORTRESS, MAPS};
 use crate::map::painted::ARENA;
 use crate::sites::Site;
 use crate::story::Place;
@@ -16,6 +16,14 @@ use crate::sound::Sfx;
 
 /// The colour of the giant's fire.
 const FIRE: Color = Color::new(1.0, 0.42, 0.08, 1.0);
+/// The colours of the five who keep the story lands: sand, the light in a lantern, bone, drowned light, crystal.
+const KEEPERS: [Color; 5] = [
+    Color::new(1.0, 0.70, 0.26, 1.0), Color::new(0.64, 0.42, 1.0, 1.0), Color::new(0.78, 0.88, 1.0, 1.0), Color::new(0.20, 1.0, 0.52, 1.0), Color::new(0.30, 0.76, 1.0, 1.0),
+];
+/// The light a Guardian carries, if it is one of those five.
+pub fn own_light(kind: crate::actors::Foe) -> Option<Color> {
+    KEEPERS.get((kind as usize).checked_sub(crate::actors::Foe::Skelezar as usize)?).copied()
+}
 /// Seconds from one rite to the next, and from one to the next once the Guardian is half dead.
 const REST: (f32, f32) = (9.0, 6.5);
 
@@ -128,7 +136,10 @@ impl Game {
         if self.map.region() == Some(FORTRESS) && self.sealed {
             return self.giant_rites(dt);
         }
-        let Some(site) = self.map.site.or_else(|| self.map.region().and_then(manner)).filter(|_| self.sealed) else { return };
+        if let Some(land) = self.map.region().filter(|&r| self.sealed && keeper(r).is_some()) {
+            return self.keeper_rites(usize::from(land - MAPS), dt);
+        }
+        let Some(site) = self.map.site.filter(|_| self.sealed) else { return };
         let Some((at, harm, life)) = self.enemies.iter().find(|e| e.boss && e.hp > 0.0).map(|e| (e.pos, e.damage, e.hp / e.max_hp)) else { return };
         self.rite -= dt;
         if self.rite > 0.0 {
@@ -237,6 +248,113 @@ impl Game {
                     let through = hero + (hero - from).normalize_or_zero() * 230.0;
                     self.dangers.push(Danger { to: Some(within(through)), ..mark(from, 40.0, 1.10 + 0.40 * k as f32) });
                 }
+            }
+        }
+    }
+
+    /// The rites of the five who keep the story lands. Each has two of its own and goes from one to the other; both come
+    /// quicker once it is half dead.
+    fn keeper_rites(&mut self, land: usize, dt: f32) {
+        let Some((at, harm, life)) = self.enemies.iter().find(|e| e.boss && e.hp > 0.0).map(|e| (e.pos, e.damage, e.hp / e.max_hp)) else { return };
+        self.rite -= dt;
+        if self.rite > 0.0 {
+            return;
+        }
+        self.rite = if life > 0.5 { 7.5 } else { 5.5 };
+        self.sfx.push(Sfx::Gate);
+        self.feel.quake(4.0);
+        let (hero, middle, second) = (self.player.pos, self.map.arena, self.giant.1 % 2 == 1);
+        self.giant.1 += 1;
+        let damage = (harm * 1.5).min(self.player.max_hp * WORST_HIT);
+        let a = self.rng.range(0.0, TAU);
+        let way = (hero - at + vec2(0.0, 1.0)).normalize_or_zero();
+        let tint = KEEPERS[land.min(4)];
+        let mark = |pos: Vec2, radius: f32, delay: f32| Danger { pos, radius, delay, damage, tint: Some(tint), ..Default::default() };
+        let within = |p: Vec2| middle + (p - middle).clamp_length_max(ARENA - 70.0);
+        match (land, second) {
+            // Skelezar: a sandstorm winds in on the hero from outside.
+            (0, false) => {
+                for k in 0..9 {
+                    let far = 290.0 - 27.0 * k as f32;
+                    self.dangers.push(mark(within(hero + turned(vec2(far, 0.0), a + k as f32 * 0.72)), 72.0, 1.0 + 0.13 * k as f32));
+                }
+                self.dangers.push(mark(hero, 80.0, 2.35));
+            }
+            // His blade cuts the sand three times, and each cut runs right across the circle.
+            (0, true) => {
+                for (k, side) in [-0.40, 0.40, 0.0].into_iter().enumerate() {
+                    let to = within(at + turned(way, side) * ARENA * 1.6);
+                    self.dangers.push(Danger { to: Some(to), ..mark(at, 46.0, 1.10 + 0.45 * k as f32) });
+                }
+            }
+            // Nathan: lightning walks after the hero out of his lantern.
+            (1, false) => {
+                for k in 0..7 {
+                    let p = if k == 0 { hero } else { hero + turned(vec2(self.rng.range(110.0, 260.0), 0.0), a + k as f32 * TAU / 6.0) };
+                    self.dangers.push(Danger { bolt: true, tint: None, ..mark(within(p), 72.0, 1.0 + 0.20 * k as f32) });
+                }
+            }
+            // The anchor goes out along its chain, and the sea comes in on both sides of it.
+            (1, true) => {
+                self.dangers.push(Danger { to: Some(within(at + way * ARENA * 1.5)), ..mark(at, 58.0, 1.10) });
+                for side in [-1.0, 1.0] {
+                    let from = at + way.perp() * side * 165.0;
+                    self.dangers.push(Danger { to: Some(within(from + way * ARENA * 1.5)), ..mark(within(from), 62.0, 1.75) });
+                }
+            }
+            // Bloq: the ground breaks round him in three rings, each farther out than the last.
+            (2, false) => {
+                for ring in 0..3 {
+                    let (far, n) = (130.0 + 135.0 * ring as f32, 6 + 4 * ring);
+                    for k in 0..n {
+                        let p = at + turned(vec2(far, 0.0), a + k as f32 * TAU / n as f32);
+                        if p.distance(middle) < ARENA {
+                            self.dangers.push(mark(p, 62.0, 1.05 + 0.50 * ring as f32));
+                        }
+                    }
+                }
+            }
+            // The great bone comes down three times where the hero is going.
+            (2, true) => {
+                for k in 0..3 {
+                    let p = hero + self.player.vel * (0.40 * k as f32) + turned(vec2(60.0 * k as f32, 0.0), a);
+                    self.dangers.push(mark(within(p), 118.0 + 10.0 * k as f32, 1.15 + 0.55 * k as f32));
+                }
+            }
+            // Daom: four hands reach in from four sides, one after another.
+            (3, false) => {
+                for k in 0..4 {
+                    let from = within(hero + turned(vec2(330.0, 0.0), a + k as f32 * TAU / 4.0));
+                    let through = hero + (hero - from).normalize_or_zero() * 90.0;
+                    self.dangers.push(Danger { to: Some(within(through)), ..mark(from, 42.0, 1.10 + 0.38 * k as f32) });
+                }
+            }
+            // Drowned pages fall in rows, with a dry aisle between each two.
+            (3, true) => {
+                let (along, across) = (turned(vec2(1.0, 0.0), a), turned(vec2(0.0, 1.0), a));
+                for row in 0..4 {
+                    let from = middle + across * (-300.0 + 200.0 * row as f32);
+                    let reach = ARENA * 0.85;
+                    self.dangers.push(Danger { to: Some(within(from + along * reach)), ..mark(within(from - along * reach), 52.0, 1.15 + 0.30 * row as f32) });
+                }
+            }
+            // Odin: crystals burst out of the floor in a line that runs to the hero and past them.
+            (4, false) => {
+                for (n, side) in [0.0, -0.55, 0.55].into_iter().enumerate() {
+                    for k in 1..6 {
+                        let p = at + turned(way, side) * (95.0 * k as f32);
+                        if p.distance(middle) < ARENA {
+                            self.dangers.push(mark(p, 56.0, 0.95 + 0.14 * k as f32 + 0.25 * n as f32));
+                        }
+                    }
+                }
+            }
+            // A crown of crystal closes round the hero but for one gap; then the middle bursts.
+            _ => {
+                for k in 0..7 {
+                    self.dangers.push(mark(within(hero + turned(vec2(165.0, 0.0), a + k as f32 * TAU / 9.0)), 62.0, 1.10));
+                }
+                self.dangers.push(mark(hero, 108.0, 1.95));
             }
         }
     }
@@ -389,6 +507,37 @@ mod tests {
         assert_eq!(g.place, Place::Reach, "the last leads home");
         assert_eq!(g.sites_won, vec![1; Site::ALL.len()]);
         assert!(waves.windows(2).all(|w| w[1] == w[0] + 1), "{waves:?}");
+    }
+
+    #[test]
+    fn each_keeper_of_a_story_land_has_a_name_a_face_and_rites_that_can_be_walked_out_of() {
+        use crate::map::lands::{guardian, EVERY};
+        let mut faces = Vec::new();
+        for land in MAPS..EVERY {
+            let mut g = Game::new(Class::Barbarian);
+            g.enter_reach(None);
+            g.enter_rift(Door::Region(land));
+            g.enemies.clear();
+            g.raise_warden();
+            let e = g.enemies.iter().find(|e| e.boss).expect("it wakes once the halls are clear");
+            assert!(e.kind == guardian(land) && e.name == keeper(land) && e.name == Some(e.kind.title()));
+            faces.push(e.kind as usize);
+            g.sealed = true;
+            for turn in 0..60 {
+                let a = turn as f32 * 0.7;
+                g.player.pos = g.map.arena + vec2(a.cos(), a.sin()) * (ARENA - 60.0) * (turn % 5) as f32 / 4.0;
+                g.dangers.clear();
+                g.rites(20.0);
+                assert!(g.dangers.len() >= 3 && g.dangers.iter().all(|d| d.damage <= g.player.max_hp * WORST_HIT + 0.01 && d.delay >= 0.99), "{land} {turn}");
+                let safe = (0..1440).any(|k| {
+                    let p = g.player.pos + turned(vec2(20.0 + (k / 36) as f32 * 10.0, 0.0), (k % 36) as f32 * TAU / 36.0);
+                    p.distance(g.map.arena) < ARENA - 30.0 && !g.dangers.iter().any(|d| d.covers(p))
+                });
+                assert!(safe, "{land} {turn}: nowhere to go");
+            }
+        }
+        faces.dedup();
+        assert_eq!(faces.len(), 5);
     }
 
     #[test]
