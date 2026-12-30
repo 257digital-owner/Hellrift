@@ -17,7 +17,7 @@ pub const FORTRESS: u8 = REGIONS;
 pub const MAPS: u8 = REGIONS + 1;
 
 /// All of them, with the five lands the tale itself crosses, which are never numbered.
-/// And last a secret one, whose gate rises only once the giant has fallen.
+/// And last a secret one, whose gate rises only once Malachor has fallen.
 pub const ISLE: u8 = MAPS + 5;
 pub const EVERY: u8 = ISLE + 1;
 const TALE_LANDS: [&str; 6] = ["The Buried Desert City", "The Storm Coast", "The Valley of the Dead Giant", "The Drowned Library", "The Crystal Mine", "Isle Of Ruins"];
@@ -38,6 +38,11 @@ pub fn called(region: u8) -> String {
     title(region).map_or_else(|| { let (n, of) = number(region); format!("Map {n} of {of}") }, str::to_owned)
 }
 
+/// What the Guardian of a map is called, if it has a name.
+pub fn boss_name(region: u8) -> Option<&'static str> {
+    if region == FORTRESS { Some("Malachor, Prince of the Rift") } else { keeper(region) }
+}
+
 /// Which map of its gate this is, from 1, and how many that gate has.
 pub fn number(region: u8) -> (u8, u8) {
     if region < WORLD { (region + 1, WORLD) } else { (region - WORLD + 1, MAPS - WORLD) }
@@ -47,7 +52,7 @@ pub fn number(region: u8) -> (u8, u8) {
 const GUARDIANS: [Foe; EVERY as usize] = [
     Foe::RiftBrute, Foe::Hag, Foe::Valkyrie, Foe::Maw, Foe::Executioner,
     Foe::NorthOne, Foe::Hag, Foe::NorthThree, Foe::NorthFour, Foe::NorthFive,
-    Foe::Giant,
+    Foe::Malachor,
     // Those of the tale.
     Foe::Skelezar, Foe::Nathan, Foe::Bloq, Foe::Daom, Foe::Odin,
     // Until the isle has a boss of its own.
@@ -147,8 +152,7 @@ mod tests {
     #[test]
     fn the_server_walks_the_same_maps() {
         const CELL: f32 = 48.0;
-        // The isle is a secret, and co-op never goes there.
-        let lands: Vec<String> = (0..ISLE).map(|n| {
+        let lands: Vec<String> = (0..EVERY).map(|n| {
             let m = Map::of_region(n, 1 + u64::from(n));
             let size = (m.extent() / CELL).floor();
             let (w, h) = (size.x as usize, size.y as usize);

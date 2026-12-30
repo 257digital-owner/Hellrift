@@ -186,7 +186,7 @@ impl Story {
     pub fn deep_open(&self) -> bool {
         usize::from(self.chapter) >= CHAPTERS.len() - 1
     }
-    /// Whether the gate to the Isle Of Ruins stands: once the giant has fallen.
+    /// Whether the gate to the Isle Of Ruins stands: once Malachor has fallen.
     pub fn isle_open(&self) -> bool {
         self.roads & (1 << crate::map::lands::FORTRESS) != 0
     }
@@ -246,11 +246,11 @@ pub const DEA_GREETS: &[Line] = &[
     (Who::Dea, "I have storm quests, if you have the nerve. Come back to me when you are ready, and I will send you by lightning."),
 ];
 
-/// What is said when the giant at the end of the Oblivion Gate has fallen for the first time.
-pub const GIANT_FELL: &[Line] = &[
-    (Who::Tale, "The fire goes out of him from the horns down. What the nails were holding is a hill of cold stone."),
+/// What is said when Malachor, at the end of the Oblivion Gate, has fallen for the first time.
+pub const MALACHOR_FELL: &[Line] = &[
+    (Who::Tale, "The fire goes out of Malachor from the horns down. There is nothing left behind the eight nails to hold."),
     (Who::Tale, "Far above, the sky over Lastlight clears for the first time since the Warden left."),
-    (Who::Tale, "Only the Golden Mask knows what is left to finish. Ask him."),
+    (Who::Tale, "In Lastlight a gold face with nothing written on it is waiting. You may wear it now: THE GOLDEN MASK is yours to play."),
 ];
 
 /// The named foes that hold the seals.
@@ -583,7 +583,7 @@ pub static CHAPTERS: [Chapter; 38] = [
         goal: Goal::Win(Site::Chapel),
         after: &[
             (Who::Maera, "Seven. He drove the first of them himself, the Hollow Saint, and he has been sorry ever since."),
-            (Who::Maera, "One is left, and Malachor wears it. Do not give him your name. If he has to have one, give him mine."),
+            (Who::Maera, "One is left, and it is the last thing holding Malachor. Do not give him your name. If he has to have one, give him mine."),
         ],
         hint: "The candle nail burns in the Ashen Chapel, close to the end of the Pilgrim's Gate.",
     },
@@ -596,7 +596,7 @@ pub static CHAPTERS: [Chapter; 38] = [
             (Who::Maera, "Listen. You can hear it plainly now. That is not the bell. That is him, waking up."),
             (Who::Maren, "There is a man with a staff shouting at the north-east gate. He says he knows what it is."),
         ],
-        hint: "Malachor is the throne nail. He waits in the Rift Throne Arena, at the end of the Pilgrim's Gate.",
+        hint: "The Oblivion Giant stands over the throne nail, in the Rift Throne Arena, at the end of the Pilgrim's Gate.",
     },
     Chapter {
         title: "The Great Stormcaller",
@@ -604,7 +604,7 @@ pub static CHAPTERS: [Chapter; 38] = [
         goal: Goal::Meet(Who::Dea),
         after: &[
             (Who::Dea, "You drew all eight? Good. Terrible, but good. While they held him nobody could reach him, and he was never going to stop breathing."),
-            (Who::Dea, "The giant is at the end of the road behind this gate. The nails kept him asleep. Now he can wake, and what can wake can die."),
+            (Who::Dea, "Malachor is at the end of the road behind this gate. The nails kept him asleep. Now he can wake, and what can wake can die."),
             (Who::Dea, "But not today. You have never been hit by lightning on purpose. Take two of my storm quests, and we will fix that."),
         ],
         hint: "Dea O'Duble stands before the Oblivion Gate, north-east of the circle in Lastlight.",
@@ -661,14 +661,14 @@ pub static CHAPTERS: [Chapter; 38] = [
     },
     Chapter {
         title: "What Was Nailed Down",
-        task: "Slay the giant in the last fortress of the Oblivion Gate",
+        task: "Slay Malachor in the last fortress of the Oblivion Gate",
         goal: Goal::Road(10),
         after: &[
             (Who::Tale, "In the ash where he stood there is a blade of seal iron, driven in to the hilt. The Warden got that far."),
             (Who::Maren, "Then he held it as long as he could, and we called him a traitor for it. I will see that it is put right."),
             (Who::Dea, "It is quiet. Do you hear how quiet it is? Now go and ask your golden friend how he knew the way."),
         ],
-        hint: "The giant stands in the last fortress behind the Oblivion Gate. Bring potions, and never stop moving.",
+        hint: "Malachor stands in the last fortress behind the Oblivion Gate. Bring potions, and never stop moving.",
     },
     Chapter {
         title: "What Is Golden",

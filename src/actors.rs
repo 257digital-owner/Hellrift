@@ -921,7 +921,7 @@ pub enum Foe {
     NorthThree,
     NorthFour,
     NorthFive,
-    /// The main boss, at the end of the Oblivion Gate: a giant of rock and fire who stands in it to the waist.
+    /// Who stands over the throne nail: a giant of rock and fire, in it to the waist.
     Giant,
     /// The keepers of the story lands, from Bobby Joe's sheets.
     Skelezar,
@@ -1043,7 +1043,7 @@ impl Foe {
             Foe::Maw => radius * 4.4,
             Foe::Valkyrie => radius * 4.8,
             Foe::Vharghul => radius * 4.2,
-            Foe::Malachor => radius * 4.6,
+            Foe::Malachor => radius * 4.7,
             Foe::Broodmother => radius * 3.8,
             Foe::Furnace | Foe::Chained => radius * 4.5,
             Foe::Priest | Foe::Revenant | Foe::Acolyte => radius * 4.8,

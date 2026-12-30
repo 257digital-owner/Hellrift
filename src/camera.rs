@@ -97,6 +97,8 @@ impl Eye {
 const BATTLE: f32 = 0.72;
 /// The same for the giants of the painted maps, who are taken in from head to foot.
 const GIANT: f32 = 0.58;
+/// And for those larger still, Malachor above all: how tall one must be, and how closely it is shown.
+const TITAN: (f32, f32) = (85.0, 0.47);
 
 /// The screen's size. The tests have no window to ask, so they play on a phone's.
 fn screen() -> Vec2 {
@@ -140,7 +142,15 @@ impl Game {
         self.called = (if self.eye.wide { "WIDE CAMERA" } else { "CLOSE CAMERA" }, 1.4);
     }
 
+    /// Whether a Guardian too tall for the usual view is awake.
+    fn titan(&self) -> bool {
+        self.enemies.iter().any(|e| e.boss && e.radius > TITAN.0)
+    }
+
     fn battle(&self) -> f32 {
+        if self.titan() {
+            return TITAN.1;
+        }
         if self.map.land.is_some() && self.enemies.iter().any(|e| e.boss) { GIANT } else { BATTLE }
     }
 
@@ -155,6 +165,8 @@ impl Game {
         };
         // A Guardian's fight is taken in from as far back by either camera.
         let closeness = if self.sealed { self.battle() } else { closeness };
+        // Up, to where its face is.
+        let at = if self.sealed && self.titan() { at - vec2(0.0, 330.0) } else { at };
         (at, closeness / crate::mirror::closeness())
     }
 
@@ -203,9 +215,9 @@ impl Game {
         // In a closed circle it is the two of them, hero and Guardian, that the picture is about, with
         // room above for how tall it stands.
         if let Some(e) = self.enemies.iter().find(|e| e.boss && self.sealed) {
-            let above = if self.map.land.is_some() { 0.15 } else { 0.07 };
+            let above = if self.titan() { 0.21 } else if self.map.land.is_some() { 0.15 } else { 0.07 };
             let off = (e.pos - p.pos) * 0.36 - vec2(0.0, above * reach / SQUASH);
-            let (across, up, down) = (0.15 * screen().x / near, (above + 0.13) * reach / SQUASH, 0.16 * reach / SQUASH);
+            let (across, up, down) = (0.15 * screen().x / near, (if self.titan() { 0.19 } else { above + 0.13 }) * reach / SQUASH, 0.16 * reach / SQUASH);
             lead = vec2(off.x.clamp(-across, across), off.y.clamp(-up, down));
         }
 
@@ -257,6 +269,27 @@ mod tests {
     fn shown(g: &Game) -> Vec2 {
         let d = g.player.pos - g.cam;
         vec2(d.x, d.y * SQUASH) * g.eye.closeness() / screen() + vec2(0.5, 0.5)
+    }
+
+    #[test]
+    fn the_hero_never_leaves_the_picture_under_malachor() {
+        use crate::map::lands::FORTRESS;
+        for wide in [false, true] {
+            let mut g = Game::new(Class::Barbarian);
+            g.enter_reach(None);
+            g.enter_rift(crate::story::Door::Region(FORTRESS));
+            (g.enemies, g.quest.toll) = (Vec::new(), g.quest.whole());
+            g.raise_warden();
+            g.sealed = true;
+            g.eye.set_wide(wide);
+            for k in 0..8 {
+                let a = k as f32 * 0.8;
+                g.player.pos = g.map.arena + vec2(a.cos(), a.sin()) * 330.0;
+                run(&mut g, 3.0);
+                let at = shown(&g);
+                assert!((0.05..0.95).contains(&at.x) && (0.10..0.95).contains(&at.y), "wide {wide}, {k}: {at:?}");
+            }
+        }
     }
 
     #[test]

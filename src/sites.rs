@@ -38,7 +38,9 @@ pub enum Site {
 
 /// A Guardian as it is spoken of: "the Root Warden", but simply "Malachor, Prince of the Rift".
 pub fn called(name: &str) -> String {
-    if name.contains(',') { name.to_owned() } else { format!("the {name}") }
+    // Those with names of their own, and those spoken of by what they are.
+    let named = (crate::map::lands::MAPS..crate::map::lands::ISLE).any(|n| crate::map::lands::keeper(n) == Some(name));
+    if named || name.contains(',') { name.to_owned() } else { format!("the {name}") }
 }
 
 impl Site {
@@ -190,7 +192,7 @@ impl Site {
             Site::Temple => "Drowned Choir",
             Site::Ruins => "Root Warden",
             Site::Crater => "Vharghul, the Worldbreaker",
-            Site::Throne => "Malachor, Prince of the Rift",
+            Site::Throne => "Oblivion Giant",
             Site::Catacombs => "Thornbound Executioner",
             Site::Coast => "Vesskar, the Drowned God",
             Site::Glass => "Shard-Crowned Revenant",
@@ -256,7 +258,7 @@ impl Site {
             Site::Observatory => "Broken telescopes and meteor glass, fallen from the height of the Sky Bridges.",
             Site::Below => "Malachor's court, at the bottom of the river of souls.",
             Site::Chapel => "The Saint drove the first nail. The candle hollowed him, and he has preached to an empty chapel for a century.",
-            Site::Throne => "The throne nail was meant to rule the others. It became Malachor, who would be crowned on both sides of the wound.",
+            Site::Throne => "The throne nail was meant to rule the others. The Oblivion Giant was set over it in the fire, to hold it down. What lies behind it is Malachor.",
         }
     }
 
@@ -297,7 +299,7 @@ impl Site {
             Site::Temple => Foe::Maw,
             Site::Ruins => Foe::Hag,
             Site::Crater => Foe::Vharghul,
-            Site::Throne => Foe::Malachor,
+            Site::Throne => Foe::Giant,
             Site::Catacombs => Foe::Executioner,
             Site::Coast => Foe::Vesskar,
             Site::Glass => Foe::Revenant,
@@ -321,7 +323,7 @@ impl Site {
     pub fn girth(self) -> f32 {
         match self {
             Site::Crater => 76.0,
-            Site::Throne => 74.0,
+            Site::Throne => 90.0,
             Site::Coast | Site::Sky => 78.0,
             Site::Maw => 74.0,
             Site::Foundry => 74.0,

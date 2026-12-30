@@ -7,7 +7,7 @@ const luck = seed => { let n = seed + 7; return () => (n = (n * 16807 + 11) % 21
 const begun = (map, many = 2) => { const m = new Journey(map, luck(map)); const ids = Array.from({ length: many }, (_, i) => m.join('P' + i, 'Monk')); m.go(); while (m.phase === 'wait') m.step(); return [m, ...ids.map(i => m.players.get(i))]; };
 
 test('every map has a floor, a way in, and bands that can be got to', () => {
-  assert.equal(LANDS.length, 16);
+  assert.equal(LANDS.length, 17);
   LANDS.forEach((l, map) => {
     assert.equal(l.runs.reduce((a, b) => a + b, 0), l.w * l.h);
     const [m, a] = begun(map, 4);

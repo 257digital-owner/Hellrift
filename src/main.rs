@@ -362,7 +362,7 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
         centered_text(d.name, r.x + r.w / 2.0, r.y + 200.0, 24.0, if on { GOLD } else { WHITE });
         // Life, damage and reach at a glance.
         if shut {
-            for (n, line) in ["Finish every gate,", "rift and quest", "to wear his face"].into_iter().enumerate() {
+            for (n, line) in ["Fell Malachor behind", "the Oblivion Gate", "to wear his face"].into_iter().enumerate() {
                 centered_text(line, r.x + r.w / 2.0, r.y + 224.0 + n as f32 * 18.0, 17.0, LIGHTGRAY);
             }
             menu_art::plate(Rect::new(r.x + 16.0, r.y + r.h - 31.0, r.w - 32.0, 22.0), Color::new(0.09, 0.07, 0.06, 1.0), Color::new(0.42, 0.35, 0.24, 1.0));
@@ -904,7 +904,7 @@ fn backstory(name: &str) -> &'static str {
         "Dawnsworn" => "Dawnsworn: the Warden's last squire, afraid of what his master has become.",
         "Bogweaver" => "Bogweaver: she knows the hags' names. They were her neighbours.",
         "Longspear" => "Longspear: she hunts the one creature that got past the Warden's door.",
-        "Golden Mask" => "Golden Mask: he was somebody once. Whoever finishes everything may wear his face.",
+        "Golden Mask" => "Golden Mask: he was somebody once. Whoever fells Malachor may wear his face.",
         "Veilblade" => "Veilblade: once paid to kill the Warden, she stayed to guard him.",
         _ => "The Rift is open and Lastlight's lamps are burning low. Who will answer?",
     }

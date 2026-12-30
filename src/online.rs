@@ -17,7 +17,7 @@ use crate::fx::{burst, Effect, FloatText, Shape};
 use crate::gait::{Gait, Pose};
 use crate::game::{Game, HERO_SIZE};
 use crate::hud::panel;
-use crate::map::lands::{guardian, ISLE, FORTRESS, REGIONS, WORLD};
+use crate::map::lands::{guardian, EVERY, ISLE, FORTRESS, REGIONS, WORLD};
 use crate::player::{Class, CLASSES, ROLL};
 use crate::sound::Sfx;
 use crate::story::{Door, Place};
@@ -401,7 +401,7 @@ impl Game {
         }
         (o.called, o.phase, o.age, o.wrong) = (true, Phase::Calling, 0.0, "");
         crate::phone::net(&format!(
-            "s{{\"t\":\"join\",\"mode\":\"{}\",\"name\":{name},\"cls\":\"{:?}\",\"level\":{},\"room\":\"{room}\",\"map\":{map},\"v\":4}}",
+            "s{{\"t\":\"join\",\"mode\":\"{}\",\"name\":{name},\"cls\":\"{:?}\",\"level\":{},\"room\":\"{room}\",\"map\":{map},\"v\":5}}",
             o.mode.word(), self.player.class, self.player.level
         ));
         self.sfx.push(Sfx::Click);
@@ -607,7 +607,7 @@ impl Game {
         // Every match is held on one of the ten maps, in its Guardian's circle.
         let wide = self.online.as_ref().is_some_and(|o| o.wide);
         // Friends in co-op walk the whole of any map there is.
-        let region = (map % usize::from(if wide { ISLE } else { REGIONS })) as u8;
+        let region = (map % usize::from(if wide { EVERY } else { REGIONS })) as u8;
         self.place = Place::Rift(Door::Region(region));
         self.wave = self.depth.max(1);
         self.lay_floor(1 + map as u64);
@@ -741,10 +741,10 @@ impl Game {
                 None => {
                     let i = self.spawn_at(at, grade == 2, grade == 1, pack);
                     let giant = self.map.region() == Some(FORTRESS) && grade == 2;
-                    let named = self.map.region().filter(|_| grade == 2).and_then(crate::map::lands::keeper);
+                    let named = self.map.region().filter(|_| grade == 2).and_then(crate::map::lands::boss_name);
                     let e = &mut self.enemies[i];
                     if grade == 2 {
-                        e.radius = if giant { 100.0 } else { 70.0 };
+                        e.radius = if giant { crate::rites::GIANT_SIZE } else { 70.0 };
                     }
                     (e.kind, e.pos, e.gait.solid) = (kind, at, true);
                     e.name = named;
@@ -976,6 +976,10 @@ impl Game {
         let s = &self.story;
         if let Some(n) = s.tale_land().filter(|&n| s.roads & (1 << n) == 0) {
             return n;
+        }
+        // The secret isle comes first, for a hero who has felled Malachor and not yet cleared it.
+        if s.isle_open() && (s.roads & (1 << ISLE) == 0 || self.rng.below(12) == 0) {
+            return ISLE;
         }
         let open = if s.fifth_defeated { FORTRESS + 1 } else { WORLD };
         (0..open).find(|n| s.roads & (1 << n) == 0).unwrap_or_else(|| self.rng.below(usize::from(open)) as u8)
@@ -1340,6 +1344,20 @@ mod tests {
         assert!(g.online.as_ref().is_some_and(|o| o.lost.is_none()));
         g.leave_online("");
         assert!(g.online.is_none() && g.place == Place::Rift(Door::Companions) && !g.loot.is_empty(), "the spoils wait in the lobby");
+    }
+
+    #[test]
+    fn friends_are_taken_to_the_isle_once_malachor_has_fallen() {
+        let mut g = Game::new(crate::player::Class::Monk);
+        g.enter_reach(None);
+        g.story.fifth_defeated = true;
+        assert!((0..40).all(|_| g.road_ahead() != ISLE));
+        g.story.roads |= 1 << FORTRESS;
+        assert_eq!(g.road_ahead(), ISLE);
+        g.online = Some(Online::new(Mode::Coop));
+        g.told(Told { t: "you".to_owned(), id: 1, mode: "coop".to_owned(), map: 16, ..Told::default() });
+        g.told(Told { t: "start".to_owned(), map: 16, wide: 1, ..Told::default() });
+        assert!(g.map.region() == Some(ISLE) && g.whereabouts() == "ISLE OF RUINS");
     }
 
     #[test]

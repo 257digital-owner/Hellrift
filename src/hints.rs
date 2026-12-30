@@ -44,7 +44,7 @@ impl Game {
         add(fifth && part("Golden Quests"), says!("There are Golden Quests left. Speak to me and I will send you. Clear the halls and slay the Guardian, or the quest is not done."));
         add(part("Storm Quests"), says!("Dea O'Duble has storm quests. He stands north-east of the circle in Lastlight, before the Oblivion Gate."));
         add(part("Levels"), says!("There are levels left behind the Pilgrim's Gate. Each opens when the one before it is won."));
-        add(fifth && part("Gate maps"), says!("There are gate maps left. Five lie behind the Companion's Gate, and the rest behind the Oblivion Gate, north-east of the circle. Each is sealed until the Guardian before it falls, and a giant stands at the end."));
+        add(fifth && part("Gate maps"), says!("There are gate maps left. Five lie behind the Companion's Gate, and the rest behind the Oblivion Gate, north-east of the circle. Each is sealed until the Guardian before it falls, and Malachor stands at the end."));
         add(part("Rift Guardians"), says!("Rift Guardians stand on every fifth floor under the Deep Gate, north-west in Lastlight. Go down past the twentieth."));
         add(part("Secrets"), says!("Some shelves in Lastlight are doors. Walk along the north wall, look for a thin blue light under one, and stand before it. One stays shut until the tale is nearly told."));
         add((0..3).any(|i| !s.altar_done(i)), says!("The three altars are on the Red Moor, south-east of Lastlight."));

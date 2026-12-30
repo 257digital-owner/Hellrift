@@ -60,6 +60,21 @@ test('friends meet in a room by its code, and strangers are not let into it', as
   c.say({ t: 'n', k: 41 }); assert.equal((await c.until(m => m.t === 'n')).k, 41);
   for (const x of [a, b, c]) x.close();
 });
+test('friends go to the secret isle together, and a game from before it is never sent there', async () => {
+  const a = await connect(PORT()), b = await connect(PORT()), old = await connect(PORT());
+  a.say({ t: 'join', mode: 'coop', name: 'A', cls: 'Monk', room: 'new', map: 16, v: 5 });
+  const you = await a.until(m => m.t === 'you');
+  assert.equal(you.map, 16);
+  old.say({ t: 'join', mode: 'coop', name: 'O', cls: 'Monk', room: you.room, map: 3, v: 4 });
+  await old.until(m => m.t === 'noroom');
+  b.say({ t: 'join', mode: 'coop', name: 'B', cls: 'Druid', room: you.room, map: 3, v: 5 });
+  assert.equal((await b.until(m => m.t === 'you')).map, 16, 'whoever is called along sees the isle too');
+  a.say({ t: 'go' });
+  const start = await b.until(m => m.t === 'start');
+  assert.ok(start.map === 16 && start.wide === 1);
+  a.close(); b.close(); old.close();
+});
+
 test('a lost line is taken up again, and a finished match can be played again', async () => {
   const a = await connect(PORT()), b = await connect(PORT());
   a.say({ t: 'join', mode: 'versus', name: 'A', cls: 'Druid', v: 3, room: 'new' });
