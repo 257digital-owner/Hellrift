@@ -41,6 +41,15 @@ impl Prop {
             PropKind::Chest => (Scenery::Chest, 0.90),
         }
     }
+    /// How much room it takes up.
+    pub fn girth(&self) -> f32 {
+        match self.kind {
+            PropKind::Urn => 15.0,
+            PropKind::Barrel => 19.0,
+            PropKind::Crate => 22.0,
+            PropKind::Chest => 26.0,
+        }
+    }
     pub fn shadow(&self, stage: &mut Stage, cast: &Cast, view: &View, lights: &Lights) {
         let (kind, size) = self.model();
         stage.furniture_shadow(cast, kind, view.screen(self.pos) + vec2(0.0, 8.0), size, lights.away(self.pos));

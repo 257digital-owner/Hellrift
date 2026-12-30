@@ -894,7 +894,11 @@ const LODGES: &[Line] = &[(Who::Maera, "Two lodges. Two locks for the same door.
 /// Stands the gates in town that a hero's own tale has opened: Pilgrim's Gate once Maera has opened
 /// it, and the gate of their lodge once they have sworn. Until then there is no such gate at all.
 pub fn raise_town_gates(map: &mut Map, story: &Story) {
-    crate::gold::raise_gates(map, story);
+    map.regate(|map| stand_town_gates(map, story));
+}
+
+fn stand_town_gates(map: &mut Map, story: &Story) {
+    crate::gold::stand_gates(map, story);
     let start = map.start;
     map.portals.retain(|p| !matches!(p.1, Door::Region(_) | Door::Between));
     let mut raise = |at: Vec2, door: Door| {
@@ -978,6 +982,23 @@ mod hidden_gate {
         steps(&mut g);
         assert_eq!(g.story.now().goal, Goal::Road(12), "the stone, chain and sky nails were won before");
         assert_eq!(gate(&g).map(|p| p.1), Some(Door::Region(12)));
+    }
+
+    #[test]
+    fn nobody_walks_through_a_gate_whenever_it_was_raised() {
+        for side in [crate::story::OCCULTI, crate::story::OATHKEEPER] {
+            let mut m = Map::world(7);
+            let story = Story { chapter: 13, golden: 6, side, name_heard: true, roads: u32::MAX, ..Default::default() };
+            raise_town_gates(&mut m, &story);
+            assert!(m.portals.len() > 6, "{:?}", m.portals);
+            for &(at, door) in &m.portals {
+                for x in [-50.0, 0.0, 50.0] {
+                    assert!(m.free(at + vec2(x, 0.0)) < 0.0, "{door:?} can be walked through at {x}");
+                }
+                // And it can still be walked up to.
+                assert!(m.free(at + vec2(0.0, 58.0)) > 10.0, "{door:?}");
+            }
+        }
     }
 
     #[test]

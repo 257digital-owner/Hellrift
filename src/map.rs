@@ -1206,12 +1206,22 @@ impl Map {
 
     /// The round things that always stand where they are: shrines, vaults, altars, stones and gateposts.
     fn fixtures(&self) -> Vec<(Vec2, f32)> {
-        let gates: Vec<Vec2> = if self.gate == Vec2::ZERO || self.open_world { self.portals.iter().map(|p| p.0).collect() } else { vec![self.gate] };
-        let posts = [(-62.0, 30.0), (0.0, 26.0), (62.0, 30.0)];
-        let gate = gates.iter().flat_map(|&g| posts.map(|(x, r)| (g + vec2(x, 0.0), r)));
+        // A floor's own gate and any portals on it, each as wide as it is drawn.
+        let own = (self.gate != Vec2::ZERO && !self.open_world).then_some((self.gate, Door::Deep));
+        let gate = own.into_iter().chain(self.portals.iter().copied()).flat_map(|(g, door)| {
+            let (out, post) = match door {
+                Door::Companions => (92.0, 38.0),
+                Door::Oblivion => (108.0, 44.0),
+                _ => (58.0, 30.0),
+            };
+            // Solid from post to post, but thin enough before the light for a hero to step up to it.
+            [(-1.0, post, 0.0), (-0.5, 30.0, -8.0), (0.0, 30.0, -8.0), (0.5, 30.0, -8.0), (1.0, post, 0.0)].map(|(k, r, y)| (g + vec2(out * k, y), r))
+        });
         self.shrines.iter().chain(&self.vaults).map(|&p| (p, 30.0))
             .chain(self.altars.iter().chain(&self.stones).map(|&p| (p, 26.0)))
             .chain(gate)
+            // The crystals and portals against the walls of a painted place.
+            .chain(self.marks.iter().map(|&p| (p, self.site.and_then(|s| s.mark()).map_or(0.0, |m| m.1 * 0.30))))
             .chain(self.wonders.iter().flat_map(|&(p, w)| w.stops().iter().map(move |&(x, r)| (p + vec2(x, 0.0), r))))
             .chain(self.colossus.into_iter().flat_map(|c| [-90.0, 0.0, 90.0].map(|x| (c + vec2(x * self.colossus_spread(), -20.0), 56.0))))
             .collect()
@@ -1273,6 +1283,20 @@ impl Map {
             }
         }
         self.monuments = keep;
+    }
+
+    /// Changes which gates stand, and makes the new ones as solid as those the map was made with.
+    pub fn regate(&mut self, change: impl FnOnce(&mut Self)) {
+        let stood = |map: &Self| {
+            let mut all: Vec<(u32, u32)> = map.portals.iter().map(|p| (p.0.x.to_bits(), p.0.y.to_bits())).collect();
+            all.sort_unstable();
+            all
+        };
+        let was = stood(self);
+        change(self);
+        if stood(self) != was {
+            self.settle();
+        }
     }
 
     /// Writes pools and solid things into the grids once everything stands.

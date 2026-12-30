@@ -125,6 +125,8 @@ pub struct Game {
     /// Spawns and loot draw their luck from here.
     pub rng: Rng,
     pub props: Vec<Prop>,
+    /// Seconds spent walking into one of them.
+    pub shoved: f32,
     pub feel: Feel,
     /// The blow on its way to landing.
     pub pending: Option<crate::combat::Pending>,
@@ -296,6 +298,7 @@ impl Game {
             banner_timer: 0.0,
             rng: Rng::new(u64::from(rand::rand())),
             props: Vec::new(),
+            shoved: 0.0,
             feel: Feel::default(),
             pending: None,
             fatal: Default::default(),

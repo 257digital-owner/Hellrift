@@ -162,6 +162,9 @@ impl Canvas {
         map.build_walls(&loops, rng);
         self.furnish(&mut map, rng);
         map.space_out();
+        // The middle of the circle is for fighting in.
+        let arena = map.arena;
+        map.monuments.retain(|m| m.radius == 0.0 || m.pos.distance(arena) - m.radius > 170.0);
         map.settle();
         // Two bands to a hall.
         for i in 0..map.rooms.len() {

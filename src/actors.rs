@@ -92,7 +92,14 @@ impl<'a> Stage<'a> {
     /// Something of stone that stands with its foot at `feet`, turned a little so that its depth shows.
     /// Returns whether it could be drawn.
     pub fn standing(&mut self, m: &Solid, feet: Vec2, high: f32, tint: Color) -> bool {
-        let pose = Pose::still(vec2(-0.24, 1.0), 0.0);
+        self.stood(m, feet, high, tint, -0.24)
+    }
+    /// The same, facing straight out: a gate, whose two posts must stand level.
+    pub fn facing(&mut self, m: &Solid, feet: Vec2, high: f32, tint: Color) -> bool {
+        self.stood(m, feet, high, tint, 0.0)
+    }
+    fn stood(&mut self, m: &Solid, feet: Vec2, high: f32, tint: Color, turned: f32) -> bool {
+        let pose = Pose::still(vec2(turned, 1.0), 0.0);
         let size = vec2(high, high) * crate::art::depth().size(feet.y);
         self.figure(m, &pose, &Showing { feet, size, tint, flash: 0.0, behind: (1.0 - tint.a) * high })
     }
