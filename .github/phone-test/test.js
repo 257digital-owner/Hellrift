@@ -128,7 +128,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save')); const h = s.heroes.find(h => h.class === 'Crusader');
     h.mark = { door: 'Companions', inn: false, measure: 2, x: 1500, y: 1830, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] }; localStorage.setItem('hellrift-save', JSON.stringify(s)); });
   await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(4000); await shot(page, 'lobby-mask'); await walk(-10, -85, 450); await shot(page, 'gold-send');
-  for (const [n, region, x, y] of [[0, 0, 5900, 5440], [3, 3, 10290, 7330], [5, 5, 1500, 1600]]) {
+  for (const [n, region, x, y] of [[0, 0, 5900, 5440], [3, 3, 10290, 7330], [5, 5, 6864, 5210]]) {
     await page.evaluate(([n, region, x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
       h.story.golden = 6; h.story.fifth_rift = true; h.story.errand = n; h.story.errand_on = true;
@@ -147,6 +147,14 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     await walk(8, 85, 700); await shot(page, `close-${cls}`); await walk(-85, 20, 500); await shot(page, `close-${cls}-side`);
   }
   await page.evaluate(kept => localStorage.setItem('hellrift-save', kept), kept);
+  // The map that is its painting, at places one can hold beside it.
+  for (const [name, x, y] of [['gate', 1720, 1080], ['house', 830, 372], ['arch', 1730, 372], ['lake', 1230, 560], ['bridge', 740, 830], ['ring', 610, 200], ['chasm', 330, 530]]) {
+    await page.evaluate(([x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
+      const h = s.heroes.find(h => h.class === 'Crusader'); h.story.errand_on = false;
+      h.mark = { door: { Region: 5 }, inn: false, measure: 2, x: x * 4.8, y: y * 4.8 / 0.82, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [x, y]);
+    await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(5500); await shot(page, `canvas-${name}`);
+  }
   // Everyone in town, from close by.
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save')); s.heroes.find(h => h.class === 'Crusader').story.errand_on = false; localStorage.setItem('hellrift-save', JSON.stringify(s)); });
   for (const [name, x, y] of [['square', 5290, 4400], ['west', 4950, 4420], ['north', 5230, 4250]]) await quest(6, x, y, 'folk-' + name);

@@ -46,6 +46,8 @@ enum Figure {
     Portal(usize),
     Colossus,
     Mark(usize),
+    /// Something of a painted ground that one can pass behind.
+    Cover(usize),
     /// A golden fire of a side quest.
     Fire(usize),
 }
@@ -557,6 +559,7 @@ impl Game {
             order.push((at.y, Figure::Colossus));
         }
         order.extend(self.map.marks.iter().enumerate().filter(|(_, p)| seen(**p, 320.0)).map(|(i, p)| (p.y, Figure::Mark(i))));
+        order.extend(self.covers(art, view).map(|(i, y)| (y, Figure::Cover(i))));
         order.push((player.pos.y, Figure::Hero));
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
 
@@ -617,6 +620,10 @@ impl Game {
                 }
                 Figure::Portal(i) => {
                     let (p, door) = self.map.portals[i];
+                    // The gate one comes in by is in the painting.
+                    if i == 0 && self.map.is_painting() {
+                        continue;
+                    }
                     stage.hand = lights.lit(WHITE, p);
                     let feet = view.screen(p) + vec2(0.0, 14.0);
                     stage.flush();
@@ -632,6 +639,10 @@ impl Game {
                         stage.flush();
                         glow(feet - vec2(0.0, 80.0), 170.0, 150.0, alpha(Color::new(1.0, 0.10, 0.24, 1.0), near * (0.55 + 0.15 * (self.time * 3.0).sin())));
                     }
+                }
+                Figure::Cover(i) => {
+                    stage.flush();
+                    self.draw_cover(art, view, lights, i);
                 }
                 Figure::Mark(i) => {
                     stage.flush();

@@ -3,7 +3,7 @@
 
 use macroquad::prelude::*;
 
-use crate::art::{self, alpha, centered_text, diamond, glow, picture, Art, GOLD};
+use crate::art::{self, alpha, Batch, centered_text, diamond, glow, picture, Art, GOLD};
 use crate::dungeon::{Lights, View};
 use crate::actors::{Stage, GATES};
 use crate::game::Game;
@@ -30,8 +30,55 @@ static LANDS: [[&[u8]; 2]; REGIONS as usize + 1] = [
     land!("northeast_world_map_01"), land!("northeast_world_map_02"), land!("northeast_world_map_03"), land!("northeast_world_map_04"), land!("northeast_world_map_05"),
 ];
 
+/// What a map that is its painting is drawn from: the picture, its relief and what shines in it, and the outlines of
+/// whatever stands before a walker.
+struct Ground {
+    sheet: Texture2D,
+    size: Vec2,
+    covers: Vec<Cover>,
+}
+
+/// Something in the painting that a walker can pass behind, as rows of spans in its dots.
+struct Cover {
+    from: Vec2,
+    to: Vec2,
+    foot: f32,
+    spans: Vec<[f32; 3]>,
+}
+
+macro_rules! ground {
+    ($n:literal) => {
+        [
+            include_bytes!(concat!("../assets/maps/", $n, ".ground.jpg")) as &[u8], include_bytes!(concat!("../assets/maps/", $n, ".map.jpg")),
+            include_bytes!(concat!("../assets/maps/", $n, ".glow.jpg")), include_bytes!(concat!("../assets/maps/", $n, ".covers")),
+        ]
+    };
+}
+/// By the number of the land they are.
+static GROUNDS: [(u8, [&[u8]; 4]); 1] = [(6, ground!("northeast_world_map_01"))];
+
+impl Ground {
+    fn load(land: u8) -> Option<Self> {
+        let [color, relief, glow, covers] = GROUNDS.iter().find(|g| g.0 == land)?.1;
+        let color = picture(color);
+        let size = vec2(f32::from(color.width), f32::from(color.height));
+        let mut words = covers.chunks_exact(2).map(|b| f32::from(u16::from_le_bytes([b[0], b[1]])));
+        let mut next = || words.next().unwrap_or(0.0);
+        let covers = (0..next() as usize).map(|_| {
+            let (from, to) = (vec2(next(), next()), vec2(next(), next()));
+            let (foot, n) = (next(), next() as usize);
+            Cover { from, to, foot, spans: (0..n).map(|_| [next(), next(), next()]).collect() }
+        }).collect();
+        Some(Self { sheet: art::sheet([color, picture(relief), picture(glow)]), size, covers })
+    }
+}
+
+/// Tells the floor's shader that this is a whole painting and not one slab of many.
+const WHOLE: Vec4 = vec4(1.0, 0.0, 0.0, 1.0);
+
 pub struct LandArt {
     pub land: u8,
+    ground: Option<Ground>,
     painting: Texture2D,
     circle: Texture2D,
     fountain: Option<Texture2D>,
@@ -47,7 +94,7 @@ impl LandArt {
             p[3] = (((1.0 - d.length()) / 0.12).clamp(0.0, 1.0) * 240.0) as u8;
         }
         Self {
-            land, painting: soft(picture(whole)), circle: soft(floor),
+            land, ground: Ground::load(land), painting: soft(picture(whole)), circle: soft(floor),
             fountain: (land == 0).then(|| soft(picture(include_bytes!("../assets/maps/companions_lobby_statue.png")))),
         }
     }
@@ -57,6 +104,20 @@ impl LandArt {
 pub fn great_gates() -> [(Solid, Texture2D); 2] {
     let [a, b] = GATES.map(|g| Solid::new(g, Fight::Cast));
     [(a, soft(picture(include_bytes!("../assets/gates/companions_gate_cut.png")))), (b, soft(picture(include_bytes!("../assets/gates/northeast_portal_small.png"))))]
+}
+
+/// Lays a piece of a painted ground, its corners given in the world. `clear` is how solid it is.
+fn lay(b: &mut Batch, eye: (&Art, &View, &Lights), ring: [Vec2; 4], all: Vec2, clear: f32) {
+    let (art, view, lights) = eye;
+    let (from, to) = (ring[0] / all, ring[2] / all);
+    let mut uv = (from.x, from.y, to.x - from.x, to.y - from.y);
+    let mut c = [alpha(WHITE, clear); 4];
+    if !art.gpu.on() {
+        // Without shaders the sheet's first two thirds are the picture, and every corner is lit here.
+        uv = (uv.0 * 2.0 / 3.0, uv.1, uv.2 * 2.0 / 3.0, uv.3);
+        c = ring.map(|p| lights.lit(alpha(WHITE, clear), p));
+    }
+    b.quad(ring.map(|p| view.screen(p)), c, uv, [WHOLE; 4]);
 }
 
 /// Draws a cut-out standing with its foot at `feet`.
@@ -71,6 +132,13 @@ impl Game {
     /// What lies on the floor in the middle of the plaza, or in a map's circle.
     pub fn draw_land_floor(&self, art: &Art, view: &View, lights: &Lights) {
         let Some(a) = art.land.as_ref().filter(|a| self.map.land == Some(a.land)) else { return };
+        if let Some(g) = &a.ground {
+            self.draw_ground(g, (art, view, lights));
+            if self.sealed {
+                burning_ring(view, self.map.arena, crate::zones::theme(self.map.zone_at(self.map.arena)).flame);
+            }
+            return;
+        }
         const N: usize = 8;
         let r = if a.land == 0 { 560.0 } else { ARENA * 0.82 };
         if view.sees(self.map.arena, r) {
@@ -85,6 +153,52 @@ impl Game {
         if self.sealed {
             burning_ring(view, self.map.arena, crate::zones::theme(self.map.zone_at(self.map.arena)).flame);
         }
+    }
+
+    /// The painting itself, laid out under everyone.
+    fn draw_ground(&self, g: &Ground, eye: (&Art, &View, &Lights)) {
+        let view = eye.1;
+        const TILE: f32 = 128.0;
+        let all = self.map.painting_size();
+        let mut b = Batch::new(art::Ink::Ground, Some(g.sheet.clone()));
+        let cell = |v: f32| (v / TILE).floor() as i32;
+        for y in cell(view.min.y.max(0.0))..=cell(view.max.y.min(all.y - 1.0)) {
+            for x in cell(view.min.x.max(0.0))..=cell(view.max.x.min(all.x - 1.0)) {
+                let from = vec2(x as f32, y as f32) * TILE;
+                let to = (from + vec2(TILE, TILE)).min(all);
+                let ring = [from, vec2(to.x, from.y), to, vec2(from.x, to.y)];
+                lay(&mut b, eye, ring, all, 1.0);
+            }
+        }
+        b.flush();
+    }
+
+    /// How many things in the painting a walker can pass behind, and where the foot of each is.
+    pub fn covers<'a>(&'a self, art: &'a Art, view: &'a View) -> impl Iterator<Item = (usize, f32)> + 'a {
+        let ground = art.land.as_ref().filter(|a| self.map.land == Some(a.land)).and_then(|a| a.ground.as_ref());
+        ground.into_iter().flat_map(move |g| {
+            let k = self.map.painting_size() / g.size;
+            g.covers.iter().enumerate().filter(move |(_, c)| {
+                let (from, to) = (c.from * k, c.to * k);
+                to.x > view.min.x && from.x < view.max.x && to.y > view.min.y && from.y < view.max.y
+            }).map(move |(i, c)| (i, c.foot * k.y))
+        })
+    }
+
+    /// Draws one of them again, over whoever is behind it. It is seen through when that is the hero.
+    pub fn draw_cover(&self, art: &Art, view: &View, lights: &Lights, i: usize) {
+        let Some(g) = art.land.as_ref().and_then(|a| a.ground.as_ref()) else { return };
+        let (all, c) = (self.map.painting_size(), &g.covers[i]);
+        let k = all / g.size;
+        let hero = self.player.pos;
+        let clear = if hero.y < c.foot * k.y && hero.y > c.from.y * k.y - 20.0 && hero.x > c.from.x * k.x - 30.0 && hero.x < c.to.x * k.x + 30.0 { 0.45 } else { 1.0 };
+        art::flush();
+        let mut b = Batch::new(art::Ink::Ground, Some(g.sheet.clone()));
+        for &[x0, x1, y] in &c.spans {
+            let (from, to) = (vec2(x0, y) * k, vec2(x1, y + 2.0) * k);
+            lay(&mut b, (art, view, lights), [from, vec2(to.x, from.y), to, vec2(from.x, to.y)], all, clear);
+        }
+        b.flush();
     }
 
     /// The fountain of the plaza, with light rising in it.

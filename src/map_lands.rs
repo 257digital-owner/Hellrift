@@ -147,6 +147,9 @@ impl Map {
 
     /// Where a point lies on the map's painting, from 0 to 1 both ways.
     pub fn on_painting(&self, p: Vec2) -> Vec2 {
+        if self.is_painting() {
+            return p / self.painting_size();
+        }
         (p / SLAB - vec2(MARGIN as f32, MARGIN as f32)) / vec2(COLS as f32 * SLOT.0, ROWS as f32 * SLOT.1)
     }
 
@@ -155,7 +158,11 @@ impl Map {
         let mut rng = Rng::new(seed);
         let region = region % REGIONS;
         loop {
-            if let Some(map) = Self::grow_region(region, &mut rng) {
+            let grown = match super::canvas::painted(region) {
+                Some(c) => c.grow(region, &mut rng),
+                None => Self::grow_region(region, &mut rng),
+            };
+            if let Some(map) = grown {
                 return map;
             }
         }
@@ -293,7 +300,7 @@ mod tests {
             }
             // Far larger than the painted levels.
             let (a, b) = (Map::of_region(region, 1).extent(), Map::site(crate::sites::Site::Cathedral, 1).extent());
-            assert!(a.x * a.y > 2.5 * b.x * b.y, "{a:?} {b:?}");
+            assert!(a.x * a.y > 2.2 * b.x * b.y, "{a:?} {b:?}");
         }
     }
 

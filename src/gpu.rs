@@ -270,12 +270,13 @@ void main() {
   float rock = Fine * (1.0 - smoothstep(0.80, 0.90, m.z)) * (1.0 - m.a);
   // Far off, the smallest chips would only flicker.
   float close = rock * mix(0.22, 1.0, smoothstep(0.10, 0.62, at.y));
-  vec2 q = uv * vec2(2.7, 2.7);
+  // A whole painting is one great picture, so its rock is measured by the world, and lies over it more lightly.
+  float whole = step(0.5, nd.w); vec2 q = mix(uv * vec2(2.7, 2.7), wp / 210.0, whole); rock *= 1.0 - 0.45 * whole; close *= 1.0 - 0.45 * whole;
   vec3 g1 = texture2D(Grain, fract(q)).rgb; vec3 g2 = texture2D(Grain, fract(vec2(q.y, -q.x) * 0.37 + 0.31)).rgb;
   s += (g1.xy - 0.5) * 1.7 * close + (g2.xy - 0.5) * 1.35 * rock;
   float grey = dot(a, vec3(0.30, 0.52, 0.18));
   // Painted colours are cleaner than stone ever is.
-  a = mix(a, mix(vec3(grey), a, 0.74), rock);
+  a = mix(a, mix(vec3(grey), a, mix(0.74, 1.0, whole)), rock); a *= 1.0 + 1.1 * whole;
   a *= mix(1.0, clamp(g1.z * 2.3 - 0.22, 0.10, 2.0), close) * mix(1.0, clamp(g2.z * 2.1 - 0.08, 0.15, 2.0), rock);
   vec3 n = vec3(s, sqrt(max(0.05, 1.0 - dot(s, s))));
   vec3 d = mix(vec3(dot(D.xy, T), dot(D.xy, B), D.z), vec3(dot(D.xy, T), -D.z, dot(D.xy, B)), nd.z);
