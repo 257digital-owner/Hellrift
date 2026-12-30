@@ -1,6 +1,6 @@
 //! What lies behind the Golden Gate, the lobby, a round plaza with a gate for each way of playing with others; the five maps
-//! behind the Companion's Gate, joined by roads one after another; and the five behind the Oblivion Gate. All are walked on
-//! their paintings: see `map_canvas.rs`.
+//! behind the Companion's Gate, joined by roads one after another; and the five behind the Oblivion Gate. All are laid out
+//! as they are painted: see `map_canvas.rs`.
 
 use macroquad::prelude::*;
 
@@ -35,16 +35,9 @@ impl Map {
 
     /// One of the maps. The ground always lies the same, as it is painted; who waits where follows the seed.
     pub fn of_region(region: u8, seed: u64) -> Self {
-        Self::stretched(region, 1.0, seed)
-    }
-    /// The same for a match: several heroes on one platform need more room.
-    pub fn of_match(region: u8, seed: u64) -> Self {
-        Self::stretched(region, 4.8 / 3.4, seed)
-    }
-    fn stretched(region: u8, stretch: f32, seed: u64) -> Self {
         let mut rng = Rng::new(seed);
         loop {
-            if let Some(map) = super::canvas::region(region, stretch, &mut rng) {
+            if let Some(map) = super::canvas::region(region, &mut rng) {
                 return map;
             }
         }

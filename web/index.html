@@ -146,6 +146,7 @@
     ["AudioContext", "webkitAudioContext"].forEach(function (name) {
       var Real = window[name];
       if (!Real) { return; }
+      window.hrRealAudio = window.hrRealAudio || Real;
       window[name] = function () {
         var c = new Real();
         hrAudio.push(c);
@@ -261,8 +262,9 @@
         var ws, was = false;
         try { ws = new WebSocket(address); } catch (e) { said.push("!"); return; }
         net = ws;
+        ws.binaryType = "arraybuffer";
         ws.onopen = function () { was = true; unsent.forEach(function (m) { ws.send(m); }); unsent = []; };
-        ws.onmessage = function (e) { if (net === ws) { said.push(e.data); if (said.length > 200) { said.splice(0, 100); } } };
+        ws.onmessage = function (e) { if (net === ws && typeof e.data !== "string") { voiceHeard(e.data); } else if (net === ws) { said.push(e.data); if (said.length > 200) { said.splice(0, 100); } } };
         ws.onclose = function () {
           if (net !== ws) { return; }
           // Asleep: it is knocked on again until it wakes.
@@ -270,9 +272,110 @@
           net = null; said.push("!");
         };
       };
+      // Voices. The game says 0 off, 1 speaking, 2 listening only. A voice is made small here, sent to the server, and
+      // by it to friends in the same place; nobody's own address is ever given to anybody else.
+      var voice = { state: 0, turn: 0, mic: null, sound: null, small: null, from: {}, loud: 0 };
+      var LISTEN = "registerProcessor('hr-mic', class extends AudioWorkletProcessor { constructor() { super(); this.b = new Float32Array(1920); this.n = 0; } process(i) { const c = i[0][0]; if (c) for (const v of c) { this.b[this.n++] = v; if (this.n === 1920) { this.port.postMessage(this.b.slice()); this.n = 0; } } return true; } });";
+      var voiceStop = function () {
+        voice.turn++;
+        if (voice.mic) { voice.mic.getTracks().forEach(function (t) { t.stop(); }); }
+        if (voice.small && voice.small.state !== "closed") { voice.small.close(); }
+        Object.keys(voice.from).forEach(function (k) { if (voice.from[k].big.state !== "closed") { voice.from[k].big.close(); } });
+        if (voice.sound) { hrAudio.splice(hrAudio.indexOf(voice.sound), 1); voice.sound.close(); }
+        voice.mic = voice.small = voice.sound = null; voice.from = {};
+      };
+      var voiceSet = function (state) {
+        var was = voice.state;
+        voice.state = state;
+        if (!state) { voiceStop(); return; }
+        if (was) { return; }
+        voiceStop();
+        var turn = voice.turn, no = function (why) { if (turn === voice.turn) { voice.state = 0; voiceStop(); said.push(JSON.stringify({ t: "nomic", name: why })); } };
+        if (!window.AudioEncoder || !window.AudioDecoder || !navigator.mediaDevices || !window.AudioWorkletNode) { no("old"); return; }
+        navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }).then(function (mic) {
+          if (turn !== voice.turn) { mic.getTracks().forEach(function (t) { t.stop(); }); return; }
+          voice.mic = mic;
+          var c = voice.sound = new window.hrRealAudio({ sampleRate: 48000 }), at = 0;
+          hrAudio.push(c); c.resume();
+          voice.small = new AudioEncoder({
+            output: function (chunk) { var b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); if (voice.state === 1 && net && net.readyState === 1 && net.bufferedAmount < 8000) { net.send(b); } },
+            error: function () { no("broken"); }
+          });
+          voice.small.configure({ codec: "opus", sampleRate: 48000, numberOfChannels: 1, bitrate: 24000, opus: { frameDuration: 40000 } });
+          var code = URL.createObjectURL(new Blob([LISTEN], { type: "text/javascript" }));
+          return c.audioWorklet.addModule(code).then(function () {
+            URL.revokeObjectURL(code);
+            if (turn !== voice.turn) { return; }
+            var ear = new AudioWorkletNode(c, "hr-mic", { numberOfOutputs: 0 });
+            ear.port.onmessage = function (e) {
+              if (turn !== voice.turn || !voice.small || voice.small.state !== "configured") { return; }
+              // Silence is not sent.
+              var b = e.data, sum = 0, now = performance.now();
+              for (var i = 0; i < b.length; i++) { sum += b[i] * b[i]; }
+              if (Math.sqrt(sum / b.length) > 0.008) { voice.loud = now; }
+              if (voice.state !== 1 || document.hidden || now - voice.loud > 500) { return; }
+              var a = new AudioData({ format: "f32-planar", sampleRate: 48000, numberOfFrames: b.length, numberOfChannels: 1, timestamp: at, data: b });
+              at += 40000;
+              voice.small.encode(a); a.close();
+            };
+            c.createMediaStreamSource(mic).connect(ear);
+            said.push(JSON.stringify({ t: "mic" }));
+          });
+        }).catch(function (e) { no(e && e.name === "NotAllowedError" ? "refused" : "none"); });
+      };
+      var voiceHeard = function (data) {
+        var c = voice.sound;
+        if (!voice.state || !c || data.byteLength < 14) { return; }
+        var who = String.fromCharCode.apply(null, new Uint8Array(data, 0, 12)), f = voice.from[who];
+        if (!/^[0-9a-f]{12}$/.test(who)) { return; }
+        if (!f || f.big.state === "closed") {
+          f = voice.from[who] = { next: 0, at: 0, told: 0 };
+          f.big = new AudioDecoder({
+            output: function (a) {
+              if (voice.sound === c) {
+                var n = a.numberOfFrames, b = c.createBuffer(1, n, a.sampleRate), now = c.currentTime;
+                a.copyTo(b.getChannelData(0), { planeIndex: 0, format: "f32-planar" });
+                if (f.next < now) { f.next = now + 0.1; }
+                // Too far behind is dropped, so that nobody is heard seconds later.
+                if (f.next < now + 0.7) { var s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(f.next); f.next += b.duration; }
+              }
+              a.close();
+            },
+            error: function () { }
+          });
+          f.big.configure({ codec: "opus", sampleRate: 48000, numberOfChannels: 1 });
+        }
+        f.big.decode(new EncodedAudioChunk({ type: "key", timestamp: f.at, data: new Uint8Array(data, 12) }));
+        f.at += 40000;
+        if (performance.now() - f.told > 250) { f.told = performance.now(); said.push(JSON.stringify({ t: "talks", soul: who })); }
+      };
+      // Discord: c copies a name, o opens an invitation or Discord itself, p asks the player for their own name there.
+      var discord = function (what, text) {
+        if (what === "o") { if (/^https:\/\/discord\.(gg|com)\//.test(text)) { window.open(text, "_blank", "noopener"); } return; }
+        if (what === "c") {
+          var by = function () { var t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); };
+          if (navigator.clipboard) { navigator.clipboard.writeText(text).catch(by); } else { by(); }
+          return;
+        }
+        if (document.getElementById("hr-ask")) { return; }
+        var box = document.createElement("form"), field = document.createElement("input"), line = document.createElement("div");
+        box.id = "hr-ask";
+        box.style.cssText = "position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:24px;gap:14px;background:rgba(5,0,12,.88);color:#fff;font:18px serif";
+        line.textContent = "Your Discord name, or an invite link to your server. Only your friends in Hellrift see it.";
+        field.value = text; field.maxLength = 80; field.autocapitalize = "none"; field.autocomplete = "off"; field.spellcheck = false; field.placeholder = "name or discord.gg/...";
+        field.style.cssText = "font:22px sans-serif;padding:10px 14px;width:min(420px,80vw);background:#150c22;color:#fff;border:2px solid #b08d4a;border-radius:6px";
+        var row = document.createElement("div"), button = function (words, does) { var b = document.createElement("button"); b.type = "button"; b.textContent = words; b.style.cssText = "font:18px serif;padding:10px 26px;margin:0 6px;background:#241638;color:#fff;border:2px solid #b08d4a;border-radius:6px"; b.onclick = does; row.appendChild(b); };
+        var done = function (keep) { if (keep) { said.push(JSON.stringify({ t: "discord", name: field.value.trim() })); } box.remove(); var c = document.querySelector("canvas"); if (c) { c.focus(); } };
+        box.onsubmit = function (e) { e.preventDefault(); done(true); };
+        button("SAVE", function () { done(true); }); button("CANCEL", function () { done(false); });
+        ["keydown", "keyup", "keypress", "touchstart", "touchend", "mousedown"].forEach(function (n) { box.addEventListener(n, function (e) { e.stopPropagation(); }); });
+        box.append(line, field, row); document.body.appendChild(box); field.focus();
+      };
       imports.env.hellrift_net = function (at, len) {
         var text = new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, at, len).slice()), what = text.slice(1);
         if (text[0] === "s") { if (net && net.readyState === 1) { net.send(what); } else { unsent.push(what); } return; }
+        if (text[0] === "v") { voiceSet(+what); return; }
+        if (text[0] === "d") { discord(what[0], what.slice(1)); return; }
         var old = net;
         clearTimeout(netTimer); net = null; unsent = []; said = [];
         if (old) { old.close(); }

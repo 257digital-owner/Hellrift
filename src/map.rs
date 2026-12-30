@@ -28,8 +28,6 @@ pub mod painted;
 
 /// Side of a floor slab.
 pub const SLAB: f32 = 96.0;
-/// Slots from here on are pieces of open ground, eight across and five down.
-pub const WILD: u8 = 64;
 /// Spacing of the distance grids.
 pub const STEP: f32 = 16.0;
 /// Spacing of the path-finding grid.
@@ -264,10 +262,6 @@ pub struct Map {
     wall: Vec<f32>,
     solid: Vec<f32>,
     pub water: Vec<f32>,
-    /// Water that is part of a painting, as `water` is. Empty on every other map.
-    lake: Vec<f32>,
-    /// How much larger than elsewhere its painting is laid out.
-    stretch: f32,
     slabs: Vec<Option<Slab>>,
     cols: usize,
     nav: (usize, usize),
@@ -299,6 +293,8 @@ pub struct Map {
     pub arena: Vec2,
     /// Where the great statue stands.
     pub colossus: Option<Vec2>,
+    /// The great solid things that stand about.
+    pub wonders: Vec<(Vec2, crate::wonders::Wonder)>,
     /// Where the crystals or the portals of a painted place stand, against its walls.
     pub marks: Vec<Vec2>,
 }
@@ -404,7 +400,7 @@ impl Map {
             solid: wall.clone(), water: vec![-FAR; wall.len()], wall,
             slabs: Vec::new(), cols, nav, open: Vec::new(), links: Vec::new(), seen: vec![false; nav.0 * nav.1], sketch: 0,
             open_world: false, portals: Vec::new(), folk: Vec::new(), who: Vec::new(), altars: Vec::new(), stones: Vec::new(), thrones: Vec::new(),
-            site: None, land: None, patches: Vec::new(), arena: Vec2::ZERO, colossus: None, marks: Vec::new(), lake: Vec::new(), stretch: 1.0,
+            site: None, land: None, patches: Vec::new(), arena: Vec2::ZERO, colossus: None, wonders: Vec::new(), marks: Vec::new(),
         }
     }
 
@@ -445,10 +441,6 @@ impl Map {
     }
     /// Whether light from `solid` things should be blocked here: walls and pillars, not pools.
     pub fn shade(&self, i: usize) -> (f32, f32) {
-        if self.is_painting() {
-            // The painter has drawn every wall and its shadow already.
-            return (FAR, FAR);
-        }
         (self.wall[i], if self.water[i] > -30.0 { self.wall[i] } else { self.solid[i] })
     }
 
@@ -810,7 +802,27 @@ impl Map {
             let dir: Vec<Vec2> = (0..n).map(|i| (pts[(i + 1) % n] - pts[i]).normalize_or_zero()).collect();
             let normal = |i: usize| dir[i % n].perp();
             let tall = |i: usize| normal(i).y > 0.2;
-            let high = |i: usize| if tall(i) || tall(i + n - 1) { TALL } else { LOW };
+            // Behind the walls of the open maps there may be another road close by, which they must not hide.
+            let room = |p: Vec2| {
+                let mut d = 40.0;
+                while d < 260.0 && self.wall(p - vec2(0.0, d)) < 0.0 {
+                    d += 10.0;
+                }
+                ((d - 16.0) * 0.8).clamp(LOW + 14.0, TALL)
+            };
+            let low: Vec<f32> = (0..n).map(|i| {
+                if self.land.is_none() {
+                    return TALL;
+                }
+                let mid = (pts[i] + pts[(i + 1) % n]) * 0.5;
+                room(mid).min(room(pts[i])).min(room(pts[(i + 1) % n]))
+            }).collect();
+            let high = |i: usize| match (tall(i), tall(i + n - 1)) {
+                (true, true) => low[i % n].min(low[(i + n - 1) % n]),
+                (true, false) => low[i % n],
+                (false, true) => low[(i + n - 1) % n],
+                _ => LOW,
+            };
             let out = |i: usize| {
                 let m = (normal(i) + normal(i + n - 1)).normalize_or_zero();
                 let k = m.dot(normal(i)).max(0.62);
@@ -895,6 +907,7 @@ impl Map {
             && p.distance(self.gate) > r + 190.0
             && self.shrines.iter().chain(&self.vaults).all(|s| s.distance(p) > r + 110.0)
             && self.landmarks().all(|s| s.distance(p) > r + 130.0)
+            && self.wonders.iter().all(|w| w.0.distance(p) > r + w.1.wide() + 60.0)
     }
 
     fn doors(&self) -> impl Iterator<Item = Vec2> + '_ {
@@ -1083,8 +1096,11 @@ impl Map {
     /// Barrels, crates and urns in huddles near the walls.
     pub fn clutter(&self, rng: &mut Rng) -> Vec<Prop> {
         let mut out: Vec<Prop> = Vec::new();
-        // Nothing is set down on a painting that is not in it.
-        for r in self.rooms.iter().filter(|_| !self.is_painting()) {
+        for r in &self.rooms {
+            // The lobby is kept swept.
+            if self.land == Some(0) {
+                break;
+            }
             let huddles = match r.role {
                 Role::Vault => 3,
                 Role::Shrine => 1,
@@ -1143,13 +1159,13 @@ impl Map {
 
     /// The round things that always stand where they are: shrines, vaults, altars, stones and gateposts.
     fn fixtures(&self) -> Vec<(Vec2, f32)> {
-        // In a painting the road runs through the gate, and is hardly wider.
-        let gates: Vec<Vec2> = if self.is_painting() { Vec::new() } else if self.gate == Vec2::ZERO || self.open_world { self.portals.iter().map(|p| p.0).collect() } else { vec![self.gate] };
+        let gates: Vec<Vec2> = if self.gate == Vec2::ZERO || self.open_world { self.portals.iter().map(|p| p.0).collect() } else { vec![self.gate] };
         let posts = [(-62.0, 30.0), (0.0, 26.0), (62.0, 30.0)];
         let gate = gates.iter().flat_map(|&g| posts.map(|(x, r)| (g + vec2(x, 0.0), r)));
         self.shrines.iter().chain(&self.vaults).map(|&p| (p, 30.0))
             .chain(self.altars.iter().chain(&self.stones).map(|&p| (p, 26.0)))
             .chain(gate)
+            .chain(self.wonders.iter().flat_map(|&(p, w)| w.stops().iter().map(move |&(x, r)| (p + vec2(x, 0.0), r))))
             .chain(self.colossus.into_iter().flat_map(|c| [-90.0, 0.0, 90.0].map(|x| (c + vec2(x * self.colossus_spread(), -20.0), 56.0))))
             .collect()
     }
@@ -1216,11 +1232,7 @@ impl Map {
     fn settle(&mut self) {
         let (w, h) = self.size;
         self.solid.clone_from(&self.wall);
-        if self.lake.is_empty() {
-            self.water.fill(-FAR);
-        } else {
-            self.water.clone_from(&self.lake);
-        }
+        self.water.fill(-FAR);
         for j in 0..h {
             for i in 0..w {
                 let k = j * w + i;
@@ -1307,10 +1319,6 @@ impl Map {
                 let n = self.owner(mid);
                 let r = &self.rooms[n];
                 let zone = r.zone;
-                if zone.wild() {
-                    out.push(Some(Slab { zone, slot: WILD + (x % 8 + 8 * (y % 5)) as u8, turn: 0 }));
-                    continue;
-                }
                 let mut slot = rng.below(12) as u8;
                 let mut turn = rng.below(4) as u8;
                 let luck = rng.unit();
@@ -1361,7 +1369,10 @@ fn wall_lights(zone: Zone) -> &'static [(f32, f32, [f32; 3], f32, f32)] {
         Zone::Bone => &[(144.0, 60.0, [1.55, 0.22, 0.18], 300.0, 0.0), (384.0, 118.0, [1.70, 0.80, 0.36], 370.0, 0.9), (528.0, 90.0, [1.40, 0.18, 0.16], 260.0, 0.0), (672.0, 118.0, [1.70, 0.80, 0.36], 370.0, 0.9)],
         Zone::Coast => &[(144.0, 60.0, [0.15, 1.20, 1.35], 330.0, 0.0), (384.0, 118.0, [0.45, 1.25, 1.35], 370.0, 0.9), (528.0, 90.0, [0.15, 1.05, 1.25], 290.0, 0.0), (672.0, 118.0, [0.45, 1.25, 1.35], 370.0, 0.9)],
         Zone::Glass => &[(48.0, 90.0, [1.70, 0.95, 0.25], 330.0, 0.0), (192.0, 118.0, [1.80, 1.20, 0.45], 380.0, 0.9), (432.0, 90.0, [1.70, 0.95, 0.25], 330.0, 0.0), (576.0, 118.0, [1.80, 1.20, 0.45], 380.0, 0.9)],
-        Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder => &[],
+        Zone::Heath => &[(48.0, 86.0, [1.65, 0.85, 0.32], 340.0, 0.0), (240.0, 76.0, [1.60, 0.92, 0.42], 260.0, 0.0), (432.0, 86.0, [1.65, 0.85, 0.32], 340.0, 0.0), (624.0, 76.0, [1.60, 0.92, 0.42], 260.0, 0.0)],
+        Zone::Mire => &[(48.0, 50.0, [0.12, 1.05, 0.98], 280.0, 0.0), (240.0, 86.0, [0.16, 1.30, 1.20], 350.0, 0.0), (480.0, 118.0, [1.60, 0.90, 0.42], 360.0, 0.9), (624.0, 86.0, [0.16, 1.30, 1.20], 350.0, 0.0)],
+        Zone::Chalk => &[(96.0, 118.0, [1.60, 0.80, 0.42], 380.0, 0.9), (384.0, 118.0, [1.60, 0.80, 0.42], 380.0, 0.9), (528.0, 96.0, [1.40, 0.42, 0.20], 260.0, 0.0), (672.0, 118.0, [1.60, 0.80, 0.42], 380.0, 0.9)],
+        Zone::Cinder => &[(48.0, 86.0, [1.85, 0.42, 0.16], 340.0, 0.0), (288.0, 86.0, [1.85, 0.42, 0.16], 380.0, 0.0), (624.0, 86.0, [1.85, 0.42, 0.16], 340.0, 0.0), (720.0, 70.0, [2.00, 0.70, 0.18], 370.0, 0.0)],
         Zone::Sky => &[(48.0, 60.0, [1.45, 1.00, 0.70], 330.0, 0.0), (240.0, 90.0, [1.00, 0.45, 1.65], 350.0, 0.0), (480.0, 118.0, [1.50, 1.00, 0.70], 370.0, 0.9), (624.0, 60.0, [0.95, 0.42, 1.60], 320.0, 0.0)],
         Zone::Shrine | Zone::Throne => &[(48.0, 60.0, [1.60, 0.80, 0.36], 330.0, 0.0), (240.0, 90.0, [1.75, 0.22, 0.32], 350.0, 0.0), (480.0, 118.0, [1.70, 0.60, 0.30], 370.0, 0.9), (624.0, 60.0, [1.55, 0.18, 0.28], 320.0, 0.0)],
     }

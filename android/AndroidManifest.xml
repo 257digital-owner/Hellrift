@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- For the online server, and nothing else: the game itself is in the app. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To speak with friends in the lobby and in matches. Asked for only when voice is turned on. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />

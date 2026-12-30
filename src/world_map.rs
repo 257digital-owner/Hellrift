@@ -8,7 +8,7 @@ use crate::art::{draw_line, draw_rectangle, draw_triangle};
 use crate::bag::{button, DIM, EDGE, LIT};
 use crate::game::Game;
 use crate::hud::{panel, NIGHT};
-use crate::map::{world::{region, SIDE}, Map, MARGIN, SLAB, SLOT};
+use crate::map::{world::{region, slot_at, SIDE}, Map};
 use crate::realm_ui::gate_color;
 use crate::sites::Site;
 use crate::story::{land, Door, Place};
@@ -285,7 +285,7 @@ fn shore(map: &Map, p: Vec2) -> f32 {
 
 /// The place whose ground this is, by row and column.
 fn slot_of(p: Vec2) -> (i32, i32) {
-    let q = (p / SLAB - vec2(MARGIN as f32, MARGIN as f32)) / vec2(SLOT.0 as f32, SLOT.1 as f32);
+    let q = slot_at(p);
     ((q.x.floor() as i32).clamp(0, SIDE - 1), (q.y.floor() as i32).clamp(0, SIDE - 1))
 }
 

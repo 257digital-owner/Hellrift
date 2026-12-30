@@ -16,7 +16,9 @@ out = f"{assets}/tiles"
 for d in (out, f"{assets}/fx"):
     os.makedirs(d, exist_ok=True)
 total = 0
-for n in ("hall", "crypt", "forge", "grotto", "shrine"):
+for n in ("hall", "crypt", "forge", "grotto", "shrine", "heath", "mire", "chalk", "cinder"):
+    if not os.path.exists(f"{raw}/{n}.rgb"):
+        continue
     col = np.fromfile(f"{raw}/{n}.rgb", np.uint8).reshape(1024, 1024, 3)
     nrm = np.fromfile(f"{raw}/{n}.nrm", np.uint8).reshape(1024, 1024, 3)
     glo = np.fromfile(f"{raw}/{n}.glo", np.uint8).reshape(1024, 1024)
@@ -27,6 +29,8 @@ for n in ("hall", "crypt", "forge", "grotto", "shrine"):
     total += sum(size)
     print(n, size)
 print("total", total)
+if not os.path.exists(f"{raw}/fx.la"):
+    sys.exit()
 la = np.fromfile(f"{raw}/fx.la", np.uint8).reshape(1024, 1024, 2)
 Image.fromarray(la, "LA").save(f"{assets}/fx/fx.png", optimize=True)
 noise = np.fromfile(f"{raw}/noise.rgb", np.uint8).reshape(256, 256, 3)

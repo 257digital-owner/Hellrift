@@ -71,7 +71,7 @@ pub struct Theme {
 
 static HEATH: Theme = Theme {
     name: "OPEN HEATH",
-    ambient: [0.40, 0.41, 0.46],
+    ambient: [0.56, 0.54, 0.54],
     shade: [0.010, 0.012, 0.018],
     flame: rgb(1.00, 0.56, 0.20),
     light: [1.70, 0.98, 0.44],
@@ -83,7 +83,7 @@ static HEATH: Theme = Theme {
 };
 static MIRE: Theme = Theme {
     name: "THE MARSH",
-    ambient: [0.33, 0.40, 0.44],
+    ambient: [0.46, 0.56, 0.60],
     shade: [0.004, 0.014, 0.018],
     flame: rgb(0.96, 0.52, 0.20),
     light: [1.60, 0.90, 0.42],
@@ -95,7 +95,7 @@ static MIRE: Theme = Theme {
 };
 static CHALK: Theme = Theme {
     name: "THE WHITE ROCK",
-    ambient: [0.42, 0.44, 0.50],
+    ambient: [0.56, 0.54, 0.54],
     shade: [0.010, 0.012, 0.018],
     flame: rgb(1.00, 0.44, 0.20),
     light: [1.60, 0.80, 0.42],
@@ -107,7 +107,7 @@ static CHALK: Theme = Theme {
 };
 static CINDER: Theme = Theme {
     name: "THE BURNING ROCK",
-    ambient: [0.38, 0.32, 0.36],
+    ambient: [0.56, 0.45, 0.47],
     shade: [0.022, 0.008, 0.008],
     flame: rgb(1.00, 0.36, 0.08),
     light: [2.00, 0.66, 0.22],
@@ -300,7 +300,7 @@ pub fn blend(weights: [f32; ZONES.len()], pick: impl Fn(&Theme) -> [f32; 3]) -> 
 }
 
 impl Zone {
-    /// Open ground under the sky, which has no slabs, carpets or carved walls.
+    /// The lands behind the great gates, which have roads instead of carpets.
     pub fn wild(self) -> bool {
         matches!(self, Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder)
     }

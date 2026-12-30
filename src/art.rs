@@ -22,6 +22,7 @@ pub struct Art {
     pub site: Option<crate::site_scene::SiteArt>,
     /// Likewise for the lobby and the five maps, and the gate that leads to them.
     pub land: Option<crate::land_scene::LandArt>,
+    pub wonders: crate::wonders::WonderArt,
     pub great_gates: Option<[(crate::solid::Solid, Texture2D); 2]>,
     /// The painted map of the world, and the land and the walked places it was painted for.
     pub world: Option<((u64, u64), Texture2D)>,
@@ -139,7 +140,7 @@ impl Art {
         let i = picture(include_bytes!("../assets/ui/icons.png"));
         let icons = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
         icons.set_filter(FilterMode::Linear);
-        Self { cast: Cast::new(), gpu, tiles: [const { None }; ZONES.len()], site: None, land: None, great_gates: None, chart: None, world: None, icons }
+        Self { cast: Cast::new(), gpu, tiles: [const { None }; ZONES.len()], site: None, land: None, wonders: crate::wonders::WonderArt::new(), great_gates: None, chart: None, world: None, icons }
     }
 
     /// The picture of one of a class's attacks: 0 to 2 for the combo, 3 to 6 for the skills.
@@ -193,6 +194,7 @@ impl Art {
         } else {
             self.great_gates = None;
         }
+        self.wonders.enter(map);
         self.gpu.enter(map);
         self.chart = Some(Chart::new(map));
         true

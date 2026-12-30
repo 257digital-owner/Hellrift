@@ -141,7 +141,7 @@ impl Game {
     }
 
     fn battle(&self) -> f32 {
-        if self.map.is_painting() && self.enemies.iter().any(|e| e.boss) { GIANT } else { BATTLE }
+        if self.map.land.is_some() && self.enemies.iter().any(|e| e.boss) { GIANT } else { BATTLE }
     }
 
     /// Where the wide camera would look and how far in, and notes which zone that is.
@@ -203,7 +203,7 @@ impl Game {
         // In a closed circle it is the two of them, hero and Guardian, that the picture is about, with
         // room above for how tall it stands.
         if let Some(e) = self.enemies.iter().find(|e| e.boss && self.sealed) {
-            let above = if self.map.is_painting() { 0.15 } else { 0.07 };
+            let above = if self.map.land.is_some() { 0.15 } else { 0.07 };
             let off = (e.pos - p.pos) * 0.36 - vec2(0.0, above * reach / SQUASH);
             let (across, up, down) = (0.15 * screen().x / near, (above + 0.13) * reach / SQUASH, 0.16 * reach / SQUASH);
             lead = vec2(off.x.clamp(-across, across), off.y.clamp(-up, down));
@@ -228,8 +228,6 @@ impl Game {
                 // Close in on a quiet walk, back as the crowd thickens.
                 1.34 - 0.24 * (close as f32 / 9.0).min(1.0)
             };
-        // A painting is looked at from a little further off, so that its towers and bridges can be made out.
-        let zoom = if self.map.is_painting() { zoom * 0.88 } else { zoom };
 
         // The closed circle is taken in from further back.
         let zoom = if self.sealed { self.battle() / crate::mirror::closeness() } else { zoom * (1.0 - 0.45 * awe) };

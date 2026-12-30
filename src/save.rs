@@ -76,6 +76,16 @@ pub struct Save {
     /// Story scenes are shown without their words.
     #[serde(default)]
     pub no_subtitles: bool,
+    /// What this player proves to the online server that they are, and their friends there.
+    #[serde(default)]
+    pub soul: String,
+    #[serde(default)]
+    pub friends: Vec<crate::square::Friend>,
+    /// What they go by on Discord, for their friends to see; and whether they speak when they are online.
+    #[serde(default)]
+    pub discord: String,
+    #[serde(default)]
+    pub voice: bool,
 }
 
 impl Save {
@@ -193,7 +203,7 @@ mod tests {
             seen: 0,
             held: vec![crate::boons::Blessing::Wrath, crate::boons::Blessing::Storms],
         };
-        let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1, wide_camera: true, no_subtitles: true };
+        let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1, wide_camera: true, no_subtitles: true, soul: "0f".to_owned(), friends: vec![crate::square::Friend { soul: "ab".to_owned(), name: "Joe".to_owned() }], discord: "bobby".to_owned(), voice: true };
         let text = serde_json::to_string(&save).unwrap();
         assert_eq!(serde_json::from_str::<Save>(&text).unwrap(), save);
     }

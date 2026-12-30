@@ -45,11 +45,16 @@ enum Figure {
     Altar(usize),
     Portal(usize),
     Colossus,
+    Wonder(usize),
     Mark(usize),
     /// Something of a painted ground that one can pass behind.
-    Cover(usize),
     /// A golden fire of a side quest.
     Fire(usize),
+}
+
+/// Whether a gate at `p` stands in front of a hero.
+fn hides(p: Vec2, hero: Vec2) -> bool {
+    (hero.x - p.x).abs() < 92.0 && hero.y < p.y - 10.0 && hero.y > p.y - 210.0
 }
 
 impl Game {
@@ -112,6 +117,13 @@ impl Game {
         lights
     }
 
+    /// A tap in the field, if it means something to the lobby or a friend.
+    pub fn touch_field(&mut self, tap: Option<Vec2>) -> bool {
+        let view = View::tilted(self.cam + self.feel.offset(), self.time, 1.0 - self.mirror.near, self.eye.scale());
+        let window = self.window(view.screen(self.player.seen_at()) + vec2(0.0, 18.0));
+        self.touch_square(tap, |p| (view.screen(p) - vec2(window.x, window.y)) * screen_width() / window.w)
+    }
+
     pub fn draw(&self, art: &mut Art) {
         if self.floor_new {
             // The floor is still being laid.
@@ -155,12 +167,21 @@ impl Game {
         if !mirror {
             self.draw_hud(art);
         }
+        if !self.bag_open && self.talk.is_none() && !self.awaiting_match() {
+            self.draw_square();
+        }
+        if self.in_match() && !self.bag_open && !self.dead {
+            self.draw_voice();
+        }
         if self.bag_open {
             self.draw_bag(art);
         } else if self.talk.is_some() {
             self.draw_talk(art);
         } else if self.awaiting_match() {
             self.draw_online();
+            if self.square.open() {
+                self.draw_square();
+            }
         } else if self.shop.is_some() {
             self.draw_counter(art);
         } else if self.quest.choosing() {
@@ -176,7 +197,7 @@ impl Game {
         dungeon::floor(art, &self.map, view, lights);
         dungeon::pools(art, &self.map, view, lights);
         self.draw_site_floor(art, view, lights);
-        self.draw_land_floor(art, view, lights);
+        self.draw_land_floor(view);
         for d in &self.decals {
             d.draw(view, lights);
         }
@@ -555,11 +576,11 @@ impl Game {
         order.extend(self.map.stones.iter().enumerate().filter(|(_, p)| seen(**p, 250.0)).map(|(i, p)| (p.y, Figure::Stone(i))));
         order.extend(self.errand_fires().filter(|(_, p)| seen(*p, 200.0)).map(|(i, p)| (p.y, Figure::Fire(i))));
         order.extend(self.map.altars.iter().enumerate().filter(|(_, p)| seen(**p, 200.0)).map(|(i, p)| (p.y, Figure::Altar(i))));
+        order.extend(self.map.wonders.iter().enumerate().filter(|(_, w)| seen(w.0, 620.0)).map(|(i, w)| (w.0.y, Figure::Wonder(i))));
         if let Some(at) = self.map.colossus.filter(|p| seen(*p, 700.0)) {
             order.push((at.y, Figure::Colossus));
         }
         order.extend(self.map.marks.iter().enumerate().filter(|(_, p)| seen(**p, 320.0)).map(|(i, p)| (p.y, Figure::Mark(i))));
-        order.extend(self.covers(art, view).map(|(i, y)| (y, Figure::Cover(i))));
         order.push((player.pos.y, Figure::Hero));
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
 
@@ -590,7 +611,10 @@ impl Game {
                     let feet = view.screen(self.map.gate) + vec2(0.0, 14.0);
                     stage.flush();
                     self.draw_portal(feet, self.quest.open, Color::new(0.78, 0.42, 1.0, 1.0));
-                    stage.furniture(cast, Scenery::Gate, feet, 0.98, WHITE, 1.0);
+                    let over = hides(self.map.gate, player.pos);
+                    if !art.wonders.gate(&mut stage, lights, self.map.gate, feet, WHITE, over) {
+                        stage.furniture(cast, Scenery::Gate, feet, 0.98, WHITE, 1.0);
+                    }
                 }
                 Figure::Shrine(i) => {
                     let s = &self.quest.shrines[i];
@@ -620,10 +644,6 @@ impl Game {
                 }
                 Figure::Portal(i) => {
                     let (p, door) = self.map.portals[i];
-                    // Where the painting has a gate of its own, that is the one.
-                    if i == 0 && self.map.land.is_some_and(|l| l == 0 || l > crate::map::lands::WORLD) {
-                        continue;
-                    }
                     stage.hand = lights.lit(WHITE, p);
                     let feet = view.screen(p) + vec2(0.0, 14.0);
                     stage.flush();
@@ -634,19 +654,22 @@ impl Game {
                     // The Hidden Gate is dark stone until someone comes near, and then it wakes.
                     let near = if door == Door::Shadow { ((440.0 - self.player.pos.distance(p)) / 300.0).clamp(0.0, 1.0) } else { 1.0 };
                     self.draw_portal(feet, (self.story.open(door) && near > 0.05).then_some(9.0), c);
-                    stage.furniture(cast, Scenery::Gate, feet, 0.98, mix(WHITE, c, 0.22), 1.0);
+                    if !art.wonders.gate(&mut stage, lights, p, feet, c, hides(p, player.pos)) {
+                        stage.furniture(cast, Scenery::Gate, feet, 0.98, mix(WHITE, c, 0.22), 1.0);
+                    }
                     if door == Door::Shadow && near > 0.0 {
                         stage.flush();
                         glow(feet - vec2(0.0, 80.0), 170.0, 150.0, alpha(Color::new(1.0, 0.10, 0.24, 1.0), near * (0.55 + 0.15 * (self.time * 3.0).sin())));
                     }
                 }
-                Figure::Cover(i) => {
-                    stage.flush();
-                    self.draw_cover(art, view, lights, i);
-                }
                 Figure::Mark(i) => {
                     stage.flush();
                     self.draw_mark(art, view, lights, i);
+                }
+                Figure::Wonder(i) => {
+                    let (p, which) = self.map.wonders[i];
+                    stage.flush();
+                    art.wonders.draw(&mut stage, view, lights, p, which, player.pos);
                 }
                 Figure::Colossus => {
                     stage.flush();
