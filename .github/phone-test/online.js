@@ -31,9 +31,12 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       p.on('pageerror', e => problems.push(`online: ${e.message}`));
       // What the server tells this phone, so that the test can see where everybody is.
       const told = {};
+      const net = { sent: {}, late: 0, last: null, words: 0 };
+      p.on('websocket', ws => ws.on('framesent', f => { net.words += 1; try { const m = JSON.parse(f.payload); if (m.t === 'n') { net.sent[m.k] = Date.now(); net.last = m.k; } } catch { /* a voice */ } }));
+      p.on('websocket', ws => ws.on('framereceived', f => { try { const m = JSON.parse(f.payload); if (m.t === 'n') { net.back = m.k; net.late = Date.now() - (net.sent[m.k] || 0); } } catch { /* a voice */ } }));
       p.on('websocket', ws => ws.on('framereceived', f => { try { const m = JSON.parse(f.payload); told[m.t] = m; } catch { /* not the game's */ } }));
       await p.goto('http://127.0.0.1:8000/?server=ws://127.0.0.1:10000'); await p.waitForTimeout(16000);
-      return { p, context, name, cls, told, line: await context.newCDPSession(p) };
+      return { p, context, name, cls, told, net, line: await context.newCDPSession(p) };
     };
     const at = (x, y) => [x * fit, y * fit];
     const lift = (q, points) => q.line.send('Input.dispatchTouchEvent', { type: points.length ? 'touchMove' : 'touchEnd', touchPoints: points });
@@ -166,7 +169,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
         if (i === (mode === 'coop' ? 60 : 30)) for (const q of pair) await shot(q.p, `net-${mode}-${q.name}`);
         await pair[0].p.waitForTimeout(400);
       }
-      console.log(`MEASURE ${mode}: together ${together}, map ${JSON.stringify(pair[0].told.start && pair[0].told.start.map)}, wave ${wave}, creatures ${most}, bands ${bands}, walked ${Math.round(walked)}, struck ${struck}, chests ${chests}, powers ${powers}, thief ${thief}, ending ${JSON.stringify(pair.map(q => q.told.end || null))}`);
+      console.log(`MEASURE ${mode}: together ${together}, map ${JSON.stringify(pair[0].told.start && pair[0].told.start.map)}, wave ${wave}, creatures ${most}, bands ${bands}, walked ${Math.round(walked)}, struck ${struck}, chests ${chests}, powers ${powers}, thief ${thief}, line ${JSON.stringify(pair.map(q => [q.net.last, q.net.back, q.net.late, q.net.words]))}, ending ${JSON.stringify(pair.map(q => q.told.end || null))}`);
       if (together !== 2) problems.push(`${mode}: the two phones did not meet`);
       if (mode === 'coop' && (bands < 12 || most < 1 || walked < 300)) problems.push('co-op: the map was not walked');
       if (mode === 'royale' && !chests) problems.push('Battle Royale: no chest stood anywhere');

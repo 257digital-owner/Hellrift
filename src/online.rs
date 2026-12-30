@@ -890,19 +890,22 @@ impl Game {
         let p = &self.player;
         let at = p.pos - mid;
         let swing = if p.swing > 0.0 { (1.0 - p.swing / p.swing_len.max(0.01)).clamp(0.01, 1.0) } else { 0.0 };
-        crate::phone::net(&format!(
-            "s{{\"t\":\"s\",\"x\":{:.1},\"y\":{:.1},\"fx\":{:.2},\"fy\":{:.2},\"s\":{swing:.2},\"n\":{},\"b\":{},\"r\":{}}}",
+        let me = format!(
+            "\"x\":{:.1},\"y\":{:.1},\"fx\":{:.2},\"fy\":{:.2},\"s\":{swing:.2},\"n\":{},\"b\":{},\"r\":{}",
             at.x, at.y, p.facing.x, p.facing.y, p.step, u8::from(p.guard.up), u8::from(std::mem::take(&mut o.rolled))
-        ));
+        );
+        // Everybody struck since the last beat goes in the same breath: the server hears only so many words a second.
+        let mut struck: Vec<String> = Vec::new();
         for e in &mut self.enemies {
             let Some(l) = o.lives.iter().find(|l| l.0 == e.pack) else { continue };
             let power = (l.1 * e.max_hp - e.hp) / blow;
             if power > 0.05 {
                 e.hp = l.1 * e.max_hp;
                 let id = if e.pack >= PEERS { -((e.pack - PEERS) as i64) } else { (e.pack - THEIRS) as i64 };
-                crate::phone::net(&format!("s{{\"t\":\"h\",\"id\":{id},\"p\":{:.2}}}", power.min(10.0)));
+                struck.push(format!("[{id},{:.2}]", power.min(10.0)));
             }
         }
+        crate::phone::net(&format!("s{{\"t\":\"s\",{me},\"h\":[{}]}}", struck.join(",")));
     }
 
     /// Moves everything the server has a say in between one word from it and the next.
