@@ -39,5 +39,57 @@ test('two games meet over the network, see each other and fight it out', async (
   await a.until(m => m.t === 'wait' && m.mode === 'coop' && m.who[0].name === 'Pilgrim');
   const seenBy = await (await fetch(`http://127.0.0.1:${port}/`)).json();
   assert.equal(seenBy.playing, 2);
-  a.close(); b.close(); stop();
+  a.close(); b.close();
+});
+
+const PORT = () => server.address().port;
+test('friends meet in a room by its code, and strangers are not let into it', async () => {
+  const a = await connect(PORT()), b = await connect(PORT()), c = await connect(PORT());
+  a.say({ t: 'join', mode: 'versus', name: 'Bobby', cls: 'Druid', level: 12, v: 3, room: 'new' });
+  const { room } = await a.until(m => m.t === 'you');
+  assert.match(room, /^\d{4}$/);
+  c.say({ t: 'join', mode: 'versus', name: 'Stranger', cls: 'Monk', v: 3 });
+  assert.equal((await c.until(m => m.t === 'you')).room, '');
+  c.say({ t: 'join', mode: 'versus', name: 'Stranger', cls: 'Monk', v: 3, room: room === '1000' ? '1001' : '1000' });
+  await c.until(m => m.t === 'noroom');
+  // The room is found by its code from any gate.
+  b.say({ t: 'join', mode: 'coop', name: 'Bobby', cls: 'Monk', level: 7, v: 3, room });
+  assert.equal((await b.until(m => m.t === 'you')).mode, 'versus');
+  const full = await a.until(m => m.t === 'wait' && m.n === 2);
+  assert.deepEqual(full.who.map(p => [p.name, p.level]), [['Bobby', 12], ['Bobby 2', 7]]);
+  c.say({ t: 'n', k: 41 }); assert.equal((await c.until(m => m.t === 'n')).k, 41);
+  for (const x of [a, b, c]) x.close();
+});
+test('a lost line is taken up again, and a finished match can be played again', async () => {
+  const a = await connect(PORT()), b = await connect(PORT());
+  a.say({ t: 'join', mode: 'versus', name: 'A', cls: 'Druid', v: 3, room: 'new' });
+  const { room } = await a.until(m => m.t === 'you');
+  b.say({ t: 'join', mode: 'versus', name: 'B', cls: 'Monk', v: 3, room });
+  const you = await b.until(m => m.t === 'you');
+  await a.until(m => m.t === 'w');
+  b.close();
+  await a.until(m => m.t === 'w' && m.p.some(p => p.id === you.id && p.a === 1));
+  const again = await connect(PORT());
+  again.say({ t: 'back', key: 'nonsense' }); await again.until(m => m.t === 'gone');
+  again.say({ t: 'back', key: you.key }); await again.until(m => m.t === 'back');
+  const w = await again.until(m => m.t === 'w' && m.p.some(p => p.id === you.id && p.a === 0));
+  assert.equal(w.p.length, 2);
+  // One leaves for good: the other has won, and may not play on alone.
+  again.say({ t: 'bye' });
+  const end = await a.until(m => m.t === 'end');
+  assert.equal(end.won, 1);
+  assert.deepEqual(end.board.map(p => p.name), ['A']);
+  a.close(); again.close();
+  // Two who both want another go have it.
+  const c = await connect(PORT());
+  c.say({ t: 'join', mode: 'coop', name: 'C', cls: 'Monk', v: 3, room: 'new' });
+  await c.until(m => m.t === 'you'); c.say({ t: 'go' });
+  await c.until(m => m.t === 'w');
+  const over = c.until(m => m.t === 'end', 90000);
+  await over;
+  c.all.length = 0;
+  c.say({ t: 'again' });
+  await c.until(m => m.t === 'start');
+  await c.until(m => m.t === 'w' && m.p.length === 1 && m.p[0].l === 1);
+  c.close(); stop();
 });

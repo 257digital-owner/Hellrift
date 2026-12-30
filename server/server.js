@@ -2,11 +2,13 @@
 // alike, and nothing but Node itself is needed to run it.
 'use strict';
 const http = require('http');
-const { createHash } = require('crypto');
+const { createHash, randomUUID, randomInt } = require('crypto');
 const { Match, MODES, TICK } = require('./match');
 
 const PORT = process.env.PORT || 10000;
 const MOST_MATCHES = 40, LONGEST = 2048, TALK = 60;
+// Seconds a lost player's place is kept, a finished match waits for another round, and the last of them for the others to want one.
+const AWAY = 15, AFTER = 40, HURRY = 8;
 // Pages that may connect. A program that is not a browser sends no origin.
 const HOMES = (process.env.HOMES || 'https://257digital-owner.github.io,https://appassets.androidplatform.net').split(',');
 const welcome = origin => !origin || HOMES.includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
@@ -31,11 +33,11 @@ server.on('upgrade', (req, socket) => {
   const accept = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   socket.setNoDelay(true);
-  const who = { match: null, id: 0, heard: Date.now(), said: 0, send: m => { if (socket.writable && socket.writableLength < 200000) socket.write(frame(JSON.stringify(m))); }, close: () => socket.end(frame('', 8)) };
+  const who = { match: null, id: 0, v: 1, card: null, missed: 0, heard: Date.now(), said: 0, send: m => { if (socket.writable && socket.writableLength < 200000) socket.write(frame(JSON.stringify(m))); }, close: () => socket.end(frame('', 8)) };
   sockets.add(who);
   playing += 1;
   let rest = Buffer.alloc(0), gone = false;
-  const over = () => { if (!gone) { gone = true; playing -= 1; sockets.delete(who); quit(who); socket.destroy(); } };
+  const over = () => { if (!gone) { gone = true; playing -= 1; sockets.delete(who); lost(who); socket.destroy(); } };
   socket.on('data', data => {
     rest = Buffer.concat([rest, data]);
     while (rest.length >= 2) {
@@ -58,28 +60,81 @@ server.on('upgrade', (req, socket) => {
 });
 const sockets = new Set();
 
+function tell(match, what) { for (const who of match.crowd) who.send(what); }
+function waiting(match) { tell(match, { ...match.waiting(), here: playing }); }
+function wanted(match) { tell(match, { t: 'again', n: match.wants.size, of: match.crowd.size }); }
+
 function quit(who) {
-  if (who.match) { who.match.crowd.delete(who); who.match.leave(who.id); who.match = null; }
+  const match = who.match;
+  if (!match) return;
+  who.match = null;
+  match.crowd.delete(who); match.wants.delete(who);
+  match.leave(who.id);
+  if (match.told) wanted(match);
 }
+// The line broke without a word. In the middle of a match their place is kept for a while.
+function lost(who) {
+  const match = who.match, p = match && match.players.get(who.id);
+  if (!p || match.phase !== 'play' || who.v < 3) return quit(who);
+  who.match = null;
+  match.crowd.delete(who);
+  p.away = AWAY; p.blocking = false; p.swing = 0;
+}
+function back(who, key) {
+  if (typeof key === 'string' && key) for (const match of matches) for (const p of match.players.values()) {
+    if (p.key !== key || match.phase !== 'play') continue;
+    quit(who);
+    // Their old line may not know yet that it is dead.
+    for (const old of [...match.crowd]) if (old.id === p.id) { old.match = null; match.crowd.delete(old); old.close(); }
+    p.away = 0; p.fixes += 1;
+    Object.assign(who, { match, id: p.id, v: 3, card: { name: p.name, cls: p.cls, level: p.level } });
+    match.crowd.add(who);
+    who.send({ t: 'back' });
+    return;
+  }
+  who.send({ t: 'gone' });
+}
+
+function found(mode, oval, room = '') {
+  if (matches.size >= MOST_MATCHES) return null;
+  const match = Object.assign(new Match(mode, Math.random, oval), { crowd: new Set(), wants: new Set(), hurry: HURRY, after: AFTER, room });
+  matches.add(match);
+  return match;
+}
+function enter(who, match) {
+  match.crowd.add(who);
+  who.match = match;
+  who.id = match.join(who.card.name, who.card.cls, who.card.level);
+  const key = match.players.get(who.id).key = randomUUID();
+  who.send({ t: 'you', id: who.id, mode: match.mode, map: match.map, room: match.room, key });
+}
+function freeRoom() {
+  const taken = new Set([...matches].map(x => x.room));
+  for (;;) { const code = String(randomInt(1000, 10000)); if (!taken.has(code)) return code; }
+}
+
 function hear(who, m) {
   if (!m || typeof m !== 'object') return;
+  if (m.t === 'n') return who.send({ t: 'n', k: Number(m.k) || 0 });
+  if (m.t === 'back') return back(who, m.key);
   if (m.t === 'join' && Object.hasOwn(MODES, m.mode)) {
     quit(who);
     const name = String(m.name || '').replace(/[^\p{L}\p{N} '-]/gu, '').trim().slice(0, 16) || 'Pilgrim';
     const cls = String(m.cls || '').replace(/[^A-Za-z]/g, '').slice(0, 16);
+    who.v = Math.floor(Number(m.v) || 1);
+    who.card = { name, cls, level: Math.min(999, Math.max(1, Math.floor(Number(m.level) || 1))) };
     // Games from before the painted platforms still play on a round one, among themselves.
-    const oval = Number(m.v) >= 2;
-    let match = [...matches].find(x => x.open && x.mode === m.mode && x.oval === oval);
-    if (!match) {
-      if (matches.size >= MOST_MATCHES) { who.send({ t: 'full' }); return; }
-      match = Object.assign(new Match(m.mode, Math.random, oval), { crowd: new Set() });
-      matches.add(match);
-    }
-    match.crowd.add(who);
-    who.match = match;
-    who.id = match.join(name, cls);
-    who.send({ t: 'you', id: who.id, mode: match.mode, map: match.map });
-    tell(match, match.waiting());
+    const oval = who.v >= 2, code = /^\d{4}$/.test(m.room) ? String(m.room) : '';
+    let match;
+    if (code) {
+      match = [...matches].find(x => x.room === code && x.open && x.oval === oval);
+      // Nobody gets to try every code there is.
+      if (!match) { who.missed += 1; who.send({ t: 'noroom' }); if (who.missed > 12) who.close(); return; }
+    } else if (m.room === 'new') match = found(m.mode, oval, freeRoom());
+    else match = [...matches].find(x => x.open && !x.room && x.mode === m.mode && x.oval === oval) || found(m.mode, oval);
+    if (!match) { who.send({ t: 'full' }); return; }
+    enter(who, match);
+    waiting(match);
     return;
   }
   const match = who.match;
@@ -88,27 +143,48 @@ function hear(who, m) {
   else if (m.t === 'h') match.strike(who.id, m.id, m.p);
   else if (m.t === 'd') match.drink(who.id);
   else if (m.t === 'go') match.go();
+  else if (m.t === 'again' && match.phase === 'over') { match.wants.add(who); wanted(match); }
   else if (m.t === 'bye') quit(who);
 }
-function tell(match, what) { for (const who of match.crowd) who.send(what); }
+
+// A finished match waits a while for its players to want another one.
+function afterwards(match, dt) {
+  const { wants, crowd } = match;
+  match.after -= dt;
+  if (wants.size) match.hurry -= dt;
+  if (wants.size >= match.least && (wants.size === crowd.size || match.hurry <= 0)) {
+    matches.delete(match);
+    const next = found(match.mode, match.oval, match.room);
+    for (const who of wants) { crowd.delete(who); enter(who, next); }
+    waiting(next);
+    next.go();
+  } else if (match.after > 0 && crowd.size) return;
+  matches.delete(match);
+  for (const who of crowd) { who.match = null; who.send({ t: 'again', n: 0, of: 0 }); }
+}
 
 let last = Date.now(), beat = 0;
 const clock = setInterval(() => {
   const now = Date.now(), dt = Math.min(0.2, (now - last) / 1000);
   last = now; beat += 1;
-  for (const match of matches) {
+  for (const match of [...matches]) {
+    if (match.told) { afterwards(match, dt); continue; }
     const before = match.phase;
     match.step(dt);
-    if (match.phase === 'wait') { if (beat % 8 === 0) tell(match, match.waiting()); }
+    if (match.phase === 'wait') { if (beat % 8 === 0) waiting(match); }
     else {
       if (before === 'wait') tell(match, { t: 'start', map: match.map, mode: match.mode, rim: match.rim });
       tell(match, match.view());
     }
     if (match.phase === 'over') {
-      for (const who of match.crowd) { who.send({ t: 'end', won: match.winners.includes(who.id) ? 1 : 0, by: match.winners, felled: match.players.get(who.id)?.felled ?? 0 }); who.match = null; }
-      match.crowd.clear();
+      match.told = true;
+      const board = match.board();
+      for (const who of [...match.crowd]) {
+        who.send({ t: 'end', won: match.winners.includes(who.id) ? 1 : 0, by: match.winners, felled: match.players.get(who.id)?.felled ?? 0, board });
+        if (who.v < 3) { who.match = null; match.crowd.delete(who); }
+      }
     }
-    if (match.phase === 'over' || !match.crowd.size) matches.delete(match);
+    if (!match.crowd.size && ![...match.players.values()].some(p => p.away > 0)) matches.delete(match);
   }
   if (beat % 15 === 0) for (const who of sockets) { who.said = 0; if (now - who.heard > 30000) who.close(); }
 }, TICK * 1000);

@@ -1,6 +1,7 @@
 //! Playing with others through the Companion's Gate: Co-op, Battle Royale and Versus. The server (see
 //! `server/`) decides who stands where, who is hurt and who has won; the game sends what its own hero
-//! does and shows what it is told. Every match is held in the Guardian's circle of one of the ten maps.
+//! does and shows what it is told. Friends find each other by the code of a room, a line that breaks in the middle
+//! of a match is taken up again, and whoever wants another match stays for it. Every match is held in the Guardian's circle of one of the ten maps.
 
 use macroquad::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,8 @@ const SERVER: &str = "wss://hellrift-online.onrender.com";
 /// The circle a match is held in, and how often the hero's doings are sent.
 const CIRCLE: f32 = 640.0;
 const BEAT: f32 = 1.0 / 15.0;
+/// How long a broken line is tried again: a little less than the server keeps the place.
+const PATIENCE: f32 = 14.0;
 /// The groups the server's creatures and the other heroes belong to, with their numbers added.
 const THEIRS: usize = 100_000_000;
 const PEERS: usize = 200_000_000;
@@ -66,6 +69,13 @@ struct Told {
     #[serde(rename = "in")]
     soon: i32,
     who: Vec<Named>,
+    mode: String,
+    room: String,
+    key: String,
+    /// How many play at all just now.
+    here: usize,
+    k: f32,
+    board: Vec<Ranked>,
     won: u8,
     felled: u32,
     time: f32,
@@ -86,6 +96,20 @@ struct Named {
     id: i64,
     name: String,
     cls: String,
+    level: u32,
+}
+
+/// How one of them did, for the board at the end.
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+struct Ranked {
+    id: i64,
+    name: String,
+    cls: String,
+    level: u32,
+    felled: u32,
+    wins: u32,
+    won: u8,
 }
 
 #[derive(Deserialize, Default)]
@@ -114,6 +138,8 @@ struct There {
     d: u32,
     f: u32,
     w: u32,
+    h: f32,
+    a: u8,
     up: u8,
 }
 
@@ -145,8 +171,15 @@ pub struct Peer {
     id: i64,
     name: String,
     class: Class,
+    level: u32,
     pub pos: Vec2,
     to: Vec2,
+    /// Which way they were going when last heard of, and how long ago that was.
+    vel: Vec2,
+    since: f32,
+    /// Their line is broken; and how far a friend has got with lifting them.
+    away: bool,
+    lift: f32,
     facing: Vec2,
     gait: Gait,
     swing: f32,
@@ -159,15 +192,41 @@ pub struct Peer {
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 enum Phase {
+    /// At the gate: anybody, a new room, or a friend's.
+    Choosing,
+    /// Tapping in the code of a room.
+    Typing,
     Calling,
     Waiting,
     Playing,
+    /// The board, and whether to go again.
+    Over,
 }
 
 pub struct Online {
     mode: Mode,
     phase: Phase,
+    /// Whether the server has been called, and seconds since.
+    called: bool,
     age: f32,
+    /// The room's code if there is one, what has been tapped in of one, and what was wrong with the last.
+    room: String,
+    code: String,
+    wrong: &'static str,
+    /// What proves to the server that it is the same hero coming back, and seconds since the line broke.
+    key: String,
+    lost: Option<f32>,
+    /// The time to the next look at how long a word takes there and back, and how long the last one took.
+    knock: f32,
+    ping: Option<f32>,
+    here: usize,
+    /// A match has been fought since the gate; what was won in all of them; and how the last one went.
+    fought: bool,
+    spoils: usize,
+    board: Vec<Ranked>,
+    earned: (bool, f32),
+    /// How many want another, of how many still here, and whether this hero does.
+    again: (usize, usize, bool),
     me: i64,
     map: usize,
     names: Vec<Named>,
@@ -183,6 +242,8 @@ pub struct Online {
     fixes: u32,
     potions: u32,
     down: Option<f32>,
+    /// How far a friend has got with lifting this hero.
+    lift: f32,
     wave: (u32, u32),
     ring: f32,
     rim: Vec2,
@@ -194,8 +255,10 @@ pub struct Online {
 impl Online {
     fn new(mode: Mode) -> Self {
         Self {
-            mode, phase: Phase::Calling, age: 0.0, me: 0, map: 0, names: Vec::new(), crowd: (1, 0, -1), peers: Vec::new(), beat: 0.0, rolled: false, lives: Vec::new(),
-            falls: Vec::new(), fixes: 0, potions: 0, down: None, wave: (0, 6), ring: CIRCLE, rim: vec2(CIRCLE, CIRCLE), round: 1, wins: (0, 0), time: 0.0,
+            mode, phase: Phase::Choosing, called: false, age: 0.0, room: String::new(), code: String::new(), wrong: "", key: String::new(), lost: None,
+            knock: 0.0, ping: None, here: 0, fought: false, spoils: 0, board: Vec::new(), earned: (false, 0.0), again: (0, 0, false),
+            me: 0, map: 0, names: Vec::new(), crowd: (1, 0, -1), peers: Vec::new(), beat: 0.0, rolled: false, lives: Vec::new(),
+            falls: Vec::new(), fixes: 0, potions: 0, down: None, lift: 0.0, wave: (0, 6), ring: CIRCLE, rim: vec2(CIRCLE, CIRCLE), round: 1, wins: (0, 0), time: 0.0,
         }
     }
 }
@@ -206,19 +269,47 @@ pub fn stands_for_hero(e: &Enemy) -> bool {
 }
 
 fn cancel_rect() -> Rect {
-    Rect::new(screen_width() / 2.0 - 230.0, screen_height() / 2.0 + 78.0, 220.0, 50.0)
+    Rect::new(screen_width() / 2.0 - 230.0, screen_height() / 2.0 + 88.0, 220.0, 50.0)
 }
 fn start_rect() -> Rect {
-    Rect::new(screen_width() / 2.0 + 10.0, screen_height() / 2.0 + 78.0, 220.0, 50.0)
+    Rect::new(screen_width() / 2.0 + 10.0, screen_height() / 2.0 + 88.0, 220.0, 50.0)
+}
+/// The three ways in, one under the other.
+fn way_rect(i: usize) -> Rect {
+    Rect::new(screen_width() / 2.0 - 230.0, screen_height() / 2.0 - 78.0 + 54.0 * i as f32, 460.0, 48.0)
+}
+/// The keys a code is tapped on: 1 to 9, then a step back, 0, and leaving.
+fn key_rect(i: usize) -> Rect {
+    Rect::new(screen_width() / 2.0 + 24.0 + 82.0 * (i % 3) as f32, screen_height() / 2.0 - 134.0 + 68.0 * (i / 3) as f32, 76.0, 62.0)
+}
+const KEYS: [&str; 12] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "<", "0", "X"];
+
+/// What a class goes by in the game, from the word the server passes on.
+fn calling(cls: &str) -> &'static str {
+    CLASSES.into_iter().find(|c| format!("{c:?}") == cls).map_or("", |c| crate::player::class_def(c).name)
 }
 
 impl Game {
+    /// Asks at a gate of the lobby how the hero wants to be matched.
     pub fn go_online(&mut self, mode: Mode) {
-        crate::phone::net(&format!("o{SERVER}"));
-        let name = serde_json::to_string(&self.player.look.name().to_owned()).unwrap_or_default();
-        crate::phone::net(&format!("s{{\"t\":\"join\",\"mode\":\"{}\",\"name\":{name},\"cls\":\"{:?}\",\"v\":2}}", mode.word(), self.player.class));
         self.online = Some(Online::new(mode));
         self.shop = None;
+    }
+
+    /// Calls the server: for anybody (""), for a room of one's own ("new"), or for the room with this code.
+    fn call_server(&mut self, room: &str) {
+        let look = self.player.look.name();
+        let name = serde_json::to_string(&if look == "Nameless" { crate::player::class_def(self.player.class).name } else { look }.to_owned()).unwrap_or_default();
+        let Some(o) = &mut self.online else { return };
+        if !o.called {
+            crate::phone::net(&format!("o{SERVER}"));
+        }
+        (o.called, o.phase, o.age, o.wrong) = (true, Phase::Calling, 0.0, "");
+        crate::phone::net(&format!(
+            "s{{\"t\":\"join\",\"mode\":\"{}\",\"name\":{name},\"cls\":\"{:?}\",\"level\":{},\"room\":\"{room}\",\"v\":3}}",
+            o.mode.word(), self.player.class, self.player.level
+        ));
+        self.sfx.push(Sfx::Click);
     }
 
     /// Whether the hero is behind the Companion's Gate, choosing whom to meet.
@@ -240,13 +331,21 @@ impl Game {
     /// Leaves the match or the wait for one. After a match the hero is back in the lobby, before the gate they took.
     pub fn leave_online(&mut self, banner: &str) {
         let Some(o) = self.online.take() else { return };
-        crate::phone::net("c");
-        if o.phase == Phase::Playing {
+        if o.called {
+            // Said, so that nobody is kept waiting for a hero who is not coming back.
+            crate::phone::net("s{\"t\":\"bye\"}");
+            crate::phone::net("c");
+        }
+        if o.fought {
             self.enter_rift(Door::Companions);
             if let Some(gate) = self.map.portals.iter().find(|p| p.1 == Door::Match(o.mode)).map(|p| p.0) {
                 self.set_down(gate + vec2(0.0, 190.0));
             }
             self.player.hp = self.player.max_hp;
+            for i in 0..o.spoils {
+                let at = self.player.pos + vec2(60.0 * i as f32 - 30.0 * (o.spoils - 1) as f32, 80.0);
+                self.drop_loot(at, o.mode != Mode::Coop, o.mode == Mode::Coop, self.peril);
+            }
         }
         self.banner = banner.to_owned();
         self.banner_timer = 4.0;
@@ -255,12 +354,60 @@ impl Game {
     }
 
     pub fn online_input(&mut self, tap: Option<Vec2>) {
-        let ready = self.online.as_ref().is_some_and(Online::may_start);
-        if crate::pad::back() || tap.is_some_and(|at| cancel_rect().contains(at)) {
-            self.leave_online("BACK IN THE LOBBY");
-        } else if ready && (is_key_pressed(KeyCode::Enter) || tap.is_some_and(|at| start_rect().contains(at))) {
-            crate::phone::net("s{\"t\":\"go\"}");
-            self.sfx.push(Sfx::Click);
+        let Some(o) = &mut self.online else { return };
+        let on = |r: Rect| tap.is_some_and(|at| r.contains(at));
+        let enter = is_key_pressed(KeyCode::Enter);
+        match o.phase {
+            Phase::Choosing => {
+                if on(way_rect(0)) || enter {
+                    self.call_server("");
+                } else if on(way_rect(1)) {
+                    self.call_server("new");
+                } else if on(way_rect(2)) {
+                    (o.phase, o.wrong) = (Phase::Typing, "");
+                    o.code.clear();
+                    self.sfx.push(Sfx::Click);
+                } else if crate::pad::back() || on(way_rect(3)) {
+                    self.leave_online("BACK IN THE LOBBY");
+                }
+            }
+            Phase::Typing => {
+                const DIGITS: [KeyCode; 10] = [
+                    KeyCode::Key0, KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9,
+                ];
+                let typed = DIGITS.into_iter().position(is_key_pressed).map(|d| d.to_string());
+                let key = (0..KEYS.len()).find(|&i| on(key_rect(i))).map(|i| KEYS[i].to_owned()).or(typed);
+                let key = if is_key_pressed(KeyCode::Backspace) { Some("<".to_owned()) } else if crate::pad::back() { Some("X".to_owned()) } else { key };
+                let Some(key) = key else { return };
+                self.sfx.push(Sfx::Click);
+                o.wrong = "";
+                match key.as_str() {
+                    "X" => (o.phase, o.wrong) = (Phase::Choosing, ""),
+                    "<" => drop(o.code.pop()),
+                    d => o.code.push_str(d),
+                }
+                if o.code.len() >= 4 {
+                    let code = std::mem::take(&mut o.code);
+                    self.call_server(&code);
+                }
+            }
+            Phase::Over => {
+                if o.may_again() && !o.again.2 && (enter || on(start_rect())) {
+                    o.again.2 = true;
+                    crate::phone::net("s{\"t\":\"again\"}");
+                    self.sfx.push(Sfx::Click);
+                } else if crate::pad::back() || on(cancel_rect()) {
+                    self.leave_online("BACK IN THE LOBBY");
+                }
+            }
+            _ => {
+                if crate::pad::back() || on(cancel_rect()) {
+                    self.leave_online("BACK IN THE LOBBY");
+                } else if o.may_start() && (enter || on(start_rect())) {
+                    crate::phone::net("s{\"t\":\"go\"}");
+                    self.sfx.push(Sfx::Click);
+                }
+            }
         }
     }
 
@@ -273,32 +420,73 @@ impl Game {
             self.leave_online("THE SERVER DID NOT ANSWER - TRY AGAIN");
             return;
         }
-        for line in crate::phone::heard().lines() {
-            if line == "!" {
+        if let Some(t) = &mut o.lost {
+            *t += dt;
+            if *t > PATIENCE {
                 self.leave_online("THE CONNECTION WAS LOST");
                 return;
             }
-            if let Ok(told) = serde_json::from_str::<Told>(line) {
+        }
+        for line in crate::phone::heard().lines() {
+            if line == "!" {
+                self.line_broke();
+            } else if let Ok(told) = serde_json::from_str::<Told>(line) {
                 self.told(told);
             }
             if self.online.is_none() {
                 return;
             }
         }
+        let Some(o) = &mut self.online else { return };
+        o.knock -= dt;
+        if o.knock <= 0.0 && matches!(o.phase, Phase::Waiting | Phase::Playing) && o.lost.is_none() {
+            o.knock = 3.0;
+            crate::phone::net(&format!("s{{\"t\":\"n\",\"k\":{:.3}}}", o.age));
+        }
         if self.in_match() {
             self.send_doings(dt);
+        }
+    }
+
+    /// The line is broken. In a match it is taken up again; the server keeps the hero's place for a while.
+    fn line_broke(&mut self) {
+        let Some(o) = &mut self.online else { return };
+        match o.phase {
+            Phase::Playing if o.lost.is_none() && !o.key.is_empty() => {
+                (o.lost, o.ping) = (Some(0.0), None);
+                crate::phone::net(&format!("o{SERVER}"));
+                crate::phone::net(&format!("s{{\"t\":\"back\",\"key\":\"{}\"}}", o.key));
+            }
+            // The board stays to be read, but there is nobody to go again with.
+            Phase::Over => (o.again, o.called) = ((0, 0, false), false),
+            _ => self.leave_online("THE CONNECTION WAS LOST"),
         }
     }
 
     fn told(&mut self, m: Told) {
         let Some(o) = &mut self.online else { return };
         match m.t.as_str() {
-            "you" => (o.me, o.map, o.phase) = (m.id, m.map, Phase::Waiting),
-            "wait" => (o.crowd, o.names) = ((m.n, m.of, m.soon), m.who),
+            "you" => {
+                (o.me, o.map, o.phase, o.room, o.key) = (m.id, m.map, Phase::Waiting, m.room, m.key);
+                // A friend's room may be of another kind than the gate it was asked for at.
+                if let Some(mode) = [Mode::Coop, Mode::Royale, Mode::Versus].into_iter().find(|x| x.word() == m.mode) {
+                    o.mode = mode;
+                }
+            }
+            "wait" => (o.crowd, o.names, o.here) = ((m.n, m.of, m.soon), m.who, m.here),
             "full" => self.leave_online("THE SERVER IS FULL - TRY AGAIN SOON"),
+            "noroom" => (o.phase, o.wrong) = (Phase::Typing, "No open room has that code"),
             "start" => self.enter_match(m.map, m.rim),
+            "n" => o.ping = Some((o.age - m.k).max(0.0)),
+            "back" => {
+                o.lost = None;
+                self.banner = "CONNECTED AGAIN".to_owned();
+                self.banner_timer = 1.6;
+            }
+            "gone" => self.leave_online("THE MATCH WENT ON WITHOUT YOU"),
             "w" if o.phase == Phase::Playing => self.shown(m),
-            "end" => self.match_over(m.won > 0, m.felled),
+            "end" if o.phase == Phase::Playing => self.match_over(m.won > 0, m.felled, m.board),
+            "again" => (o.again.0, o.again.1) = (m.n, m.of),
             _ => {}
         }
     }
@@ -313,6 +501,7 @@ impl Game {
         self.wave = self.depth.max(1);
         self.lay_floor(1 + map as u64);
         self.enemies.clear();
+        self.dangers.clear();
         self.props.clear();
         self.quest.boss = false;
         self.sealed = true;
@@ -327,7 +516,11 @@ impl Game {
         self.close_world_map();
         let here = self.whereabouts();
         let Some(o) = &mut self.online else { return };
-        (o.phase, o.fixes, o.potions) = (Phase::Playing, 0, 3);
+        (o.phase, o.fixes, o.potions, o.fought, o.lost) = (Phase::Playing, 0, 3, true, None);
+        (o.down, o.lift, o.wave, o.ring, o.round, o.wins, o.time) = (None, 0.0, (0, 6), CIRCLE, 1, (0, 0), 0.0);
+        o.peers.clear();
+        o.lives.clear();
+        o.falls.clear();
         self.player.potions = 3;
         self.banner = format!("{}: {}", o.mode.name(), here);
         self.banner_timer = 3.0;
@@ -338,6 +531,7 @@ impl Game {
     fn shown(&mut self, m: Told) {
         let mid = self.map.arena;
         let Some(o) = &mut self.online else { return };
+        let gap = (m.time - o.time).clamp(0.03, 0.5);
         o.time = m.time;
         o.ring = m.ring;
         o.round = m.round;
@@ -364,6 +558,7 @@ impl Game {
                 self.player.hp = hp;
                 self.player.potions = p.d;
                 o.potions = p.d;
+                o.lift = p.h;
                 if p.k > 0 {
                     (self.player.guard.up, self.player.guard.left) = (false, 0.0);
                     self.player.guard.lock = self.player.guard.lock.max(0.3);
@@ -382,10 +577,13 @@ impl Game {
             if !o.peers.iter().any(|q| q.id == p.id) {
                 let named = o.names.iter().find(|n| n.id == p.id).cloned().unwrap_or_default();
                 let class = CLASSES.into_iter().find(|c| format!("{c:?}") == named.cls).unwrap_or(Class::Barbarian);
-                o.peers.push(Peer { id: p.id, name: named.name, class, pos: at, to: at, facing: vec2(0.0, 1.0), gait: Gait::new(vec2(0.0, 1.0), 0.0), swing: 0.0, step: 0, blocking: false, roll: 0.0, life: 1.0, fallen: 0.0 });
+                o.peers.push(Peer { id: p.id, name: named.name, class, level: named.level, pos: at, to: at, vel: Vec2::ZERO, since: 0.0, away: false, lift: 0.0, facing: vec2(0.0, 1.0), gait: Gait::new(vec2(0.0, 1.0), 0.0), swing: 0.0, step: 0, blocking: false, roll: 0.0, life: 1.0, fallen: 0.0 });
             }
             let Some(q) = o.peers.iter_mut().find(|q| q.id == p.id) else { continue };
-            q.to = at;
+            // Someone set down elsewhere has not run there.
+            let went = (at - q.to) / gap;
+            q.vel = if went.length() < 900.0 { went.clamp_length_max(620.0) } else { Vec2::ZERO };
+            (q.to, q.since, q.away, q.lift) = (at, 0.0, p.a > 0, p.h);
             q.facing = vec2(p.fx, p.fy);
             (q.step, q.blocking, q.life) = (p.n.min(2), p.b > 0, p.l);
             // A swing seen part way through goes on by itself until the next word of it.
@@ -491,6 +689,11 @@ impl Game {
                 self.banner = if mine { "YOU HAVE FALLEN".to_owned() } else { format!("{} HAS FALLEN", o.peers.iter().find(|p| p.id == n.id).map_or("SOMEBODY", |p| &p.name).to_uppercase()) };
                 self.banner_timer = 2.5;
             }
+            "lifted" => {
+                self.banner = if mine { "YOU ARE BACK ON YOUR FEET".to_owned() } else { format!("{} IS BACK ON THEIR FEET", o.peers.iter().find(|p| p.id == n.id).map_or("SOMEBODY", |p| &p.name).to_uppercase()) };
+                self.banner_timer = 2.0;
+                self.sfx.push(Sfx::Bless);
+            }
             "wave" => {
                 o.wave = (n.n, n.of);
                 self.banner = if n.n == n.of { "THE GUARDIAN COMES".to_owned() } else { format!("WAVE {} OF {}", n.n, n.of) };
@@ -510,7 +713,8 @@ impl Game {
     fn send_doings(&mut self, dt: f32) {
         let mid = self.map.arena;
         let blow = self.player.damage().max(1.0);
-        let Some(o) = &mut self.online else { return };
+        // Nothing is said into a broken line: it would all arrive at once, long after.
+        let Some(o) = self.online.as_mut().filter(|o| o.lost.is_none()) else { return };
         o.rolled |= self.player.roll > 0.0;
         if self.player.potions < o.potions {
             o.potions = self.player.potions;
@@ -577,7 +781,10 @@ impl Game {
         }
         for q in &mut o.peers {
             let before = q.pos;
-            q.pos += (q.to - q.pos) * glide;
+            // They are shown where they have got to by now, not where they were last heard of.
+            q.since += dt;
+            let now = q.to + q.vel * q.since.min(0.16);
+            q.pos += (now - q.pos) * (dt * 14.0).min(1.0);
             let gone = (q.pos - before) / dt.max(0.001);
             let look = if q.swing > 0.0 || gone.length() < 24.0 { q.facing } else { gone };
             q.gait.tick(look, gone, 230.0, 102.0, true, dt);
@@ -594,56 +801,113 @@ impl Game {
         }
     }
 
-    fn match_over(&mut self, won: bool, felled: u32) {
-        let Some(o) = &self.online else { return };
-        let mode = o.mode;
-        // Paid as a level is: so much for each one felled, and more for a win.
+    fn match_over(&mut self, won: bool, felled: u32, board: Vec<Ranked>) {
         let depth = 1.0 + 0.22 * (self.depth.max(1) as f32 - 1.0);
-        let xp = depth * (7.0 * felled as f32 + match (mode, won) { (Mode::Coop, true) => 170.0, (_, true) => 110.0, _ => 25.0 });
-        self.leave_online("");
+        let Some(o) = &mut self.online else { return };
+        // Paid as a level is: so much for each one felled, and more for a win.
+        let xp = depth * (7.0 * felled as f32 + match (o.mode, won) { (Mode::Coop, true) => 170.0, (_, true) => 110.0, _ => 25.0 });
+        o.again = (0, board.len(), false);
+        (o.phase, o.earned, o.board, o.down) = (Phase::Over, (won, xp), board, None);
+        o.spoils += usize::from(won);
         self.gain_xp(xp);
-        if won {
-            let at = self.player.pos + vec2(0.0, 80.0);
-            self.drop_loot(at, mode != Mode::Coop, mode == Mode::Coop, self.peril);
-        }
-        self.banner = format!("{}   +{xp:.0} XP", if won { "VICTORY" } else { "DEFEATED" });
-        self.banner_timer = 5.0;
+        self.save_wanted = true;
+        self.banner_timer = 0.0;
         self.sfx.push(if won { Sfx::Legendary } else { Sfx::Fallen });
     }
 
     /// The line under the name of the place while a match goes on.
     pub fn match_line(&self) -> Option<String> {
         let o = self.online.as_ref().filter(|o| o.phase == Phase::Playing)?;
+        if let Some(t) = o.lost {
+            return Some(format!("The line is broken - calling again   {:.0}", (PATIENCE - t).max(0.0)));
+        }
         let up = o.peers.iter().filter(|p| p.fallen <= 0.0).count() + usize::from(o.down.is_none());
-        Some(match o.mode {
+        let line = match o.mode {
+            Mode::Coop if o.down.is_some() && o.lift > 0.0 => format!("A friend is lifting you   {:.0}%", o.lift * 100.0),
+            Mode::Coop if o.down.is_some() && up > 0 => "A friend can lift you by standing close".to_owned(),
             Mode::Coop => format!("Co-op   Wave {} of {}   {} {}", o.wave.0.max(1), o.wave.1, o.peers.len() + 1, if o.peers.is_empty() { "player" } else { "players" }),
             Mode::Royale if o.ring < CIRCLE - 1.0 => format!("Battle Royale   {up} left   The circle is closing"),
             Mode::Royale => format!("Battle Royale   {up} left   The circle closes in {:.0}", (20.0 - o.time).max(0.0)),
             Mode::Versus => format!("Versus   Round {}   {} to {}", o.round, o.wins.0, o.wins.1),
-        })
+        };
+        Some(o.ping.map_or(line.clone(), |p| format!("{line}   {:.0} ms", p * 1000.0)))
     }
 
     pub fn draw_online(&self) {
         let Some(o) = self.online.as_ref().filter(|o| o.phase != Phase::Playing) else { return };
         crate::art::layer();
         let (sw, sh) = (screen_width(), screen_height());
+        let (x, y) = (sw / 2.0, sh / 2.0);
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.05, 0.55));
-        panel(sw / 2.0 - 290.0, sh / 2.0 - 150.0, 580.0, 300.0, mix(crate::hud::BRONZE, GOLD, 0.4));
-        centered_text(o.mode.name(), sw / 2.0, sh / 2.0 - 102.0, 38.0, GOLD);
-        if o.phase == Phase::Calling {
-            centered_text("Calling the server...", sw / 2.0, sh / 2.0 - 50.0, 24.0, WHITE);
-            centered_text("If nobody has played for a while it takes up to a minute to wake.", sw / 2.0, sh / 2.0 - 18.0, 18.0, LIGHTGRAY);
-        } else {
-            let (n, of, soon) = o.crowd;
-            let line = if soon >= 0 { format!("{n} of {of} players   Begins in {soon}") } else { format!("{n} of {of} players   Waiting for others") };
-            centered_text(&line, sw / 2.0, sh / 2.0 - 54.0, 24.0, WHITE);
-            for (i, who) in o.names.iter().enumerate() {
-                let c = if who.id == o.me { GOLD } else { LIGHTGRAY };
-                centered_text(&format!("{}   {}", who.name, who.cls), sw / 2.0, sh / 2.0 - 22.0 + 24.0 * i as f32, 20.0, c);
+        panel(x - 290.0, y - 160.0, 580.0, 320.0, mix(crate::hud::BRONZE, GOLD, 0.4));
+        let title = if o.phase == Phase::Over { if o.earned.0 { "VICTORY" } else { "DEFEATED" } } else { o.mode.name() };
+        if o.phase != Phase::Typing {
+            centered_text(title, x, y - 108.0, 38.0, GOLD);
+        }
+        match o.phase {
+            Phase::Choosing => {
+                for (i, text) in ["QUICK MATCH", "OPEN A ROOM FOR FRIENDS", "ENTER A FRIEND'S CODE", "LEAVE"].into_iter().enumerate() {
+                    button(way_rect(i), text, true);
+                }
+            }
+            Phase::Typing => {
+                let left = x - 145.0;
+                centered_text("ROOM CODE", left, y - 88.0, 30.0, GOLD);
+                for i in 0..4 {
+                    let at = left - 111.0 + 58.0 * i as f32;
+                    panel(at, y - 50.0, 48.0, 62.0, if i == o.code.len() { GOLD } else { crate::hud::BRONZE });
+                    if let Some(d) = o.code.get(i..=i) {
+                        centered_text(d, at + 24.0, y - 5.0, 40.0, WHITE);
+                    }
+                }
+                if o.wrong.is_empty() {
+                    centered_text("Your friend sees it", left, y + 52.0, 19.0, LIGHTGRAY);
+                    centered_text("in the room they opened.", left, y + 76.0, 19.0, LIGHTGRAY);
+                } else {
+                    centered_text(o.wrong, left, y + 60.0, 20.0, Color::new(1.0, 0.45, 0.38, 1.0));
+                }
+                for (i, text) in KEYS.into_iter().enumerate() {
+                    button(key_rect(i), text, true);
+                }
+            }
+            Phase::Over => {
+                centered_text(&format!("+{:.0} XP{}", o.earned.1, if o.earned.0 { "   and spoils waiting in the lobby" } else { "" }), x, y - 78.0, 20.0, WHITE);
+                for (i, who) in o.board.iter().take(4).enumerate() {
+                    let c = if who.id == o.me { GOLD } else { LIGHTGRAY };
+                    let rounds = if o.mode == Mode::Versus { format!("   {} rounds", who.wins) } else { String::new() };
+                    let crown = if who.won > 0 { "Won" } else { "Fell" };
+                    centered_text(&format!("{crown}   {}, {} {}   {} felled{rounds}", who.name, calling(&who.cls), who.level, who.felled), x, y - 42.0 + 28.0 * i as f32, 20.0, c);
+                }
+                button(cancel_rect(), "LOBBY", true);
+                let text = if o.again.2 { format!("WAITING {} OF {}", o.again.0.max(1), o.again.1) } else if o.again.0 > 0 { format!("AGAIN? {} READY", o.again.0) } else { "PLAY AGAIN".to_owned() };
+                button(start_rect(), if o.may_again() { &text } else { "THEY HAVE LEFT" }, o.may_again());
+            }
+            Phase::Calling => {
+                centered_text("Calling the server...", x, y - 50.0, 24.0, WHITE);
+                centered_text("If nobody has played for a while it takes up to a minute to wake.", x, y - 18.0, 18.0, LIGHTGRAY);
+                button(cancel_rect(), "LEAVE", true);
+                button(start_rect(), "START NOW", false);
+            }
+            _ => {
+                let (n, of, soon) = o.crowd;
+                let line = if soon >= 0 { format!("{n} of {of} players   Begins in {soon}") } else { format!("{n} of {of} players   Waiting for others") };
+                let mut at = y - 72.0;
+                if !o.room.is_empty() {
+                    centered_text(&format!("ROOM CODE  {}", o.room), x, at, 30.0, WHITE);
+                    at += 26.0;
+                }
+                centered_text(&line, x, at, 21.0, WHITE);
+                for (i, who) in o.names.iter().enumerate() {
+                    let c = if who.id == o.me { GOLD } else { LIGHTGRAY };
+                    centered_text(&format!("{}, {} {}", who.name, calling(&who.cls), who.level), x, at + 27.0 * (i + 1) as f32, 20.0, c);
+                }
+                if o.room.is_empty() && o.here > 0 {
+                    centered_text(&if o.here == 1 { "Nobody else is online just now. A room with a code brings a friend.".to_owned() } else { format!("{} players online now", o.here) }, x, y + 72.0, 17.0, LIGHTGRAY);
+                }
+                button(cancel_rect(), "LEAVE", true);
+                button(start_rect(), if o.mode == Mode::Coop && n < 2 { "START ALONE" } else { "START NOW" }, o.may_start());
             }
         }
-        button(cancel_rect(), "LEAVE", true);
-        button(start_rect(), if o.mode == Mode::Coop && o.crowd.0 < 2 { "START ALONE" } else { "START NOW" }, o.may_start());
     }
 
     // ------------------------------------------------------------ the other heroes on the screen
@@ -688,12 +952,23 @@ impl Game {
     }
     pub fn draw_peer_names(&self, view: &View) {
         let friends = self.online.as_ref().is_some_and(|o| o.mode == Mode::Coop);
-        for q in self.peers().iter().filter(|q| view.sees(q.pos, 200.0) && q.fallen <= 0.0) {
+        for q in self.peers().iter().filter(|q| view.sees(q.pos, 200.0)) {
             let at = view.screen(q.pos) - vec2(0.0, 118.0);
             let c = if friends { Color::new(0.45, 0.95, 0.52, 1.0) } else { Color::new(1.0, 0.42, 0.36, 1.0) };
-            centered_text(&q.name, at.x, at.y - 6.0, 19.0, mix(c, WHITE, 0.35));
-            draw_rectangle(at.x - 37.5, at.y - 1.5, 75.0, 9.0, Color::new(0.02, 0.0, 0.03, 0.88));
-            draw_rectangle(at.x - 36.0, at.y, 72.0 * q.life.clamp(0.0, 1.0), 6.0, c);
+            let bar = |at: Vec2, full: f32, c: Color| {
+                draw_rectangle(at.x - 37.5, at.y - 1.5, 75.0, 9.0, Color::new(0.02, 0.0, 0.03, 0.88));
+                draw_rectangle(at.x - 36.0, at.y, 72.0 * full.clamp(0.0, 1.0), 6.0, c);
+            };
+            if q.fallen <= 0.0 {
+                let line = if q.away { format!("{} - lost the line", q.name) } else { format!("{}  {}", q.name, q.level.max(1)) };
+                centered_text(&line, at.x, at.y - 6.0, 19.0, mix(c, WHITE, 0.35));
+                bar(at, q.life, c);
+            } else if friends {
+                // Low over where they lie.
+                let at = at + vec2(0.0, 64.0);
+                centered_text(&format!("Stand close to lift {}", q.name), at.x, at.y - 6.0, 19.0, mix(GOLD, WHITE, 0.3));
+                bar(at, q.lift, GOLD);
+            }
         }
     }
 }
@@ -712,6 +987,10 @@ impl Peer {
 impl Online {
     fn may_start(&self) -> bool {
         self.phase == Phase::Waiting && (self.mode == Mode::Coop || self.crowd.0 >= 2)
+    }
+    /// Whether enough of them are still here for another.
+    fn may_again(&self) -> bool {
+        self.phase == Phase::Over && self.again.1 >= if self.mode == Mode::Coop { 1 } else { 2 }
     }
 }
 
@@ -746,7 +1025,33 @@ mod tests {
         let owed = (0.5 * g.enemies[0].max_hp - g.enemies[0].hp) / blow;
         assert!((owed - 2.0).abs() < 0.1, "{owed}");
         let xp = (g.player.level, g.player.xp);
-        heard(&mut g, r#"{"t":"end","won":1,"by":[1],"felled":2}"#);
-        assert!(g.online.is_none() && g.place == Place::Rift(Door::Companions) && (g.player.level, g.player.xp) != xp && !g.loot.is_empty());
+        heard(&mut g, r#"{"t":"end","won":1,"by":[1],"felled":2,"board":[{"id":1,"name":"Bobby","cls":"Druid","level":9,"felled":2,"wins":2,"won":1},{"id":2,"name":"Joe","cls":"Monk","level":4,"felled":0,"wins":0,"won":0}]}"#);
+        assert!(g.awaiting_match() && (g.player.level, g.player.xp) != xp && g.place == Place::Rift(Door::Region(1)), "the board is read where the match was");
+        // Both want another: it begins afresh.
+        heard(&mut g, r#"{"t":"again","n":2,"of":2}"#);
+        heard(&mut g, r#"{"t":"you","id":1,"mode":"versus","map":4,"room":"4821","key":"k"}"#);
+        heard(&mut g, r#"{"t":"start","map":4,"mode":"versus","rim":[600,400]}"#);
+        assert!(g.in_match() && g.place == Place::Rift(Door::Region(4)) && g.peers().is_empty() && g.enemies.is_empty() && g.match_line().is_some_and(|l| l.contains("Round 1")));
+        // The line breaks and is taken up again; nobody is sent home for it.
+        g.line_broke();
+        assert!(g.in_match() && g.match_line().is_some_and(|l| l.contains("broken")));
+        heard(&mut g, r#"{"t":"back"}"#);
+        assert!(g.online.as_ref().is_some_and(|o| o.lost.is_none()));
+        g.leave_online("");
+        assert!(g.online.is_none() && g.place == Place::Rift(Door::Companions) && !g.loot.is_empty(), "the spoils wait in the lobby");
+    }
+
+    #[test]
+    fn a_wrong_code_is_asked_for_again() {
+        let mut g = Game::new(Class::Druid);
+        g.enter_reach(None);
+        g.go_online(Mode::Coop);
+        assert!(g.awaiting_match() && g.online.as_ref().is_some_and(|o| !o.called && o.phase == Phase::Choosing), "nobody is called before a way is chosen");
+        g.call_server("1234");
+        assert!(g.online.as_ref().is_some_and(|o| o.phase == Phase::Calling && o.called));
+        g.told(Told { t: "noroom".to_owned(), ..Told::default() });
+        assert!(g.online.as_ref().is_some_and(|o| o.phase == Phase::Typing && !o.wrong.is_empty()));
+        g.line_broke();
+        assert!(g.online.is_none(), "without a line there is nothing to wait for");
     }
 }

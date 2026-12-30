@@ -23,6 +23,8 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     const GATES = { coop: [2048, 944], royale: [4704, 1452], versus: [4390, 2595] };
     const enter = async (cls, name, mode) => {
       const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+      // Kept in reach, so that a line can be cut.
+      await context.addInitScript(() => { const Real = window.WebSocket; window.WebSocket = class extends Real { constructor(...a) { super(...a); window.line = this; } }; });
       await context.addInitScript(([hero, cls, x]) => { if (!localStorage.getItem('hellrift-save')) localStorage.setItem('hellrift-save', JSON.stringify({ heroes: [{ ...hero, class: cls, level: 60, perks: ['WideReach', 'IronWill', 'Echo', 'Devout'], sockets: [null, null, null, null, null, null], gear: [null, null, null, null, null, null],
         story: { golden: 6 }, mark: { door: 'Companions', inn: false, measure: 2, x: x[0], y: x[1], life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] } }] })); }, [hero, cls, GATES[mode]]);
       const p = await context.newPage();
@@ -45,9 +47,20 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       if (n >= 6) { await q.p.touchscreen.tap(...at(sw / 2 + 592, sh / 2 + 16)); await rest(q.p, 1500); }
       await q.p.touchscreen.tap(...at(sw / 2 - 555 + 185 * (n % 6) + 92, sh / 2)); await rest(q.p, 7000, 30);
     };
-    const choose = async (q, name) => { await rest(q.p, 4000, 30); await shot(q.p, name); };
-    for (const q of players) { await begin(q); await choose(q, `net-lobby-${q.name}`); }
-    await shot(players[1].p, 'net-wait');
+    // The panel at a gate: 0 anybody, 1 a room, 2 a friend's code. Then the keys of the code.
+    const way = async (q, i) => { await q.p.touchscreen.tap(...at(sw / 2, sh / 2 - 54 + 54 * i)); await rest(q.p, 1500, 10); };
+    const type = async (q, code) => { for (const d of code) { const i = d === '0' ? 10 : +d - 1; await q.p.touchscreen.tap(...at(sw / 2 + 62 + 82 * (i % 3), sh / 2 - 103 + 68 * Math.floor(i / 3))); await rest(q.p, 500, 6); } };
+    const [host, guest] = players;
+    for (const q of players) { await begin(q); await rest(q.p, 4000, 30); }
+    await shot(host.p, 'net-choose');
+    await way(host, 1);
+    for (let i = 0; i < 40 && !host.told.you; i++) await host.p.waitForTimeout(500);
+    const room = (host.told.you || {}).room || '';
+    await rest(host.p, 1000, 10); await shot(host.p, 'net-room');
+    if (!/^\d{4}$/.test(room)) problems.push('no room was opened: ' + JSON.stringify(host.told.you));
+    await way(guest, 2); await type(guest, room.slice(0, 2)); await shot(guest.p, 'net-code'); await type(guest, room.slice(2));
+    await rest(guest.p, 1500, 10); await shot(guest.p, 'net-wait');
+    if (!guest.told.you || guest.told.you.room !== room) problems.push('the code did not lead into the room');
     console.log('MEASURE online, waiting: ' + JSON.stringify(await now()));
     await players[0].p.waitForTimeout(16000);
     for (const q of players) await shot(q.p, `net-versus-${q.name}`);
@@ -64,22 +77,34 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
         const at = `round ${w.round}, ${w.p.map(x => x.w).join(' to ')}`;
         if (!seen.has(at)) { seen.add(at); console.log(`MEASURE online, ${at}: apart ${d.toFixed(0)}, life ${w.p.map(x => x.l).join(' and ')}`); }
       }
+      // Once, the guest's line is cut in the middle of it all.
+      if (i === 6) { await guest.p.evaluate(() => window.line.close()); await rest(guest.p, 1500, 8); await shot(guest.p, 'net-cut'); }
       if (i % 25 === 12 && shots < 4) await shot(players[shots % 2].p, 'net-fight' + shots++);
       await players[0].p.waitForTimeout(400);
     }
     const last = players[0].told.w;
     console.log('MEASURE online, last word: ' + JSON.stringify(last && { round: last.round, p: last.p }));
     console.log('MEASURE online, ending: ' + JSON.stringify(players.map(q => q.told.end || null)));
-    for (const q of players) { await lift(q, []); await shot(q.p, `net-end-${q.name}`); }
+    console.log('MEASURE online, taken up again: ' + JSON.stringify(guest.told.back || null));
+    if (!guest.told.back) problems.push('the broken line was not taken up again');
+    for (const q of players) { await lift(q, []); await rest(q.p, 1500, 8); await shot(q.p, `net-end-${q.name}`); q.told.start = null; }
+    // Both want another.
+    for (const q of players) { await q.p.touchscreen.tap(...at(sw / 2 + 120, sh / 2 + 113)); await rest(q.p, 800, 8); }
+    for (let i = 0; i < 40 && !(host.told.start && guest.told.start); i++) await host.p.waitForTimeout(500);
+    console.log('MEASURE online, once more: ' + JSON.stringify([host.told.start, guest.told.start]));
+    if (!host.told.start || !guest.told.start) problems.push('a second match did not begin');
+    await rest(host.p, 3000, 20); await shot(host.p, 'net-again');
+    for (const q of players) await q.context.close();
+    // Their places are kept a quarter of a minute, and then it is over.
+    await new Promise(done => setTimeout(done, 22000));
     const after = await now();
     console.log('MEASURE online, afterwards: ' + JSON.stringify(after));
     if (after.matches > 0) problems.push('the match between two phones did not end');
-    for (const q of players) await q.context.close();
     // Then co-op and Battle Royale, two phones each.
     for (const mode of ['coop', 'royale']) {
       const pair = [];
       for (const [cls, name] of [['Crusader', 'Bobby'], ['Wizard', 'Joe']]) pair.push(await enter(cls, name, mode));
-      for (const q of pair) await begin(q);
+      for (const q of pair) { await begin(q); await rest(q.p, 4000, 30); await way(q, 0); }
       await rest(pair[1].p, 3000, 20);
       if (pair[0].told.you) await pair[0].p.touchscreen.tap(...at(sw / 2 + 120, sh / 2 + 103));
       for (let i = 0; i < 40 && !pair[1].told.w; i++) await pair[0].p.waitForTimeout(1000);

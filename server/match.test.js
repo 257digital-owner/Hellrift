@@ -95,3 +95,11 @@ test('on a painted platform everybody and everything starts on the oval, and sta
     assert.ok(m.foes.every(f => m.out(f) < 0.95));
   }
 });
+test('a fallen friend is lifted by whoever stays by them', () => {
+  const [m, a, b] = ready('coop', 2);
+  m.rest = 99; m.hurt(b, 2, null); a.x = b.x + 40; a.y = b.y;
+  run(m, 1); assert.ok(!b.alive && b.lift > 0.3 && b.lift < 0.6);
+  a.x = b.x + 300; const had = b.lift; run(m, 0.5); assert.ok(b.lift < had, 'and not from afar');
+  a.x = b.x + 40; run(m, 2.5);
+  assert.ok(b.alive && b.life === 0.5);
+});
