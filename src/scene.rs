@@ -147,6 +147,7 @@ impl Game {
         let view = View::tilted(self.cam + self.feel.offset(), self.time, 1.0 - self.mirror.near, self.eye.scale());
         art::look(view.depth());
         let lights = self.lights(&view);
+        self.draw_void();
         let feet = view.screen(self.player.seen_at()) + vec2(0.0, 18.0);
         let window = self.window(feet);
         let sitters = self.sitters(&view, screen_width() / window.w, art.gpu.on());
@@ -327,6 +328,15 @@ impl Game {
             d.draw_edge(view);
         }
         dungeon::atmosphere(&self.map, view);
+    }
+
+    /// What lies past the floor is never black: a haze in the zone's own colour, lighter far off and darker near.
+    fn draw_void(&self) {
+        let t = crate::zones::theme(self.map.zone_at(self.player.pos));
+        let (w, h) = (screen_width(), screen_height());
+        let far = Color::new(t.ambient[0] * 0.5, t.ambient[1] * 0.5, t.ambient[2] * 0.5, 1.0);
+        let near = Color::new(t.shade[0] * 2.0 + 0.01, t.shade[1] * 2.0 + 0.01, t.shade[2] * 2.0 + 0.01, 1.0);
+        art::patch(art::SOLID, [vec2(0.0, 0.0), vec2(w, 0.0), vec2(w, h), vec2(0.0, h)], [far, far, near, near], 0.0, 0.0);
     }
 
     /// In front of the mirror the world steps back into the dark, and a soft light stands behind the hero.
