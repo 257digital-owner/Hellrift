@@ -20,6 +20,7 @@ pub const LT: u32 = 6;
 pub const RT: u32 = 7;
 pub const VIEW: u32 = 8;
 pub const MENU: u32 = 9;
+pub const LEFT_STICK: u32 = 10;
 pub const RIGHT_STICK: u32 = 11;
 pub const UP: u32 = 12;
 pub const DOWN: u32 = 13;

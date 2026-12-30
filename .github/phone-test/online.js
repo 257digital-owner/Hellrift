@@ -20,7 +20,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   {
     const players = [];
     // Each phone wakes in the lobby, standing in the gate of its mode.
-    const GATES = { coop: [2784, 909], royale: [5760, 1509], versus: [5736, 3128] };
+    const GATES = { square: [4800, 3500], coop: [3580, 909], royale: [7100, 1647], versus: [7335, 3573] };
     const enter = async (cls, name, mode) => {
       const context = await browser.newContext({ viewport: { width: 915, height: 412 }, screen: { width: 915, height: 412 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
       // Kept in reach, so that a line can be cut.
@@ -35,7 +35,6 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       await p.goto('http://127.0.0.1:8000/?server=ws://127.0.0.1:10000'); await p.waitForTimeout(16000);
       return { p, context, name, cls, told, line: await context.newCDPSession(p) };
     };
-    for (const [cls, name] of [['Druid', 'Bobby'], ['Sorceress', 'Joe']]) players.push(await enter(cls, name, 'versus'));
     const at = (x, y) => [x * fit, y * fit];
     const lift = (q, points) => q.line.send('Input.dispatchTouchEvent', { type: points.length ? 'touchMove' : 'touchEnd', touchPoints: points });
     const down = (q, points) => q.line.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points });
@@ -50,6 +49,31 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     // The panel at a gate: 0 anybody, 1 a room, 2 a friend's code. Then the keys of the code.
     const way = async (q, i) => { await q.p.touchscreen.tap(...at(sw / 2, sh / 2 - 54 + 54 * i)); await rest(q.p, 1500, 10); };
     const type = async (q, code) => { for (const d of code) { const i = d === '0' ? 10 : +d - 1; await q.p.touchscreen.tap(...at(sw / 2 + 62 + 82 * (i % 3), sh / 2 - 103 + 68 * Math.floor(i / 3))); await rest(q.p, 500, 6); } };
+    // First the lobby itself: both are in it at once, see each other, become friends, and one calls the other to a match.
+    {
+      const pair = [];
+      for (const [cls, name] of [['Crusader', 'Bobby'], ['Monk', 'Joe']]) pair.push(await enter(cls, name, 'square'));
+      const [a, b] = pair, until = async (what, f) => { for (let i = 0; i < 60 && !f(); i++) await a.p.waitForTimeout(500); if (!f()) problems.push('the lobby: ' + what); };
+      const tap = async (q, x, y) => { await q.p.touchscreen.tap(...at(x, y)); await rest(q.p, 1500, 10); };
+      for (const q of pair) { await begin(q); await rest(q.p, 4000, 30); }
+      await until('the two phones did not meet', () => a.told.crowd && a.told.crowd.who.length === 2 && a.told.sq && b.told.sq);
+      console.log('MEASURE lobby: ' + JSON.stringify([a.told.crowd, a.told.sq]));
+      await down(b, [lean(0, 0)]); await lift(b, [lean(-80, 0)]); await b.p.waitForTimeout(1200); await lift(b, []); await rest(a.p, 1000, 10);
+      for (const q of pair) await shot(q.p, `lobby-together-${q.name}`);
+      await tap(a, 116, 130); await shot(a.p, 'lobby-here'); await tap(a, sw / 2 + 270, sh / 2 - 121); await tap(a, sw / 2 + 299, sh / 2 - 183);
+      await until('nobody was asked to be a friend', () => b.told.ask); await rest(b.p, 1000, 10); await shot(b.p, 'lobby-asked');
+      await tap(b, sw / 2 - 116, 158); await until('they did not become friends', () => a.told.friend && b.told.friend);
+      await until('a friend is not seen to be there', () => a.told.pals && a.told.pals.who.length === 1);
+      await tap(a, 116, 130); await shot(a.p, 'lobby-friends'); await tap(a, sw / 2 + 270, sh / 2 - 121); await shot(a.p, 'lobby-invite'); await tap(a, sw / 2, sh / 2 + 42);
+      await until('the friend was not called', () => b.told.call); await rest(b.p, 1000, 10); await shot(b.p, 'lobby-called');
+      await tap(b, sw / 2 - 116, 158); await until('the call did not lead into the room', () => a.told.you && b.told.you && a.told.you.room === b.told.you.room);
+      await rest(b.p, 1500, 10); await shot(b.p, 'lobby-room');
+      const kept = await b.p.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save')); return [!!s.soul, s.friends]; });
+      console.log('MEASURE lobby, kept in the save: ' + JSON.stringify(kept)); if (!kept[0] || (kept[1] || []).length !== 1) problems.push('the lobby: the friend is not in the save');
+      for (const q of pair) await q.context.close();
+      await new Promise(done => setTimeout(done, 3000));
+    }
+    for (const [cls, name] of [['Druid', 'Bobby'], ['Sorceress', 'Joe']]) players.push(await enter(cls, name, 'versus'));
     const [host, guest] = players;
     for (const q of players) { await begin(q); await rest(q.p, 4000, 30); }
     await shot(host.p, 'net-choose');

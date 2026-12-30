@@ -67,6 +67,7 @@ mod scenery;
 mod shots;
 mod skills;
 mod sound;
+mod square;
 mod spoils;
 mod step;
 mod stones;
@@ -685,6 +686,9 @@ async fn main() {
                 } else if g.talk.is_some() {
                     g.talk_input(tap.is_some() || thumbs.tap.is_some());
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
+                } else if g.square.open() {
+                    g.square_input(tap.or(thumbs.tap));
+                    thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
                 } else if g.awaiting_match() {
                     g.online_input(tap.or(thumbs.tap));
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
@@ -703,8 +707,13 @@ async fn main() {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
                 } else if (is_key_pressed(KeyCode::P) || thumbs.pressed[touch::PAUSE]) && !g.dead {
                     g.paused = true;
+                } else if !g.bag_open && !g.map_open && !g.dead && g.touch_field(tap.or(thumbs.tap)) {
+                    thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
                 }
+                g.square.keep(&mut save);
                 if quit {
+                    // Out of the lobby, and of whatever else is shared.
+                    phone::net("c");
                     game = None;
                     next_frame().await;
                     continue;

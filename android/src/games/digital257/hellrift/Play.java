@@ -1,7 +1,9 @@
 package games.digital257.hellrift;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -10,6 +12,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
+import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -29,6 +32,8 @@ public class Play extends Activity {
     private static final String HOME = "https://" + HOST + "/";
     private WebView page;
     private long leaving;
+    /** The page's wish to use the microphone, while the player is being asked. */
+    private PermissionRequest wish;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -48,6 +53,30 @@ public class Play extends Activity {
             public boolean onConsoleMessage(ConsoleMessage m) {
                 android.util.Log.i("Hellrift", m.messageLevel() + " " + m.message());
                 return true;
+            }
+
+            /** The microphone, for the game's own pages and nothing else. */
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                String[] all = request.getResources();
+                if (!HOST.equals(request.getOrigin().getHost()) || all.length != 1 || !PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(all[0])) {
+                    request.deny();
+                } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(all);
+                } else {
+                    if (wish != null) {
+                        wish.deny();
+                    }
+                    wish = request;
+                    requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 1);
+                }
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (wish == request) {
+                    wish = null;
+                }
             }
         });
         page.setWebViewClient(new WebViewClient() {
@@ -76,6 +105,20 @@ public class Play extends Activity {
         });
         setContentView(page);
         page.loadUrl(HOME);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
+        super.onRequestPermissionsResult(code, names, answers);
+        if (wish == null) {
+            return;
+        }
+        if (answers.length > 0 && answers[0] == PackageManager.PERMISSION_GRANTED) {
+            wish.grant(wish.getResources());
+        } else {
+            wish.deny();
+        }
+        wish = null;
     }
 
     /** One of the game's files, by its path on the site. */

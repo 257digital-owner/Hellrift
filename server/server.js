@@ -4,25 +4,26 @@
 const http = require('http');
 const { createHash, randomUUID, randomInt } = require('crypto');
 const { Match, MODES, TICK } = require('./match');
+const { Squares } = require('./square');
 
 const PORT = process.env.PORT || 10000;
-const MOST_MATCHES = 40, LONGEST = 2048, TALK = 60;
+const MOST_MATCHES = 40, LONGEST = 2048, TALK = 60, VOICE = 40;
 // Seconds a lost player's place is kept, a finished match waits for another round, and the last of them for the others to want one.
 const AWAY = 15, AFTER = 40, HURRY = 8;
 // Pages that may connect. A program that is not a browser sends no origin.
 const HOMES = (process.env.HOMES || 'https://257digital-owner.github.io,https://appassets.androidplatform.net').split(',');
 const welcome = origin => !origin || HOMES.includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 
-const matches = new Set();
+const matches = new Set(), squares = new Squares();
 let playing = 0;
 
 const server = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
-  res.end(JSON.stringify({ game: 'Hellrift', playing, matches: matches.size }));
+  res.end(JSON.stringify({ game: 'Hellrift', playing, matches: matches.size, lobby: [...squares.squares].reduce((n, s) => n + s.size, 0) }));
 });
 
 function frame(text, op = 1) {
-  const body = Buffer.from(text), n = body.length;
+  const body = Buffer.isBuffer(text) ? text : Buffer.from(text), n = body.length;
   const head = n < 126 ? Buffer.from([0x80 | op, n]) : n < 65536 ? Buffer.from([0x80 | op, 126, n >> 8, n & 255]) : Buffer.concat([Buffer.from([0x80 | op, 127, 0, 0, 0, 0]), Buffer.from([n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255])]);
   return Buffer.concat([head, body]);
 }
@@ -33,11 +34,13 @@ server.on('upgrade', (req, socket) => {
   const accept = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   socket.setNoDelay(true);
-  const who = { match: null, id: 0, v: 1, card: null, missed: 0, heard: Date.now(), said: 0, send: m => { if (socket.writable && socket.writableLength < 200000) socket.write(frame(JSON.stringify(m))); }, close: () => socket.end(frame('', 8)) };
+  const who = { match: null, soul: null, id: 0, v: 1, card: null, missed: 0, heard: Date.now(), said: 0, spoke: 0, voice: false,
+    // A voice that would come late is not sent at all.
+    speak: b => { if (socket.writable && socket.writableLength < 16000) socket.write(frame(b, 2)); }, send: m => { if (socket.writable && socket.writableLength < 200000) socket.write(frame(JSON.stringify(m))); }, close: () => socket.end(frame('', 8)) };
   sockets.add(who);
   playing += 1;
   let rest = Buffer.alloc(0), gone = false;
-  const over = () => { if (!gone) { gone = true; playing -= 1; sockets.delete(who); lost(who); socket.destroy(); } };
+  const over = () => { if (!gone) { gone = true; playing -= 1; sockets.delete(who); lost(who); squares.gone(who); socket.destroy(); } };
   socket.on('data', data => {
     rest = Buffer.concat([rest, data]);
     while (rest.length >= 2) {
@@ -53,6 +56,7 @@ server.on('upgrade', (req, socket) => {
       who.heard = Date.now();
       if (op === 8) return over();
       if (op === 9) socket.write(frame(body, 10));
+      if (op === 2 && n <= 600 && ++who.spoke <= VOICE) squares.speak(who, body);
       if (op === 1 && ++who.said <= TALK) { try { hear(who, JSON.parse(body.toString())); } catch { return over(); } }
     }
   });
@@ -113,16 +117,23 @@ function freeRoom() {
   for (;;) { const code = String(randomInt(1000, 10000)); if (!taken.has(code)) return code; }
 }
 
+// What a hero goes by, made fit to be shown to others.
+function card(m) {
+  const name = String(m.name || '').replace(/[^\p{L}\p{N} '-]/gu, '').trim().slice(0, 16) || 'Pilgrim';
+  const cls = String(m.cls || '').replace(/[^A-Za-z]/g, '').slice(0, 16);
+  return { name, cls, level: Math.min(999, Math.max(1, Math.floor(Number(m.level) || 1))) };
+}
+
 function hear(who, m) {
   if (!m || typeof m !== 'object') return;
   if (m.t === 'n') return who.send({ t: 'n', k: Number(m.k) || 0 });
   if (m.t === 'back') return back(who, m.key);
+  if (m.t === 'hello') return squares.hello(who, m, card(m));
+  squares.hear(who, m);
   if (m.t === 'join' && Object.hasOwn(MODES, m.mode)) {
     quit(who);
-    const name = String(m.name || '').replace(/[^\p{L}\p{N} '-]/gu, '').trim().slice(0, 16) || 'Pilgrim';
-    const cls = String(m.cls || '').replace(/[^A-Za-z]/g, '').slice(0, 16);
     who.v = Math.floor(Number(m.v) || 1);
-    who.card = { name, cls, level: Math.min(999, Math.max(1, Math.floor(Number(m.level) || 1))) };
+    who.card = card(m);
     // Games from before the painted platforms still play on a round one, among themselves.
     const oval = who.v >= 2, code = /^\d{4}$/.test(m.room) ? String(m.room) : '';
     let match;
@@ -186,7 +197,8 @@ const clock = setInterval(() => {
     }
     if (!match.crowd.size && ![...match.players.values()].some(p => p.away > 0)) matches.delete(match);
   }
-  if (beat % 15 === 0) for (const who of sockets) { who.said = 0; if (now - who.heard > 30000) who.close(); }
+  if (beat % 2 === 0) squares.step(beat);
+  if (beat % 15 === 0) for (const who of sockets) { who.said = who.spoke = 0; if (now - who.heard > 30000) who.close(); }
 }, TICK * 1000);
 
 if (require.main === module) server.listen(PORT, '0.0.0.0', () => console.log(`Hellrift online, port ${PORT}`));

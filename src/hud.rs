@@ -478,7 +478,7 @@ impl Game {
         } else if let Some((line, share)) = self.errand_line() {
             (line, share, crate::gold::ARROW)
         } else if self.in_lobby() {
-            ("Walk into a gate to choose".to_owned(), 1.0, Color::new(0.20, 0.85, 0.74, 1.0))
+            (self.square_line(), 1.0, Color::new(0.20, 0.85, 0.74, 1.0))
         } else if q.open.is_some() && self.on_the_road() {
             ("The Guardian is down: take either road".to_owned(), 1.0, Color::new(0.20, 0.85, 0.74, 1.0))
         } else if q.open.is_some() {

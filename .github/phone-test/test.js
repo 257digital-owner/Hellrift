@@ -126,7 +126,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   // Both gates open and five levels won: he sends the hero on, map by map.
   await quest(6, 6406, 4294, 'town-mask');
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save')); const h = s.heroes.find(h => h.class === 'Crusader');
-    h.mark = { door: 'Companions', inn: false, measure: 2, x: 3045, y: 2932, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] }; localStorage.setItem('hellrift-save', JSON.stringify(s)); });
+    h.mark = { door: 'Companions', inn: false, measure: 2, x: 3805, y: 3615, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] }; localStorage.setItem('hellrift-save', JSON.stringify(s)); });
   await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(4000); await shot(page, 'lobby-mask'); await walk(0, -85, 450); await shot(page, 'gold-send');
   for (const [n, region, x, y] of [[0, 0, 4080, 3050], [3, 3, 4512, 4976], [5, 5, 6864, 5210]]) {
     await page.evaluate(([n, region, x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
@@ -159,7 +159,7 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
   for (const [name, x, y] of [['plaza', 1000, 560], ['horns', 690, 740], ['north', 1200, 250], ['east', 1440, 385]]) {
     await page.evaluate(([x, y]) => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader'); h.story.errand_on = false;
-      h.mark = { door: 'Companions', inn: false, measure: 2, x: x * 4.0, y: y * 4.0 / 0.82, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+      h.mark = { door: 'Companions', inn: false, measure: 2, x: x * 5, y: y * 5 / 0.82, life: 1, wave: 1, seed: 1, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       localStorage.setItem('hellrift-save', JSON.stringify(s)); }, [x, y]);
     await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(5500); await shot(page, `lobby-${name}`);
   }

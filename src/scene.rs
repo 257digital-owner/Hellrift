@@ -117,6 +117,13 @@ impl Game {
         lights
     }
 
+    /// A tap in the field, if it means something to the lobby or a friend.
+    pub fn touch_field(&mut self, tap: Option<Vec2>) -> bool {
+        let view = View::tilted(self.cam + self.feel.offset(), self.time, 1.0 - self.mirror.near, self.eye.scale());
+        let window = self.window(view.screen(self.player.seen_at()) + vec2(0.0, 18.0));
+        self.touch_square(tap, |p| (view.screen(p) - vec2(window.x, window.y)) * screen_width() / window.w)
+    }
+
     pub fn draw(&self, art: &mut Art) {
         if self.floor_new {
             // The floor is still being laid.
@@ -160,12 +167,21 @@ impl Game {
         if !mirror {
             self.draw_hud(art);
         }
+        if !self.bag_open && self.talk.is_none() && !self.awaiting_match() {
+            self.draw_square();
+        }
+        if self.in_match() && !self.bag_open && !self.dead {
+            self.draw_voice();
+        }
         if self.bag_open {
             self.draw_bag(art);
         } else if self.talk.is_some() {
             self.draw_talk(art);
         } else if self.awaiting_match() {
             self.draw_online();
+            if self.square.open() {
+                self.draw_square();
+            }
         } else if self.shop.is_some() {
             self.draw_counter(art);
         } else if self.quest.choosing() {

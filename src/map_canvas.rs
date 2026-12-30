@@ -202,6 +202,12 @@ impl Canvas {
             fires.extend((0..6).map(|k| { let a = k as f32 * std::f32::consts::TAU / 6.0; map.arena + vec2(a.cos(), a.sin()) * half }));
         } else {
             fires.extend([(860.0, 385.0), (1140.0, 385.0), (900.0, 540.0), (1100.0, 540.0)].map(at));
+            // A ring of fires round the great square, and columns between them.
+            let ring = |k: f32, far: f32| { let a = k * std::f32::consts::TAU / 10.0; at(self.circle) + at((300.0, 200.0)) * far * vec2(a.cos(), a.sin()) };
+            fires.extend((0..10).map(|k| ring(k as f32, 0.86)));
+            for k in 0..10 {
+                map.stand(ring(k as f32 + 0.5, 0.70), Scenery::Column);
+            }
         }
         // Two or three to a hall, so that nowhere lies in the dark.
         for r in map.rooms.iter().filter(|r| !matches!(r.role, Role::Arena)) {

@@ -22,7 +22,7 @@ def main():
     for land,name,halls,gates in re.findall(r'land: (\d+),\s*walk: include_bytes!\("\.\./assets/maps/(\w+)\.\w+\.png"\).*?halls: &\[(.*?)\n        \],.*?gates: &\[(.*?)\],\n',src,re.S):
         w=cv2.imread(f'{R}/assets/maps/{name}.walk.png')[...,2]; w=cv2.resize(w,(2048,1152),interpolation=cv2.INTER_LINEAR); m=(w>127).astype(np.uint8)
         # Roads wide enough for a fight to pass along them.
-        m=cv2.dilate(m,k(8 if land=='0' else 5))
+        m=cv2.dilate(m,k(20 if land=='0' else 5))
         for role,x,y,a,b in re.findall(r'Role::(\w+), ([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)',halls):
             a,b=float(a),float(b)
             if role=='Arena': a,b=max(a,RING[0]),max(b,RING[1])

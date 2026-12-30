@@ -102,6 +102,7 @@ pub struct Game {
     pub hunt: crate::gold::Hunt,
     /// The match being played or waited for, with others.
     pub online: Option<crate::online::Online>,
+    pub square: crate::square::Square,
     /// The gate being stepped through.
     pub diving: Option<Door>,
     /// The painted levels are played in 3D, and the one the hero is off to.
@@ -277,6 +278,7 @@ impl Game {
             altar_fight: None,
             hunt: Default::default(),
             online: None,
+            square: Default::default(),
             diving: None,
             in_3d: false,
             over_to: None,
@@ -473,7 +475,7 @@ impl Game {
         }
         self.follow_bars(dt);
         self.update_mirror(dt);
-        if self.paused || self.bag_open || self.map_open || self.world_open || self.floor_new {
+        if self.paused || self.bag_open || self.map_open || self.world_open || self.floor_new || self.square.open() {
             return;
         }
         if self.departing(dt) {
