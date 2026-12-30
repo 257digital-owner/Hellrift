@@ -241,18 +241,25 @@ impl Game {
 
     /// Names over the people and gates of the open world.
     pub fn draw_signs(&self, view: &View, window: Rect) {
+        let mut named: Vec<(Vec2, f32)> = Vec::new();
         for (i, &p) in self.map.folk.iter().enumerate().filter(|(_, p)| view.sees(**p, 200.0)) {
             let at = view.screen(p) + vec2(0.0, 18.0 - FOLK_HIGH * 1.08);
             let who = self.map.who[i];
             // The top of the screen belongs to the life bar, the task and the little map.
-            if crate::hud::covered(window, at) {
+            if crate::hud::covered(window, at) || who.name().contains(", ") && crate::hud::covered(window, at - vec2(0.0, 26.0)) {
                 continue;
             }
-            centered_text(who.name(), at.x, at.y, 19.0, mix(GOLD, WHITE, 0.35));
+            // What somebody is called stands small under who they are.
+            let (name, called) = who.name().split_once(", ").unwrap_or((who.name(), ""));
+            centered_text(name, at.x, at.y - if called.is_empty() { 0.0 } else { 15.0 }, 19.0, mix(GOLD, WHITE, 0.35));
+            if !called.is_empty() {
+                centered_text(called, at.x, at.y, 14.0, mix(GOLD, WHITE, 0.55));
+            }
+            named.push((at, crate::art::text_width(name, 19.0) / 2.0));
             // The tale waits on Maera until a hero has met her.
             if who == Who::Maren && self.story.now().goal == Goal::Speak || who == Who::Maera && !self.story.name_heard || who == Who::Mask && (self.story.golden == 0 || self.errands_open()) || who == Who::Dea && !self.storms_done() {
                 let bob = (self.time * 4.0).sin() * 4.0;
-                centered_text("!", at.x, at.y - 20.0 + bob, 40.0, GOLD);
+                centered_text("!", at.x, at.y - if called.is_empty() { 20.0 } else { 35.0 } + bob, 40.0, GOLD);
             }
         }
         for &(p, door) in self.map.portals.iter().filter(|g| view.sees(g.0, 320.0)) {
@@ -281,6 +288,11 @@ impl Game {
                 Door::Match(mode) => mode.sign().to_owned(),
                 Door::Home => "Lastlight".to_owned(),
             };
+            // Never through somebody's name: who stands before a gate goes first, until the hero is at it.
+            let half = crate::art::text_width(&name, 21.0) / 2.0;
+            if self.player.pos.distance(p) > 170.0 && named.iter().any(|(n, w)| (n.x - at.x).abs() < w + half + 8.0 && (n.y - at.y).abs() < 62.0) {
+                continue;
+            }
             let c = gate_color(door);
             centered_text(&name, at.x, at.y, 21.0, if open { mix(c, WHITE, 0.45) } else { DIM });
             let near = self.player.pos.distance(p + vec2(0.0, 44.0)) < 64.0;
