@@ -7,7 +7,7 @@ use crate::enemy::LONE;
 use crate::fx::{Effect, Shape};
 use crate::foes::{Danger, WORST_HIT};
 use crate::game::{Game, TAU};
-use crate::map::lands::{manner, title, FORTRESS};
+use crate::map::lands::{keeper, manner, FORTRESS};
 use crate::map::painted::ARENA;
 use crate::sites::Site;
 use crate::story::Place;
@@ -92,7 +92,8 @@ impl Game {
             e.kind = crate::map::lands::guardian(region);
             e.radius = 70.0;
             e.gait.solid = true;
-            if title(region).is_some() {
+            if let Some(name) = keeper(region) {
+                e.name = Some(name);
                 // Those of the tale are half as strong again as a gate's.
                 e.max_hp *= 1.5;
                 e.hp = e.max_hp;

@@ -243,6 +243,13 @@ impl Game {
     /// Wakes packs, runs shrines, vaults and the gate, and moves on when it is time.
     pub fn update_quest(&mut self, dt: f32) {
         self.quest.age += dt;
+        // Thunder follows the brighter beat of the lightning.
+        if self.map.zone_at(self.cam) == Zone::Storm {
+            let (was, now) = (crate::dungeon::lightning(self.time - dt - 0.4).0, crate::dungeon::lightning(self.time - 0.4).0);
+            if was < 0.8 && now >= 0.8 {
+                self.sfx.push(Sfx::Thunder);
+            }
+        }
         let at = self.player.pos;
         // The way to the hero, for everyone who cannot see them.
         self.flow_rest -= dt;

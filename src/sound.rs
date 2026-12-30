@@ -56,6 +56,7 @@ sounds![
     Cultist 0.55 0.12 ["cult1" "cult2" "cult3"],
     Roar 0.90 1.00 ["roar1" "roar2"],
     Fallen 0.90 1.00 ["fallen"],
+    Thunder 0.62 4.00 ["thunder1" "thunder2"],
     // Fortune.
     Gold 0.60 0.07 ["gold1" "gold2" "gold3" "gold4"],
     Rare 0.62 0.20 ["rare"],

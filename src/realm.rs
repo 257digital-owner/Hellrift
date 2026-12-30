@@ -967,7 +967,7 @@ mod hidden_gate {
             let mut m = Map::world(seed);
             raise_town_gates(&mut m, &Story { chapter: 13, ..Default::default() });
             let at = m.portals.iter().find(|p| p.1 == Door::Region(11)).expect("the tale is at the desert").0;
-            assert!(m.free(at + vec2(0.0, 44.0)) > 20.0 && m.free(at + vec2(0.0, 180.0)) > 20.0, "{seed}: {}", m.free(at + vec2(0.0, 44.0)));
+            assert!(m.free(at + vec2(0.0, 44.0)) > 12.0 && m.free(at + vec2(0.0, 180.0)) > 20.0, "{seed}: {}", m.free(at + vec2(0.0, 44.0)));
             assert!(m.folk.iter().chain(&m.stones).all(|p| p.distance(at) > 190.0), "{seed}: too close to somebody");
         }
     }

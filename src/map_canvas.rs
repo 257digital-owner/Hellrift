@@ -268,6 +268,10 @@ impl Canvas {
             if self.land > 0 {
                 map.pillars(i, true, rng);
                 map.fittings(i, rng);
+                if self.land > EVERY - 5 {
+                    // The lands of the tale are fuller.
+                    map.fittings(i, rng);
+                }
             }
         }
     }

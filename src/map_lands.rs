@@ -25,6 +25,12 @@ pub fn title(region: u8) -> Option<&'static str> {
     TALE_LANDS.get(usize::from(region.checked_sub(MAPS)?)).copied()
 }
 
+/// Who waits in its circle, by the place alone.
+pub fn keeper(region: u8) -> Option<&'static str> {
+    const OF: [&str; 5] = ["Guardian of the Buried City", "Guardian of the Storm Coast", "Guardian of the Giant's Bones", "Guardian of the Drowned Library", "Guardian of the Crystal Mine"];
+    OF.get(usize::from(region.checked_sub(MAPS)?)).copied()
+}
+
 /// What a map is called wherever it is spoken of.
 pub fn called(region: u8) -> String {
     title(region).map_or_else(|| { let (n, of) = number(region); format!("Map {n} of {of}") }, str::to_owned)

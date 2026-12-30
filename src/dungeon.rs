@@ -140,6 +140,20 @@ impl<'a> Lights<'a> {
     }
 }
 
+/// How brightly lightning lights the Storm Coast just now, from 0 to 1, and which bolt it is. Two soft beats, never closer
+/// than some seconds to the next.
+pub fn lightning(time: f32) -> (f32, i32) {
+    const EVERY: f32 = 7.5;
+    let n = (time / EVERY).floor() as i32;
+    let id = hash(n, 517);
+    let t = time - n as f32 * EVERY - unit(id, 1) * 3.0;
+    if t < 0.0 || unit(id, 2) < 0.25 {
+        return (0.0, n);
+    }
+    let beat = |at: f32, high: f32| if t < at { 0.0 } else { high * ((t - at) / 0.05).min(1.0) * (-(t - at - 0.05).max(0.0) * 6.5).exp() };
+    (beat(0.0, 0.55).max(beat(0.34, 1.0)), n)
+}
+
 /// Adds the dungeon's own lights.
 pub fn light_scene(map: &Map, view: &View, lights: &mut Lights) {
     for l in &map.lamps {
@@ -147,6 +161,14 @@ pub fn light_scene(map: &Map, view: &View, lights: &mut Lights) {
             let k = if l.flame > 0.0 { flicker(view.time, l.salt) } else { 0.96 + 0.04 * (view.time * 1.3 + l.salt as f32).sin() };
             let c = Color::new(l.color.r * k, l.color.g * k, l.color.b * k, 1.0);
             lights.lamp(l.pos, l.high, c, l.radius);
+        }
+    }
+    if map.zone_at(view.cam) == Zone::Storm {
+        // High up and off to one side, so everything that stands throws a long shadow.
+        let (k, n) = lightning(view.time);
+        if k > 0.01 {
+            let off = vec2(if n % 2 == 0 { -520.0 } else { 520.0 }, -330.0);
+            lights.lamp(view.cam + off, 420.0, Color::new(2.3 * k, 2.5 * k, 3.6 * k, 1.0), 1700.0);
         }
     }
     for p in &map.pools {
@@ -575,6 +597,44 @@ pub fn atmosphere(map: &Map, view: &View) {
             let k = (0.6 + 0.4 * (t * 0.35 + unit(id, 3) * 6.0).sin()) * (map.wall(p) / 130.0).min(1.0);
             stamp(MIST, view.screen(p), vec2(300.0, 105.0) * (0.8 + 0.5 * unit(id, 4)), 0.0, alpha(m, m.a * k), 0.7, 0.0);
         }
+    }
+    match map.zone_at(view.cam) {
+        // Rain, slanting with the wind, and where it lands.
+        Zone::Storm => {
+            for i in 0..110i32 {
+                let r = |s: u32| unit(hash(i, 733), s);
+                let near = 0.6 + 0.8 * r(1);
+                let y = (r(2) * 1300.0 - view.cam.y * SQUASH * near + t * 1150.0 * near).rem_euclid(h + 160.0) - 80.0;
+                let x = (r(3) * 1900.0 - view.cam.x * near - t * 250.0 * near).rem_euclid(w + 120.0) - 60.0;
+                let (long, c) = (vec2(-11.0, 50.0) * near, Color::new(0.70, 0.80, 0.95, 0.22 + 0.22 * r(4)));
+                patch(crate::art::SOLID, [vec2(x, y), vec2(x + 2.2, y), vec2(x + 2.2, y) + long, vec2(x, y) + long], [alpha(c, 0.0), alpha(c, 0.0), c, c], 1.0, 0.0);
+            }
+            for i in 0..34i32 {
+                let life = t * 1.9 + unit(hash(i, 811), 1);
+                let id = hash(i, life.floor() as i32 + 4000);
+                let p = view.min + (view.max - view.min) * vec2(unit(id, 2), unit(id, 3));
+                if map.wall(p) > 8.0 {
+                    let k = life.fract();
+                    let out = vec2(1.0, SQUASH * 0.8) * (4.0 + 15.0 * k);
+                    let c = Color::new(0.75, 0.86, 1.0, 0.34 * (1.0 - k));
+                    crate::art::ring(view.screen(p), out * 0.72, out, alpha(c, 0.0), c);
+                }
+            }
+            let flash = lightning(t).0;
+            draw_rectangle(0.0, 0.0, w, h, Color::new(0.62, 0.66, 1.0, 0.10 * flash));
+        }
+        // Sand on the wind, low and quick.
+        Zone::Sand => {
+            for i in 0..80i32 {
+                let r = |s: u32| unit(hash(i, 377), s);
+                let near = 0.6 + 0.8 * r(1);
+                let x = (r(2) * 1900.0 - view.cam.x * near + t * (150.0 + 260.0 * r(3)) * near).rem_euclid(w + 120.0) - 60.0;
+                let y = (r(4) * 1300.0 - view.cam.y * SQUASH * near + (t * 1.7 + r(5) * 6.0).sin() * 12.0).rem_euclid(h + 60.0) - 30.0;
+                let c = Color::new(1.0, 0.86, 0.60, 0.14 + 0.20 * r(6));
+                patch(crate::art::SOLID, [vec2(x, y), vec2(x + 20.0 * near, y - 1.0), vec2(x + 20.0 * near, y + 0.6), vec2(x, y + 1.6)], [alpha(c, 0.0), c, c, alpha(c, 0.0)], 1.0, 0.0);
+            }
+        }
+        _ => {}
     }
     // Motes: a slowly moving field that wraps around the screen. In the cathedral it snows, and
     // over the ruins petals come down.
