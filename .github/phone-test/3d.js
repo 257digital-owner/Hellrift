@@ -151,7 +151,7 @@ async function shot(page, name) {
     await gate.goto('http://127.0.0.1:8000/3d/?watch=1&sharp=0.6&gate=2&hero=Monk%201%201%20-&home=8001-0123456789abcdef');
     const asked = gate.url(); await gate.waitForFunction(() => window.hrReady, null, { timeout: 240000, polling: 500 });
     await gate.evaluate(() => { hr3dDone(20, true); document.getElementById('flat').click(); });
-    await gate.waitForURL(/8001/, { timeout: 60000 }).catch(() => {});
+    await gate.waitForURL(/:8001\//, { timeout: 60000 }).catch(() => {});
     console.log('MEASURE from a PC: ' + asked + ' then ' + gate.url());
     check('what is won goes home to a PC', gate.url().startsWith('http://127.0.0.1:8001/0123456789abcdef?done=Monk%202%2020%20won'));
   } catch (e) { problems.push('a level in 3D: ' + e.message.slice(0, 200)); }
