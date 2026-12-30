@@ -533,7 +533,7 @@ impl Game {
         let q = &self.quest;
         if self.place == Place::Reach {
             label(&self.whereabouts(), vec2(mid, 16.0), 24.0, GOLD);
-            label(self.chapter_title(), vec2(mid, 38.0), 17.0, mix(GOLD, WHITE, 0.55));
+            label(&self.chapter_line(), vec2(mid, 38.0), 17.0, mix(GOLD, WHITE, 0.55));
             label(&self.task(), vec2(mid, 58.0), 17.0, Color::new(0.90, 0.86, 0.96, 1.0));
             // The four seals, filled as they are won; then the eight nails.
             let (won, all) = if self.story.chapter >= crate::story::NAILS { (self.shards(), 8) } else { (self.story.seals() as usize, 4) };

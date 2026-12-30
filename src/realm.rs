@@ -820,6 +820,12 @@ impl Game {
         if self.golden_road() { "What Is Golden" } else if self.story.now().goal == Goal::Free && self.nail_step().is_some() { "The Eight Nails" } else { self.story.now().title }
     }
 
+    /// The same with its number, for as long as there are chapters left.
+    pub fn chapter_line(&self) -> String {
+        let (at, all) = (usize::from(self.story.chapter) + 1, crate::story::CHAPTERS.len() - 1);
+        if self.golden_road() || at > all { self.chapter_title().to_owned() } else { format!("Chapter {at} of {all}:  {}", self.chapter_title()) }
+    }
+
     /// The task in hand, with how far along it is.
     pub fn task(&self) -> String {
         if self.golden_road() {

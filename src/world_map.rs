@@ -202,8 +202,8 @@ impl Game {
         let w = crate::art::text_width(&seals, 18.0);
         shadow_text(&seals, x + wide - w, y, 18.0, WHITE);
         y += 27.0;
-        let task = self.chapter_title();
-        shadow_text(&format!("Task: {task}"), x, y, 18.0, Color::new(1.0, 0.92, 0.30, 1.0));
+        let task = self.chapter_line();
+        shadow_text(&task, x, y, 18.0, Color::new(1.0, 0.92, 0.30, 1.0));
 
         // What the marks are.
         let stone = if self.outdoors() { "Waystone: tap to travel" } else { "Waystone" };

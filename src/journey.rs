@@ -37,7 +37,8 @@ pub fn parts(story: &Story, sites: &[u32], depth: u32) -> Vec<Part> {
     let stones = count(WAYSTONES, &|i| story.stone_woken(i + 1));
     let doors = (story.secrets & 0b111).count_ones();
     vec![
-        ("Story", u32::from(story.chapter).min(tale), tale, 25.0),
+        // Every chapter of all four acts.
+        ("Chapters", u32::from(story.chapter).min(tale), tale, 36.0),
         ("Story lands", story_lands(story), 5, 8.0),
         ("Levels", won, Site::ALL.len() as u32, 25.0),
         ("Gate maps", roads, ROADS, 12.0),
