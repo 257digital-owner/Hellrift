@@ -904,7 +904,7 @@ fn backstory(name: &str) -> &'static str {
         "Dawnsworn" => "Dawnsworn: the Warden's last squire, afraid of what his master has become.",
         "Bogweaver" => "Bogweaver: she knows the hags' names. They were her neighbours.",
         "Longspear" => "Longspear: she hunts the one creature that got past the Warden's door.",
-        "Golden Mask" => "Golden Mask: he was somebody once. Whoever fells Malachor may wear his face.",
+        "Golden Mask" => "Golden Mask: Who am I? Whoever fells Malachor may wear his face.",
         "Veilblade" => "Veilblade: once paid to kill the Warden, she stayed to guard him.",
         _ => "The Rift is open and Lastlight's lamps are burning low. Who will answer?",
     }
