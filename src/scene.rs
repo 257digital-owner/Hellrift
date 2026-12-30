@@ -980,7 +980,7 @@ impl Game {
             // A name that would lie over another is left out; the bar still shows.
             let at = vec2(feet.x, top - 8.0);
             let free = named.iter().all(|n| (n.x - at.x).abs() > 170.0 || (n.y - at.y).abs() > 20.0);
-            if e.elite && e.awake && free && !crate::hud::covered(window, at) {
+            if (e.elite || e.kind == crate::actors::Foe::Orc) && e.awake && free && !crate::hud::covered(window, at) {
                 named.push(at);
                 let c = mix(e.affixes.first().map_or(GOLD, |a| a.color()), WHITE, 0.25);
                 centered_text(&e.title(), feet.x, top - 8.0, 19.0, c);

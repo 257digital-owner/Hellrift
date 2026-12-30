@@ -57,10 +57,14 @@ def turned(y,p,r):
 # only the face, inside a hood or helm. `ahead`: where it is to look, in degrees to the side and up.
 def worn(P,lab,on,near,size):
     c=[l for l in np.nonzero(size>60)[0] if near[l]<np.where(size>60,near,9).min()+.03]; return max(c,key=lambda l:np.percentile(P[on&(lab==l)][:,2],90))
+def under(P,lab,on,near,size):
+    """The face under a cap with a visor: of the pieces near it, the one that reaches lowest."""
+    c=[l for l in np.nonzero(size>60)[0] if near[l]<np.where(size>60,near,9).min()+.06]; return min(c,key=lambda l:np.percentile(P[on&(lab==l)][:,1],3))
 FACES={
  'skelezar':dict(full=1,hat=worn,shrink=.30,back=.50,nape=.45,wear=(0,.014,.004),dome=(98,122,142),ahead=(0,4),eyes=0,k=dict(skull=1,brow=.6,nose=0,lips=0,ears=0,jaw=.98),close=dict(aicL=(1078,320),aicR=(1175,320),hole=(1126,384),mid=(1126,304),lips=(1126,432),chin=(1126,504),cheekL=(1030,345),cheekR=(1224,345))),
  'bloq':dict(full=1,hat=worn,shrink=0,back=.84,nape=.42,dome=(140,172,190),ahead=(0,4),eyes=0,k=dict(skull=1,brow=.6,nose=0,lips=0,ears=0,jaw=1.0),close=dict(aicL=(1072,304),aicR=(1180,304),hole=(1126,380),mid=(1126,288),lips=(1126,428),chin=(1126,508),cheekL=(1018,330),cheekR=(1234,330))),
  'nathan':dict(full=1,hat=worn,shrink=0,hair=1,ahead=(0,4),k=dict(beard=.85,brow=1.3,jaw=1.05,lips=.6,ears=.6),close=dict(ailL=(1052,290),aiiL=(1101,293),aiiR=(1147,293),ailR=(1197,288),tip=(1124,338),base=(1124,353),wingL=(1098,345),wingR=(1151,345),mouthL=(1096,392),mouthR=(1158,392),lips=(1127,393),browL=(1070,264),browR=(1178,262),mid=(1124,282))),
+ 'orc':dict(full=1,hat=under,shrink=.45,back=.80,deep=1.52,below=232,dome=(56,82,80),tint=(1.,1.05,.88),fits=(1.15,1.08,1.10),wear=(0,-.012,.010),ahead=(0,5),k=dict(ears=0,beard=.12,brow=1.45,jaw=1.14,nose=1.05,lips=.35),close=dict(ailL=(1048,283),aiiL=(1102,289),aiiR=(1170,290),ailR=(1226,283),tip=(1135,326),base=(1135,352),wingL=(1092,341),wingR=(1178,341),mouthL=(1078,405),mouthR=(1192,405),lips=(1135,404),chin=(1135,492),browL=(1074,262),browR=(1196,262),mid=(1135,276))),
  'odin':dict(full=1,uneven=1,back=.92,hat=worn,shrink=0,hair=1,ahead=(0,4),k=dict(beard=.8,brow=1.3,jaw=1.08,lips=.6,ears=.6),close=dict(ailL=(1054,318),aiiL=(1099,322),aiiR=(1152,324),ailR=(1204,320),tip=(1128,370),base=(1127,387),wingL=(1100,380),wingR=(1155,380),mouthL=(1084,428),lips=(1128,428),browL=(1072,292),mid=(1126,312))),
  'daom':dict(full=1,uneven=1,hat=worn,shrink=.35,back=.45,nape=.3,ahead=(0,3),eyes=0,k=dict(ears=0,brow=.45,jaw=.93,nose=.85,lips=1.1,chin=.85),close=dict(ailL=(1055,295),aiiL=(1100,296),aiiR=(1144,295),ailR=(1191,293),tip=(1119,346),base=(1119,357),wingL=(1101,352),wingR=(1138,352),mouthL=(1090,389),mouthR=(1152,391),lips=(1120,390),chin=(1120,440),mid=(1121,288),browL=(1078,270),browR=(1168,270))),
  'dea':dict(full=1,near=(.30,.62),paint=lambda *q:old_smile(*q),ahead=(4,4),hat=lambda P,lab,on,near,size:int(np.argmin(np.where(size>60,near,9))),k=dict(beard=.55,brow=1.0,jaw=1.08,lips=.7),at=dict(ailL=(458.2,214.2),aiiL=(476.0,213.2),aiiR=(491.2,213.0),tip=(492.0,236.0),base=(487.0,242.5),wingL=(477.5,241.5),mouthL=(457.0,251.8),mouthR=(493.0,251.0),lips=(479.0,254.0),chin=(471.5,289.5),browL=(465.8,206.8),lobeL=(412.0,240.0),mid=(485.0,211.2))),
@@ -174,6 +178,7 @@ def head(n,m,kind):
         mk=np.zeros(art.shape[:2],np.uint8); cv2.fillPoly(mk,[np.array(OPEN[n],np.int32)],1); mk=cv2.GaussianBlur(cv2.erode(mk,np.ones((5,5))).astype(np.float32),(0,0),1.); w*=cv2.remap(mk,at[...,0],at[...,1],cv2.INTER_LINEAR)
     if near_ is not None:
         wh_=(near_[0].min(-1)>236).astype(np.uint8); nn_,lb_,st_,_=cv2.connectedComponentsWithStats(wh_); rim_h=set(lb_[0])|set(lb_[-1])|set(lb_[:,0])|set(lb_[:,-1]); eyes_=[F['close'][a_] for a_ in F['close'] if a_[:2]=='ai']; low_=near_[0].min(-1); wh_=np.isin(lb_,[i_ for i_ in range(1,nn_) if i_ in rim_h or (st_[i_,4]>25 and np.median(low_[lb_==i_])>=250 and min(np.hypot(st_[i_,0]+st_[i_,2]/2-e_[0],st_[i_,1]+st_[i_,3]/2-e_[1]) for e_ in eyes_)>45)]).astype(np.uint8); ink=cv2.GaussianBlur(1-cv2.dilate(wh_,np.ones((9,9),np.uint8)).astype(np.float32),(0,0),2.); w=w*cv2.remap(ink,hi_at[...,0],hi_at[...,1],cv2.INTER_LINEAR)
+    if near_ is not None and 'below' in F: w=w*smooth(F['below']-14,F['below']+14,hi_at[...,1]).astype(np.float32)      # above this the close-up shows only what is worn
     if abs(q[0])>.2: w=w*(1-.85*smooth(*F.get('near',(.02,.40)),tt*np.sign(q[0]))).astype(np.float32)      # the far cheek is seen aslant: the near one serves for both
     w2=w[:,::-1]; other=mine[:,::-1]; a1,a2=w**2.5+1e-6,w2**2.5*.8+1e-6; a2=a2*(1-smooth(.02,.20,w)) if F.get('uneven') else a2; new=(mine*a1[...,None]+other*a2[...,None])/(a1+a2)[...,None]; sure=smooth(.05,.45,w if F.get('uneven') else np.maximum(w,w2))
     if full:
@@ -194,6 +199,7 @@ def head(n,m,kind):
         ex=np.abs(Xt[...,0]); g=np.exp(-.5*((ex-.150)/.055)**2-.5*((Xt[...,1]-.511)/.020)**2)*(np.cos(tt)>.2)*F.get('eyes',1); lm=out.mean(-1,keepdims=True); ctr=cv2.GaussianBlur(out,(0,0),S/40.); out=np.clip(out+(out-ctr)*.7*g[...,None]+out*.28*g[...,None],0,255)
     if F.get('paint'): out=F['paint'](out.astype(np.float32),Xt,tt)
     out=np.clip(out*F.get('bright',1),0,250)
+    if 'tint' in F: out=np.clip(out*np.array(F['tint'],np.float32),0,250)
     if F.get('void'): out=out*0+np.array([12,10,8.])
     if 'dome' in F:         # bare bone, where the painter shows none
         rng=np.random.RandomState(5); f_=lambda k_:cv2.GaussianBlur(rng.randn(S,S).astype(np.float32),(0,0),S/k_)*S/k_*3.5; b_=np.array(F['dome'],np.float32)*(1+.07*f_(90)+.09*f_(22))[...,None]; m_=(1-cv2.GaussianBlur(sure.astype(np.float32),(0,0),S/60.))[...,None]; out=out*(1-m_)+b_*m_
@@ -220,7 +226,7 @@ def head(n,m,kind):
     ro,_=cv2.Rodrigues(Rt); lim_=np.radians(38); an=np.linalg.norm(ro); ro=ro*min(1,lim_/max(an,1e-6)); Rt,_=cv2.Rodrigues(ro); base=piv+np.array([0,.01,0]); share=wh.copy()
     def swing(Q,s): r1=np.stack([cv2.Rodrigues(ro*x)[0] for x in np.linspace(0,1,17)]); b=np.round(s*16).astype(int); return base+np.einsum('nab,nb->na',r1[b],Q-base)*(1+.10*s)[:,None]      # a face has to be read from above, on a phone
     P2=np.where(wh[:,None]>0,swing(old2,share),P); un=(N@M); r1=np.stack([cv2.Rodrigues(ro*x)[0] for x in np.linspace(0,1,17)]); N2=np.where(wh[:,None]>0,np.einsum('nab,nb->na',r1[np.round(share*16).astype(int)],np.where(wh[:,None]>.5,un,N)),N)
-    if hat.any(): P2[hat]=P[hat]+np.array(F.get('wear',(0,0,0))); N2[hat]=N[hat]
+    if hat.any(): P2[hat]=base+(P[hat]-base)*np.array(F.get('fits',(1,1,1)))+np.array(F.get('wear',(0,0,0))); N2[hat]=N[hat]
     # half-carried corners were lifted by half: put those back the same way
     part=(wh>0)&(wh<=.999); P2[part]=swing(P[part]+(old2[part]-P[part])*wh[part][:,None],share[part])
     V=swing(V,np.ones(len(V))); Nn=Nn@Rt.T

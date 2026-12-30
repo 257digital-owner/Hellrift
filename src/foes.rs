@@ -394,6 +394,8 @@ impl Game {
                     Foe::Revenant => (60.0..360.0).contains(&dist).then_some((0.85, 3.8)),
                     Foe::Furnace => (dist < 230.0).then_some((0.95, 4.2)),
                     Foe::Chained => (dist < 330.0).then_some((0.90, 4.2)),
+                    // He plants his feet and chops, wide and slow.
+                    Foe::Orc => (dist < 135.0).then_some((0.70, 3.6)),
                     // Brutes and the great skeletons bring their weight down.
                     Foe::Brute | Foe::RiftBrute | Foe::Troll | Foe::Skeleton => (dist < 170.0).then_some((0.95, 4.2)),
                     _ => None,
@@ -458,6 +460,8 @@ impl Game {
                         // The ball goes out along its chain.
                         let to = map.throw(e.pos, e.pos + dir * 370.0);
                         self.dangers.push(Danger { to: Some(to), pos: e.pos, tint: Some(SLAG), ..blow(e.pos, 54.0, wind, 1.7) });
+                    } else if kind == Foe::Orc {
+                        self.dangers.push(blow(e.pos + dir * dist.min(72.0), 78.0, wind, 1.25));
                     } else if kind.brute() || matches!(kind, Foe::Troll | Foe::Skeleton) {
                         self.dangers.push(blow(e.pos + dir * dist.min(80.0), 105.0, wind, 1.7));
                     }

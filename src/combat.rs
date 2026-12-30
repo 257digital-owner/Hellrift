@@ -321,7 +321,7 @@ impl Game {
                 Foe::Imp | Foe::Thief => Sfx::Imp,
                 Foe::Spider | Foe::Broodmother => Sfx::Bug,
                 Foe::Cultist | Foe::Priest | Foe::Acolyte | Foe::Herald | Foe::Toll | Foe::Oracle | Foe::Saint => Sfx::Cultist,
-                Foe::Goatman => Sfx::Beast,
+                Foe::Goatman | Foe::Orc => Sfx::Beast,
                 Foe::Skeleton | Foe::Revenant | Foe::Widow => Sfx::Bones,
                 Foe::Brute | Foe::Troll | Foe::Furnace | Foe::Chained | Foe::Executioner | Foe::Usurper | Foe::Husk | Foe::Jailer => Sfx::Brute,
                 Foe::Penitent | Foe::Reflection => Sfx::Bones,
@@ -375,7 +375,7 @@ impl Game {
         let (stain, chunk) = match kind {
             Foe::Imp | Foe::Thief => (Color::new(0.46, 0.01, 0.02, 0.85), Color::new(0.80, 0.10, 0.08, 1.0)),
             Foe::Spider | Foe::Broodmother | Foe::Stalker | Foe::Sythra => (Color::new(0.16, 0.34, 0.02, 0.85), Color::new(0.45, 0.72, 0.18, 1.0)),
-            Foe::Cultist => (Color::new(0.07, 0.20, 0.07, 0.80), Color::new(0.34, 0.55, 0.20, 1.0)),
+            Foe::Cultist | Foe::Orc => (Color::new(0.07, 0.20, 0.07, 0.80), Color::new(0.34, 0.55, 0.20, 1.0)),
             Foe::Goatman => (Color::new(0.34, 0.03, 0.02, 0.88), Color::new(0.55, 0.20, 0.10, 1.0)),
             // Stone and slag: they come apart in sparks.
             Foe::Revenant | Foe::Vesskar | Foe::Acolyte | Foe::Toll | Foe::Reflection | Foe::Odin => (Color::new(0.02, 0.16, 0.20, 0.85), Color::new(0.40, 0.95, 1.0, 1.0)),
