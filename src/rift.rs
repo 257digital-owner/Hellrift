@@ -164,7 +164,7 @@ impl Game {
         let only = match door {
             Door::Deep | Door::Throne => None,
             Door::Furnace => Some(Zone::Forge),
-            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Region(_) | Door::Oblivion | Door::Home | Door::Map(_) => None,
+            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Region(_) | Door::Oblivion | Door::Between | Door::Home | Door::Map(_) => None,
         };
         self.floor_seed = seed;
         self.map = match door {
@@ -243,6 +243,13 @@ impl Game {
     /// Wakes packs, runs shrines, vaults and the gate, and moves on when it is time.
     pub fn update_quest(&mut self, dt: f32) {
         self.quest.age += dt;
+        // Thunder follows the brighter beat of the lightning.
+        if self.map.zone_at(self.cam) == Zone::Storm {
+            let (was, now) = (crate::dungeon::lightning(self.time - dt - 0.4).0, crate::dungeon::lightning(self.time - 0.4).0);
+            if was < 0.8 && now >= 0.8 {
+                self.sfx.push(Sfx::Thunder);
+            }
+        }
         let at = self.player.pos;
         // The way to the hero, for everyone who cannot see them.
         self.flow_rest -= dt;
@@ -304,11 +311,6 @@ impl Game {
         if *left <= 0.0 {
             self.quest.depart = None;
             if let Some(door) = self.diving.take() {
-                if let (Door::Map(site), true) = (door, self.in_3d && matches!(door, Door::Map(s) if s.in_3d().is_some())) {
-                    // That is another page: whoever runs the game takes them there.
-                    self.over_to = Some(site);
-                    return true;
-                }
                 let (from, homeward) = (self.place, self.hunt.job.homeward);
                 self.enter_rift(door);
                 // Out of the gate that leads back to where they were.
@@ -357,7 +359,18 @@ impl Game {
                 self.story.fifth_rift = true;
                 self.save_wanted = true;
             }
-            self.banner = self.map.region().map_or_else(|| "THE GATE IS OPEN".to_owned(), |n| format!("MAP {} IS CLEARED", n % crate::map::lands::WORLD + 1));
+            // The map is remembered as cleared, for the hero's journey.
+            if let Some(n) = self.map.region().filter(|&n| n < crate::map::lands::EVERY && self.online.is_none()) {
+                // The first time the giant falls, the tale says what it was.
+                if n == crate::map::lands::FORTRESS && self.story.roads & (1 << n) == 0 {
+                    self.pending_talk = Some((2.6, crate::story::GIANT_FELL));
+                }
+                self.story.roads |= 1 << n;
+                self.save_wanted = true;
+            }
+            self.banner = self.map.region().map_or_else(|| "THE GATE IS OPEN".to_owned(), |n| if n == crate::map::lands::FORTRESS { "THE GIANT IS DOWN".to_owned() } else if crate::map::lands::title(n).is_some() {
+                format!("{} IS CLEARED - STORY LANDS {} OF 5", crate::map::lands::called(n).to_uppercase(), crate::journey::story_lands(&self.story))
+            } else { format!("MAP {} IS CLEARED", crate::map::lands::number(n).0) });
             self.banner_timer = 3.0;
             self.sfx.push(Sfx::Level);
             self.feel.quake(7.0);

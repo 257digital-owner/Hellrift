@@ -83,6 +83,11 @@ impl Scenery {
             Zone::Sky => [1.10, 0.48, 1.80],
             Zone::Heath | Zone::Mire | Zone::Chalk => [0.25, 1.15, 1.05],
             Zone::Cinder => [1.90, 0.34, 0.24],
+            Zone::Sand => [1.75, 1.10, 0.40],
+            Zone::Storm => [1.00, 0.62, 1.70],
+            Zone::Marrow => [1.10, 0.62, 1.30],
+            Zone::Library => [0.40, 1.55, 0.60],
+            Zone::Mine => [0.34, 0.95, 1.80],
         }
     }
 }
@@ -99,6 +104,10 @@ impl Monument {
             (Scenery::Statue | Scenery::Column, Zone::Throne) => [0.62, 0.50, 0.50],
             (Scenery::Statue | Scenery::Column | Scenery::Sarcophagus | Scenery::Tomb, Zone::Bone) => [0.96, 0.80, 0.70],
             (Scenery::Statue | Scenery::Column, Zone::Coast) => [0.56, 0.72, 0.80],
+            (Scenery::Statue | Scenery::Column | Scenery::Sarcophagus | Scenery::Tomb, Zone::Sand) => [1.0, 0.82, 0.58],
+            (Scenery::Statue | Scenery::Column | Scenery::Tomb, Zone::Storm) => [0.62, 0.72, 0.80],
+            (Scenery::Statue | Scenery::Pillar, Zone::Library) => [0.84, 0.96, 0.88],
+            (Scenery::Fern, Zone::Marrow) => [0.62, 0.70, 0.62],
             (Scenery::Fern, Zone::Heath | Zone::Cinder) => [0.80, 0.50, 0.32],
             (Scenery::Fern, Zone::Mire | Zone::Chalk) => [0.52, 0.52, 0.48],
             (Scenery::Stalagmite, _) => [0.84, 1.0, 0.86],

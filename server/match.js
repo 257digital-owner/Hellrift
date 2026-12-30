@@ -111,8 +111,7 @@ class Match {
     // Their word is taken for where they walked, but not for how fast.
     if (far <= p.stride + 20) {
       p.stride -= far;
-      const out = this.out(to), k = out > 1 ? 1 / out : 1;
-      p.x = to.x * k; p.y = to.y * k;
+      this.settle(p, to);
     } else {
       p.fixes += 1;
     }
@@ -121,6 +120,11 @@ class Match {
     p.swing = clamp(number(m.s), 0, 1); p.step = clamp(Math.floor(number(m.n)), 0, 2);
     p.blocking = m.b === 1 && p.broken <= 0 && p.guard > 0;
     if (m.r === 1 && p.rollRest <= 0) { p.roll = ROLL; p.rollRest = ROLL_REST; }
+  }
+  // Keeps them on the platform.
+  settle(p, to) {
+    const out = this.out(to), k = out > 1 ? 1 / out : 1;
+    p.x = to.x * k; p.y = to.y * k;
   }
   drink(id) {
     const p = this.players.get(id);
@@ -308,17 +312,25 @@ class Match {
       f.rest -= dt;
       if (f.wind > 0) { f.wind -= dt; continue; }
       if (far < own.reach && f.rest <= 0) {
-        f.wind = own.wind; f.rest = own.rest + this.luck() * 0.8 + own.wind;
-        for (let i = 0; i < own.blows; i++) {
-          const spread = i * 90, a = this.luck() * 2 * Math.PI;
-          this.falls.push({ id: this.ids++, x: near.x + Math.cos(a) * spread, y: near.y + Math.sin(a) * spread, wide: own.wide, left: own.wind + i * 0.35, delay: own.wind + i * 0.35, harm: own.harm });
-        }
+        this.aim(f, near);
       } else if (far > own.size + 34) {
         f.x += f.fx * own.speed * dt; f.y += f.fy * own.speed * dt;
       }
     }
-    // Nobody stands inside anybody.
-    for (const a of this.foes) for (const b of this.foes) {
+    this.apart(this.foes);
+  }
+  // A creature draws back for a blow, and where it will land is marked.
+  aim(f, near) {
+    const own = FOES[f.grade];
+    f.wind = own.wind; f.rest = own.rest + this.luck() * 0.8 + own.wind;
+    for (let i = 0; i < own.blows; i++) {
+      const spread = i * 90, a = this.luck() * 2 * Math.PI;
+      this.falls.push({ id: this.ids++, x: near.x + Math.cos(a) * spread, y: near.y + Math.sin(a) * spread, wide: own.wide, left: own.wind + i * 0.35, delay: own.wind + i * 0.35, harm: own.harm });
+    }
+  }
+  // Nobody stands inside anybody.
+  apart(foes) {
+    for (const a of foes) for (const b of foes) {
       const far = apart(a, b), room = FOES[a.grade].size + FOES[b.grade].size;
       if (a.id < b.id && far < room) { const k = (room - far) / 2 / (far || 1); a.x -= (b.x - a.x) * k; a.y -= (b.y - a.y) * k; b.x += (b.x - a.x) * k; b.y += (b.y - a.y) * k; }
     }
@@ -365,4 +377,4 @@ class Match {
   }
 }
 
-module.exports = { Match, MODES, MAPS, RIMS, CIRCLE, TICK, WAVES };
+module.exports = { Match, MODES, MAPS, RIMS, CIRCLE, TICK, WAVES, FOES, KINDS, GUARD, apart, short };

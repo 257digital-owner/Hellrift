@@ -142,7 +142,15 @@ pub fn skills(class: Class) -> &'static [SkillDef; 4] {
         skill("Blade Gyre", 8.0, 0.62, Whirl { radius: 135.0, secs: 2.5 }),
         skill("Shadowfall", 11.5, 3.8, Slam { radius: 158.0 }),
     ];
+    // What his riddles were about: silence, dawn and friendship.
+    static MASK: [SkillDef; 4] = [
+        skill("Silence", 6.0, 2.3, Nova { radius: 200.0, slow: 3.0 }),
+        skill("Golden Step", 4.0, 1.7, Dash { reach: 310.0, width: 78.0 }),
+        skill("Friendship", 13.0, 0.0, Ward { heal: 24.0, secs: 4.5 }),
+        skill("Dawn", 11.5, 4.1, Slam { radius: 172.0 }),
+    ];
     match class {
+        Class::Mask => &MASK,
         Class::Druid => &DRUID,
         Class::Sorceress => &SORCERESS,
         Class::Paladin => &PALADIN,

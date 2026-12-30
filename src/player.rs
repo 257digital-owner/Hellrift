@@ -43,6 +43,8 @@ pub enum Class {
     Hexer,
     Huntress,
     Assassin,
+    /// The Golden Mask, for whoever has finished everything there is to finish.
+    Mask,
 }
 
 impl Class {
@@ -51,7 +53,7 @@ impl Class {
     pub fn kin(self) -> Class {
         match self {
             Class::Druid => Class::Barbarian,
-            Class::Sorceress => Class::Wizard,
+            Class::Sorceress | Class::Mask => Class::Wizard,
             Class::Paladin => Class::Crusader,
             Class::Hexer => Class::Necromancer,
             Class::Huntress | Class::Assassin => Class::DemonHunter,
@@ -130,16 +132,21 @@ pub fn class_def(c: Class) -> ClassDef {
             name: "Veilblade", hp: 116.0, speed: 262.0, damage: 17.0, range: 88.0,
             attacks_per_sec: 2.4, melee: true, color: Color::new(0.16, 0.86, 0.84, 1.0),
         },
+        Class::Mask => ClassDef {
+            name: "Golden Mask", hp: 145.0, speed: 245.0, damage: 22.0, range: 470.0,
+            attacks_per_sec: 1.9, melee: false, color: Color::new(1.00, 0.78, 0.26, 1.0),
+        },
     }
 }
 
 /// How many heroes there are to choose from.
-pub const HEROES: usize = 12;
+pub const HEROES: usize = 13;
 pub const CLASSES: [Class; HEROES] = [
     Class::Barbarian, Class::Wizard, Class::Monk,
     Class::Necromancer, Class::DemonHunter, Class::Crusader,
     Class::Druid, Class::Sorceress, Class::Paladin,
     Class::Hexer, Class::Huntress, Class::Assassin,
+    Class::Mask,
 ];
 
 // ---------------------------------------------------------------- player

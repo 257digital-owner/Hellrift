@@ -23,6 +23,7 @@ mod camera;
 mod chat_box;
 mod secrets;
 mod journey;
+mod hints;
 mod menu_art;
 mod checkpoint;
 mod guard;
@@ -47,6 +48,9 @@ mod look;
 mod loot;
 mod map;
 mod mirror;
+mod controls;
+#[cfg(not(target_arch = "wasm32"))]
+mod outside;
 mod pad;
 mod panes;
 mod glb;
@@ -82,6 +86,7 @@ mod wonders;
 mod world_map;
 mod zones;
 
+use controls::{key, Act};
 use macroquad::prelude::*;
 
 use crate::art::GOLD;
@@ -168,7 +173,7 @@ impl Backdrop {
             m.shine(&view, self.map.zone_at(m.pos), i as u32 * 7);
         }
         dungeon::atmosphere(&self.map, &view);
-        art.gpu.end(gpu::Mood { shade: self.map.mood(cam, |t| t.shade), hurt: 0.0, drain: 0.15, dark: 0.42, far: 0.0, glow: 1.0 });
+        art.gpu.end(gpu::Mood { shade: self.map.mood(cam, |t| t.shade), hurt: 0.0, drain: 0.15, dark: 0.42, far: 0.0, glow: 1.0, warm: [1.0; 3], haze: [0.0; 3], rush: Vec2::ZERO, hero: vec2(0.5, 0.5) });
     }
 }
 
@@ -269,14 +274,15 @@ enum Choice {
 /// How large the heroes stand on their cards.
 const CARD_SIZE: f32 = 1.62;
 
-fn card_rect(i: usize) -> Rect {
+/// The card at `i` of `of` on this page: fewer than six stand in the middle.
+fn card_rect(i: usize, of: usize) -> Rect {
     let w = 190.0;
-    Rect::new(screen_width() / 2.0 - w * 3.0 + i as f32 * w + 5.0, screen_height() / 2.0 - 134.0, w - 10.0, 300.0)
+    Rect::new(screen_width() / 2.0 - w * of as f32 / 2.0 + i as f32 * w + 5.0, screen_height() / 2.0 - 134.0, w - 10.0, 300.0)
 }
 
 /// How a hero stands on their card; pointed at, they show what they can do.
-fn card_pose(i: usize, time: f32) -> Pose {
-    let on = card_rect(i).contains(pad::pointer());
+fn card_pose(i: usize, of: usize, time: f32) -> Pose {
+    let on = card_rect(i, of).contains(pad::pointer());
     let beat = time.rem_euclid(1.4) / 0.5;
     Pose {
         swing: if on && beat < 1.0 { beat.max(0.01) } else { 0.0 },
@@ -294,15 +300,16 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
     hall.title(sw / 2.0, (sh / 2.0 - 284.0).max(4.0), 104.0);
     art::flat(true);
     let mouse = pad::pointer();
+    let of = (CLASSES.len() - *page * 6).min(6);
     // The story of whoever is pointed at, and otherwise of each of the six on show in turn.
-    let shown = (0..6).find(|&i| card_rect(i).contains(mouse)).unwrap_or((time / 5.0) as usize % 6);
+    let shown = (0..of).find(|&i| card_rect(i, of).contains(mouse)).unwrap_or((time / 5.0) as usize % of);
     let told = CLASSES.get(*page * 6 + shown).map_or("", |c| backstory(class_def(*c).name));
     centered_text(told, sw / 2.0, 140.0, 22.0, Color::new(0.90, 0.86, 0.96, 1.0));
 
     let click = pad::click();
     // Six to a page: the first six, then the champions.
     let pages = CLASSES.len().div_ceil(6);
-    for (back, x) in [(true, card_rect(0).x - 74.0), (false, card_rect(5).x + card_rect(5).w + 14.0)] {
+    for (back, x) in [(true, card_rect(0, 6).x - 74.0), (false, card_rect(5, 6).x + card_rect(5, 6).w + 14.0)] {
         let way = if back { pages - 1 } else { 1 };
         let r = Rect::new(x.clamp(4.0, sw - 64.0), sh / 2.0 - 60.0, 60.0, 120.0);
         let on = r.contains(mouse);
@@ -320,16 +327,17 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
     }
     for (i, class) in CLASSES.iter().skip(*page * 6).take(6).enumerate() {
         let d = class_def(*class);
-        let r = card_rect(i);
+        let r = card_rect(i, of);
         let on = r.contains(mouse);
-        let latest = save.latest() == Some(*class) && !(0..6).any(|i| card_rect(i).contains(mouse));
+        let shut = *class == Class::Mask && !journey::mask_earned(&save.heroes);
+        let latest = save.latest() == Some(*class) && !(0..of).any(|i| card_rect(i, of).contains(mouse));
         menu_art::frame(r, d.color, on || latest);
         let stand = vec2(r.x + r.w / 2.0, r.y + 168.0);
         glow(stand - vec2(0.0, 70.0), 104.0, 104.0, alpha(d.color, if on { 0.75 } else { 0.45 }));
         stamp(RAYS, stand - vec2(0.0, 74.0), vec2(96.0, 96.0), time * 0.15 + i as f32, alpha(d.color, if on { 0.7 } else { 0.35 }), 1.0, 0.0);
         stamp(SHADE, stand, vec2(44.0, 17.0), 0.0, WHITE, 0.0, 0.0);
         menu_art::step(stand, mix(d.color, WHITE, 0.2));
-        let pose = card_pose(i, time);
+        let pose = card_pose(i, of, time);
         let look = save.hero(*class).map(|h| h.look).unwrap_or_default();
         let own = look.magic().unwrap_or(d.color);
         let marks = art.cast.marks(*class, stand, CARD_SIZE, &pose, art.gpu.mould().is_some());
@@ -342,7 +350,8 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
             adorn::wings(wings, &marks, own, WHITE, time, false);
         }
         let mut stage = Stage::plain(&art.gpu);
-        stage.hero(&art.cast, *class, stand, CARD_SIZE, WHITE, pose, 0.0);
+        // Only his shape is seen until he is earned.
+        stage.hero(&art.cast, *class, stand, CARD_SIZE, if shut { Color::new(0.05, 0.04, 0.02, 1.0) } else { WHITE }, pose, 0.0);
         stage.flush();
         if adorned {
             adorn::weapon(look.get(Part::Weapon), &marks, *class == Class::Monk, own, time);
@@ -352,6 +361,14 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
         }
         centered_text(d.name, r.x + r.w / 2.0, r.y + 200.0, 24.0, if on { GOLD } else { WHITE });
         // Life, damage and reach at a glance.
+        if shut {
+            for (n, line) in ["Finish every gate,", "rift and quest", "to wear his face"].into_iter().enumerate() {
+                centered_text(line, r.x + r.w / 2.0, r.y + 224.0 + n as f32 * 18.0, 17.0, LIGHTGRAY);
+            }
+            menu_art::plate(Rect::new(r.x + 16.0, r.y + r.h - 31.0, r.w - 32.0, 22.0), Color::new(0.09, 0.07, 0.06, 1.0), Color::new(0.42, 0.35, 0.24, 1.0));
+            centered_text("Locked", r.x + r.w / 2.0, r.y + r.h - 13.0, 17.0, LIGHTGRAY);
+            continue;
+        }
         for (n, (name, share)) in [("Life", d.hp / 170.0), ("Damage", d.damage / 23.0), ("Reach", d.range / 500.0)].into_iter().enumerate() {
             let y = r.y + 216.0 + n as f32 * 17.0;
             shadow_text(name, r.x + 14.0, y + 9.0, 15.0, LIGHTGRAY);
@@ -359,7 +376,7 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
             art::draw_rectangle(r.x + 70.0, y + 1.0, 96.0 * share.min(1.0), 7.0, mix(d.color, WHITE, 0.15));
         }
         let hero = save.hero(*class);
-        let line = hero.map_or_else(|| "New hero".to_owned(), |h| format!("Level {}   {}%", h.level, journey::percent(&journey::parts(&h.story, &h.sites))));
+        let line = hero.map_or_else(|| "New hero".to_owned(), |h| format!("Level {}   {}%", h.level, journey::percent(&journey::parts(&h.story, &h.sites, h.rift))));
         let (fill, metal) = if hero.is_some() { (Color::new(0.46, 0.28, 0.08, 1.0), chat_box::LEAF) } else { (mix(Color::new(0.09, 0.07, 0.06, 1.0), d.color, 0.16), Color::new(0.42, 0.35, 0.24, 1.0)) };
         menu_art::plate(Rect::new(r.x + 16.0, r.y + r.h - 31.0, r.w - 32.0, 22.0), fill, metal);
         centered_text(&line, r.x + r.w / 2.0, r.y + r.h - 13.0, 17.0, WHITE);
@@ -382,29 +399,27 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
             out = Some(Choice::Play(*class));
         }
     }
-    // How far along whoever is pointed at has come, or else whoever was played last.
-    let pointed = (0..6).find(|&i| card_rect(i).contains(mouse)).and_then(|i| CLASSES.get(*page * 6 + i).copied());
-    if let Some(h) = pointed.or_else(|| save.latest()).and_then(|c| save.hero(c)) {
-        draw_journey(h, sh);
+    if !save.heroes.is_empty() {
+        draw_journey(save, sh);
     }
     centered_text("Phone: left thumb moves, right thumb fights, drag a skill to aim it.    Computer: click a card or press 1 to 6.    Controller: stick and A.",
-        sw / 2.0, sh - 26.0, 18.0, Color::new(0.82, 0.80, 0.90, 0.9));
+        sw / 2.0, sh - 9.0, 18.0, Color::new(0.82, 0.80, 0.90, 0.9));
     art::flat(false);
     out
 }
 
-/// The bar under the cards: how much of the whole game one hero has done, and of what it is made.
-fn draw_journey(hero: &save::Hero, sh: f32) {
+/// The bar under the cards: how much of the whole game has been done, and of what it is made.
+fn draw_journey(save: &Save, sh: f32) {
     use chat_box::{slate, LEAF};
-    let parts = journey::parts(&hero.story, &hero.sites);
+    let parts = journey::whole(&save.heroes);
     let done = journey::percent(&parts);
     let wide = 780.0;
     // Clear of the "Start over" button above and the line of help below.
-    let r = Rect::new((screen_width() - wide) / 2.0, sh / 2.0 + 212.0, wide, 48.0);
+    let r = Rect::new((screen_width() - wide) / 2.0, sh / 2.0 + 210.0, wide, 64.0);
     slate(r);
-    let title = format!("YOUR JOURNEY  \u{2022}  {}", class_def(hero.class).name);
-    shadow_text(&title, r.x + 20.0, r.y + 21.0, 18.0, LEAF);
-    let left = r.x + 40.0 + art::text_width(&title, 18.0);
+    let title = "YOUR JOURNEY  \u{2022}  The whole game";
+    shadow_text(title, r.x + 20.0, r.y + 21.0, 18.0, LEAF);
+    let left = r.x + 40.0 + art::text_width(title, 18.0);
     let bar = Rect::new(left, r.y + 10.0, r.x + wide - 92.0 - left, 11.0);
     art::draw_rectangle(bar.x - 1.0, bar.y - 1.0, bar.w + 2.0, bar.h + 2.0, Color::new(0.56, 0.46, 0.28, 0.9));
     art::draw_rectangle(bar.x, bar.y, bar.w, bar.h, Color::new(0.05, 0.045, 0.04, 1.0));
@@ -412,8 +427,11 @@ fn draw_journey(hero: &save::Hero, sh: f32) {
     art::draw_rectangle(bar.x, bar.y, full, bar.h, Color::new(0.72, 0.54, 0.24, 1.0));
     art::draw_rectangle(bar.x, bar.y, full, bar.h * 0.4, Color::new(0.93, 0.78, 0.46, 1.0));
     shadow_text(&format!("{done}%"), bar.x + bar.w + 16.0, r.y + 23.0, 28.0, LEAF);
-    let each: Vec<String> = parts.iter().map(|p| format!("{} {}/{}", p.0, p.1, p.2)).collect();
-    centered_text(&each.join("     "), r.x + wide / 2.0, r.y + 40.0, 16.0, LIGHTGRAY);
+    // Two lines of what it is made of.
+    for (row, line) in parts.chunks(6).enumerate() {
+        let each: Vec<String> = line.iter().map(|p| format!("{} {}/{}", p.0, p.1, p.2)).collect();
+        centered_text(&each.join("    "), r.x + wide / 2.0, r.y + 39.0 + row as f32 * 17.0, 16.0, LIGHTGRAY);
+    }
 }
 
 #[macroquad::main(window_conf)]
@@ -463,6 +481,7 @@ async fn main() {
         }
     }
     let _ = painting;
+    controls::restore(&save.controls);
     let mut game: Option<Game> = None;
     // The cut scene being shown, over everything else.
     let mut cut: Option<cutscene::Playing> = None;
@@ -611,11 +630,11 @@ async fn main() {
                 let on_chart = tap.is_some_and(|at| hud::chart_rect(screen_width()).contains(at)) && !g.bag_open;
                 let opened = !g.world_open;
                 if g.map_open {
-                    if click || thumbs.tap.is_some() || is_key_pressed(KeyCode::M) || pad::back() {
+                    if click || thumbs.tap.is_some() || is_key_pressed(key(Act::Map)) || pad::back() {
                         g.map_open = false;
                     }
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                } else if (is_key_pressed(KeyCode::M) || thumbs.pressed[touch::MAP] || on_chart) && idle && !g.bag_open && !g.evolving() {
+                } else if (is_key_pressed(key(Act::Map)) || thumbs.pressed[touch::MAP] || on_chart) && idle && !g.bag_open && !g.evolving() {
                     // Out in the open land the map is the world's; below ground it is the floor's.
                     if g.place == story::Place::Reach { g.open_world_map() } else { g.map_open = true }
                     audio.play(Sfx::Click);
@@ -625,19 +644,19 @@ async fn main() {
                         g.hold_mirror();
                     }
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                    if !g.fresh && (is_key_pressed(KeyCode::Tab) || pad::back() || pad::pressed(pad::VIEW)) {
+                    if !g.fresh && (is_key_pressed(key(Act::Bag)) || pad::back() || pad::pressed(pad::VIEW)) {
                         g.bag_open = false;
                     } else if let Some(at) = tap {
                         g.click_bag(at);
                     }
-                } else if (is_key_pressed(KeyCode::Tab) || thumbs.pressed[touch::BAG]) && idle && !g.map_open {
+                } else if (is_key_pressed(key(Act::Bag)) || thumbs.pressed[touch::BAG]) && idle && !g.map_open {
                     g.bag_open = true;
                     g.pick = None;
                 }
                 let mut quit = false;
                 if g.world_open {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                    let leave = is_key_pressed(KeyCode::M) || pad::back() || is_key_pressed(KeyCode::P);
+                    let leave = is_key_pressed(key(Act::Map)) || pad::back() || is_key_pressed(key(Act::Pause));
                     let touch = tap.filter(|_| !opened).and_then(|at| g.world_touch(at, screen_width(), screen_height()));
                     match touch {
                         Some(world_map::Touch::Town) => g.go_to_town(),
@@ -655,15 +674,22 @@ async fn main() {
                     }
                 } else if g.paused {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
+                    let page = g.controls.is_some();
+                    if page {
+                        if let Some(kept) = g.controls_input(tap) {
+                            save.controls = kept;
+                            save.write();
+                        }
+                    }
                     if g.codex.is_some() {
                         if let Some(at) = tap {
                             g.codex_click(at);
                             audio.play(Sfx::Click);
-                        } else if is_key_pressed(KeyCode::P) || pad::pressed(pad::MENU) || pad::pressed(pad::B) {
+                        } else if is_key_pressed(key(Act::Pause)) || pad::pressed(pad::MENU) || pad::pressed(pad::B) {
                             g.codex = None;
                         }
                     }
-                    let choice = tap.filter(|_| g.codex.is_none()).and_then(|at| g.pause_click(at));
+                    let choice = tap.filter(|_| g.codex.is_none() && !page).and_then(|at| g.pause_click(at));
                     match choice {
                         Some(Pause::Resume) => g.paused = false,
                         Some(Pause::Sound) => {
@@ -693,19 +719,13 @@ async fn main() {
                         Some(Pause::World) => g.open_world_map(),
                         Some(Pause::Town) => g.go_to_town(),
                         Some(Pause::Codex) => g.codex = Some(0),
+                        Some(Pause::Controls) => g.controls = Some(controls::Page::default()),
                         Some(Pause::Subtitles) => {
                             save.no_subtitles = !save.no_subtitles;
                             g.subtitles = !save.no_subtitles;
                             save.write();
                         }
-                        Some(Pause::Gate3d) => {
-                            // Saved first: coming back, the hero is still here.
-                            if let Some(site) = g.level_in_3d().filter(|_| g.story.pilgrims_gate_defeated) {
-                                save.put(g.to_save());
-                                phone::gate3d(site.in_3d().unwrap_or(1), &g.for_3d());
-                            }
-                        }
-                        None if g.codex.is_none() && (is_key_pressed(KeyCode::P) || pad::pressed(pad::MENU) || pad::pressed(pad::B)) => g.paused = false,
+                        None if g.codex.is_none() && !page && (is_key_pressed(key(Act::Pause)) || pad::pressed(pad::MENU) || pad::pressed(pad::B)) => g.paused = false,
                         None => {}
                     }
                     if choice.is_some() {
@@ -733,7 +753,7 @@ async fn main() {
                         g.evolve(i);
                     }
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                } else if (is_key_pressed(KeyCode::P) || thumbs.pressed[touch::PAUSE]) && !g.dead {
+                } else if (is_key_pressed(key(Act::Pause)) || thumbs.pressed[touch::PAUSE]) && !g.dead {
                     g.paused = true;
                 } else if !g.bag_open && !g.map_open && !g.dead && g.touch_field(tap.or(thumbs.tap)) {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
@@ -791,17 +811,32 @@ async fn main() {
                 // so a slow phone gets a rougher picture but not a slower game.
                 let dt = get_frame_time().min(pilot::LONGEST);
                 let steps = (dt * 30.0 - 0.01).ceil().max(1.0);
-                g.in_3d = phone::HAS_3D && g.story.pilgrims_gate_defeated && pilot.is_none() && !phone::flat();
                 for step in 0..steps as u32 {
                     g.again = step > 0;
                     g.update(dt / steps);
                     // A press counts once, however many steps the frame takes.
                     g.thumbs.once();
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let theirs: Vec<_> = spoils::read(&phone::spoils()).into_iter().filter(|v| v.class == g.player.class).collect();
+                    if !theirs.is_empty() {
+                        g.bring_back(&theirs);
+                        g.paused = false;
+                        g.cut_camera();
+                        save.put(g.to_save());
+                    }
+                }
                 if let Some(site) = g.over_to.take() {
                     // Their place in town is kept; coming back, they stand by the gate.
                     save.put(g.to_save());
                     phone::gate3d(site.in_3d().unwrap_or(1), &g.for_3d());
+                    // A PC shows it in the browser, and the game waits here.
+                    if cfg!(not(target_arch = "wasm32")) {
+                        g.paused = true;
+                        g.banner = "THE INTER-DIMENSIONAL PLANE IS OPEN IN YOUR BROWSER".to_owned();
+                        g.banner_timer = 6.0;
+                    }
                 }
                 // A test bot has no time for stories.
                 if let Some((wait, scene)) = &mut g.pending_cut {
@@ -869,6 +904,7 @@ fn backstory(name: &str) -> &'static str {
         "Dawnsworn" => "Dawnsworn: the Warden's last squire, afraid of what his master has become.",
         "Bogweaver" => "Bogweaver: she knows the hags' names. They were her neighbours.",
         "Longspear" => "Longspear: she hunts the one creature that got past the Warden's door.",
+        "Golden Mask" => "Golden Mask: he was somebody once. Whoever finishes everything may wear his face.",
         "Veilblade" => "Veilblade: once paid to kill the Warden, she stayed to guard him.",
         _ => "The Rift is open and Lastlight's lamps are burning low. Who will answer?",
     }

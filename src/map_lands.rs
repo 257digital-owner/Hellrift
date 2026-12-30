@@ -11,10 +11,49 @@ use crate::rng::Rng;
 /// How many maps a world has, and how many there are in both: the Companion's Gate's, then the Oblivion Gate's. The server holds its matches on the same ones: see `MAPS` in `server/match.js`.
 pub const WORLD: u8 = 5;
 pub const REGIONS: u8 = 2 * WORLD;
+/// The last map of the Oblivion Gate, where the main boss of the game stands. It is no field for matches.
+pub const FORTRESS: u8 = REGIONS;
+/// Every map behind the two gates.
+pub const MAPS: u8 = REGIONS + 1;
+
+/// All of them, with the five lands the tale itself crosses, which are never numbered.
+pub const EVERY: u8 = MAPS + 5;
+const TALE_LANDS: [&str; 5] = ["The Buried Desert City", "The Storm Coast", "The Valley of the Dead Giant", "The Drowned Library", "The Crystal Mine"];
+
+/// The name of a land of the tale, if this is one.
+pub fn title(region: u8) -> Option<&'static str> {
+    TALE_LANDS.get(usize::from(region.checked_sub(MAPS)?)).copied()
+}
+
+/// Who waits in its circle, by the place alone.
+pub fn keeper(region: u8) -> Option<&'static str> {
+    const OF: [&str; 5] = ["Guardian of the Buried City", "Guardian of the Storm Coast", "Guardian of the Giant's Bones", "Guardian of the Drowned Library", "Guardian of the Crystal Mine"];
+    OF.get(usize::from(region.checked_sub(MAPS)?)).copied()
+}
+
+/// What a map is called wherever it is spoken of.
+pub fn called(region: u8) -> String {
+    title(region).map_or_else(|| { let (n, of) = number(region); format!("Map {n} of {of}") }, str::to_owned)
+}
+
+/// Which painted level's Guardian the one of a land of the tale fights like.
+pub fn manner(region: u8) -> Option<crate::sites::Site> {
+    use crate::sites::Site;
+    [Site::Glass, Site::Coast, Site::Catacombs, Site::Temple, Site::Crater].get(usize::from(region.checked_sub(MAPS)?)).copied()
+}
+
+/// Which map of its gate this is, from 1, and how many that gate has.
+pub fn number(region: u8) -> (u8, u8) {
+    if region < WORLD { (region + 1, WORLD) } else { (region - WORLD + 1, MAPS - WORLD) }
+}
+
 /// The Guardian of each map.
-const GUARDIANS: [Foe; REGIONS as usize] = [
+const GUARDIANS: [Foe; EVERY as usize] = [
     Foe::RiftBrute, Foe::Hag, Foe::Valkyrie, Foe::Maw, Foe::Executioner,
     Foe::NorthOne, Foe::Hag, Foe::NorthThree, Foe::NorthFour, Foe::NorthFive,
+    Foe::Giant,
+    // Those of the tale.
+    Foe::Revenant, Foe::Oracle, Foe::Skeleton, Foe::Priest, Foe::Jailer,
 ];
 
 /// The Guardian of a map.
@@ -87,7 +126,7 @@ mod tests {
 
     #[test]
     fn each_map_can_be_walked_from_end_to_end() {
-        for region in 0..REGIONS {
+        for region in 0..EVERY {
             for seed in 0..10 {
                 let m = Map::of_region(region, seed * 977 + 5);
                 reachable(&m);
@@ -105,9 +144,45 @@ mod tests {
         }
     }
 
+    /// The server walks co-op's creatures over these maps, so it must know them as they are. Run with
+    /// `HELLRIFT_WRITE_LANDS=1` to write them down anew.
+    #[test]
+    fn the_server_walks_the_same_maps() {
+        const CELL: f32 = 48.0;
+        let lands: Vec<String> = (0..EVERY).map(|n| {
+            let m = Map::of_region(n, 1 + u64::from(n));
+            let size = (m.extent() / CELL).floor();
+            let (w, h) = (size.x as usize, size.y as usize);
+            let (mut runs, mut floor, mut long) = (Vec::new(), false, 0);
+            for i in 0..w * h {
+                let p = (vec2((i % w) as f32, (i / w) as f32) + vec2(0.5, 0.5)) * CELL;
+                let edge = i % w == 0 || i % w == w - 1 || i < w || i >= w * (h - 1);
+                let here = !edge && m.free(p) > 14.0;
+                if here != floor {
+                    runs.push(long.to_string());
+                    (floor, long) = (here, 0);
+                }
+                long += 1;
+            }
+            runs.push(long.to_string());
+            let at = |p: Vec2| format!("{:.0},{:.0}", p.x - m.arena.x, p.y - m.arena.y);
+            let list = |all: Vec<String>| all.join(",");
+            format!("{{\"w\":{w},\"h\":{h},\"mid\":[{:.0},{:.0}],\"start\":[{}],\"shrines\":[{}],\"packs\":[{}],\"runs\":[{}]}}",
+                m.arena.x, m.arena.y, at(m.start), list(m.shrines.iter().map(|&p| format!("[{}]", at(p))).collect()),
+                list(m.packs.iter().map(|k| format!("[{},{}]", at(k.pos), u8::from(m.rooms[k.room].role == crate::map::Role::Vault))).collect()), runs.join(","))
+        }).collect();
+        let now = format!("[\n{}\n]\n", lands.join(",\n"));
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/server/lands.json");
+        if std::env::var("HELLRIFT_WRITE_LANDS").is_ok() {
+            std::fs::write(path, &now).expect("written down");
+        } else if let Ok(was) = std::fs::read_to_string(path) {
+            assert!(was == now, "the maps have changed: write server/lands.json anew and put the server out again");
+        }
+    }
+
     #[test]
     fn walls_never_hide_floor_behind_them() {
-        for region in 0..REGIONS {
+        for region in 0..EVERY {
             let m = Map::of_region(region, 3);
             for e in m.edges.iter().filter(|e| e.high.0 == crate::map::TALL && e.high.1 == crate::map::TALL && e.faces()) {
                 let mid = (e.a + e.b) * 0.5;
@@ -148,6 +223,15 @@ mod tests {
             g.raise_warden();
             assert_eq!(g.enemies.iter().filter(|e| e.boss).count(), 1);
             assert!(g.enemies[0].pos.distance(g.map.arena) < ARENA);
+            // The road on is sealed until it falls.
+            if n + 1 < first + WORLD {
+                through(g, Door::Region(n + 1));
+                assert_eq!(g.place, Place::Rift(Door::Region(n)), "sealed");
+                g.at_gate = 0.0;
+                g.player.pos = g.map.start;
+                g.update_tale(0.1);
+                g.pay_toll(0.0, true);
+            }
         }
         for n in (first..first + WORLD - 1).rev() {
             through(g, if n == WORLD && g.place == Place::Reach { Door::Oblivion } else { Door::Region(n) });

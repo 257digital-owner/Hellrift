@@ -73,6 +73,9 @@ pub struct Save {
     /// The fixed, wide camera is in use, not the close one.
     #[serde(default)]
     pub wide_camera: bool,
+    /// Which keys and buttons do what, if not as at first: see `controls.rs`.
+    #[serde(default)]
+    pub controls: Vec<u8>,
     /// Story scenes are shown without their words.
     #[serde(default)]
     pub no_subtitles: bool,
@@ -213,7 +216,7 @@ mod tests {
             seen: 0,
             held: vec![crate::boons::Blessing::Wrath, crate::boons::Blessing::Storms],
         };
-        let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1, wide_camera: true, no_subtitles: true, soul: "0f".to_owned(), friends: vec![crate::square::Friend { soul: "ab".to_owned(), name: "Joe".to_owned() }], discord: "bobby".to_owned(), voice: true, name: "Bobby".to_owned(), named: true, blocked: Vec::new(), status: "ready".to_owned() };
+        let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1, wide_camera: true, controls: vec![1], no_subtitles: true, soul: "0f".to_owned(), friends: vec![crate::square::Friend { soul: "ab".to_owned(), name: "Joe".to_owned() }], discord: "bobby".to_owned(), voice: true, name: "Bobby".to_owned(), named: true, blocked: Vec::new(), status: "ready".to_owned() };
         let text = serde_json::to_string(&save).unwrap();
         assert_eq!(serde_json::from_str::<Save>(&text).unwrap(), save);
     }

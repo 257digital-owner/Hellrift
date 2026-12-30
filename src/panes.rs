@@ -9,7 +9,6 @@ use crate::bag::{button, frame, plate, DIM, EDGE, LIT};
 use crate::evolve::{title, Attr, Perk, EVOLVE_AT};
 use crate::game::Game;
 use crate::hud::panel;
-use crate::sites::Site;
 use crate::sound::Sfx;
 use crate::stones::Peril;
 use crate::story::{Door, Place};
@@ -19,7 +18,7 @@ pub enum Tab { Gear, Growth, Look }
 
 /// What the pause menu was asked to do.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Pause { Resume, Sound, Shake, Graphics, Peril, Save, Quit, World, Town, Codex, Subtitles, Gate3d }
+pub enum Pause { Resume, Sound, Shake, Graphics, Peril, Save, Quit, World, Town, Codex, Subtitles, Controls }
 
 pub fn tab_rect(i: usize) -> Rect {
     let f = frame();
@@ -32,22 +31,21 @@ fn attr_rect(i: usize) -> Rect {
 pub fn power_rect(i: usize) -> Rect {
     Rect::new(screen_width() / 2.0 - 435.0 + i as f32 * 295.0, screen_height() / 2.0 - 60.0, 280.0, 210.0)
 }
-/// The first button is as wide as the panel, the rest stand in pairs, and in a painted level the
-/// way into 3D lies across the foot, the whole menu standing `lift` higher to make room.
+/// The first button is as wide as the panel and the rest stand in pairs, all of it `lift` above the middle.
 fn pause_rect(i: usize, lift: f32) -> Rect {
     let (x, y) = (screen_width() / 2.0, screen_height() / 2.0 - 136.0 - lift);
     let row = i.div_ceil(2) as f32 * 62.0;
     match i {
-        0 | 11 => Rect::new(x - 262.0, y + row, 524.0, 52.0),
+        0 => Rect::new(x - 262.0, y + row, 524.0, 52.0),
         _ => Rect::new(x - 262.0 + if i.is_multiple_of(2) { 266.0 } else { 0.0 }, y + row, 258.0, 52.0),
     }
 }
 
-const PAUSE: [Pause; 12] =
-    [Pause::Resume, Pause::Sound, Pause::Shake, Pause::Graphics, Pause::Peril, Pause::Save, Pause::Quit, Pause::World, Pause::Town, Pause::Codex, Pause::Subtitles, Pause::Gate3d];
+const PAUSE: [Pause; 11] =
+    [Pause::Resume, Pause::Sound, Pause::Shake, Pause::Graphics, Pause::Peril, Pause::Save, Pause::Quit, Pause::World, Pause::Town, Pause::Codex, Pause::Subtitles];
 
-/// How much taller the menu is for the way into 3D.
-const FOOT: f32 = 62.0;
+/// How far above the middle of the screen the menu stands.
+const LIFT: f32 = 31.0;
 
 impl Game {
     /// Whether something is open that is tapped, rather than the field being played on.
@@ -55,18 +53,13 @@ impl Game {
         self.paused || self.bag_open || self.map_open || self.world_open || self.talk.is_some() || self.shop.is_some() || self.quest.choosing() || self.evolving() || self.dead || self.square.open() || self.awaiting_match()
     }
 
-    /// The painted level that can be seen in 3D from here, counted from 1.
-    pub fn level_in_3d(&self) -> Option<Site> {
-        match self.place {
-            Place::Rift(Door::Map(site)) if crate::phone::HAS_3D && site.in_3d().is_some() => Some(site),
-            _ => None,
-        }
-    }
-
     /// Which pause-menu button is under `at`.
     pub fn pause_click(&self, at: Vec2) -> Option<Pause> {
-        let (count, lift) = if self.level_in_3d().is_some() { (12, FOOT) } else { (11, FOOT / 2.0) };
-        (0..count).find(|&i| pause_rect(i, lift).contains(at)).map(|i| PAUSE[i])
+        let lift = LIFT;
+        if crate::controls::way_in(lift).contains(at) {
+            return Some(Pause::Controls);
+        }
+        (0..PAUSE.len()).find(|&i| pause_rect(i, lift).contains(at)).map(|i| PAUSE[i])
     }
 
     pub fn click_growth(&mut self, at: Vec2) {
@@ -191,30 +184,32 @@ impl Game {
     pub fn draw_pause(&self) {
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.06, 0.62));
-        let deep = self.level_in_3d().is_some();
+        if self.controls.is_some() {
+            self.draw_controls();
+            return;
+        }
         if let Some(chosen) = self.codex {
             self.draw_codex(chosen);
             return;
         }
-        let won = self.story.pilgrims_gate_defeated;
-        let (count, foot, lift) = if deep { (12, FOOT, FOOT) } else { (11, 0.0, FOOT / 2.0) };
+        let lift = LIFT;
         use crate::chat_box::{filigree, slate, tile, Kind, Mark, LEAF};
-        slate(Rect::new(sw / 2.0 - 292.0, sh / 2.0 - 212.0 - lift, 584.0, 516.0 + foot));
+        slate(Rect::new(sw / 2.0 - 292.0, sh / 2.0 - 212.0 - lift, 584.0, 516.0));
         centered_text("GAME MENU", sw / 2.0, sh / 2.0 - 166.0 - lift, 40.0, LEAF);
         filigree(vec2(sw / 2.0, sh / 2.0 - 149.0 - lift), 240.0);
+        tile(crate::controls::way_in(lift), None, "CONTROLS", Kind::Plain);
         let shake = if self.still { "VIBRATION: OFF" } else { "VIBRATION: ON" };
         let (graphics, peril) = (format!("GRAPHICS: {}", self.graphics), format!("PERIL: {}", self.peril.name()));
         let rows = [
             (Mark::Play, "RESUME"), (Mark::Speaker, self.hear.label()), (Mark::Shake, shake), (Mark::Screen, &graphics), (Mark::Skull, &peril),
             (Mark::Disk, "SAVE GAME"), (Mark::Leave, "SAVE AND QUIT"), (Mark::Map, "WORLD MAP"), (Mark::Home, "RECALL TO TOWN"), (Mark::Book, "CODEX"),
             (Mark::Captions, if self.subtitles { "SUBTITLES: ON" } else { "SUBTITLES: OFF" }),
-            (Mark::Screen, if won { "PLAY THIS LEVEL IN 3D" } else { "3D LOCKED: DEFEAT THE PILGRIM'S GATE" }),
         ];
-        for (i, (mark, text)) in rows.into_iter().take(count).enumerate() {
-            let kind = if i == 0 { Kind::First } else if i < 11 || won { Kind::Plain } else { Kind::Off };
+        for (i, (mark, text)) in rows.into_iter().enumerate() {
+            let kind = if i == 0 { Kind::First } else { Kind::Plain };
             tile(pause_rect(i, lift), Some(mark), text, kind);
         }
-        let last = pause_rect(count - 1, lift);
+        let last = pause_rect(PAUSE.len() - 1, lift);
         let y = last.y + last.h;
         // How dangerous the world is, and what it takes to make it worse.
         let locked = Peril::ALL.into_iter().find(|p| self.depth < p.opens_at());

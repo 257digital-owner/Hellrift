@@ -17,7 +17,7 @@ use crate::fx::{burst, Effect, FloatText, Shape};
 use crate::gait::{Gait, Pose};
 use crate::game::{Game, HERO_SIZE};
 use crate::hud::panel;
-use crate::map::lands::{guardian, REGIONS};
+use crate::map::lands::{guardian, EVERY, FORTRESS, REGIONS, WORLD};
 use crate::player::{Class, CLASSES, ROLL};
 use crate::sound::Sfx;
 use crate::story::{Door, Place};
@@ -96,6 +96,11 @@ pub struct Told {
     /// How far the platform reaches, across and down.
     pub rim: (f32, f32),
     pub round: u32,
+    /// Co-op over a whole map: whether it is, how many bands are left of how many, and where the nearest is.
+    pub wide: u8,
+    pub left: u32,
+    pub all: u32,
+    pub goal: Vec<f32>,
     pub news: Vec<News>,
     pub p: Vec<There>,
     pub m: Vec<Creature>,
@@ -300,6 +305,10 @@ pub struct Online {
     /// How far a friend has got with lifting this hero.
     lift: f32,
     wave: (u32, u32),
+    /// The whole map is walked, and not only its circle; and how many bands are left on it, of how many.
+    wide: bool,
+    left: (u32, u32),
+    goal: Option<Vec2>,
     ring: f32,
     rim: Vec2,
     round: u32,
@@ -317,7 +326,7 @@ impl Online {
             mode, phase: Phase::Choosing, called: false, age: 0.0, room: String::new(), code: String::new(), wrong: "", key: String::new(), lost: None,
             knock: 0.0, ping: None, here: 0, wish: None, fought: false, spoils: 0, board: Vec::new(), earned: (false, 0.0), again: (0, 0, false),
             me: 0, map: 0, names: Vec::new(), crowd: (1, 0, -1), peers: Vec::new(), beat: 0.0, rolled: false, lives: Vec::new(),
-            falls: Vec::new(), fixes: 0, potions: 0, down: None, lift: 0.0, wave: (0, 6), ring: CIRCLE, rim: vec2(CIRCLE, CIRCLE), round: 1, lying: Vec::new(), chests: Vec::new(), powers: [0.0; 3], wins: (0, 0), time: 0.0,
+            falls: Vec::new(), fixes: 0, potions: 0, down: None, lift: 0.0, wave: (0, 6), wide: false, left: (0, 0), goal: None, ring: CIRCLE, rim: vec2(CIRCLE, CIRCLE), round: 1, lying: Vec::new(), chests: Vec::new(), powers: [0.0; 3], wins: (0, 0), time: 0.0,
         }
     }
 }
@@ -384,6 +393,7 @@ impl Game {
     pub fn call_server(&mut self, room: &str) {
         let name = self.called_online();
         let line = self.square.line();
+        let map = self.road_ahead();
         let Some(o) = &mut self.online else { return };
         // The line of the lobby serves, if there is one.
         if !o.called && !line {
@@ -391,7 +401,7 @@ impl Game {
         }
         (o.called, o.phase, o.age, o.wrong) = (true, Phase::Calling, 0.0, "");
         crate::phone::net(&format!(
-            "s{{\"t\":\"join\",\"mode\":\"{}\",\"name\":{name},\"cls\":\"{:?}\",\"level\":{},\"room\":\"{room}\",\"v\":3}}",
+            "s{{\"t\":\"join\",\"mode\":\"{}\",\"name\":{name},\"cls\":\"{:?}\",\"level\":{},\"room\":\"{room}\",\"map\":{map},\"v\":4}}",
             o.mode.word(), self.player.class, self.player.level
         ));
         self.sfx.push(Sfx::Click);
@@ -572,7 +582,10 @@ impl Game {
             "wait" => (o.crowd, o.names, o.here) = ((m.n, m.of, m.soon), m.who, m.here),
             "full" => self.leave_online("THE SERVER IS FULL - TRY AGAIN SOON"),
             "noroom" => (o.phase, o.wrong) = (Phase::Typing, "No open room has that code"),
-            "start" => self.enter_match(m.map, m.rim),
+            "start" => {
+                o.wide = m.wide > 0;
+                self.enter_match(m.map, m.rim);
+            }
             "n" => o.ping = Some((o.age - m.k).max(0.0)),
             "back" => {
                 o.lost = None;
@@ -592,7 +605,9 @@ impl Game {
             o.rim = vec2(rim.0, rim.1);
         }
         // Every match is held on one of the ten maps, in its Guardian's circle.
-        let region = (map % usize::from(REGIONS)) as u8;
+        let wide = self.online.as_ref().is_some_and(|o| o.wide);
+        // Friends in co-op walk the whole of any map there is.
+        let region = (map % usize::from(if wide { EVERY } else { REGIONS })) as u8;
         self.place = Place::Rift(Door::Region(region));
         self.wave = self.depth.max(1);
         self.lay_floor(1 + map as u64);
@@ -600,8 +615,9 @@ impl Game {
         self.dangers.clear();
         self.props.clear();
         self.quest.boss = false;
-        self.sealed = true;
-        self.set_down(self.map.arena + vec2(0.0, 110.0));
+        self.sealed = !wide;
+        self.guide = None;
+        self.set_down(if wide { self.map.start } else { self.map.arena + vec2(0.0, 110.0) });
         self.player.hp = self.player.max_hp;
         self.player.skill_cds = [0.0; 4];
         self.talk = None;
@@ -635,6 +651,9 @@ impl Game {
         o.ring = m.ring;
         o.round = m.round;
         o.wave.0 = m.wave;
+        o.left = (m.left, m.all);
+        o.goal = m.goal.first().zip(m.goal.get(1)).map(|(&x, &y)| mid + vec2(x, y));
+        let wide = o.wide;
         o.lying.clone_from(&m.o);
         o.chests.clone_from(&m.c);
         let fight = o.mode != Mode::Coop;
@@ -708,7 +727,9 @@ impl Game {
             here.extend(m.p.iter().filter(|p| p.id != o.me && p.up > 0).map(|p| (PEERS + p.id as usize, mid + vec2(p.x, p.y), p.l, 0.0, Foe::Skeleton, 0)));
         }
         let gone: Vec<(Vec2, bool)> = self.enemies.iter().filter(|e| !here.iter().any(|h| h.0 == e.pack)).map(|e| (e.pos, e.boss)).collect();
-        for (at, boss) in gone {
+        // On a whole map only those close by are told of: one left behind has not been felled.
+        let me = self.player.pos;
+        for (at, boss) in gone.into_iter().filter(|g| !wide || g.0.distance(me) < 950.0) {
             burst(&mut self.particles, at, ORANGE, if boss { 70 } else { 24 }, 240.0);
             self.sfx.push(if boss { Sfx::Roar } else { Sfx::Bones });
         }
@@ -719,7 +740,11 @@ impl Game {
                 Some(i) => i,
                 None => {
                     let i = self.spawn_at(at, grade == 2, grade == 1, pack);
+                    let giant = self.map.region() == Some(FORTRESS) && grade == 2;
                     let e = &mut self.enemies[i];
+                    if grade == 2 {
+                        e.radius = if giant { 100.0 } else { 70.0 };
+                    }
                     (e.kind, e.pos, e.gait.solid) = (kind, at, true);
                     e.affixes.clear();
                     e.shield = (0.0, 0.0);
@@ -826,6 +851,11 @@ impl Game {
                 self.banner_timer = 2.0;
                 self.sfx.push(Sfx::Bless);
             }
+            "hall" => {
+                self.banner = if n.n == 0 { "THE HALLS ARE CLEAR".to_owned() } else { format!("{} OF {} CLEARED", n.of - n.n.min(n.of), n.of) };
+                self.banner_timer = 2.0;
+                self.sfx.push(Sfx::Level);
+            }
             "wave" => {
                 o.wave = (n.n, n.of);
                 self.banner = if n.n == n.of { "THE GUARDIAN COMES".to_owned() } else { format!("WAVE {} OF {}", n.n, n.of) };
@@ -860,19 +890,22 @@ impl Game {
         let p = &self.player;
         let at = p.pos - mid;
         let swing = if p.swing > 0.0 { (1.0 - p.swing / p.swing_len.max(0.01)).clamp(0.01, 1.0) } else { 0.0 };
-        crate::phone::net(&format!(
-            "s{{\"t\":\"s\",\"x\":{:.1},\"y\":{:.1},\"fx\":{:.2},\"fy\":{:.2},\"s\":{swing:.2},\"n\":{},\"b\":{},\"r\":{}}}",
+        let me = format!(
+            "\"x\":{:.1},\"y\":{:.1},\"fx\":{:.2},\"fy\":{:.2},\"s\":{swing:.2},\"n\":{},\"b\":{},\"r\":{}",
             at.x, at.y, p.facing.x, p.facing.y, p.step, u8::from(p.guard.up), u8::from(std::mem::take(&mut o.rolled))
-        ));
+        );
+        // Everybody struck since the last beat goes in the same breath: the server hears only so many words a second.
+        let mut struck: Vec<String> = Vec::new();
         for e in &mut self.enemies {
             let Some(l) = o.lives.iter().find(|l| l.0 == e.pack) else { continue };
             let power = (l.1 * e.max_hp - e.hp) / blow;
             if power > 0.05 {
                 e.hp = l.1 * e.max_hp;
                 let id = if e.pack >= PEERS { -((e.pack - PEERS) as i64) } else { (e.pack - THEIRS) as i64 };
-                crate::phone::net(&format!("s{{\"t\":\"h\",\"id\":{id},\"p\":{:.2}}}", power.min(10.0)));
+                struck.push(format!("[{id},{:.2}]", power.min(10.0)));
             }
         }
+        crate::phone::net(&format!("s{{\"t\":\"s\",{me},\"h\":[{}]}}", struck.join(",")));
     }
 
     /// Moves everything the server has a say in between one word from it and the next.
@@ -901,11 +934,15 @@ impl Game {
         self.dangers.retain(|d| d.age < d.delay);
         self.loot.clear();
         self.orbs.clear();
+        if self.online.as_ref().is_some_and(|o| o.wide) {
+            self.walk_wide(dt);
+        } else {
         // Nobody leaves the circle.
         let rim = self.online.as_ref().map_or(vec2(CIRCLE, CIRCLE), |o| o.rim) - vec2(8.0, 8.0);
         let out = (self.player.pos - self.map.arena) / rim;
         if out.length() > 1.0 {
             self.player.pos = self.map.slide(self.map.arena + out.normalize_or_zero() * rim, 18.0);
+        }
         }
         let Some(o) = &mut self.online else { return };
         if let Some(down) = &mut o.down {
@@ -916,11 +953,43 @@ impl Game {
         }
     }
 
+    /// What a hero sees of a whole map as they go: the chart fills in, and an arrow leads to the nearest band.
+    fn walk_wide(&mut self, dt: f32) {
+        let at = self.player.pos;
+        self.flow_rest -= dt;
+        if self.flow_rest > 0.0 {
+            return;
+        }
+        self.flow_rest = 0.22;
+        self.map.explore(at);
+        self.guide = self.online.as_ref().and_then(|o| o.goal).filter(|p| p.distance(at) > 340.0).and_then(|goal| {
+            self.map.lead(&mut self.lead, goal);
+            let step = self.map.follow(&self.lead, at, 18.0)?;
+            Some(((step - at).normalize_or_zero(), crate::gold::ARROW))
+        });
+    }
+
+    /// The map a hero would take friends to: the land the tale is at, or the first they have not cleared yet.
+    fn road_ahead(&mut self) -> u8 {
+        let s = &self.story;
+        if let Some(n) = s.tale_land().filter(|&n| s.roads & (1 << n) == 0) {
+            return n;
+        }
+        let open = if s.fifth_defeated { FORTRESS + 1 } else { WORLD };
+        (0..open).find(|n| s.roads & (1 << n) == 0).unwrap_or_else(|| self.rng.below(usize::from(open)) as u8)
+    }
+
     fn match_over(&mut self, won: bool, felled: u32, board: Vec<Ranked>) {
         let depth = 1.0 + 0.22 * (self.depth.max(1) as f32 - 1.0);
+        let cleared = self.map.region().filter(|_| won && self.online.as_ref().is_some_and(|o| o.wide));
+        if let Some(n) = cleared {
+            // What friends clear together counts for each of them.
+            self.story.roads |= 1 << n;
+        }
+        self.guide = None;
         let Some(o) = &mut self.online else { return };
         // Paid as a level is: so much for each one felled, and more for a win.
-        let xp = depth * (7.0 * felled as f32 + match (o.mode, won) { (Mode::Coop, true) => 170.0, (_, true) => 110.0, _ => 25.0 });
+        let xp = depth * (if o.wide { 5.0 } else { 7.0 } * felled as f32 + if o.wide && won { 180.0 } else { 0.0 } + match (o.mode, won) { (Mode::Coop, true) => 170.0, (_, true) => 110.0, _ => 25.0 });
         o.again = (0, board.len(), false);
         (o.phase, o.earned, o.board, o.down) = (Phase::Over, (won, xp), board, None);
         o.spoils += usize::from(won);
@@ -940,6 +1009,11 @@ impl Game {
         let line = match o.mode {
             Mode::Coop if o.down.is_some() && o.lift > 0.0 => format!("A friend is lifting you   {:.0}%", o.lift * 100.0),
             Mode::Coop if o.down.is_some() && up > 0 => "A friend can lift you by standing close".to_owned(),
+            Mode::Coop if o.wide => {
+                let n = o.peers.len() + 1;
+                let left = if o.left.0 > 0 { format!("{} of {} bands left", o.left.0, o.left.1) } else { "The Guardian".to_owned() };
+                format!("Co-op   {left}   {n} {}", if n == 1 { "player" } else { "players" })
+            }
             Mode::Coop => format!("Co-op   Wave {} of {}   {} {}", o.wave.0.max(1), o.wave.1, o.peers.len() + 1, if o.peers.is_empty() { "player" } else { "players" }),
             Mode::Royale if o.ring < CIRCLE - 1.0 => format!("Battle Royale   {up} left   The circle is closing"),
             Mode::Royale => format!("Battle Royale   {up} left   The circle closes in {:.0}", (20.0 - o.time).max(0.0)),
@@ -1264,6 +1338,36 @@ mod tests {
         assert!(g.online.as_ref().is_some_and(|o| o.lost.is_none()));
         g.leave_online("");
         assert!(g.online.is_none() && g.place == Place::Rift(Door::Companions) && !g.loot.is_empty(), "the spoils wait in the lobby");
+    }
+
+    #[test]
+    fn friends_walk_the_whole_of_a_map() {
+        let mut g = Game::new(Class::Druid);
+        g.enter_reach(None);
+        assert_eq!(g.road_ahead(), 0);
+        (g.story.roads, g.story.fifth_defeated) = (0b11_1111, true);
+        assert_eq!(g.road_ahead(), 6);
+        g.online = Some(Online::new(Mode::Coop));
+        g.told(Told { t: "you".to_owned(), id: 1, mode: "coop".to_owned(), map: 12, ..Told::default() });
+        g.told(Told { t: "start".to_owned(), map: 12, wide: 1, ..Told::default() });
+        assert!(g.in_match() && g.map.region() == Some(12) && g.player.pos.distance(g.map.start) < 60.0 && !g.sealed);
+        let start = g.map.start - g.map.arena;
+        let me = || There { id: 1, x: start.x, y: start.y, l: 1.0, up: 1, ..There::default() };
+        let far = g.map.packs[0].pos - g.map.arena;
+        let foe = |x: f32, y: f32| Creature { id: 1001, kind: "Imp".to_owned(), grade: "lesser".to_owned(), x, y, l: 1.0, c: 0.0 };
+        g.told(Told { t: "w".to_owned(), time: 1.0, p: vec![me()], m: vec![foe(start.x + 200.0, start.y)], left: 9, all: 22, goal: vec![far.x, far.y], ..Told::default() });
+        assert_eq!(g.enemies.len(), 1);
+        for _ in 0..10 {
+            g.follow_online(0.05);
+        }
+        assert!(g.guide.is_some() && g.match_line().is_some_and(|l| l.contains("9 of 22")));
+        // One that is left behind goes without a sound.
+        g.enemies[0].pos = g.player.pos + vec2(1200.0, 0.0);
+        g.sfx.clear();
+        g.told(Told { t: "w".to_owned(), time: 1.1, p: vec![me()], left: 9, all: 22, ..Told::default() });
+        assert!(g.enemies.is_empty() && g.sfx.is_empty());
+        g.told(Told { t: "end".to_owned(), won: 1, felled: 3, ..Told::default() });
+        assert!(g.story.roads & (1 << 12) != 0, "it counts for each of them");
     }
 
     #[test]

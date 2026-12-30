@@ -31,9 +31,12 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       p.on('pageerror', e => problems.push(`online: ${e.message}`));
       // What the server tells this phone, so that the test can see where everybody is.
       const told = {};
+      const net = { sent: {}, late: 0, last: null, words: 0 };
+      p.on('websocket', ws => ws.on('framesent', f => { net.words += 1; try { const m = JSON.parse(f.payload); if (m.t === 'n') { net.sent[m.k] = Date.now(); net.last = m.k; } } catch { /* a voice */ } }));
+      p.on('websocket', ws => ws.on('framereceived', f => { try { const m = JSON.parse(f.payload); if (m.t === 'n') { net.back = m.k; net.late = Date.now() - (net.sent[m.k] || 0); } } catch { /* a voice */ } }));
       p.on('websocket', ws => ws.on('framereceived', f => { try { const m = JSON.parse(f.payload); told[m.t] = m; } catch { /* not the game's */ } }));
       await p.goto('http://127.0.0.1:8000/?server=ws://127.0.0.1:10000'); await p.waitForTimeout(16000);
-      return { p, context, name, cls, told, line: await context.newCDPSession(p) };
+      return { p, context, name, cls, told, net, line: await context.newCDPSession(p) };
     };
     const at = (x, y) => [x * fit, y * fit];
     const lift = (q, points) => q.line.send('Input.dispatchTouchEvent', { type: points.length ? 'touchMove' : 'touchEnd', touchPoints: points });
@@ -149,25 +152,26 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       if (pair[0].told.you) await pair[0].p.touchscreen.tap(...at(sw / 2 + 120, sh / 2 + 103));
       for (let i = 0; i < 40 && !pair[1].told.w; i++) await pair[0].p.waitForTimeout(1000);
       for (const q of pair) { await down(q, [lean(0, 0)]); await down(q, [lean(0, 0), hit]); }
-      let most = 0, wave = 0, together = 0, chests = 0, powers = 0, thief = 0;
+      let most = 0, wave = 0, together = 0, chests = 0, powers = 0, thief = 0, walked = 0, struck = 0, bands = 0;
       for (let i = 0; i < (mode === 'coop' ? 110 : 320) && !pair[0].told.end; i++) {
         for (const q of pair) {
           const w = q.told.w, me = w && q.told.you && w.p.find(x => x.id === q.told.you.id); if (!me) continue;
+          q.from ||= { x: me.x, y: me.y }; walked = Math.max(walked, Math.hypot(me.x - q.from.x, me.y - q.from.y)); if (w.m.some(x => x.l < 1)) struck = 1; bands = w.all || 0;
           together = Math.max(together, w.p.length); most = Math.max(most, w.m.length); wave = Math.max(wave, w.wave); chests = Math.max(chests, (w.c || []).length); powers = Math.max(powers, (w.o || []).length);
           if (w.m.some(x => x.kind === 'Thief') && !thief++) await shot(q.p, `net-${mode}-thief`);
           if (mode === 'royale' && chests && !q.chest) { q.chest = 1; await shot(q.p, `net-royale-chest-${q.name}`); }
           // In Battle Royale they go for the treasure first.
-          const aims = mode === 'coop' ? w.m : i < 60 && (w.o || []).length + (w.c || []).length ? [...w.o, ...w.c] : w.p.filter(x => x.id !== me.id && x.up);
+          const aims = mode === 'coop' ? (w.m.length ? w.m : (w.goal || []).length ? [{ x: w.goal[0], y: w.goal[1] }] : []) : i < 60 && (w.o || []).length + (w.c || []).length ? [...w.o, ...w.c] : w.p.filter(x => x.id !== me.id && x.up);
           const to = aims.sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0]; if (!to) continue;
           const dx = to.x - me.x, dy = to.y - me.y, d = Math.hypot(dx, dy) || 1, k = d > 40 ? 80 / d : 0;
           await lift(q, [lean(dx * k, dy * k), hit]);
         }
-        if (i === 30) for (const q of pair) await shot(q.p, `net-${mode}-${q.name}`);
+        if (i === (mode === 'coop' ? 60 : 30)) for (const q of pair) await shot(q.p, `net-${mode}-${q.name}`);
         await pair[0].p.waitForTimeout(400);
       }
-      console.log(`MEASURE ${mode}: together ${together}, map ${JSON.stringify(pair[0].told.start && pair[0].told.start.map)}, wave ${wave}, creatures ${most}, chests ${chests}, powers ${powers}, thief ${thief}, ending ${JSON.stringify(pair.map(q => q.told.end || null))}`);
+      console.log(`MEASURE ${mode}: together ${together}, map ${JSON.stringify(pair[0].told.start && pair[0].told.start.map)}, wave ${wave}, creatures ${most}, bands ${bands}, walked ${Math.round(walked)}, struck ${struck}, chests ${chests}, powers ${powers}, thief ${thief}, line ${JSON.stringify(pair.map(q => [q.net.last, q.net.back, q.net.late, q.net.words]))}, ending ${JSON.stringify(pair.map(q => q.told.end || null))}`);
       if (together !== 2) problems.push(`${mode}: the two phones did not meet`);
-      if (mode === 'coop' && (wave < 1 || most < 1)) problems.push('co-op: nothing came to fight');
+      if (mode === 'coop' && (bands < 12 || most < 1 || walked < 300)) problems.push('co-op: the map was not walked');
       if (mode === 'royale' && !chests) problems.push('Battle Royale: no chest stood anywhere');
       if (mode === 'coop' && chests) problems.push('co-op has chests');
       if (mode === 'royale' && !pair[0].told.end) problems.push('Battle Royale did not end');

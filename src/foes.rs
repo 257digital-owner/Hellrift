@@ -233,6 +233,7 @@ impl Game {
                     let (word, c) = match liquid {
                         Liquid::Lava => ("BURNED!", ORANGE),
                         Liquid::Venom => ("DISSOLVED!", LIME),
+                        Liquid::Sand | Liquid::Tar => ("SWALLOWED!", GOLD),
                         _ => ("DROWNED!", SKYBLUE),
                     };
                     self.texts.push(FloatText { pos: to - vec2(0.0, 34.0), text: word.to_owned(), life: 1.1, color: c });

@@ -1,6 +1,6 @@
 //! The bookshelves of Lastlight, set in rows against the town's north wall, and the three of them that are doors. A hero who
 //! stands before one of those hears it give; it slides along the wall and shows a small room cut into the rock behind,
-//! where something is kept and where words already spoken in the tale are heard again.
+//! where something is kept and where a secret of the tale is kept.
 
 use macroquad::prelude::*;
 
@@ -10,7 +10,7 @@ use crate::map::Map;
 use crate::props::{Prop, PropKind};
 use crate::scenery::Monument;
 use crate::sound::Sfx;
-use crate::story::{Line, CHAPTERS};
+use crate::story::{Line, Who};
 
 /// Where along the north wall the doors are, from the middle of the town.
 pub const DOORS: [f32; 3] = [-720.0, -384.0, 576.0];
@@ -25,7 +25,7 @@ const OUT: f32 = 22.0;
 const SLIDE: f32 = 84.0;
 const STAND: f32 = 0.7;
 /// The chapters that must be over before each door will give: the last one speaks of what is known only near the end.
-const AFTER: [u8; 3] = [1, 1, 9];
+const AFTER: [u8; 3] = [1, 1, 34];
 
 /// One of the doors.
 pub struct Door {
@@ -39,13 +39,25 @@ pub struct Door {
     pub stood: f32,
 }
 
-/// What is heard in the room behind a door: words of the tale, as they were first spoken.
+/// What each room keeps: the Warden's, Maera's, and the one where the Golden Mask was made.
+const KEPT: [&[Line]; 3] = [
+    &[
+        (Who::Tale, "A Warden's coat hangs on the wall. His ledger lies open at the last page."),
+        (Who::Tale, "\"The four seals keep us out of the Rift. The eight nails keep something in. I have heard it breathing.\""),
+        (Who::Tale, "\"It is as tall as a tower, and it burns. It waits at the end of the road behind the Oblivion Gate.\""),
+    ],
+    &[
+        (Who::Tale, "A narrow bed, and a rope that runs up through the ceiling to the gate bell. A note is pinned to it."),
+        (Who::Maera, "If the bell tolls and I am not in this room, then it is not I who rings it. Do not answer it alone."),
+    ],
+    &[
+        (Who::Tale, "A mould lies on the bench, in the shape of a face. There is gold dust in the corners, and it is empty."),
+        (Who::Mask, "So you found where I was made. I was somebody, once, and I stood where you stand."),
+        (Who::Mask, "Finish everything there is to finish. Then come and wear my face, and be somebody again."),
+    ],
+];
 fn words(which: usize) -> &'static [Line] {
-    match which {
-        0 => &CHAPTERS[0].after[1..3],
-        1 => &CHAPTERS[0].after[3..4],
-        _ => &CHAPTERS[8].after[1..3],
-    }
+    KEPT[which.min(2)]
 }
 
 impl Map {
@@ -186,7 +198,7 @@ mod tests {
         assert!(g.map.walkable(shelf + vec2(0.0, 80.0), room, 16.0), "the shelf itself has moved out of the way");
         g.player.pos = g.map.secrets[0].room;
         g.update_secrets(1.0 / 30.0);
-        assert_eq!(g.pending_talk.map(|t| t.1.len()), Some(2));
+        assert_eq!(g.pending_talk.map(|t| t.1.len()), Some(3));
         // The last door waits for the end of the tale.
         g.player.pos = g.map.secrets[2].shelf + vec2(0.0, 52.0);
         for _ in 0..90 {

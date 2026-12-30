@@ -31,11 +31,18 @@ pub enum Zone {
     Mire,
     Chalk,
     Cinder,
+    /// The five story lands: the buried city, the storm coast, the giant's valley, the drowned library, the crystal mine.
+    Sand,
+    Storm,
+    Marrow,
+    Library,
+    Mine,
 }
 
 /// Rifts grow from the first five.
-pub const ZONES: [Zone; 16] = [
+pub const ZONES: [Zone; 21] = [
     Zone::Hall, Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine, Zone::Frost, Zone::Crater, Zone::Throne, Zone::Bone, Zone::Coast, Zone::Glass, Zone::Sky, Zone::Heath, Zone::Mire, Zone::Chalk, Zone::Cinder,
+    Zone::Sand, Zone::Storm, Zone::Marrow, Zone::Library, Zone::Mine,
 ];
 
 /// What fills a region's pools.
@@ -48,6 +55,10 @@ pub enum Liquid {
     Blood,
     /// Bright and poisonous.
     Venom,
+    /// A pit that draws the sand down and round.
+    Sand,
+    /// Black and slow, with a skin on it.
+    Tar,
 }
 
 pub struct Theme {
@@ -265,6 +276,67 @@ static SKY: Theme = Theme {
     mist: Color::new(0.82, 0.74, 0.96, 0.15),
 };
 
+static SAND: Theme = Theme {
+    name: "THE BURIED DESERT CITY",
+    ambient: [0.66, 0.54, 0.40],
+    shade: [0.030, 0.018, 0.008],
+    flame: rgb(1.00, 0.60, 0.20),
+    light: [1.80, 1.05, 0.46],
+    stone: rgb(0.72, 0.58, 0.40),
+    liquid: Liquid::Sand,
+    pool: rgb(0.70, 0.50, 0.29),
+    mote: rgb(1.00, 0.84, 0.54),
+    mist: Color::new(0.92, 0.74, 0.48, 0.12),
+};
+static STORM: Theme = Theme {
+    name: "THE STORM COAST",
+    ambient: [0.36, 0.46, 0.56],
+    shade: [0.004, 0.012, 0.024],
+    flame: rgb(1.00, 0.54, 0.20),
+    light: [1.75, 0.95, 0.40],
+    stone: rgb(0.34, 0.40, 0.44),
+    liquid: Liquid::Water,
+    pool: rgb(0.05, 0.32, 0.36),
+    mote: rgb(0.80, 0.66, 1.00),
+    mist: Color::new(0.52, 0.64, 0.76, 0.17),
+};
+static MARROW: Theme = Theme {
+    name: "THE VALLEY OF THE DEAD GIANT",
+    ambient: [0.42, 0.48, 0.56],
+    shade: [0.006, 0.010, 0.020],
+    flame: rgb(1.00, 0.56, 0.22),
+    light: [1.70, 0.92, 0.40],
+    stone: rgb(0.60, 0.61, 0.58),
+    liquid: Liquid::Tar,
+    pool: rgb(0.035, 0.032, 0.040),
+    mote: rgb(0.84, 0.90, 0.96),
+    mist: Color::new(0.66, 0.74, 0.82, 0.20),
+};
+static LIBRARY: Theme = Theme {
+    name: "THE DROWNED LIBRARY",
+    ambient: [0.40, 0.52, 0.48],
+    shade: [0.004, 0.018, 0.014],
+    flame: rgb(0.34, 1.00, 0.44),
+    light: [0.55, 1.55, 0.72],
+    stone: rgb(0.62, 0.68, 0.64),
+    liquid: Liquid::Water,
+    pool: rgb(0.02, 0.16, 0.15),
+    mote: rgb(0.62, 1.00, 0.72),
+    mist: Color::new(0.56, 0.76, 0.70, 0.15),
+};
+static MINE: Theme = Theme {
+    name: "THE CRYSTAL MINE",
+    ambient: [0.40, 0.42, 0.52],
+    shade: [0.010, 0.010, 0.026],
+    flame: rgb(1.00, 0.56, 0.20),
+    light: [1.75, 0.92, 0.38],
+    stone: rgb(0.42, 0.33, 0.26),
+    liquid: Liquid::Water,
+    pool: rgb(0.10, 0.46, 0.80),
+    mote: rgb(0.50, 0.82, 1.00),
+    mist: Color::new(0.42, 0.62, 0.86, 0.13),
+};
+
 pub fn theme(z: Zone) -> &'static Theme {
     match z {
         Zone::Hall => &HALL,
@@ -283,6 +355,11 @@ pub fn theme(z: Zone) -> &'static Theme {
         Zone::Mire => &MIRE,
         Zone::Chalk => &CHALK,
         Zone::Cinder => &CINDER,
+        Zone::Sand => &SAND,
+        Zone::Storm => &STORM,
+        Zone::Marrow => &MARROW,
+        Zone::Library => &LIBRARY,
+        Zone::Mine => &MINE,
     }
 }
 
@@ -300,8 +377,13 @@ pub fn blend(weights: [f32; ZONES.len()], pick: impl Fn(&Theme) -> [f32; 3]) -> 
 }
 
 impl Zone {
+    /// Whether the sky is open above it.
+    pub fn open_sky(self) -> bool {
+        matches!(self, Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Sand | Zone::Storm | Zone::Marrow)
+    }
+
     /// The lands behind the great gates, which have roads instead of carpets.
     pub fn wild(self) -> bool {
-        matches!(self, Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder)
+        matches!(self, Zone::Heath | Zone::Mire | Zone::Chalk | Zone::Cinder | Zone::Sand | Zone::Storm | Zone::Marrow | Zone::Library | Zone::Mine)
     }
 }

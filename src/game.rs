@@ -2,6 +2,7 @@
 
 use macroquad::prelude::*;
 
+use crate::controls::{key, Act};
 use crate::map::Ground;
 use crate::adorn::Trail;
 use crate::art::GOLD;
@@ -88,6 +89,8 @@ pub struct Game {
     pub thorn_cd: f32,
     /// Seconds until the Guardian of a painted place begins its next rite.
     pub rite: f32,
+    /// How far the giant's fight has gone, and how many of his rites he has done.
+    pub giant: (usize, usize),
     /// How often the Guardian of each painted place has fallen to this hero.
     pub sites_won: Vec<u32>,
     /// Which of the townsfolk the hero is standing by.
@@ -105,8 +108,6 @@ pub struct Game {
     pub square: crate::square::Square,
     /// The gate being stepped through.
     pub diving: Option<Door>,
-    /// The painted levels are played in 3D, and the one the hero is off to.
-    pub in_3d: bool,
     pub over_to: Option<Site>,
     /// Standing in a gate that will not open.
     pub at_gate: f32,
@@ -199,6 +200,8 @@ pub struct Game {
     /// Whether story scenes are shown with their words.
     pub subtitles: bool,
     /// The Codex entry being read, while the Codex is open.
+    /// The page where keys and buttons are chosen, while it is open.
+    pub controls: Option<crate::controls::Page>,
     pub codex: Option<usize>,
     /// A Guardian's whisper on the screen, and the seconds it has left.
     pub whispered: (String, f32),
@@ -270,7 +273,7 @@ impl Game {
             returned: false,
             sealed: false,
             thorn_cd: 0.0,
-            rite: 0.0,
+            rite: 0.0, giant: (0, 0),
             sites_won: Vec::new(),
             near_folk: None,
             tokens: Vec::new(),
@@ -280,7 +283,6 @@ impl Game {
             online: None,
             square: Default::default(),
             diving: None,
-            in_3d: false,
             over_to: None,
             at_gate: 0.0,
             kills: 0,
@@ -339,6 +341,7 @@ impl Game {
             thumbs: Thumbs::default(),
             again: false,
             subtitles: true,
+            controls: None,
             codex: None,
             whispered: (String::new(), 0.0),
             hailed: false,
@@ -554,10 +557,10 @@ impl Game {
         let speed = self.player.speed() * self.quickened();
         let before = self.player.pos;
         let mut dir = Vec2::ZERO;
-        if is_key_down(KeyCode::W) { dir.y -= 1.0; }
-        if is_key_down(KeyCode::S) { dir.y += 1.0; }
-        if is_key_down(KeyCode::A) { dir.x -= 1.0; }
-        if is_key_down(KeyCode::D) { dir.x += 1.0; }
+        if is_key_down(key(Act::Up)) || is_key_down(KeyCode::Up) { dir.y -= 1.0; }
+        if is_key_down(key(Act::Down)) || is_key_down(KeyCode::Down) { dir.y += 1.0; }
+        if is_key_down(key(Act::Left)) || is_key_down(KeyCode::Left) { dir.x -= 1.0; }
+        if is_key_down(key(Act::Right)) || is_key_down(KeyCode::Right) { dir.x += 1.0; }
         // A small push of the stick walks; anything near the rim runs.
         let mut pace = 1.0;
         if thumbs.stick != Vec2::ZERO {
@@ -589,7 +592,7 @@ impl Game {
         if want != Vec2::ZERO {
             self.player.facing = want.normalize();
         }
-        if thumbs.pressed[touch::DODGE] || self.struck(KeyCode::LeftShift) || self.struck(KeyCode::C) {
+        if thumbs.pressed[touch::DODGE] || self.struck(key(Act::Dodge)) {
             self.roll_asked = ROLL_KEPT;
         }
         if self.roll_asked > 0.0 {
@@ -599,17 +602,17 @@ impl Game {
                 self.roll_asked = 0.0;
             }
         }
-        let block = thumbs.guard || is_key_down(KeyCode::G);
+        let block = thumbs.guard || is_key_down(key(Act::Block));
         let free = self.player.roll <= 0.0;
         self.player.guard.tick(block, free, dt);
         if self.player.guard.up {
             // Braced: slow on their feet.
             want *= 0.4;
         }
-        if thumbs.pressed[touch::CAMERA] || self.struck(KeyCode::V) {
+        if thumbs.pressed[touch::CAMERA] || self.struck(key(Act::Camera)) {
             self.toggle_camera();
         }
-        if thumbs.pressed[touch::HOME] || self.struck(KeyCode::T) {
+        if thumbs.pressed[touch::HOME] || self.struck(key(Act::Recall)) {
             self.recall();
         }
         if self.player.roll > 0.0 {
@@ -680,7 +683,7 @@ impl Game {
 
         // ---- primary attack (hold LMB or J)
         let attacking = self.player.roll <= 0.0 && !self.player.guard.up && (thumbs.attack
-            || is_key_down(KeyCode::J)
+            || is_key_down(key(Act::Attack))
             || (!thumbs.active && is_mouse_button_down(MouseButton::Left)));
         if attacking && self.player.attack_cd <= 0.0 {
             self.primary_attack(aim, nearest.map(|(d, _)| d));
@@ -689,10 +692,10 @@ impl Game {
         self.tick_recall(busy, dt);
 
         // ---- skills / ultimate / potion
-        if self.struck(KeyCode::Q) { self.try_skill(0, mouse_world); }
-        if self.struck(KeyCode::E) { self.try_skill(1, mouse_world); }
-        if self.struck(KeyCode::R) { self.try_skill(2, mouse_world); }
-        if self.struck(KeyCode::F) { self.try_skill(3, mouse_world); }
+        if self.struck(key(Act::Skill1)) { self.try_skill(0, mouse_world); }
+        if self.struck(key(Act::Skill2)) { self.try_skill(1, mouse_world); }
+        if self.struck(key(Act::Skill3)) { self.try_skill(2, mouse_world); }
+        if self.struck(key(Act::Skill4)) { self.try_skill(3, mouse_world); }
         for slot in 0..4 {
             if thumbs.pressed[slot + 1] {
                 let at = self.thumb_target(slot);
@@ -711,12 +714,12 @@ impl Game {
                 self.queued = Some((slot, left - dt, aimed));
             }
         }
-        if self.struck(KeyCode::X) || thumbs.pressed[touch::FATAL] {
+        if self.struck(key(Act::Fatal)) || thumbs.pressed[touch::FATAL] {
             self.fatal_blow();
         }
         self.update_blessings(dt);
         self.regrow(dt);
-        if (self.struck(KeyCode::Space) || thumbs.pressed[touch::ULT]) && self.player.ult >= 100.0 {
+        if (self.struck(key(Act::Ultimate)) || thumbs.pressed[touch::ULT]) && self.player.ult >= 100.0 {
             self.player.ult = 0.0;
             self.player.ult_timer = self.player.ult_secs();
             self.sfx.push(Sfx::Ultimate);
@@ -738,7 +741,7 @@ impl Game {
                 }
             }
         }
-        if (self.struck(KeyCode::H) || thumbs.pressed[touch::POTION])
+        if (self.struck(key(Act::Potion)) || thumbs.pressed[touch::POTION])
             && self.player.potions > 0
             && self.player.potion_cd <= 0.0
             && self.player.hp < self.player.max_hp

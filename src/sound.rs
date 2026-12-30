@@ -56,6 +56,7 @@ sounds![
     Cultist 0.55 0.12 ["cult1" "cult2" "cult3"],
     Roar 0.90 1.00 ["roar1" "roar2"],
     Fallen 0.90 1.00 ["fallen"],
+    Thunder 0.62 4.00 ["thunder1" "thunder2"],
     // Fortune.
     Gold 0.60 0.07 ["gold1" "gold2" "gold3" "gold4"],
     Rare 0.62 0.20 ["rare"],
@@ -79,8 +80,8 @@ impl Sfx {
     /// A footfall on the floor of a region.
     pub fn step(zone: Zone) -> Self {
         match zone {
-            Zone::Hall | Zone::Shrine | Zone::Frost | Zone::Throne | Zone::Bone | Zone::Glass | Zone::Sky | Zone::Chalk | Zone::Cinder => Sfx::StepStone,
-            Zone::Crypt | Zone::Coast => Sfx::StepWet,
+            Zone::Hall | Zone::Shrine | Zone::Frost | Zone::Throne | Zone::Bone | Zone::Glass | Zone::Sky | Zone::Chalk | Zone::Cinder | Zone::Sand | Zone::Marrow | Zone::Mine => Sfx::StepStone,
+            Zone::Crypt | Zone::Coast | Zone::Storm | Zone::Library => Sfx::StepWet,
             Zone::Forge => Sfx::StepIron,
             Zone::Crater => Sfx::StepSoft,
             Zone::Grotto | Zone::Heath | Zone::Mire => Sfx::StepSoft,
@@ -136,11 +137,11 @@ impl Scene {
     fn wants(self, l: Loop) -> f32 {
         let home = |zone| match zone {
             Zone::Hall | Zone::Crater | Zone::Glass | Zone::Sky => Loop::InHall,
-            Zone::Crypt | Zone::Frost | Zone::Coast => Loop::InCrypt,
+            Zone::Crypt | Zone::Frost | Zone::Coast | Zone::Storm | Zone::Library => Loop::InCrypt,
             Zone::Forge | Zone::Throne => Loop::InForge,
             Zone::Grotto => Loop::InGrotto,
             Zone::Shrine | Zone::Bone => Loop::InShrine,
-            Zone::Mire | Zone::Heath | Zone::Chalk => Loop::InGrotto,
+            Zone::Mire | Zone::Heath | Zone::Chalk | Zone::Marrow | Zone::Mine | Zone::Sand => Loop::InGrotto,
             Zone::Cinder => Loop::InForge,
         };
         let on = |yes: bool| f32::from(u8::from(yes));

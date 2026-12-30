@@ -7,7 +7,7 @@ use crate::art::{self, alpha, centered_text, diamond, glow, picture, Art, GOLD};
 use crate::dungeon::{Lights, View};
 use crate::actors::{Stage, GATES};
 use crate::game::Game;
-use crate::map::lands::{REGIONS, WORLD};
+use crate::map::lands::{called, number, title, EVERY, MAPS, WORLD};
 use crate::solid::{Fight, Solid};
 use crate::site_scene::{burning_ring, soft, textured};
 use crate::story::{Door, Place};
@@ -22,10 +22,12 @@ macro_rules! land {
     };
 }
 /// The lobby, then the maps of both worlds in their order, as they are shown on the way in and on the chart.
-static LANDS: [&[u8]; REGIONS as usize + 1] = [
+static LANDS: [&[u8]; EVERY as usize + 1] = [
     land!("companions_lobby"), land!("companions_world_map_01"), land!("companions_world_map_02"), land!("companions_world_map_03"),
     land!("companions_world_map_04"), land!("companions_world_map_05"),
     land!("northeast_world_map_01"), land!("northeast_world_map_02"), land!("northeast_world_map_03"), land!("northeast_world_map_04"), land!("northeast_world_map_05"),
+    land!("oblivion_fortress"),
+    land!("story_sand"), land!("story_storm"), land!("story_marrow"), land!("story_library"), land!("story_mine"),
 ];
 
 pub struct LandArt {
@@ -113,8 +115,8 @@ impl Game {
         let ink = Color::new(0.01, 0.0, 0.03, 0.82 * k);
         art::patch(art::SOLID, [vec2(0.0, sh * 0.58), vec2(sw, sh * 0.58), vec2(sw, sh * 0.80), vec2(0.0, sh * 0.80)], [alpha(ink, 0.0), alpha(ink, 0.0), ink, ink], 0.0, 0.0);
         draw_rectangle(0.0, sh * 0.80, sw, sh * 0.20 + 1.0, ink);
-        centered_text(if a.land > WORLD { "THE OBLIVION GATE" } else if a.land == 0 { "THE GOLDEN GATE" } else { "THE COMPANION'S GATE" }, sw / 2.0, sh * 0.82, 26.0, alpha(WHITE, k));
-        let name = if a.land == 0 { "THE LOBBY".to_owned() } else if let Some(title) = self.errand_title() { title } else { format!("MAP {} OF {WORLD}", (a.land - 1) % WORLD + 1) };
+        centered_text(if a.land > MAPS { "THE TALE OF THE NAILS" } else if a.land > WORLD { "THE OBLIVION GATE" } else if a.land == 0 { "THE GOLDEN GATE" } else { "THE COMPANION'S GATE" }, sw / 2.0, sh * 0.82, 26.0, alpha(WHITE, k));
+        let name = if a.land == 0 { "THE LOBBY".to_owned() } else if let Some(title) = self.errand_title() { title } else { called(a.land - 1).to_uppercase() };
         centered_text(&name, sw / 2.0, sh * 0.92, 50.0, alpha(GOLD, k));
     }
 
@@ -144,7 +146,7 @@ impl Game {
         }
         for &(p, door) in &self.map.portals {
             mark(p, crate::realm_ui::gate_color(door), &match door {
-                Door::Region(n) => format!("To map {}", n % WORLD + 1),
+                Door::Region(n) => title(n).map_or_else(|| format!("To map {}", number(n).0), |t| format!("To {t}")),
                 Door::Oblivion | Door::Home => "To Lastlight".to_owned(),
                 Door::Golden => "To the Golden Mask".to_owned(),
                 _ => "To the lobby".to_owned(),
@@ -153,6 +155,9 @@ impl Game {
         mark(self.map.arena, Color::new(1.0, 0.25, 0.22, 1.0), "Guardian");
         for p in self.errand_marks() {
             mark(p, crate::gold::ARROW, "Golden");
+        }
+        for q in self.peers() {
+            mark(q.pos, Color::new(0.45, 0.95, 0.52, 1.0), &q.title());
         }
         let (me, f) = (at(self.player.pos), self.player.facing.normalize_or_zero());
         glow(me, 34.0, 34.0, Color::new(1.0, 1.0, 0.85, 0.9));

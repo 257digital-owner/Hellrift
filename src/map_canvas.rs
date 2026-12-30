@@ -3,8 +3,8 @@
 
 use macroquad::prelude::*;
 
-use super::lands::REGIONS;
-use super::{distances, outline, Form, Lamp, Map, Pack, Passage, Pool, Role, Room, SLAB, STEP};
+use super::lands::{EVERY, MAPS};
+use super::{lands, distances, outline, Form, Lamp, Map, Pack, Passage, Pool, Role, Room, SLAB, STEP};
 use crate::actors::Scenery;
 use crate::rng::Rng;
 use crate::scenery::Monument;
@@ -14,6 +14,10 @@ use crate::zones::Zone;
 
 #[path = "map_canvases.rs"]
 mod others;
+#[path = "map_fortress.rs"]
+mod fortress;
+#[path = "map_storylands.rs"]
+mod tale;
 
 /// The least half width and height of a hall, and of the Guardian's circle, in dots: as in `tools/maps/plan.py`.
 const HALL: (f32, f32) = (88.0, 60.0);
@@ -83,12 +87,12 @@ static RING: Canvas = Canvas {
 
 /// The painting of a land, if it has one to walk on.
 fn painted(land: u8) -> Option<&'static Canvas> {
-    std::iter::once(&RING).chain(&others::OTHERS).find(|c| c.land == land)
+    [&RING, &fortress::FORTRESS].into_iter().chain(&others::OTHERS).chain(&tale::STORYLANDS).find(|c| c.land == land)
 }
 
-/// Lays out one of the ten maps, or nothing if chance has shut a place off.
+/// Lays out one of the maps, or nothing if chance has shut a place off.
 pub(super) fn region(region: u8, rng: &mut Rng) -> Option<Map> {
-    painted(region % REGIONS + 1)?.grow(rng)
+    painted(region % EVERY + 1)?.grow(rng)
 }
 pub(super) fn lobby(rng: &mut Rng) -> Option<Map> {
     painted(0)?.grow(rng)
@@ -194,6 +198,18 @@ impl Canvas {
     /// The floor circles, columns, pools, fires and all that stands about, as in every other place.
     fn furnish(&self, map: &mut Map, rng: &mut Rng) {
         let at = |(x, y): (f32, f32)| vec2(x, y) * self.dots();
+        if self.land == lands::FORTRESS + 1 {
+            for &(x, y, w, h) in &fortress::LAKES {
+                map.pools.push(Pool { mid: at((x, y)), half: at((w, h)), square: false, zone: Zone::Cinder });
+            }
+        }
+        if let Some(open) = usize::from(self.land).checked_sub(usize::from(MAPS) + 1).and_then(|i| tale::HOLLOWS.get(i)) {
+            for &(x, y, w, h) in *open {
+                let mid = at((x, y));
+                let zone = map.zone_at(mid);
+                map.pools.push(Pool { mid, half: at((w, h)), square: false, zone });
+            }
+        }
         self.raise_wonders(map, rng);
         // The fires of the painting, and more of them round the circle.
         let mut fires: Vec<Vec2> = self.fires.iter().map(|&p| at(p)).collect();
@@ -252,6 +268,10 @@ impl Canvas {
             if self.land > 0 {
                 map.pillars(i, true, rng);
                 map.fittings(i, rng);
+                if self.land > EVERY - 5 {
+                    // The lands of the tale are fuller.
+                    map.fittings(i, rng);
+                }
             }
         }
     }
@@ -271,7 +291,7 @@ impl Canvas {
             let fits = |p: Vec2| {
                 let wall = map.wall(p);
                 wall > wide * 0.5 && stops.iter().all(|&(dx, r)| map.wall(p + vec2(dx, 0.0)) > r * 0.55) && wall < wide + 150.0
-                    && off_road(map, p) > wide * 0.7 + 90.0
+                    && off_road(map, p) > wide * 0.7 + 90.0 && map.pools.iter().all(|w| w.depth(p) < -wide * 0.6)
                     && ring.is_none_or(|(mid, half)| ((p - mid) / (half + vec2(wide, wide * 0.8))).length_squared() > 1.0)
                     && map.landmarks().all(|m| m.distance(p) > wide + 210.0) && map.start.distance(p) > wide + 240.0
                     && map.shrines.iter().chain(&map.vaults).all(|s| s.distance(p) > wide + 130.0)
@@ -308,7 +328,7 @@ mod tests {
 
     #[test]
     fn every_plan_can_be_built() {
-        for land in 0..=REGIONS {
+        for land in 0..=EVERY {
             for seed in 0..4 {
                 let map = painted(land).expect("every land has its plan").grow(&mut Rng::new(seed));
                 let Some(map) = map else { panic!("land {land}: a place is cut off or its outline crosses itself") };

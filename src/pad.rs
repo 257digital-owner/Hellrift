@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use macroquad::prelude::*;
 
 use crate::art::{alpha, arc, glow, GOLD};
+use crate::controls;
 use crate::touch::{self, Thumbs};
 
 pub const A: u32 = 0;
@@ -27,11 +28,9 @@ pub const DOWN: u32 = 13;
 pub const LEFT: u32 = 14;
 pub const RIGHT: u32 = 15;
 
-/// What each button does in the field, and what is written beside it on the screen.
-const FIELD: [(u32, usize, &str); 13] = [
-    (B, touch::DODGE, "B"), (X, 1, "X"), (Y, 2, "Y"), (RB, 3, "RB"), (RT, 4, "RT"), (LB, touch::POTION, "LB"),
-    (UP, touch::ULT, "UP"), (RIGHT, touch::FATAL, "RIGHT"), (LEFT, touch::BLESS, "LEFT"), (DOWN, touch::MAP, "DOWN"),
-    (VIEW, touch::BAG, "VIEW"), (MENU, touch::PAUSE, "MENU"), (RIGHT_STICK, touch::CAMERA, "R3"),
+/// What is done once with each press in the field. Which button it is on is chosen: see `controls.rs`.
+const FIELD: [usize; 13] = [
+    touch::DODGE, 1, 2, 3, 4, touch::POTION, touch::ULT, touch::FATAL, touch::BLESS, touch::MAP, touch::BAG, touch::PAUSE, touch::CAMERA,
 ];
 /// How far a stick may lean by itself, and how fast it carries the pointer over a menu.
 const SLACK: f32 = 0.22;
@@ -106,10 +105,11 @@ impl Pad {
         if self.left != Vec2::ZERO {
             t.stick = self.left;
         }
-        t.attack |= self.held(A);
-        t.guard |= self.held(LT);
-        for (b, which, _) in FIELD {
-            if !self.pressed(b) {
+        let on = |which: usize| controls::button_of(which).map(|b| b.0);
+        t.attack |= on(touch::ATTACK).is_some_and(|b| self.held(b));
+        t.guard |= on(touch::GUARD).is_some_and(|b| self.held(b));
+        for which in FIELD {
+            if !on(which).is_some_and(|b| self.pressed(b)) {
                 continue;
             }
             // Leaning on the right stick aims a skill.
@@ -162,6 +162,10 @@ pub fn click() -> bool {
 pub fn holding() -> bool {
     is_mouse_button_down(MouseButton::Left) || with(|p| p.menu) && held(A)
 }
+/// The button that has just gone down, whichever it is.
+pub fn fresh() -> Option<u32> {
+    (0..16).find(|&b| pressed(b))
+}
 /// Out of whatever is open.
 pub fn back() -> bool {
     is_key_pressed(KeyCode::Escape) || with(|p| p.menu) && pressed(B)
@@ -174,11 +178,7 @@ pub fn play(t: &mut Thumbs) {
 
 /// What is written beside a touch button while a controller is in use.
 pub fn sign(which: usize) -> &'static str {
-    match which {
-        touch::ATTACK => "A",
-        touch::GUARD => "LT",
-        _ => FIELD.iter().find(|f| f.1 == which).map_or("", |f| f.2),
-    }
+    controls::button_of(which).map_or("", |b| b.1)
 }
 
 /// The pointer, over everything else.
@@ -386,10 +386,8 @@ mod tests {
 
     #[test]
     fn every_button_of_the_field_is_there_once() {
-        for (i, a) in FIELD.iter().enumerate() {
-            assert!(FIELD[..i].iter().all(|b| b.0 != a.0 && b.1 != a.1), "{a:?}");
-            assert_eq!(sign(a.1), a.2);
-        }
-        assert!(FIELD.iter().all(|f| f.0 != A && f.0 != LT));
+        let on: Vec<u32> = FIELD.iter().chain(&[touch::ATTACK, touch::GUARD]).map(|&w| controls::button_of(w).expect("it has a button").0).collect();
+        assert!(on.iter().enumerate().all(|(i, b)| !on[..i].contains(b)), "{on:?}");
+        assert!(sign(touch::ATTACK) == "A" && sign(touch::GUARD) == "LT" && sign(touch::HOME).is_empty());
     }
 }

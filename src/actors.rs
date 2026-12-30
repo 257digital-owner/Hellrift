@@ -312,10 +312,13 @@ fn ways(who: Person) -> &'static [Manner] {
         Person::Maera => &[Manner::Bow, Manner::Look, Manner::Show],
         Person::Mort => &[Manner::Show, Manner::Look, Manner::Shift],
         Person::Mask => &[Manner::Show, Manner::Bow, Manner::Show, Manner::Look],
+        Person::Dea => &[Manner::Show, Manner::Look, Manner::Raise, Manner::Look],
         Person::Tale => &[],
     }
 }
 
+/// The Golden Mask is one of the townsfolk and one of the heroes, from the same model.
+static MASK: &[u8] = figure!("golden_mask");
 /// The solid models: heroes in the order of their classes, then monsters in the order of their kinds,
 /// then the townsfolk in the order of `FOLK`.
 pub static MODELS: [(&str, &[u8], Fight); HEROES + Foe::KINDS + FOLK.len()] = [
@@ -331,6 +334,7 @@ pub static MODELS: [(&str, &[u8], Fight); HEROES + Foe::KINDS + FOLK.len()] = [
     ("hexer", figure!("hexer"), Fight::Cast),
     ("huntress", figure!("huntress"), Fight::Strike),
     ("assassin", figure!("assassin"), Fight::Strike),
+    ("golden_mask", MASK, Fight::Cast),
     ("imp", figure!("imp"), Fight::Strike),
     ("spider", figure!("spider"), Fight::Bite),
     ("bonewarrior", figure!("bonewarrior"), Fight::Strike),
@@ -372,6 +376,7 @@ pub static MODELS: [(&str, &[u8], Fight); HEROES + Foe::KINDS + FOLK.len()] = [
     ("oblivion3", figure!("oblivion3"), Fight::Cast),
     ("oblivion4", figure!("oblivion4"), Fight::Strike),
     ("oblivion5", figure!("oblivion5"), Fight::Strike),
+    ("giant", figure!("giant"), Fight::Strike),
     ("maren", figure!("maren"), Fight::Strike),
     ("tovin", figure!("tovin"), Fight::Strike),
     ("ysolde", figure!("ysolde"), Fight::Cast),
@@ -379,13 +384,14 @@ pub static MODELS: [(&str, &[u8], Fight); HEROES + Foe::KINDS + FOLK.len()] = [
     ("silas", figure!("silas"), Fight::Cast),
     ("maera", figure!("maera"), Fight::Cast),
     ("mort", figure!("mort"), Fight::Cast),
-    ("golden_mask", figure!("golden_mask"), Fight::Cast),
+    ("golden_mask", MASK, Fight::Cast),
+    ("dea", figure!("dea"), Fight::Cast),
 ];
 /// The Companion's Gate and the Oblivion Gate, which stand like figures so that others pass before and behind them.
 pub static GATES: [&[u8]; 2] = [figure!("gate_companions"), figure!("gate_oblivion")];
 /// The townsfolk, and how tall each is beside someone of ordinary height, with whatever they wear on their heads.
-const FOLK: [(Person, f32); 8] = [
-    (Person::Maren, 1.08), (Person::Tovin, 1.02), (Person::Ysolde, 1.04), (Person::Fizz, 1.0), (Person::Silas, 1.0), (Person::Maera, 1.08), (Person::Mort, 0.97), (Person::Mask, 1.12),
+const FOLK: [(Person, f32); 9] = [
+    (Person::Maren, 1.08), (Person::Tovin, 1.02), (Person::Ysolde, 1.04), (Person::Fizz, 1.0), (Person::Silas, 1.0), (Person::Maera, 1.08), (Person::Mort, 0.97), (Person::Mask, 1.12), (Person::Dea, 1.14),
 ];
 fn townsman(who: Person) -> Option<(usize, f32)> {
     FOLK.iter().position(|f| f.0 == who).map(|i| (HEROES + Foe::KINDS + i, FOLK[i].1))
@@ -423,6 +429,7 @@ pub struct Cast {
     folk: Option<Album>,
     /// The Golden Mask's picture, for menus and where solids cannot be drawn.
     mask: Option<Album>,
+    dea: Option<Album>,
     /// Companions: five kinds with four frames each, seen from five directions.
     pets: Option<Furniture>,
 }
@@ -473,10 +480,10 @@ fn load_props() -> Furniture {
 
 impl Cast {
     /// How many pieces of work `load` is split into.
-    pub const PIECES: usize = 16;
+    pub const PIECES: usize = HEROES + 4;
 
     pub fn new() -> Self {
-        Self { studio: Studio::new(), solids: Vec::new(), guests: [const { None }; MODELS.len() - HEROES], champions: None, heads: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, mask: None, pets: None }
+        Self { studio: Studio::new(), solids: Vec::new(), guests: [const { None }; MODELS.len() - HEROES], champions: None, heads: None, dyed: [false; HEROES], bulk: [Vec2::ONE; HEROES], pieces: 0, props: None, folk: None, mask: None, dea: None, pets: None }
     }
 
     /// Loads one more picture, dressing each hero in the given look and form. Returns how many
@@ -505,6 +512,7 @@ impl Cast {
             FOLK => {
                 self.folk.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/folk.jpg"), include_bytes!("../assets/sprites/folk.a.png"), include_bytes!("../assets/sprites/folk.idx"), 4));
                 self.mask.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/golden_mask.jpg"), include_bytes!("../assets/sprites/golden_mask.a.png"), include_bytes!("../assets/sprites/golden_mask.idx"), 4));
+                self.dea.get_or_insert_with(|| Album::new(include_bytes!("../assets/sprites/dea.jpg"), include_bytes!("../assets/sprites/dea.a.png"), include_bytes!("../assets/sprites/dea.idx"), 4));
             }
             _ => {
                 self.props.get_or_insert_with(load_props);
@@ -631,6 +639,12 @@ impl Stage<'_> {
             let k = high * 1.08 / h;
             return self.breathing(&album.texture, [x, y, w, h], 0.43 * w, h * 0.985, feet, vec2(k, k), yaw < 0.0, tint, time);
         }
+        if who == Person::Dea {
+            let Some(album) = &cast.dea else { return };
+            let [x, y, w, h, ..] = album.boxes[0];
+            let k = high * 1.14 / h;
+            return self.breathing(&album.texture, [x, y, w, h], 0.60 * w, h * 0.985, feet, vec2(k, k), yaw < 0.0, tint, time);
+        }
         let flip = yaw < 0.0;
         // In the order of `tools/sprites/folk.py`, with where the feet are across each picture. The fourth is nobody now.
         const ORDER: [(Person, f32); 8] = [
@@ -676,6 +690,11 @@ impl Stage<'_> {
     /// A hero as painted, where there is no solid one to show.
     #[allow(clippy::too_many_arguments)]
     fn painted(&mut self, cast: &Cast, i: usize, feet: Vec2, size: Vec2, flip: bool, tint: Color, time: f32) {
+        if i >= 12 {
+            let Some(album) = &cast.mask else { return };
+            let [x, y, w, h, ..] = album.boxes[0];
+            return self.breathing(&album.texture, [x, y, w, h], 0.43 * w, h * 0.985, feet, size * HERO_HIGH / h, flip, tint, time);
+        }
         let Some(album) = &cast.champions else { return };
         let [x, y, w, h, fx, fy] = album.boxes[i];
         self.breathing(&album.texture, [x, y, w, h], fx, fy, feet, size * HERO_HIGH / PICTURED, flip, tint, time);
@@ -751,7 +770,7 @@ impl Stage<'_> {
     pub fn portrait(&mut self, cast: &Cast, class: Class, mid: Vec2, r: f32) {
         let Some(heads) = &cast.heads else { return };
         let i = class as usize;
-        let from = vec2((i % 6) as f32, (i / 6) as f32) / vec2(6.0, 2.0);
+        let from = vec2((i % 6) as f32, (i / 6) as f32) / vec2(6.0, 3.0);
         self.onto(heads);
         const BANDS: usize = 24;
         let edge = |k: usize| {
@@ -761,8 +780,8 @@ impl Stage<'_> {
         for k in 0..BANDS {
             let ((w0, y0), (w1, y1)) = (edge(k), edge(k + 1));
             let w = w0.max(w1);
-            let (u, v) = (from.x + (1.0 - w) / 12.0, from.y + (y0 + 1.0) / 4.0);
-            self.batch.quad([mid + vec2(-w, y0) * r, mid + vec2(w, y0) * r, mid + vec2(w, y1) * r, mid + vec2(-w, y1) * r], [WHITE; 4], (u, v, w / 6.0, (y1 - y0) / 4.0), [Vec4::ZERO; 4]);
+            let (u, v) = (from.x + (1.0 - w) / 12.0, from.y + (y0 + 1.0) / 6.0);
+            self.batch.quad([mid + vec2(-w, y0) * r, mid + vec2(w, y0) * r, mid + vec2(w, y1) * r, mid + vec2(-w, y1) * r], [WHITE; 4], (u, v, w / 6.0, (y1 - y0) / 6.0), [Vec4::ZERO; 4]);
         }
     }
 
@@ -897,13 +916,15 @@ pub enum Foe {
     NorthThree,
     NorthFour,
     NorthFive,
+    /// The main boss, at the end of the Oblivion Gate: a giant of rock and fire who stands in it to the waist.
+    Giant,
 }
 
 impl Foe {
     /// Everyone who may guard the way out: the great ones, and giants of the lesser kinds. No brutes:
     /// those are met on the way.
     /// How many kinds there are.
-    pub const KINDS: usize = Foe::NorthFive as usize + 1;
+    pub const KINDS: usize = Foe::Giant as usize + 1;
     pub const GUARDIANS: [Foe; 8] = [Foe::Hag, Foe::Skeleton, Foe::Maw, Foe::Spider, Foe::Valkyrie, Foe::Goatman, Foe::Guardian, Foe::Cultist];
     /// Who guards the floor grown from this seed, so that every new attempt may meet another, and a
     /// floor come back to has the same one.
@@ -948,6 +969,7 @@ impl Foe {
             Foe::Sythra => "Mother of the Deep",
             Foe::Gorath => "Chain Titan",
             Foe::Revenant => "Revenant",
+            Foe::Giant => "Oblivion Giant",
             _ => "Rift Guardian",
         }
     }
@@ -977,6 +999,8 @@ impl Foe {
             Foe::NorthThree => &[2, 3, 0, 2],
             Foe::NorthFour => &[0, 1, 0, 1],
             Foe::NorthFive => &[1, 2, 0, 3],
+            // He does not charge: his fists come down, and fire flies.
+            Foe::Giant => &[0, 2, 0, 3],
             _ => &[0, 1, 2, 3],
         };
         turn[pattern as usize % turn.len()]
@@ -1015,6 +1039,7 @@ impl Foe {
             Foe::Troll => radius * 5.0,
             Foe::NorthOne | Foe::NorthThree => radius * 4.5,
             Foe::NorthFour | Foe::NorthFive => radius * 4.3,
+            Foe::Giant => radius * 4.7,
         }
     }
 }

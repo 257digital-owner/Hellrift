@@ -122,7 +122,7 @@ impl Loot {
         use macroquad::prelude::draw_rectangle;
         draw_rectangle(s.x - w / 2.0 - 5.0, s.y - 53.0, w + 10.0, 18.0, Color::new(0.03, 0.02, 0.06, 0.78));
         draw_rectangle(s.x - w / 2.0 - 5.0, s.y - 36.0, w + 10.0, 1.5, alpha(c, 0.8));
-        draw_text(&self.item.name, s.x - w / 2.0, s.y - 40.0, 16.0, c);
+        crate::art::say(&self.item.name, s.x - w / 2.0, s.y - 40.0, 16.0, c);
     }
 }
 

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Hellrift 3D</title>
+  <title>Hellrift: The Inter-Dimensional Plane</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <link rel="icon" href="../icon.png">
   <style>
@@ -30,7 +30,7 @@
   <div id="note"></div>
   <div id="loading"><div id="words">Loading...</div><div id="bar"><div id="fill"></div></div></div>
   <a id="back" href="../">Back to town</a>
-  <a id="flat" href="../">Play this level in 2D instead</a>
+  <a id="flat" href="../">Go back to the Reach</a>
   <div id="story">
     <h1>HELLRIFT</h1>
     <p>The winter the Rift opened, the lamps were all the town had left, so they named it Lastlight. For twenty years the Crimson Warden held the door alone. Now something on the other side has learned his name.</p>
@@ -273,12 +273,20 @@
     // Who has come over from the 2D game: it leaves `Class might vigour` in this browser. A test names
     // somebody in the address instead.
     function kept(k, v) { try { if (v === undefined) { return localStorage.getItem(k) || ""; } localStorage.setItem(k, v); } catch (e) { } return ""; }
+    // From the program on a PC, which hands over the hero in the address, and a door of its own to come home by.
+    var home = /^(\d{4,5})-([0-9a-f]{16})$/.exec(ask.get("home") || ""), DONE = home ? "hellrift-3d-done-pc" : "hellrift-3d-done";
+    if (home && ask.has("hero")) { kept("hellrift-3d", ask.get("hero")); kept(DONE, ""); ask.delete("hero"); ask.set("keep", "1"); history.replaceState(null, "", "?" + ask); }
+    function goHome() {
+      if (!home) { location.replace("../"); return; }
+      var d = kept(DONE); kept(DONE, "");
+      location.replace("http://127.0.0.1:" + home[1] + "/" + home[2] + "?done=" + encodeURIComponent(d));
+    }
     var mine = hr3dGate() && (ask.has("keep") || !ask.has("hero") && !ask.has("play")) ? kept("hellrift-3d").split(" ")[0] : "";
     function hr3dHero() { return ask.get("hero") || (hr3dGate() ? kept("hellrift-3d") : ""); }
     // What is done here is written down as it happens, a line for each visit, and the 2D game pays for it.
-    var before = kept("hellrift-3d-done"), fell = 0, last_ = 0, visited = false, spent = "", winner = false;
+    var before = kept(DONE), fell = 0, last_ = 0, visited = false, spent = "", winner = false;
     function writeDown() {
-      kept("hellrift-3d-done", (before ? before + ";" : "") + spent + mine + " " + hr3dGate() + " " + fell + " " + (winner ? "won" : "left"));
+      kept(DONE, (before ? before + ";" : "") + spent + mine + " " + hr3dGate() + " " + fell + " " + (winner ? "won" : "left"));
     }
     // A blessing used here is gone there as well, and for the next level.
     function hr3dSpent(which) {
@@ -317,21 +325,20 @@
       story.querySelectorAll("p")[1].textContent = n < 6 ? "You are stronger for it." : "";
       var go = function () {
         // The rest of the address goes along, for a test.
-        if (n < 6) { ask.set("gate", n + 1); location.replace("?" + ask); } else { location.replace("../"); }
+        if (n < 6) { ask.set("gate", n + 1); location.replace("?" + ask); } else { goHome(); }
       };
       story.querySelector("b").textContent = "Tap to go on";
       story.style.display = "flex"; story.style.opacity = "1";
       var after = setTimeout(go, 9000);
       setTimeout(function () { story.addEventListener("pointerdown", function (e) { e.preventDefault(); e.stopPropagation(); clearTimeout(after); go(); }, { once: true }); }, 800);
     }
-    // Rather from above, or this phone cannot do it: the 2D game takes them into the same level, and
-    // keeps to 2D until told otherwise.
+    // Enough of it, or this phone cannot do it: back through the gate they came by.
     function flat() {
       var who = mine || kept("hellrift-3d").split(" ")[0];
-      kept("hellrift-flat", "1");
-      if (who && hr3dGate()) { var d = kept("hellrift-3d-done"); kept("hellrift-3d-done", (d ? d + ";" : "") + who + " " + hr3dGate() + " 0 flat"); }
-      location.replace("../");
+      if (who && hr3dGate()) { var d = kept(DONE); kept(DONE, (d ? d + ";" : "") + who + " " + hr3dGate() + " 0 left"); }
+      goHome();
     }
+    document.getElementById("back").addEventListener("click", function (e) { if (home) { e.preventDefault(); e.stopPropagation(); goHome(); } });
     document.getElementById("flat").addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); flat(); });
     if (hr3dGate()) { setTimeout(function () { if (!window.hrReady) { document.getElementById("flat").style.display = "block"; } }, 12000); }
     function hr3dPilot() { return parseInt(ask.get("play"), 10) || 0; }

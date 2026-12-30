@@ -30,7 +30,11 @@ pub fn gate_color(door: Door) -> Color {
         Door::Match(Mode::Royale) => Color::new(1.0, 0.52, 0.14, 1.0),
         Door::Match(Mode::Versus) => Color::new(1.0, 0.22, 0.26, 1.0),
         Door::Region(n) if n < WORLD => Color::new(0.18, 0.86, 0.76, 1.0),
+        Door::Region(n) if crate::map::lands::title(n).is_some() => [
+            Color::new(1.0, 0.76, 0.34, 1.0), Color::new(0.62, 0.52, 1.0, 1.0), Color::new(0.86, 0.90, 0.78, 1.0), Color::new(0.36, 0.95, 0.52, 1.0), Color::new(0.34, 0.78, 1.0, 1.0),
+        ][usize::from(n - crate::map::lands::MAPS) % 5],
         Door::Oblivion | Door::Region(_) => Color::new(1.0, 0.42, 0.10, 1.0),
+        Door::Between => Color::new(0.80, 0.52, 1.0, 1.0),
         Door::Home => Color::new(0.45, 0.66, 1.0, 1.0),
     }
 }
@@ -95,6 +99,9 @@ impl Game {
     fn wares(&self, who: Who) -> (&'static str, &'static [(&'static str, usize)]) {
         if who == Who::Mask {
             return self.mask_wares();
+        }
+        if who == Who::Dea {
+            return (self.storm_says(), if self.storms_done() { &[] } else { &[("SEND ME BY LIGHTNING", 1)] });
         }
         if who != Who::Maera {
             return counter(who);
@@ -243,7 +250,7 @@ impl Game {
             }
             centered_text(who.name(), at.x, at.y, 19.0, mix(GOLD, WHITE, 0.35));
             // The tale waits on Maera until a hero has met her.
-            if who == Who::Maren && self.story.now().goal == Goal::Speak || who == Who::Maera && !self.story.name_heard || who == Who::Mask && (self.story.golden == 0 || self.errands_open()) {
+            if who == Who::Maren && self.story.now().goal == Goal::Speak || who == Who::Maera && !self.story.name_heard || who == Who::Mask && (self.story.golden == 0 || self.errands_open()) || who == Who::Dea && !self.storms_done() {
                 let bob = (self.time * 4.0).sin() * 4.0;
                 centered_text("!", at.x, at.y - 20.0 + bob, 40.0, GOLD);
             }
@@ -267,9 +274,10 @@ impl Game {
                 Door::Golden => "The Golden Gate".to_owned(),
                 Door::Companions if self.on_the_road() => "The Lobby".to_owned(),
                 Door::Companions => "The Companion's Gate".to_owned(),
+                Door::Between => "The Inter-Dimensional Gate".to_owned(),
                 Door::Oblivion if self.on_the_road() => "Lastlight".to_owned(),
                 Door::Oblivion => "The Oblivion Gate".to_owned(),
-                Door::Region(n) => format!("Map {}", n % WORLD + 1),
+                Door::Region(n) => crate::map::lands::title(n).map_or_else(|| format!("Map {}", crate::map::lands::number(n).0), str::to_owned),
                 Door::Match(mode) => mode.sign().to_owned(),
                 Door::Home => "Lastlight".to_owned(),
             };
@@ -307,6 +315,14 @@ impl Game {
             crate::adorn::gilded(feet, high * 1.12, self.time, false, self.flare());
         }
         stage.folk(&art.cast, who, feet, high, WHITE, yaw, self.time + i as f32 * 1.7, false);
+        if who == Who::Dea {
+            // The crystal on his staff lights the air about him.
+            stage.flush();
+            let beat = 0.8 + 0.2 * (self.time * 3.1).sin();
+            let top = feet + vec2(-high * 0.30 * yaw.cos() + high * 0.10 * yaw.sin(), -high * 1.02);
+            glow(top, 46.0 * beat, 50.0 * beat, alpha(crate::errands::STORM, 0.55));
+            glow(feet - vec2(0.0, high * 0.4), 80.0, 90.0, alpha(crate::errands::STORM, 0.10));
+        }
         if golden {
             stage.flush();
             crate::adorn::gilded(feet, high * 1.12, self.time, true, self.flare());

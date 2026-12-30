@@ -4,6 +4,7 @@
 const http = require('http');
 const { createHash, randomUUID, randomInt } = require('crypto');
 const { Match, MODES, TICK } = require('./match');
+const { Journey, LANDS } = require('./journey');
 const { Squares } = require('./square');
 const words = require('./words');
 
@@ -92,7 +93,7 @@ function back(who, key) {
     // Their old line may not know yet that it is dead.
     for (const old of [...match.crowd]) if (old.id === p.id) { old.match = null; match.crowd.delete(old); old.close(); }
     p.away = 0; p.fixes += 1;
-    Object.assign(who, { match, id: p.id, v: 3, card: { name: p.name, cls: p.cls, level: p.level } });
+    Object.assign(who, { match, id: p.id, v: match.wide ? 4 : 3, card: { name: p.name, cls: p.cls, level: p.level } });
     match.crowd.add(who);
     who.send({ t: 'back' });
     return;
@@ -100,9 +101,10 @@ function back(who, key) {
   who.send({ t: 'gone' });
 }
 
-function found(mode, oval, room = '') {
+// Games that know how walk the whole of a map together; `map` is the one the first of them has come to.
+function found(mode, oval, room = '', wide = false, map = 0) {
   if (matches.size >= MOST_MATCHES) return null;
-  const match = Object.assign(new Match(mode, Math.random, oval), { crowd: new Set(), wants: new Set(), hurry: HURRY, after: AFTER, room });
+  const match = Object.assign(wide ? new Journey(map) : new Match(mode, Math.random, oval), { crowd: new Set(), wants: new Set(), hurry: HURRY, after: AFTER, room });
   matches.add(match);
   return match;
 }
@@ -136,14 +138,14 @@ function hear(who, m) {
     who.v = Math.floor(Number(m.v) || 1);
     who.card = card(m);
     // Games from before the painted platforms still play on a round one, among themselves.
-    const oval = who.v >= 2, code = /^\d{4}$/.test(m.room) ? String(m.room) : '';
+    const oval = who.v >= 2, wide = who.v >= 4 && m.mode === 'coop', fits = x => x.oval === oval && (x.mode !== 'coop' || !!x.wide === (who.v >= 4)), map = Number.isInteger(m.map) ? m.map : Math.floor(Math.random() * 10), code = /^\d{4}$/.test(m.room) ? String(m.room) : '';
     let match;
     if (code) {
-      match = [...matches].find(x => x.room === code && x.open && x.oval === oval);
+      match = [...matches].find(x => x.room === code && x.open && fits(x));
       // Nobody gets to try every code there is.
       if (!match) { who.missed += 1; who.send({ t: 'noroom' }); if (who.missed > 12) who.close(); return; }
-    } else if (m.room === 'new') match = found(m.mode, oval, freeRoom());
-    else match = [...matches].find(x => x.open && !x.room && x.mode === m.mode && x.oval === oval && ![...x.crowd].some(o => squares.hides(who.soul, o.soul))) || found(m.mode, oval);
+    } else if (m.room === 'new') match = found(m.mode, oval, freeRoom(), wide, map);
+    else match = [...matches].find(x => x.open && !x.room && x.mode === m.mode && fits(x) && ![...x.crowd].some(o => squares.hides(who.soul, o.soul))) || found(m.mode, oval, '', wide, map);
     if (!match) { who.send({ t: 'full' }); return; }
     enter(who, match);
     waiting(match);
@@ -151,7 +153,11 @@ function hear(who, m) {
   }
   const match = who.match;
   if (!match) return;
-  if (m.t === 's') match.move(who.id, m);
+  if (m.t === 's') {
+    match.move(who.id, m);
+    // Everybody struck since the last word, in the same breath: a hero among many strikes more than may be said one by one.
+    if (Array.isArray(m.h)) for (const o of m.h.slice(0, 40)) if (Array.isArray(o)) match.strike(who.id, Number(o[0]), o[1]);
+  }
   else if (m.t === 'h') match.strike(who.id, m.id, m.p);
   else if (m.t === 'd') match.drink(who.id);
   else if (m.t === 'go') match.go();
@@ -166,7 +172,8 @@ function afterwards(match, dt) {
   if (wants.size) match.hurry -= dt;
   if (wants.size >= match.least && (wants.size === crowd.size || match.hurry <= 0)) {
     matches.delete(match);
-    const next = found(match.mode, match.oval, match.room);
+    // Won, the way leads on to the next map; lost, it is tried again.
+    const next = found(match.mode, match.oval, match.room, match.wide, match.wide ? (match.map + (match.winners.length ? 1 : 0)) % LANDS.length : 0);
     for (const who of wants) { crowd.delete(who); enter(who, next); }
     waiting(next);
     next.go();
@@ -185,8 +192,9 @@ const clock = setInterval(() => {
     match.step(dt);
     if (match.phase === 'wait') { if (beat % 8 === 0) waiting(match); }
     else {
-      if (before === 'wait') tell(match, { t: 'start', map: match.map, mode: match.mode, rim: match.rim });
-      tell(match, match.view());
+      if (before === 'wait') tell(match, { t: 'start', map: match.map, mode: match.mode, rim: match.rim, wide: match.wide ? 1 : 0 });
+      const view = match.view();
+      if (match.wide) for (const who of match.crowd) who.send(match.about(view, who.id)); else tell(match, view);
     }
     if (match.phase === 'over') {
       match.told = true;
