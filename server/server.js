@@ -153,7 +153,11 @@ function hear(who, m) {
   }
   const match = who.match;
   if (!match) return;
-  if (m.t === 's') match.move(who.id, m);
+  if (m.t === 's') {
+    match.move(who.id, m);
+    // Everybody struck since the last word, in the same breath: a hero among many strikes more than may be said one by one.
+    if (Array.isArray(m.h)) for (const o of m.h.slice(0, 40)) if (Array.isArray(o)) match.strike(who.id, Number(o[0]), o[1]);
+  }
   else if (m.t === 'h') match.strike(who.id, m.id, m.p);
   else if (m.t === 'd') match.drink(who.id);
   else if (m.t === 'go') match.go();

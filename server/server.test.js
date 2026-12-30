@@ -27,7 +27,7 @@ test('two games meet over the network, see each other and fight it out', async (
   await a.until(m => m.t === 'w' && m.p.some(p => p.id === you.id && Math.abs(p.x - spot.x - 30) < 0.01 && p.s === 0.5));
   // They walk up to each other, and one strikes.
   let k = 0;
-  const walk = setInterval(() => { const w = a.all.filter(m => m.t === 'w').pop(), p = w.p.find(p => p.id === me.id), q = w.p.find(p => p.id === you.id); if (!p || !q) return; const d = Math.hypot(q.x - p.x, q.y - p.y) || 1, s = Math.min(20, d); a.say({ t: 's', x: p.x + (q.x - p.x) / d * s, y: p.y + (q.y - p.y) / d * s, fx: 1, fy: 0 }); a.say({ t: 'h', id: -you.id, p: 2 }); k++; }, 60);
+  const walk = setInterval(() => { const w = a.all.filter(m => m.t === 'w').pop(), p = w.p.find(p => p.id === me.id), q = w.p.find(p => p.id === you.id); if (!p || !q) return; const d = Math.hypot(q.x - p.x, q.y - p.y) || 1, s = Math.min(20, d); a.say({ t: 's', x: p.x + (q.x - p.x) / d * s, y: p.y + (q.y - p.y) / d * s, fx: 1, fy: 0, h: k % 2 ? [[-you.id, 2]] : 'nonsense' }); if (k % 2 === 0) a.say({ t: 'h', id: -you.id, p: 2 }); k++; }, 60);
   const end = await a.until(m => m.t === 'end', 40000);
   clearInterval(walk);
   assert.equal(end.won, 1);
