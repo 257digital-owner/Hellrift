@@ -68,7 +68,7 @@ impl Game {
     pub fn update_blessings(&mut self, dt: f32) {
         let size = vec2(screen_width(), screen_height());
         let chosen = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3].into_iter().position(is_key_pressed);
-        self.tend_blessings(dt, size, is_key_pressed(KeyCode::B), chosen);
+        self.tend_blessings(dt, size, is_key_pressed(crate::controls::key(crate::controls::Act::Blessing)), chosen);
     }
 
     /// The same for a key that asks for a blessing or chooses one, on a screen of this size.

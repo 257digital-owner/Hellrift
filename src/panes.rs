@@ -19,7 +19,7 @@ pub enum Tab { Gear, Growth, Look }
 
 /// What the pause menu was asked to do.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Pause { Resume, Sound, Shake, Graphics, Peril, Save, Quit, World, Town, Codex, Subtitles, Gate3d }
+pub enum Pause { Resume, Sound, Shake, Graphics, Peril, Save, Quit, World, Town, Codex, Subtitles, Gate3d, Controls }
 
 pub fn tab_rect(i: usize) -> Rect {
     let f = frame();
@@ -66,6 +66,9 @@ impl Game {
     /// Which pause-menu button is under `at`.
     pub fn pause_click(&self, at: Vec2) -> Option<Pause> {
         let (count, lift) = if self.level_in_3d().is_some() { (12, FOOT) } else { (11, FOOT / 2.0) };
+        if crate::controls::way_in(lift).contains(at) {
+            return Some(Pause::Controls);
+        }
         (0..count).find(|&i| pause_rect(i, lift).contains(at)).map(|i| PAUSE[i])
     }
 
@@ -192,6 +195,10 @@ impl Game {
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.0, 0.06, 0.62));
         let deep = self.level_in_3d().is_some();
+        if self.controls.is_some() {
+            self.draw_controls();
+            return;
+        }
         if let Some(chosen) = self.codex {
             self.draw_codex(chosen);
             return;
@@ -202,6 +209,7 @@ impl Game {
         slate(Rect::new(sw / 2.0 - 292.0, sh / 2.0 - 212.0 - lift, 584.0, 516.0 + foot));
         centered_text("GAME MENU", sw / 2.0, sh / 2.0 - 166.0 - lift, 40.0, LEAF);
         filigree(vec2(sw / 2.0, sh / 2.0 - 149.0 - lift), 240.0);
+        tile(crate::controls::way_in(lift), None, "CONTROLS", Kind::Plain);
         let shake = if self.still { "VIBRATION: OFF" } else { "VIBRATION: ON" };
         let (graphics, peril) = (format!("GRAPHICS: {}", self.graphics), format!("PERIL: {}", self.peril.name()));
         let rows = [

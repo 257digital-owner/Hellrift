@@ -8,6 +8,7 @@ use crate::art::{draw_circle, draw_circle_lines, draw_ellipse, draw_line, draw_r
 use crate::boons::{Blessing, Boon};
 use crate::dungeon::View;
 use crate::evolve::title;
+use crate::controls::{sign, Act};
 use crate::game::Game;
 use crate::skills::skills;
 use crate::map::lands::WORLD;
@@ -214,11 +215,11 @@ pub fn label(text: &str, p: Vec2, size: f32, color: Color) {
 }
 
 /// The stick under the left thumb, or a faint ring showing where to put it.
-fn stick(thumbs: Thumbs, sh: f32) {
+fn stick(thumbs: Thumbs, sw: f32, sh: f32) {
     let held = thumbs.origin.is_some();
     // Drawn whole even when the thumb comes down at the very edge; what it does is unchanged.
     let keep = touch::STICK_REACH + 12.0;
-    let at = thumbs.origin.map_or(vec2(140.0, sh - 130.0), |o| vec2(o.x.max(keep), o.y.min(sh - keep)));
+    let at = thumbs.origin.map_or(touch::rest(sw, sh), |o| vec2(o.x.clamp(keep, sw - keep), o.y.min(sh - keep)));
     stamp(DISC, at, vec2(1.0, 1.0) * touch::STICK_REACH * 1.12, 0.0, Color::new(0.04, 0.03, 0.08, if held { 0.42 } else { 0.28 }), 0.0, 0.0);
     draw_circle_lines(at.x, at.y, touch::STICK_REACH, 2.5, alpha(BRIGHT, if held { 0.65 } else { 0.30 }));
     for k in 0..4 {
@@ -381,7 +382,7 @@ impl Game {
             self.draw_chart(art, sw);
             if touching {
                 if !self.thumbs.pad {
-                    stick(self.thumbs, sh);
+                    stick(self.thumbs, sw, sh);
                 }
                 self.thumb_buttons(art, sw, sh);
                 self.draw_bless_button(sw, sh, true);
@@ -837,22 +838,23 @@ impl Game {
         knob(&Knob { at: vec2(x(0.0), y), r: 34.0, wait: 0.0, secs: 0.0, ready: true, lit: c, label: "LMB" }, |p| art.icon(self.player.class, step, p, 25.0 * swell, WHITE));
         self.draw_charge(vec2(x(0.0), y), 34.0);
         if self.fatal.ready() {
-            label("X: FATAL BLOW", vec2(x(0.0), y - 60.0), 20.0, ORANGE);
+            label(&format!("{}: FATAL BLOW", sign(Act::Fatal)), vec2(x(0.0), y - 60.0), 20.0, ORANGE);
         }
         for (i, skill) in kit.iter().enumerate() {
             let secs = self.player.skill_cds[i];
             let at = vec2(x(i as f32 + 1.0), y);
-            knob(&Knob { at, r: 34.0, wait: secs / self.player.cooldown(skill.cooldown), secs, ready: secs <= 0.0, lit: c, label: ["Q", "E", "R", "F"][i] }, |p| art.icon(self.player.class, 3 + i, p, 26.0, if secs > 0.0 { GRAY } else { WHITE }));
+            knob(&Knob { at, r: 34.0, wait: secs / self.player.cooldown(skill.cooldown), secs, ready: secs <= 0.0, lit: c, label: sign([Act::Skill1, Act::Skill2, Act::Skill3, Act::Skill4][i]) }, |p| art.icon(self.player.class, 3 + i, p, 26.0, if secs > 0.0 { GRAY } else { WHITE }));
             label(skill.name, at - vec2(0.0, 46.0), 14.0, LIGHTGRAY);
         }
-        self.ultimate_knob((vec2(x(5.0), y), 38.0), "SPACE: ULT!");
+        self.ultimate_knob((vec2(x(5.0), y), 38.0), &format!("{}: ULT!", sign(Act::Ultimate)));
         let cd = self.player.potion_cd;
         let at = vec2(x(6.0), y);
-        knob(&Knob { at, r: 34.0, wait: cd / 8.0, secs: cd, ready: cd <= 0.0 && self.player.potions > 0, lit: RED, label: "H" }, flask);
+        knob(&Knob { at, r: 34.0, wait: cd / 8.0, secs: cd, ready: cd <= 0.0 && self.player.potions > 0, lit: RED, label: sign(Act::Potion) }, flask);
         label(&format!("x{}", self.player.potions), at + vec2(26.0, -26.0), 18.0, GREEN);
         let cd = self.player.roll_cd;
-        knob(&Knob { at: vec2(x(7.0), y), r: 34.0, wait: cd / 1.4, secs: cd, ready: cd <= 0.0, lit: SKYBLUE, label: "SHIFT" }, boot);
-        centered_text("WASD or right-click: move    Hold left mouse: attack    Hold G: block    B blessing    T recall    V camera    M map    Tab hero    P pause    N sound",
+        knob(&Knob { at: vec2(x(7.0), y), r: 34.0, wait: cd / 1.4, secs: cd, ready: cd <= 0.0, lit: SKYBLUE, label: sign(Act::Dodge) }, boot);
+        centered_text(&format!("{}{}{}{} or right-click: move    Hold left mouse: attack    Hold {}: block    {} blessing    {} recall    {} camera    {} map    {} hero    {} pause    N sound",
+            sign(Act::Up), sign(Act::Left), sign(Act::Down), sign(Act::Right), sign(Act::Block), sign(Act::Blessing), sign(Act::Recall), sign(Act::Camera), sign(Act::Map), sign(Act::Bag), sign(Act::Pause)),
             sw / 2.0, sh - 126.0, 16.0, Color::new(0.82, 0.80, 0.90, 0.75));
     }
 

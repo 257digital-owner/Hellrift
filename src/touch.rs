@@ -25,8 +25,29 @@ pub const BUTTONS: usize = 16;
 /// How far a thumb travels for full speed.
 pub const STICK_REACH: f32 = 70.0;
 
-/// Centre and radius of a button on a screen of this size.
+/// Centre and radius of a button on a screen of this size, as large as has been chosen, and for the hand that was.
 pub fn button(which: usize, sw: f32, sh: f32) -> (Vec2, f32) {
+    let (at, r) = laid(which, sw, sh);
+    // Those along the top belong to the screen and not to a thumb.
+    if matches!(which, PAUSE | BAG | MAP | HOME | CAMERA) {
+        return (at, r);
+    }
+    let (k, left) = crate::controls::hand();
+    // Never up into the small map.
+    let k = if k > 1.0 { k.min((sh - 178.0) / 384.0).max(1.0) } else { k };
+    let at = vec2(sw, sh) - (vec2(sw, sh) - at) * k;
+    (if left { vec2(sw - at.x, at.y) } else { at }, r * k)
+}
+
+/// Where the thumb of the walking hand rests.
+pub fn rest(sw: f32, sh: f32) -> Vec2 {
+    vec2(if crate::controls::hand().1 { sw - 140.0 } else { 140.0 }, sh - 130.0)
+}
+fn walks(at: Vec2, sw: f32) -> bool {
+    if crate::controls::hand().1 { at.x > sw * 0.55 } else { at.x < sw * 0.45 }
+}
+
+fn laid(which: usize, sw: f32, sh: f32) -> (Vec2, f32) {
     let attack = vec2(sw - 112.0, sh - 112.0);
     // The four skills sit on an arc around the attack button, left to top.
     let on_arc = |degrees: f32| {
@@ -160,7 +181,7 @@ impl Tracker {
                         break;
                     }
                 }
-                if !on_button && !lifted && self.stick.is_none() && at.x < sw * 0.45 && at.y > 160.0 {
+                if !on_button && !lifted && self.stick.is_none() && walks(at, sw) && at.y > 160.0 {
                     self.stick = Some((t.id, at));
                 }
             }

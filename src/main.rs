@@ -48,6 +48,7 @@ mod look;
 mod loot;
 mod map;
 mod mirror;
+mod controls;
 mod pad;
 mod panes;
 mod glb;
@@ -83,6 +84,7 @@ mod wonders;
 mod world_map;
 mod zones;
 
+use controls::{key, Act};
 use macroquad::prelude::*;
 
 use crate::art::GOLD;
@@ -477,6 +479,7 @@ async fn main() {
         }
     }
     let _ = painting;
+    controls::restore(&save.controls);
     let mut game: Option<Game> = None;
     // The cut scene being shown, over everything else.
     let mut cut: Option<cutscene::Playing> = None;
@@ -625,11 +628,11 @@ async fn main() {
                 let on_chart = tap.is_some_and(|at| hud::chart_rect(screen_width()).contains(at)) && !g.bag_open;
                 let opened = !g.world_open;
                 if g.map_open {
-                    if click || thumbs.tap.is_some() || is_key_pressed(KeyCode::M) || pad::back() {
+                    if click || thumbs.tap.is_some() || is_key_pressed(key(Act::Map)) || pad::back() {
                         g.map_open = false;
                     }
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                } else if (is_key_pressed(KeyCode::M) || thumbs.pressed[touch::MAP] || on_chart) && idle && !g.bag_open && !g.evolving() {
+                } else if (is_key_pressed(key(Act::Map)) || thumbs.pressed[touch::MAP] || on_chart) && idle && !g.bag_open && !g.evolving() {
                     // Out in the open land the map is the world's; below ground it is the floor's.
                     if g.place == story::Place::Reach { g.open_world_map() } else { g.map_open = true }
                     audio.play(Sfx::Click);
@@ -639,19 +642,19 @@ async fn main() {
                         g.hold_mirror();
                     }
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                    if !g.fresh && (is_key_pressed(KeyCode::Tab) || pad::back() || pad::pressed(pad::VIEW)) {
+                    if !g.fresh && (is_key_pressed(key(Act::Bag)) || pad::back() || pad::pressed(pad::VIEW)) {
                         g.bag_open = false;
                     } else if let Some(at) = tap {
                         g.click_bag(at);
                     }
-                } else if (is_key_pressed(KeyCode::Tab) || thumbs.pressed[touch::BAG]) && idle && !g.map_open {
+                } else if (is_key_pressed(key(Act::Bag)) || thumbs.pressed[touch::BAG]) && idle && !g.map_open {
                     g.bag_open = true;
                     g.pick = None;
                 }
                 let mut quit = false;
                 if g.world_open {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                    let leave = is_key_pressed(KeyCode::M) || pad::back() || is_key_pressed(KeyCode::P);
+                    let leave = is_key_pressed(key(Act::Map)) || pad::back() || is_key_pressed(key(Act::Pause));
                     let touch = tap.filter(|_| !opened).and_then(|at| g.world_touch(at, screen_width(), screen_height()));
                     match touch {
                         Some(world_map::Touch::Town) => g.go_to_town(),
@@ -669,15 +672,22 @@ async fn main() {
                     }
                 } else if g.paused {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
+                    let page = g.controls.is_some();
+                    if page {
+                        if let Some(kept) = g.controls_input(tap) {
+                            save.controls = kept;
+                            save.write();
+                        }
+                    }
                     if g.codex.is_some() {
                         if let Some(at) = tap {
                             g.codex_click(at);
                             audio.play(Sfx::Click);
-                        } else if is_key_pressed(KeyCode::P) || pad::pressed(pad::MENU) || pad::pressed(pad::B) {
+                        } else if is_key_pressed(key(Act::Pause)) || pad::pressed(pad::MENU) || pad::pressed(pad::B) {
                             g.codex = None;
                         }
                     }
-                    let choice = tap.filter(|_| g.codex.is_none()).and_then(|at| g.pause_click(at));
+                    let choice = tap.filter(|_| g.codex.is_none() && !page).and_then(|at| g.pause_click(at));
                     match choice {
                         Some(Pause::Resume) => g.paused = false,
                         Some(Pause::Sound) => {
@@ -707,6 +717,7 @@ async fn main() {
                         Some(Pause::World) => g.open_world_map(),
                         Some(Pause::Town) => g.go_to_town(),
                         Some(Pause::Codex) => g.codex = Some(0),
+                        Some(Pause::Controls) => g.controls = Some(controls::Page::default()),
                         Some(Pause::Subtitles) => {
                             save.no_subtitles = !save.no_subtitles;
                             g.subtitles = !save.no_subtitles;
@@ -719,7 +730,7 @@ async fn main() {
                                 phone::gate3d(site.in_3d().unwrap_or(1), &g.for_3d());
                             }
                         }
-                        None if g.codex.is_none() && (is_key_pressed(KeyCode::P) || pad::pressed(pad::MENU) || pad::pressed(pad::B)) => g.paused = false,
+                        None if g.codex.is_none() && !page && (is_key_pressed(key(Act::Pause)) || pad::pressed(pad::MENU) || pad::pressed(pad::B)) => g.paused = false,
                         None => {}
                     }
                     if choice.is_some() {
@@ -747,7 +758,7 @@ async fn main() {
                         g.evolve(i);
                     }
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
-                } else if (is_key_pressed(KeyCode::P) || thumbs.pressed[touch::PAUSE]) && !g.dead {
+                } else if (is_key_pressed(key(Act::Pause)) || thumbs.pressed[touch::PAUSE]) && !g.dead {
                     g.paused = true;
                 } else if !g.bag_open && !g.map_open && !g.dead && g.touch_field(tap.or(thumbs.tap)) {
                     thumbs = touch::Thumbs { active: thumbs.active, ..Default::default() };
