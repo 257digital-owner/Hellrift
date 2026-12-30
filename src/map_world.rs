@@ -120,7 +120,7 @@ impl Map {
             (Who::Maren, vec2(-250.0, -190.0)), (Who::Tovin, vec2(-560.0, 230.0)), (Who::Ysolde, vec2(570.0, 230.0)),
             (Who::Fizz, vec2(-290.0, 390.0)), (Who::Silas, vec2(290.0, 390.0)),
             (Who::Maera, vec2(-380.0, -360.0)), (Who::Mort, vec2(-820.0, -200.0)),
-            (Who::Mask, crate::gold::STAND),
+            (Who::Mask, crate::gold::STAND), (Who::Dea, crate::errands::DEA),
         ];
         (self.who, self.folk) = folk.iter().map(|&(who, at)| (who, town + at)).unzip();
         self.stones = std::iter::once(town + vec2(-330.0, 640.0))
@@ -368,7 +368,7 @@ mod tests {
             assert!(m.joined(), "world {seed} is cut apart");
             // Twenty-five places, and the three rooms behind the town's shelves.
             assert_eq!(m.rooms.len(), 28);
-            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (3, 8, 3, 5, 4));
+            assert_eq!((m.portals.len(), m.folk.len(), m.altars.len(), m.stones.len(), m.thrones.len()), (3, 9, 3, 5, 4));
             assert_eq!((m.shrines.len(), m.vaults.len()), (4, 4), "world {seed}");
             // Enough prowling each land for the chapters that count kills there.
             for zone in [Zone::Crypt, Zone::Forge, Zone::Grotto, Zone::Shrine] {

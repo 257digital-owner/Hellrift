@@ -298,7 +298,7 @@ pub static OTHERS: [Canvas; 10] = [
             (Role::Way, 1390.0, 900.0, 40.0, 30.0, Zone::Chalk),
         ],
         roads: &[(0, 1), (0, 15), (1, 4), (4, 5), (5, 6), (5, 10), (4, 2), (4, 13), (13, 17), (13, 14), (17, 16), (6, 7), (7, 8), (8, 9), (7, 12), (2, 3), (12, 11)],
-        gates: &[(Door::Region(8), 1824.0, 195.0)],
+        gates: &[(Door::Region(8), 1824.0, 195.0), (Door::Region(10), 560.0, 300.0)],
         wonders: &[(Wonder::Shards, 1700.0, 660.0), (Wonder::Shards, 1560.0, 760.0), (Wonder::Spires, 310.0, 200.0), (Wonder::Tree, 800.0, 260.0), (Wonder::Shards, 500.0, 560.0)],
         start: None,
         circle: (310.0, 262.0),

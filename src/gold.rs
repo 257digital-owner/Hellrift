@@ -69,6 +69,8 @@ const RIDDLES: [Riddle; 3] = [
     },
 ];
 
+/// What he will always do, wherever he stands.
+const HINT: (&str, usize) = ("GIVE ME A HINT", 9);
 const GREETING: &[Line] = &[
     (Who::Mask, "I am The Golden Mask. Find what is golden."),
     (Who::Mask, "Three places. Three riddles. Follow the arrow. Algorithm Trolls hold the way."),
@@ -117,6 +119,8 @@ pub struct Hunt {
     pub counter: Counter,
     gift: Option<Gift>,
     /// The side quest in hand.
+    /// How many hints he has given since this place was entered.
+    pub hints: usize,
     pub job: crate::errands::Job,
 }
 
@@ -315,11 +319,11 @@ impl Game {
         match (self.hunt.counter, self.riddle()) {
             _ if self.on_errand() => self.errand_riddle().unwrap_or(("", &[])),
             (Counter::Riddle, Some(n)) => (RIDDLES[n].asks, RIDDLES[n].offers),
-            _ if self.errands_open() => (self.errand_says(), &[("SEND ME THERE", 1)]),
-            _ if self.errands_done() => ("Every golden thing is found.", &[]),
-            _ if self.story.golden >= DONE => ("You found what is golden. Win five levels of the Rift, and I will send you further.", &[]),
-            _ if self.story.golden_aside => ("Find what is golden.", &[("FOLLOW MY ARROW", 0)]),
-            _ => ("Find what is golden.", &[("SET MY ARROW ASIDE FOR NOW", 0)]),
+            _ if self.errands_open() => (self.errand_says(), &[("SEND ME THERE", 1), HINT]),
+            _ if self.errands_done() => ("Every golden thing is found.", &[HINT]),
+            _ if self.story.golden >= DONE => ("You found what is golden. Win five levels of the Rift, and I will send you further.", &[HINT]),
+            _ if self.story.golden_aside => ("Find what is golden.", &[("FOLLOW MY ARROW", 0), HINT]),
+            _ => ("Find what is golden.", &[("SET MY ARROW ASIDE FOR NOW", 0), HINT]),
         }
     }
 
@@ -330,6 +334,7 @@ impl Game {
             _ if self.on_errand() => self.answer_errand(choice),
             (Counter::Riddle, Some(n)) if choice == RIDDLES[n].right => self.riddle_solved(n),
             (Counter::Riddle, _) => self.begin_again(),
+            _ if choice == HINT.1 => self.give_hint(),
             _ if self.errands_open() => self.take_errand(),
             _ => {
                 self.story.golden_aside = !self.story.golden_aside;

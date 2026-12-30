@@ -159,6 +159,9 @@ impl Art {
             (Class::Assassin, n @ 0..=2) => (Class::Monk, n),
             (Class::Assassin, 5) => (Class::Barbarian, 3),
             (Class::Assassin, 6) => (Class::Barbarian, 6),
+            // His light is gold, like the sun's and the crusader's.
+            (Class::Mask, n @ 3..=5) => (Class::Monk, n),
+            (Class::Mask, 6) => (Class::Crusader, 6),
             (c, n) => (c.kin(), n),
         };
         b.quad([at + vec2(-r, -r), at + vec2(r, -r), at + vec2(r, r), at + vec2(-r, r)], [tint; 4],

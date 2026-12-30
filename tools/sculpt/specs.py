@@ -696,3 +696,7 @@ import folk
 S.update(folk.S)
 import beasts
 S.update(beasts.S)
+import dea
+S.update(dea.S)
+import giant
+S.update(giant.S)

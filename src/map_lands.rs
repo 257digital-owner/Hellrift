@@ -11,10 +11,21 @@ use crate::rng::Rng;
 /// How many maps a world has, and how many there are in both: the Companion's Gate's, then the Oblivion Gate's. The server holds its matches on the same ones: see `MAPS` in `server/match.js`.
 pub const WORLD: u8 = 5;
 pub const REGIONS: u8 = 2 * WORLD;
+/// The last map of the Oblivion Gate, where the main boss of the game stands. It is no field for matches.
+pub const FORTRESS: u8 = REGIONS;
+/// Every map behind the two gates.
+pub const MAPS: u8 = REGIONS + 1;
+
+/// Which map of its gate this is, from 1, and how many that gate has.
+pub fn number(region: u8) -> (u8, u8) {
+    if region < WORLD { (region + 1, WORLD) } else { (region - WORLD + 1, MAPS - WORLD) }
+}
+
 /// The Guardian of each map.
-const GUARDIANS: [Foe; REGIONS as usize] = [
+const GUARDIANS: [Foe; MAPS as usize] = [
     Foe::RiftBrute, Foe::Hag, Foe::Valkyrie, Foe::Maw, Foe::Executioner,
     Foe::NorthOne, Foe::Hag, Foe::NorthThree, Foe::NorthFour, Foe::NorthFive,
+    Foe::Giant,
 ];
 
 /// The Guardian of a map.

@@ -4,14 +4,18 @@
 use macroquad::prelude::*;
 
 use crate::enemy::LONE;
+use crate::fx::{Effect, Shape};
 use crate::foes::{Danger, WORST_HIT};
 use crate::game::{Game, TAU};
+use crate::map::lands::FORTRESS;
 use crate::map::painted::ARENA;
 use crate::sites::Site;
 use crate::story::Place;
 use crate::combat::turned;
 use crate::sound::Sfx;
 
+/// The colour of the giant's fire.
+const FIRE: Color = Color::new(1.0, 0.42, 0.08, 1.0);
 /// Seconds from one rite to the next, and from one to the next once the Guardian is half dead.
 const REST: (f32, f32) = (9.0, 6.5);
 
@@ -88,9 +92,18 @@ impl Game {
             e.kind = crate::map::lands::guardian(region);
             e.radius = 70.0;
             e.gait.solid = true;
+            if region == FORTRESS {
+                // The hardest fight in the game: a giant twice as large, and slow, with three times the life.
+                e.radius = 100.0;
+                e.max_hp *= 3.0;
+                e.hp = e.max_hp;
+                e.damage *= 1.3;
+                e.speed = 46.0;
+            }
         }
         let called = e.name.map_or_else(|| format!("the {}", e.kind.title()), crate::sites::called);
         self.rite = REST.0 * 0.5;
+        self.giant = (0, 0);
         // A breath before the fight.
         self.player.potions = (self.player.potions + 1).min(5);
         self.player.heal(35.0);
@@ -106,6 +119,9 @@ impl Game {
 
     /// The rite of the place, every few seconds while the circle is shut.
     pub fn rites(&mut self, dt: f32) {
+        if self.map.region() == Some(FORTRESS) && self.sealed {
+            return self.giant_rites(dt);
+        }
         let Some(site) = self.map.site.filter(|_| self.sealed) else { return };
         let Some((at, harm, life)) = self.enemies.iter().find(|e| e.boss && e.hp > 0.0).map(|e| (e.pos, e.damage, e.hp / e.max_hp)) else { return };
         self.rite -= dt;
@@ -219,6 +235,79 @@ impl Game {
         }
     }
 
+    /// The giant's rites. He has four and goes through them in turn, faster with each third of his life that is gone; and
+    /// each time a third is gone he calls up a band out of the fire.
+    fn giant_rites(&mut self, dt: f32) {
+        let Some((at, harm, life)) = self.enemies.iter().find(|e| e.boss && e.hp > 0.0).map(|e| (e.pos, e.damage, e.hp / e.max_hp)) else { return };
+        let phase = if life > 2.0 / 3.0 { 0 } else if life > 1.0 / 3.0 { 1 } else { 2 };
+        let middle = self.map.arena;
+        if phase > self.giant.0 {
+            self.giant.0 = phase;
+            let ring = 5 + phase;
+            for k in 0..ring {
+                let p = middle + turned(vec2(ARENA * 0.72, 0.0), k as f32 * TAU / ring as f32);
+                self.spawn_at(p, false, k == 0, LONE);
+                self.effects.push(Effect::new(Shape::Pillar, p, FIRE));
+            }
+            self.banner = if phase == 1 { "THE GIANT CALLS UP THE FIRE" } else { "THE GIANT BURNS HOTTER" }.to_owned();
+            self.banner_timer = 3.0;
+            self.sfx.push(Sfx::Roar);
+            self.feel.quake(14.0);
+        }
+        self.rite -= dt;
+        if self.rite > 0.0 {
+            return;
+        }
+        self.rite = [6.2, 5.0, 4.0][phase];
+        self.sfx.push(Sfx::Gate);
+        let hero = self.player.pos;
+        let damage = (harm * 1.6).min(self.player.max_hp * WORST_HIT);
+        let a = self.rng.range(0.0, TAU);
+        let mark = |pos: Vec2, radius: f32, delay: f32| Danger { pos, radius, delay, damage, tint: Some(FIRE), ..Default::default() };
+        let within = |p: Vec2| middle + (p - middle).clamp_length_max(ARENA - 70.0);
+        match self.giant.1 % 4 {
+            // Both fists on the hero, one after the other, and then the ground between them.
+            0 => {
+                let way = (hero - at + vec2(0.0, 1.0)).normalize_or_zero();
+                for (k, side) in [-1.0, 1.0].into_iter().enumerate() {
+                    self.dangers.push(mark(within(hero + way.perp() * side * 90.0), 128.0, 1.10 + 0.55 * k as f32));
+                }
+                self.dangers.push(mark(within(hero), 150.0, 2.35));
+            }
+            // The floor cracks outward from him, and again between the first cracks.
+            1 => {
+                let n = 6 + phase;
+                for (wave, turn) in [(0, 0.0), (1, 0.5)] {
+                    for k in 0..n {
+                        let way = turned(vec2(1.0, 0.0), a + (k as f32 + turn) * TAU / n as f32);
+                        self.dangers.push(Danger { to: Some(within(at + way * ARENA * 1.6)), ..mark(at, 38.0, 1.20 + 0.85 * wave as f32) });
+                    }
+                }
+            }
+            // Rock and fire come down all over the circle, the first of it where the hero stands.
+            2 => {
+                self.dangers.push(mark(hero, 92.0, 1.05));
+                for k in 0..9 + 3 * phase {
+                    let far = ARENA * self.rng.range(0.15, 0.95);
+                    let p = middle + turned(vec2(far, 0.0), a + k as f32 * 2.4);
+                    self.dangers.push(mark(within(p), 78.0, 1.20 + 0.13 * k as f32));
+                }
+            }
+            // A wall of fire closes on the hero from every side but one.
+            _ => {
+                for (ring, far) in [(0, 300.0), (1, 185.0)] {
+                    for k in 0..10 {
+                        let turn = a + (k as f32 + 0.5 * ring as f32) * TAU / 12.0;
+                        self.dangers.push(mark(within(hero + turned(vec2(far, 0.0), turn)), 72.0, 1.15 + 0.60 * ring as f32));
+                    }
+                }
+                self.dangers.push(mark(hero, 96.0, 2.40));
+            }
+        }
+        self.giant.1 += 1;
+        self.feel.quake(5.0);
+    }
+
     /// A painted place's Guardian has fallen. The first time, a second gem is left behind.
     pub fn warden_fell(&mut self, pos: Vec2) {
         let Some(site) = self.map.site else { return };
@@ -294,6 +383,38 @@ mod tests {
         assert_eq!(g.place, Place::Reach, "the last leads home");
         assert_eq!(g.sites_won, vec![1; Site::ALL.len()]);
         assert!(waves.windows(2).all(|w| w[1] == w[0] + 1), "{waves:?}");
+    }
+
+    #[test]
+    fn the_giant_is_hard_but_every_blow_can_be_walked_out_of() {
+        let mut g = Game::new(Class::Barbarian);
+        g.enter_reach(None);
+        g.enter_rift(Door::Region(FORTRESS));
+        assert!(g.halls_left() > 6, "halls first");
+        g.enemies.clear();
+        g.raise_warden();
+        let boss = g.enemies.iter().position(|e| e.boss).expect("he rises once the halls are clear");
+        assert!(g.enemies[boss].kind == crate::actors::Foe::Giant);
+        g.sealed = true;
+        for turn in 0..120 {
+            if turn == 40 || turn == 80 {
+                let e = g.enemies.iter_mut().find(|e| e.boss).expect("still there");
+                e.hp = e.max_hp * if turn == 40 { 0.5 } else { 0.2 };
+            }
+            let a = turn as f32 * 0.7;
+            g.player.pos = g.map.arena + vec2(a.cos(), a.sin()) * (ARENA - 60.0) * (turn % 5) as f32 / 4.0;
+            g.dangers.clear();
+            g.rites(20.0);
+            assert!(g.dangers.len() >= 3 && g.dangers.iter().all(|d| d.damage <= g.player.max_hp * WORST_HIT + 0.01 && d.delay >= 1.0));
+            // Whoever starts walking at once finds floor in time that nothing strikes, before each blow lands.
+            let safe = (0..1440).any(|k| {
+                let p = g.player.pos + turned(vec2(20.0 + (k / 36) as f32 * 10.0, 0.0), (k % 36) as f32 * TAU / 36.0);
+                p.distance(g.map.arena) < ARENA - 30.0 && !g.dangers.iter().any(|d| d.covers(p))
+            });
+            assert!(safe, "{turn}: nowhere to go");
+        }
+        assert_eq!(g.giant.0, 2);
+        assert!(g.enemies.iter().filter(|e| !e.boss).count() >= 11, "he called for help twice");
     }
 
     #[test]

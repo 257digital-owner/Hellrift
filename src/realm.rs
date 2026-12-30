@@ -129,7 +129,7 @@ impl Game {
             Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Oblivion | Door::Home => self.depth.max(1),
             Door::Furnace => self.tier(Zone::Forge),
             // Each map is a little harder than the one before it.
-            Door::Region(n) => self.depth.max(1) + u32::from(n % crate::map::lands::WORLD),
+            Door::Region(n) => self.depth.max(1) + u32::from(crate::map::lands::number(n).0 - 1),
         };
         self.enter_floor();
         if let Door::Map(site) = door {
@@ -293,6 +293,13 @@ impl Game {
             self.meet_mask();
             return;
         }
+        // Dea O'Duble says who he is once, and then has work.
+        if who == Who::Dea && !self.story.storm_met {
+            self.story.storm_met = true;
+            self.save_wanted = true;
+            self.open_talk(crate::story::DEA_GREETS, false);
+            return;
+        }
         let tale = match who {
             Who::Mort => Some(crate::story::MORT_TALE),
             _ => None,
@@ -340,6 +347,10 @@ impl Game {
         let Some(who) = self.shop.as_ref().map(|s| s.who) else { return };
         if who == Who::Mask {
             self.answer_mask(choice);
+            return;
+        }
+        if who == Who::Dea {
+            self.take_storm();
             return;
         }
         let price = self.price(who, choice);
@@ -784,7 +795,7 @@ impl Game {
             Place::Rift(Door::Shadow) => "THE HIDDEN GATE".to_owned(),
             Place::Rift(Door::Pilgrim) => "THE PILGRIM'S GATE".to_owned(),
             Place::Rift(Door::Golden) => "THE GOLDEN GATE".to_owned(),
-            Place::Rift(Door::Region(n)) => self.errand_title().unwrap_or_else(|| format!("MAP {} OF {}", n % crate::map::lands::WORLD + 1, crate::map::lands::WORLD)),
+            Place::Rift(Door::Region(n)) => self.errand_title().unwrap_or_else(|| { let (n, of) = crate::map::lands::number(n); format!("MAP {n} OF {of}") }),
             Place::Rift(Door::Oblivion) => "THE OBLIVION GATE".to_owned(),
             Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "THE LOBBY".to_owned(),
         }

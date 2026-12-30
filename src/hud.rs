@@ -789,7 +789,7 @@ impl Game {
             Place::Rift(Door::Shadow) => "The Hidden Gate".to_owned(),
             Place::Rift(Door::Pilgrim) => "The Pilgrim's Gate".to_owned(),
             Place::Rift(Door::Golden) => "The Golden Gate".to_owned(),
-            Place::Rift(Door::Region(n)) => format!("{}, map {}", if n < WORLD { "The Companion's Gate" } else { "The Oblivion Gate" }, n % WORLD + 1),
+            Place::Rift(Door::Region(n)) => format!("{}, map {}", if n < WORLD { "The Companion's Gate" } else { "The Oblivion Gate" }, crate::map::lands::number(n).0),
             Place::Rift(Door::Oblivion) => "The Oblivion Gate".to_owned(),
             Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "The Lobby".to_owned(),
         };

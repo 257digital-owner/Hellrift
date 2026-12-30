@@ -88,6 +88,8 @@ pub struct Game {
     pub thorn_cd: f32,
     /// Seconds until the Guardian of a painted place begins its next rite.
     pub rite: f32,
+    /// How far the giant's fight has gone, and how many of his rites he has done.
+    pub giant: (usize, usize),
     /// How often the Guardian of each painted place has fallen to this hero.
     pub sites_won: Vec<u32>,
     /// Which of the townsfolk the hero is standing by.
@@ -270,7 +272,7 @@ impl Game {
             returned: false,
             sealed: false,
             thorn_cd: 0.0,
-            rite: 0.0,
+            rite: 0.0, giant: (0, 0),
             sites_won: Vec::new(),
             near_folk: None,
             tokens: Vec::new(),

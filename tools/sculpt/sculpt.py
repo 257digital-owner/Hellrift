@@ -103,6 +103,30 @@ class Model:
         one=lambda j:[(np.full(len(V),J[j]),np.ones(len(V)))]
         s.out.append((p['name'],V,N,uv,k,T,one(p['joint']),p.get('glow',0)))
         if 'mjoint' in p: s.out.append((p['name'],V*[-1,1,1],N*[-1,1,1],uv,k,T[:,::-1],one(p['mjoint']),p.get('glow',0)))
+    def disc(s,p):
+        """A hat's brim: a round leaf, `disc` = its middle in the picture (x, y) and forwards (z), its radius and that of the
+        hole; `lean` how much it rises to the right and towards the back, `sag` how far the rim hangs. Woven from `of`."""
+        x,y,z,r1,r0=p['disc']; rx,rz=p.get('lean',(0.,0.)); n=int(r1*2)+8; Y,X=np.mgrid[:n,:n].astype(np.float32)-n/2; q=np.hypot(X,Y); ok=((q<r1+3)).astype(np.uint8)
+        src=[]
+        for g in p['of']:
+            b=cv2.boundingRect(np.array(g)); t=np.zeros(s.sh,np.uint8); cv2.fillPoly(t,[np.array(g)],1); t&=cv2.erode(s.M[0],np.ones((3,3),np.uint8),iterations=2); k=(slice(b[1],b[1]+b[3]),slice(b[0],b[0]+b[2])); src.append((s.im[k].astype(np.float32),t[k],np.arange(b[1],b[1]+b[3],dtype=np.float32)))
+        mean=np.mean([a[k>0].mean(0) for a,k,_ in src],0); no=np.zeros_like(ok); img=quilt.fill(np.full((n,n,3),mean,np.float32),no,ok,src,np.arange(n,dtype=np.float32),0.)
+        img=img*(1+.10*np.cos(np.arctan2(Y,X)*9)[...,None]*np.clip(q/r1,0,1)[...,None]); ring=np.clip(1-np.abs(q-r1+4)/4,0,1)[...,None]; img=img*(1-ring*.35)
+        c=len(s.charts); s.charts.append((np.clip(img*p.get('lum',1.),0,255),ok)); R,S=(5,28) if s.sp.get('dens',1)>.9 else (8,44); th=np.linspace(0,2*np.pi,S,endpoint=False); rs=np.linspace(r0,r1,R)
+        V=[];U=[]
+        for side in (1,-1):
+            for r in rs:
+                a,b=r*np.cos(th),r*np.sin(th); k=((r-r0)/(r1-r0)); up=-p.get('sag',10)*k**2+p.get('wave',4)*k*np.sin(th*3+.6)+side*2.2*(1-k**4)
+                V+=list(np.c_[x+a-s.fx,s.g-y+up+rx*a-rz*b,z+b]); U+=list(np.c_[a+n/2,b+n/2])
+        V=np.array(V);U=np.array(U); T=[]
+        for o in (0,1):
+            for i in range(R-1):
+                for j in range(S):
+                    a=o*R*S+i*S+j; b=o*R*S+i*S+(j+1)%S; d=a+S; e=b+S; T+=[(a,b,e),(a,e,d)] if o==0 else [(a,e,b),(a,d,e)]
+        T=np.array(T); f=np.cross(V[T[:,1]]-V[T[:,0]],V[T[:,2]]-V[T[:,0]])
+        if f[:len(T)//2,1].sum()<0: T=T[:,::-1]; f=-f
+        N=np.zeros_like(V); [np.add.at(N,T[:,i],f) for i in range(3)]; N/=np.linalg.norm(N,axis=1,keepdims=True)+1e-9
+        s.out.append((p['name'],V,N,U,c,T,[(np.full(len(V),J[p['joint']]),np.ones(len(V)))],0))
     def fallen(s,p,y):  # how much lower a leg's places lie than they are painted
         a,b=p['bones'][0][1],p['bones'][-1][1]; return p['drop']*np.clip((y-a)/(b-a),0,1)
     def side_of(s,x_side): return (s.sx-np.asarray(x_side,float))*s.sd*s.sk   # side x -> z
@@ -122,7 +146,7 @@ class Model:
         shine=np.zeros(s.sh,np.uint8); backclaim=np.zeros(s.sh,np.uint8); sideclaim=np.zeros(s.sh,np.uint8); s.cover=np.zeros(s.sh,np.uint8); s.cloaks=[]
         for p in parts:
             if p['name']=='body': body=p; regs.append(None); continue
-            if 'tube' in p: regs.append(None); continue
+            if 'tube' in p or 'disc' in p: regs.append(None); continue
             if p.get('base')=='b':
                 r=s.shape(p,'b')&s.M[2]; p['vis']=r.copy(); regs.append(r)
                 if p.get('glow'): shine|=cv2.dilate(r,np.ones((19,19)))
@@ -167,6 +191,7 @@ class Model:
         s.sidevis=blur((s.M[1]&(1-sideclaim)).astype(np.float32),3)
         for p,r in zip(parts,regs):
             if 'tube' in p: s.tube(p)
+            elif 'disc' in p: s.disc(p)
             else:
                 k=len(s.out); s.part(p,r)
                 for i in range(k,len(s.out)): m=s.out[i]; V,N=s.stood(m[1],m[2]); s.out[i]=(m[0],V,N)+m[3:]

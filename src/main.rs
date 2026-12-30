@@ -23,6 +23,7 @@ mod camera;
 mod chat_box;
 mod secrets;
 mod journey;
+mod hints;
 mod menu_art;
 mod checkpoint;
 mod guard;
@@ -269,14 +270,15 @@ enum Choice {
 /// How large the heroes stand on their cards.
 const CARD_SIZE: f32 = 1.62;
 
-fn card_rect(i: usize) -> Rect {
+/// The card at `i` of `of` on this page: fewer than six stand in the middle.
+fn card_rect(i: usize, of: usize) -> Rect {
     let w = 190.0;
-    Rect::new(screen_width() / 2.0 - w * 3.0 + i as f32 * w + 5.0, screen_height() / 2.0 - 134.0, w - 10.0, 300.0)
+    Rect::new(screen_width() / 2.0 - w * of as f32 / 2.0 + i as f32 * w + 5.0, screen_height() / 2.0 - 134.0, w - 10.0, 300.0)
 }
 
 /// How a hero stands on their card; pointed at, they show what they can do.
-fn card_pose(i: usize, time: f32) -> Pose {
-    let on = card_rect(i).contains(pad::pointer());
+fn card_pose(i: usize, of: usize, time: f32) -> Pose {
+    let on = card_rect(i, of).contains(pad::pointer());
     let beat = time.rem_euclid(1.4) / 0.5;
     Pose {
         swing: if on && beat < 1.0 { beat.max(0.01) } else { 0.0 },
@@ -294,15 +296,16 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
     hall.title(sw / 2.0, (sh / 2.0 - 284.0).max(4.0), 104.0);
     art::flat(true);
     let mouse = pad::pointer();
+    let of = (CLASSES.len() - *page * 6).min(6);
     // The story of whoever is pointed at, and otherwise of each of the six on show in turn.
-    let shown = (0..6).find(|&i| card_rect(i).contains(mouse)).unwrap_or((time / 5.0) as usize % 6);
+    let shown = (0..of).find(|&i| card_rect(i, of).contains(mouse)).unwrap_or((time / 5.0) as usize % of);
     let told = CLASSES.get(*page * 6 + shown).map_or("", |c| backstory(class_def(*c).name));
     centered_text(told, sw / 2.0, 140.0, 22.0, Color::new(0.90, 0.86, 0.96, 1.0));
 
     let click = pad::click();
     // Six to a page: the first six, then the champions.
     let pages = CLASSES.len().div_ceil(6);
-    for (back, x) in [(true, card_rect(0).x - 74.0), (false, card_rect(5).x + card_rect(5).w + 14.0)] {
+    for (back, x) in [(true, card_rect(0, 6).x - 74.0), (false, card_rect(5, 6).x + card_rect(5, 6).w + 14.0)] {
         let way = if back { pages - 1 } else { 1 };
         let r = Rect::new(x.clamp(4.0, sw - 64.0), sh / 2.0 - 60.0, 60.0, 120.0);
         let on = r.contains(mouse);
@@ -320,16 +323,17 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
     }
     for (i, class) in CLASSES.iter().skip(*page * 6).take(6).enumerate() {
         let d = class_def(*class);
-        let r = card_rect(i);
+        let r = card_rect(i, of);
         let on = r.contains(mouse);
-        let latest = save.latest() == Some(*class) && !(0..6).any(|i| card_rect(i).contains(mouse));
+        let shut = *class == Class::Mask && !journey::mask_earned(&save.heroes);
+        let latest = save.latest() == Some(*class) && !(0..of).any(|i| card_rect(i, of).contains(mouse));
         menu_art::frame(r, d.color, on || latest);
         let stand = vec2(r.x + r.w / 2.0, r.y + 168.0);
         glow(stand - vec2(0.0, 70.0), 104.0, 104.0, alpha(d.color, if on { 0.75 } else { 0.45 }));
         stamp(RAYS, stand - vec2(0.0, 74.0), vec2(96.0, 96.0), time * 0.15 + i as f32, alpha(d.color, if on { 0.7 } else { 0.35 }), 1.0, 0.0);
         stamp(SHADE, stand, vec2(44.0, 17.0), 0.0, WHITE, 0.0, 0.0);
         menu_art::step(stand, mix(d.color, WHITE, 0.2));
-        let pose = card_pose(i, time);
+        let pose = card_pose(i, of, time);
         let look = save.hero(*class).map(|h| h.look).unwrap_or_default();
         let own = look.magic().unwrap_or(d.color);
         let marks = art.cast.marks(*class, stand, CARD_SIZE, &pose, art.gpu.mould().is_some());
@@ -342,7 +346,8 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
             adorn::wings(wings, &marks, own, WHITE, time, false);
         }
         let mut stage = Stage::plain(&art.gpu);
-        stage.hero(&art.cast, *class, stand, CARD_SIZE, WHITE, pose, 0.0);
+        // Only his shape is seen until he is earned.
+        stage.hero(&art.cast, *class, stand, CARD_SIZE, if shut { Color::new(0.05, 0.04, 0.02, 1.0) } else { WHITE }, pose, 0.0);
         stage.flush();
         if adorned {
             adorn::weapon(look.get(Part::Weapon), &marks, *class == Class::Monk, own, time);
@@ -352,6 +357,14 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
         }
         centered_text(d.name, r.x + r.w / 2.0, r.y + 200.0, 24.0, if on { GOLD } else { WHITE });
         // Life, damage and reach at a glance.
+        if shut {
+            for (n, line) in ["Finish every gate,", "rift and quest", "to wear his face"].into_iter().enumerate() {
+                centered_text(line, r.x + r.w / 2.0, r.y + 224.0 + n as f32 * 18.0, 17.0, LIGHTGRAY);
+            }
+            menu_art::plate(Rect::new(r.x + 16.0, r.y + r.h - 31.0, r.w - 32.0, 22.0), Color::new(0.09, 0.07, 0.06, 1.0), Color::new(0.42, 0.35, 0.24, 1.0));
+            centered_text("Locked", r.x + r.w / 2.0, r.y + r.h - 13.0, 17.0, LIGHTGRAY);
+            continue;
+        }
         for (n, (name, share)) in [("Life", d.hp / 170.0), ("Damage", d.damage / 23.0), ("Reach", d.range / 500.0)].into_iter().enumerate() {
             let y = r.y + 216.0 + n as f32 * 17.0;
             shadow_text(name, r.x + 14.0, y + 9.0, 15.0, LIGHTGRAY);
@@ -870,6 +883,7 @@ fn backstory(name: &str) -> &'static str {
         "Dawnsworn" => "Dawnsworn: the Warden's last squire, afraid of what his master has become.",
         "Bogweaver" => "Bogweaver: she knows the hags' names. They were her neighbours.",
         "Longspear" => "Longspear: she hunts the one creature that got past the Warden's door.",
+        "Golden Mask" => "Golden Mask: he was somebody once. Whoever finishes everything may wear his face.",
         "Veilblade" => "Veilblade: once paid to kill the Warden, she stayed to guard him.",
         _ => "The Rift is open and Lastlight's lamps are burning low. Who will answer?",
     }

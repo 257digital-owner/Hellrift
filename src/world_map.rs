@@ -77,24 +77,6 @@ impl Game {
         self.far_land.as_deref().unwrap_or(&self.map)
     }
 
-    /// Where the hero is on the map of the world: below ground, at the gate that leads there.
-    fn spot_in_world(&self) -> Vec2 {
-        let map = self.reach_map();
-        match self.place {
-            Place::Reach => self.player.pos,
-            Place::Rift(door) => {
-                let door = if matches!(door, Door::Map(_) | Door::Shadow | Door::Maps) { Door::Pilgrim } else { door };
-                let door = match door {
-                    Door::Companions | Door::Match(_) => Door::Golden,
-                    Door::Region(n) if n < crate::map::lands::WORLD => Door::Companions,
-                    Door::Region(_) => Door::Oblivion,
-                    d => d,
-                };
-                map.portals.iter().find(|p| p.1 == door).map_or(map.start, |p| p.0)
-            }
-        }
-    }
-
     pub fn world_touch(&self, at: Vec2, sw: f32, sh: f32) -> Option<Touch> {
         let map = self.reach_map();
         let s = Sheet::new(map.extent(), sw, sh);
@@ -140,19 +122,16 @@ impl Game {
         let town = at(map.start);
         centered_text(land(Zone::Hall), town.x, town.y + 48.0, 20.0, GOLD);
 
-        // The hero, wherever they are.
-        let me = at(self.spot_in_world());
-        let beat = (self.time * 2.2).sin() * 0.5 + 0.5;
-        glow(me, 30.0 + 12.0 * beat, 30.0 + 12.0 * beat, Color::new(1.0, 1.0, 0.80, 0.75));
-        stamp(RUNE, me, vec2(20.0 + 5.0 * beat, 20.0 + 5.0 * beat), self.time * 0.4, alpha(GOLD, 0.8), 1.0, 0.0);
+        // The hero, while they walk this land. Behind a gate they are nowhere on it.
         if self.outdoors() {
+            let me = at(self.player.pos);
+            let beat = (self.time * 2.2).sin() * 0.5 + 0.5;
+            glow(me, 30.0 + 12.0 * beat, 30.0 + 12.0 * beat, Color::new(1.0, 1.0, 0.80, 0.75));
+            stamp(RUNE, me, vec2(20.0 + 5.0 * beat, 20.0 + 5.0 * beat), self.time * 0.4, alpha(GOLD, 0.8), 1.0, 0.0);
             let f = self.player.facing.normalize_or_zero();
             draw_triangle(me + f * 13.0, me - f * 8.0 + f.perp() * 8.5, me - f * 8.0 - f.perp() * 8.5, WHITE);
-        } else {
-            diamond(me.x, me.y, 9.0, NIGHT);
-            diamond(me.x, me.y, 7.0, WHITE);
+            centered_text("YOU", me.x, me.y - 20.0, 17.0, WHITE);
         }
-        centered_text("YOU", me.x, me.y - 20.0, 17.0, WHITE);
 
         centered_text("THE ASHEN REACH", sw / 2.0, 42.0, 36.0, GOLD);
         self.draw_notes(&s);
@@ -409,9 +388,9 @@ mod tests {
             g.open_world_map();
             assert_eq!((&g.reach_map().portals, &g.reach_map().stones), (&land.0, &land.1), "another land than the hero's own");
             let s = Sheet::new(g.reach_map().extent(), sw, sh);
-            // The hero's mark lies on the land, and nothing lies over anything else.
-            let me = vec2(s.land.x, s.land.y) + g.spot_in_world() * s.k;
-            assert!(s.land.contains(me) && s.land.x + s.land.w < s.notes.x && s.land.y + s.land.h < sh);
+            // Only a hero who walks this land is marked on it, and nothing lies over anything else.
+            assert_eq!(g.outdoors(), i == 3);
+            assert!(s.land.x + s.land.w < s.notes.x && s.land.y + s.land.h < sh);
             assert!(s.town.x + s.town.w < s.close.x && s.close.x + s.close.w < s.notes.x + s.notes.w);
             assert_eq!(g.world_touch(s.town.center(), sw, sh), Some(Touch::Town));
             assert_eq!(g.world_touch(s.close.center(), sw, sh), Some(Touch::Close));

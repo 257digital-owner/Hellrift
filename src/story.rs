@@ -86,6 +86,10 @@ pub struct Story {
     /// How many of his side quests are done, and whether the next one has been taken up: see `errands.rs`.
     pub errand: u8,
     pub errand_on: bool,
+    /// The same of Dea O'Duble's storm quests.
+    pub storm: u8,
+    pub storm_on: bool,
+    pub storm_met: bool,
 }
 
 pub const OATHKEEPER: u8 = 1;
@@ -178,6 +182,8 @@ pub enum Who {
     Mort,
     /// The Golden Mask.
     Mask,
+    /// The Great Stormcaller, by the Oblivion Gate.
+    Dea,
 }
 
 impl Who {
@@ -192,6 +198,7 @@ impl Who {
             Who::Maera => "Maera Vane",
             Who::Mort => "Mort the Gravekeeper",
             Who::Mask => "The Golden Mask",
+            Who::Dea => "Dea O'Duble, Great Stormcaller",
         }
     }
 }
@@ -203,6 +210,20 @@ pub const MORT_TALE: &[Line] = &[
     (Who::Mort, "I bury what comes back. It is steady work."),
     (Who::Mort, "Lift your guard just as the blow comes and you will turn it on them. Hold it too long and your arm gives."),
     (Who::Mort, "When the ground glows under you, do not argue with it. Roll."),
+];
+
+/// What Dea O'Duble says to a hero he has not met.
+pub const DEA_GREETS: &[Line] = &[
+    (Who::Dea, "Mind the staff, friend. It bites. Dea O'Duble, Great Stormcaller, at your service."),
+    (Who::Dea, "That gate behind me spits out more than fire. I hold the sky off this town, and I cannot do it from everywhere at once."),
+    (Who::Dea, "I have storm quests, if you have the nerve. Come back to me when you are ready, and I will send you by lightning."),
+];
+
+/// What is said when the giant at the end of the Oblivion Gate has fallen for the first time.
+pub const GIANT_FELL: &[Line] = &[
+    (Who::Tale, "The fire goes out of him from the horns down. What the nails were holding is a hill of cold stone."),
+    (Who::Tale, "Far above, the sky over Lastlight clears for the first time since the Warden left."),
+    (Who::Tale, "Only the Golden Mask knows what is left to finish. Ask him."),
 ];
 
 /// The named foes that hold the seals.
