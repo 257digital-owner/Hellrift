@@ -723,13 +723,6 @@ async fn main() {
                             g.subtitles = !save.no_subtitles;
                             save.write();
                         }
-                        Some(Pause::Gate3d) => {
-                            // Saved first: coming back, the hero is still here.
-                            if let Some(site) = g.level_in_3d().filter(|_| g.story.pilgrims_gate_defeated) {
-                                save.put(g.to_save());
-                                phone::gate3d(site.in_3d().unwrap_or(1), &g.for_3d());
-                            }
-                        }
                         None if g.codex.is_none() && !page && (is_key_pressed(key(Act::Pause)) || pad::pressed(pad::MENU) || pad::pressed(pad::B)) => g.paused = false,
                         None => {}
                     }
@@ -816,7 +809,6 @@ async fn main() {
                 // so a slow phone gets a rougher picture but not a slower game.
                 let dt = get_frame_time().min(pilot::LONGEST);
                 let steps = (dt * 30.0 - 0.01).ceil().max(1.0);
-                g.in_3d = phone::HAS_3D && g.story.pilgrims_gate_defeated && pilot.is_none() && !phone::flat();
                 for step in 0..steps as u32 {
                     g.again = step > 0;
                     g.update(dt / steps);

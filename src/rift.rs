@@ -164,7 +164,7 @@ impl Game {
         let only = match door {
             Door::Deep | Door::Throne => None,
             Door::Furnace => Some(Zone::Forge),
-            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Region(_) | Door::Oblivion | Door::Home | Door::Map(_) => None,
+            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Region(_) | Door::Oblivion | Door::Between | Door::Home | Door::Map(_) => None,
         };
         self.floor_seed = seed;
         self.map = match door {
@@ -311,11 +311,6 @@ impl Game {
         if *left <= 0.0 {
             self.quest.depart = None;
             if let Some(door) = self.diving.take() {
-                if let (Door::Map(site), true) = (door, self.in_3d && matches!(door, Door::Map(s) if s.in_3d().is_some())) {
-                    // That is another page: whoever runs the game takes them there.
-                    self.over_to = Some(site);
-                    return true;
-                }
                 let (from, homeward) = (self.place, self.hunt.job.homeward);
                 self.enter_rift(door);
                 // Out of the gate that leads back to where they were.

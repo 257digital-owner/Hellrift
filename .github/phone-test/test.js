@@ -205,7 +205,6 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     await page.evaluate(site => { const s = JSON.parse(localStorage.getItem('hellrift-save'));
       const h = s.heroes.find(h => h.class === 'Crusader');
       h.perks = ['WideReach', 'IronWill', 'Echo', 'Devout'];
-      h.story.pilgrims_gate_defeated = true; // The way into 3D is shut until then.
       h.level = 60; // Nobody plays here, and the boss is near: strong enough to stand it.
       h.mark = { door: { Map: site }, inn: false, measure: 2, x: 936, y: 2000, life: 1, wave: 5, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
       localStorage.setItem('hellrift-save', JSON.stringify(s)); }, site);
@@ -214,15 +213,19 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
     console.log(`MEASURE in level: ${at}`);
     if (!at.includes(site)) problems.push(`not in ${site}: ${at}`);
   }
-  // From the last of them, the pause menu leads out to the 3D look at it.
   await tap(sw - 240, 36); await shot(page, 'pause-level');
-  // The 3D pages are built and tested by another workflow; here an empty one stands in for them.
+  await tap(sw / 2 + 200, sh / 2 - 210); await shot(page, 'pause-controls');
+  // With the tale told, the Inter-Dimensional Gate in town leads out to the 3D page. That is built and tested by another
+  // workflow; here an empty one stands in for it.
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('hellrift-save')), h = s.heroes.find(h => h.class === 'Crusader');
+    h.story.chapter = 37; h.story.plane = 5; h.story.golden = 6;
+    h.mark = { door: null, inn: false, measure: 2, x: 7686, y: 5740, life: 1, wave: 1, seed: 7, toll: 0, open: false, cleared: [], shrines: [], vaults: [] };
+    localStorage.setItem('hellrift-save', JSON.stringify(s)); });
   await page.route('**/3d/**', r => r.fulfill({ contentType: 'text/html', body: '<title>3D</title>' }));
-  // Not `tap`, which waits for the game to draw again: this one leaves the game.
-  await page.touchscreen.tap(sw / 2 * fit, (sh / 2 + 200) * fit);
-  await page.waitForURL(/3d\/\?gate=6/, { timeout: 20000 }).catch(() => {});
-  console.log('MEASURE 3D button went to: ' + page.url());
-  if (!page.url().includes('3d/?gate=6')) problems.push('the 3D button went to ' + page.url());
+  await page.reload(); await page.waitForTimeout(15000); await card(5); await page.waitForTimeout(5000); await shot(page, 'inter-gate');
+  for (let i = 0; i < 6 && !page.url().includes('gate='); i++) { await page.keyboard.down('w').catch(() => {}); await page.waitForTimeout(500); await page.keyboard.up('w').catch(() => {}); await page.waitForURL(/gate=/, { timeout: 5000 }).catch(() => {}); }
+  console.log('MEASURE the Inter-Dimensional Gate went to: ' + page.url());
+  if (!page.url().includes('3d/?gate=6')) problems.push('the Inter-Dimensional Gate went to ' + page.url());
   // Coming home from there: straight on with the hero, paid for what they did, and the gate a level on.
   await page.evaluate(() => localStorage.setItem('hellrift-3d-done', 'Crusader 1 24 won;Crusader 2 9 left'));
   await page.goto('http://127.0.0.1:8000/?home'); await page.waitForTimeout(17000); await shot(page, 'home-from-3d');

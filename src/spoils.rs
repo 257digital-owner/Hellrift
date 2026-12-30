@@ -64,7 +64,7 @@ impl Game {
     /// before the gate again. Returns whether they are off into a level at once instead.
     pub fn bring_back(&mut self, visits: &[Visit]) -> bool {
         let Some(last) = visits.last() else { return false };
-        self.enter_reach(Some(Door::Map(last.site)));
+        self.enter_reach(Some(if self.story.deep_open() { Door::Between } else { Door::Map(last.site) }));
         let (mut xp, mut gold, mut won) = (0.0, 0u32, 0);
         let here = self.wave;
         for v in visits {
@@ -83,6 +83,7 @@ impl Game {
                 self.drop_loot(at, false, true, self.peril);
                 self.drop_stone(at + vec2(40.0, 20.0));
                 self.site_won(v.site);
+                self.story.plane = v.site.in_3d().unwrap_or(0) as u8 % 6;
             }
         }
         self.wave = here;
@@ -184,20 +185,20 @@ mod tests {
     }
 
     #[test]
-    fn the_painted_gate_leads_to_the_other_page_and_only_when_asked() {
-        for in_3d in [true, false] {
-            let mut g = Game::new(Class::Druid);
-            g.enter_reach(None);
-            (g.in_3d, g.painted) = (in_3d, 3);
-            g.diving = Some(Door::Map(g.next_site()));
-            g.quest.depart = Some(0.1);
-            assert!(g.departing(0.2));
-            if in_3d {
-                assert_eq!((g.over_to, g.place), (Some(Site::Ruins), Place::Reach));
-            } else {
-                assert_eq!((g.over_to, g.place), (None, Place::Rift(Door::Map(Site::Ruins))));
-            }
-        }
+    fn the_inter_dimensional_gate_stands_when_the_tale_is_told() {
+        let mut g = Game::new(Class::Druid);
+        let stands = |g: &Game| g.map.portals.iter().any(|p| p.1 == Door::Between);
+        g.story.chapter = 36;
+        g.enter_reach(None);
+        assert!(!stands(&g));
+        g.story.chapter = 37;
+        g.enter_reach(None);
+        assert!(stands(&g) && g.story.open(Door::Between));
+        // Won there, the next time leads one further; coming home one stands before the gate.
+        g.bring_back(&read("Druid 2 20 won"));
+        assert_eq!(g.story.plane, 2);
+        let gate = g.map.portals.iter().find(|p| p.1 == Door::Between).expect("it stands").0;
+        assert!(g.player.pos.distance(gate) < 260.0);
     }
 
     #[test]

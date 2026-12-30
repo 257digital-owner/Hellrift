@@ -459,6 +459,16 @@ impl Game {
                 self.quest.depart = Some(crate::rift::LEAVE);
                 self.sfx.push(Sfx::Gate);
             }
+            // Out of the picture altogether, or as far as this device can go.
+            Door::Between if through => {
+                self.sfx.push(Sfx::Gate);
+                if crate::phone::HAS_3D {
+                    self.over_to = crate::sites::Site::from_3d(usize::from(self.story.plane) % 6 + 1);
+                } else {
+                    self.banner = "THE INTER-DIMENSIONAL PLANE IS IN THE BROWSER AND THE ANDROID APP".to_owned();
+                    self.banner_timer = 4.0;
+                }
+            }
             Door::Match(mode) if through => {
                 self.sfx.push(Sfx::Gate);
                 if crate::phone::HAS_NET {
@@ -472,7 +482,7 @@ impl Game {
                 self.quest.depart = Some(crate::rift::LEAVE);
                 self.sfx.push(Sfx::Gate);
             }
-            Door::Golden | Door::Companions | Door::Region(_) | Door::Oblivion | Door::Match(_) | Door::Home => {}
+            Door::Golden | Door::Companions | Door::Region(_) | Door::Oblivion | Door::Between | Door::Match(_) | Door::Home => {}
             _ => return false,
         }
         true

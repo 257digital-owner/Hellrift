@@ -796,6 +796,7 @@ impl Game {
             Place::Rift(Door::Golden) => "The Golden Gate".to_owned(),
             Place::Rift(Door::Region(n)) if crate::map::lands::title(n).is_some() => crate::map::lands::called(n),
             Place::Rift(Door::Region(n)) => format!("{}, map {}", if n < WORLD { "The Companion's Gate" } else { "The Oblivion Gate" }, crate::map::lands::number(n).0),
+            Place::Rift(Door::Between) => "The Inter-Dimensional Plane".to_owned(),
             Place::Rift(Door::Oblivion) => "The Oblivion Gate".to_owned(),
             Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "The Lobby".to_owned(),
         };

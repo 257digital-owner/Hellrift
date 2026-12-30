@@ -30,6 +30,8 @@ pub enum Door {
     Oblivion,
     /// One of the maps beyond the lobby or the Oblivion Gate, from 0.
     Region(u8),
+    /// The Inter-Dimensional Gate, which the tale opens last of all, to the Inter-Dimensional Plane: the levels in 3D.
+    Between,
     Home,
     /// One of those places.
     Map(Site),
@@ -92,6 +94,8 @@ pub struct Story {
     pub storm_met: bool,
     /// The land of the tale the hero was last in, from 0.
     pub trod: u8,
+    /// How many levels of the Inter-Dimensional Plane have been won in a row, round and round.
+    pub plane: u8,
 }
 
 pub const OATHKEEPER: u8 = 1;
@@ -148,6 +152,7 @@ impl Story {
             Door::Shadow => self.side != OATHKEEPER,
             Door::Deep | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Region(_) | Door::Home | Door::Map(_) => true,
             Door::Oblivion => self.fifth_defeated,
+            Door::Between => self.deep_open(),
             Door::Furnace => self.chapter >= FURNACE_CHAPTER,
             Door::Throne => false,
         }
@@ -176,6 +181,10 @@ impl Story {
                 (1..=lands).map(|k| MAPS + (self.trod + k) % lands).find(|&n| won(n))
             }
         }
+    }
+    /// Whether the Inter-Dimensional Gate stands: the last thing the tale gives, by the Golden Mask and Dea O'Duble.
+    pub fn deep_open(&self) -> bool {
+        usize::from(self.chapter) >= CHAPTERS.len() - 1
     }
     /// The seals in hand, of four.
     pub fn seals(&self) -> u32 {
@@ -337,7 +346,7 @@ const FURNACE_CHAPTER: u8 = 5;
 /// The chapters whose end puts a seal in the hero's hand.
 const SEALED_AFTER: [u8; 4] = [2, 4, 5, 7];
 
-pub static CHAPTERS: [Chapter; 37] = [
+pub static CHAPTERS: [Chapter; 38] = [
     Chapter {
         title: "The Last Lit Town",
         task: "Speak with Captain Maren",
@@ -705,8 +714,21 @@ pub static CHAPTERS: [Chapter; 37] = [
             (Who::Mask, "You read it, then. Do not say it. Not yet. I have waited a long time, and I should like to hear it from somebody who has done all of it."),
             (Who::Mask, "I was the first pilgrim to walk that road, and you are the first to come back from the end of it."),
             (Who::Mask, "When there is nothing left undone in the Reach, my face is yours. Wear it, walk in the sun, and tell them who I was."),
+            (Who::Mask, "One thing more. Dea O'Duble and I have made you a present. He is waiting where the sky is loudest."),
         ],
         hint: "The Golden Mask is waiting for you beyond the Golden Gate.",
+    },
+    Chapter {
+        title: "The Inter-Dimensional Gate",
+        task: "Go with the Golden Mask's word to Dea O'Duble",
+        goal: Goal::Meet(Who::Dea),
+        after: &[
+            (Who::Dea, "He sent you? Then it is ready. The Mask and I have been at this for weeks. He knew where the seams are, and I had the lightning."),
+            (Who::Mask, "Every level behind the Pilgrim's Gate is a painting somebody once stood in. We have opened six of them all the way, and called what lies there the Inter-Dimensional Plane."),
+            (Who::Dea, "Walk through that gate, and every wall will have a far side. You will see the towers over your head, and he will see you coming. That is all I have left to teach you."),
+            (Who::Tale, "North-east of the circle the air folds over on itself, and a gate stands in the fold. The Inter-Dimensional Gate is open."),
+        ],
+        hint: "Dea O'Duble stands north-east of the circle in Lastlight. He and the Golden Mask have opened a gate together.",
     },
     Chapter {
         title: "The Reach Endures",
@@ -744,7 +766,7 @@ mod tests {
             s.roads |= 1 << n;
         }
         // Afterwards it goes round all five.
-        s.chapter = 36;
+        s.chapter = 37;
         s.trod = 4;
         assert_eq!(s.tale_land(), Some(11));
         s.trod = 0;

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Hellrift 3D</title>
+  <title>Hellrift: The Inter-Dimensional Plane</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <link rel="icon" href="../icon.png">
   <style>
@@ -30,7 +30,7 @@
   <div id="note"></div>
   <div id="loading"><div id="words">Loading...</div><div id="bar"><div id="fill"></div></div></div>
   <a id="back" href="../">Back to town</a>
-  <a id="flat" href="../">Play this level in 2D instead</a>
+  <a id="flat" href="../">Go back to the Reach</a>
   <div id="story">
     <h1>HELLRIFT</h1>
     <p>The winter the Rift opened, the lamps were all the town had left, so they named it Lastlight. For twenty years the Crimson Warden held the door alone. Now something on the other side has learned his name.</p>
@@ -324,12 +324,10 @@
       var after = setTimeout(go, 9000);
       setTimeout(function () { story.addEventListener("pointerdown", function (e) { e.preventDefault(); e.stopPropagation(); clearTimeout(after); go(); }, { once: true }); }, 800);
     }
-    // Rather from above, or this phone cannot do it: the 2D game takes them into the same level, and
-    // keeps to 2D until told otherwise.
+    // Enough of it, or this phone cannot do it: back through the gate they came by.
     function flat() {
       var who = mine || kept("hellrift-3d").split(" ")[0];
-      kept("hellrift-flat", "1");
-      if (who && hr3dGate()) { var d = kept("hellrift-3d-done"); kept("hellrift-3d-done", (d ? d + ";" : "") + who + " " + hr3dGate() + " 0 flat"); }
+      if (who && hr3dGate()) { var d = kept("hellrift-3d-done"); kept("hellrift-3d-done", (d ? d + ";" : "") + who + " " + hr3dGate() + " 0 left"); }
       location.replace("../");
     }
     document.getElementById("flat").addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); flat(); });

@@ -685,7 +685,13 @@ impl Game {
                     if self.draw_great_gate(&mut stage, art, lights, door, p, feet) {
                         continue;
                     }
-                    let c = gate_color(door);
+                    let c = if door == Door::Between {
+                        // It is of every colour, one after another.
+                        let hue = |k: f32| 0.62 + 0.38 * (self.time * 0.9 + k * TAU / 3.0).sin();
+                        Color::new(hue(0.0), hue(1.0), hue(2.0), 1.0)
+                    } else {
+                        gate_color(door)
+                    };
                     // The Hidden Gate is dark stone until someone comes near, and then it wakes.
                     let near = if door == Door::Shadow { ((440.0 - self.player.pos.distance(p)) / 300.0).clamp(0.0, 1.0) } else { 1.0 };
                     self.draw_portal(feet, (self.story.open(door) && near > 0.05).then_some(9.0), c);

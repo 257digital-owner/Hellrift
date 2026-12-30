@@ -105,7 +105,7 @@ mod tests {
         let new = Story::default();
         assert_eq!(percent(&parts(&new, &[], 1)), 0);
         assert_eq!(percent(&whole(&[])), 0);
-        let mut done = Story { chapter: 36, golden: 6, errand: 10, storm: 6, secrets: 7, roads: 0xffff, ..Default::default() };
+        let mut done = Story { chapter: 37, golden: 6, errand: 10, storm: 6, secrets: 7, roads: 0xffff, ..Default::default() };
         for i in 0..4 {
             done.open_chest(i);
             done.wake_stone(i + 1);

@@ -130,7 +130,7 @@ impl Game {
             Door::Deep | Door::Throne => self.depth,
             // Each painted level is a little harder than the one before it.
             Door::Map(site) => self.depth.max(1) + site.level() as u32,
-            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Oblivion | Door::Home => self.depth.max(1),
+            Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Oblivion | Door::Between | Door::Home => self.depth.max(1),
             Door::Furnace => self.tier(Zone::Forge),
             // Each map is a little harder than the one before it.
             Door::Region(n) if crate::map::lands::title(n).is_some() => self.depth.max(1) + 1 + u32::from(n - crate::map::lands::MAPS),
@@ -247,10 +247,11 @@ impl Game {
 
     /// Raises the gate of the tale, or turns it to the land the tale has come to.
     fn turn_tale_gate(&mut self) {
-        let was = self.map.portals.iter().find(|p| matches!(p.1, Door::Region(_))).map(|p| p.1);
+        let tale = |p: &&(Vec2, Door)| matches!(p.1, Door::Region(_) | Door::Between);
+        let was: Vec<Door> = self.map.portals.iter().filter(tale).map(|p| p.1).collect();
         raise_town_gates(&mut self.map, &self.story);
-        let Some(&(at, door)) = self.map.portals.iter().find(|p| matches!(p.1, Door::Region(_))) else { return };
-        if was != Some(door) {
+        let now: Vec<(Vec2, Door)> = self.map.portals.iter().filter(tale).copied().collect();
+        for (at, door) in now.into_iter().filter(|p| !was.contains(&p.1)) {
             self.props.retain(|p| p.pos.distance(at) > 150.0);
             self.effects.push(Effect::new(Shape::Pillar, at, crate::realm_ui::gate_color(door)));
             self.sfx.push(Sfx::Gate);
@@ -860,6 +861,7 @@ impl Game {
             Place::Rift(Door::Pilgrim) => "THE PILGRIM'S GATE".to_owned(),
             Place::Rift(Door::Golden) => "THE GOLDEN GATE".to_owned(),
             Place::Rift(Door::Region(n)) => self.errand_title().unwrap_or_else(|| crate::map::lands::called(n).to_uppercase()),
+            Place::Rift(Door::Between) => "THE INTER-DIMENSIONAL PLANE".to_owned(),
             Place::Rift(Door::Oblivion) => "THE OBLIVION GATE".to_owned(),
             Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "THE LOBBY".to_owned(),
         }
@@ -875,6 +877,8 @@ enum Step {
 
 /// Where the gate to the lands of the tale stands in town, from where a hero arrives.
 pub const TALE_GATE: Vec2 = Vec2::new(550.0, 400.0);
+/// Where the Inter-Dimensional Gate stands, from the same place: between Dea O'Duble, the Golden Gate and the circle.
+pub const BETWEEN_GATE: Vec2 = Vec2::new(390.0, -396.0);
 /// Where a lodge's gate stands, from the same place.
 pub const LODGE_GATE: Vec2 = Vec2::new(900.0, 334.0);
 
@@ -889,7 +893,7 @@ const LODGES: &[Line] = &[(Who::Maera, "Two lodges. Two locks for the same door.
 pub fn raise_town_gates(map: &mut Map, story: &Story) {
     crate::gold::raise_gates(map, story);
     let start = map.start;
-    map.portals.retain(|p| !matches!(p.1, Door::Region(_)));
+    map.portals.retain(|p| !matches!(p.1, Door::Region(_) | Door::Between));
     let mut raise = |at: Vec2, door: Door| {
         if !map.portals.iter().any(|p| p.1 == door) {
             map.portals.push((at, door));
@@ -897,6 +901,9 @@ pub fn raise_town_gates(map: &mut Map, story: &Story) {
     };
     if let Some(n) = story.tale_land() {
         raise(start + TALE_GATE, Door::Region(n));
+    }
+    if story.deep_open() {
+        raise(start + BETWEEN_GATE, Door::Between);
     }
     if story.name_heard {
         // Behind Maera.
@@ -971,10 +978,13 @@ mod hidden_gate {
     fn there_is_room_for_the_gate_of_the_tale() {
         for seed in 1..12 {
             let mut m = Map::world(seed);
-            raise_town_gates(&mut m, &Story { chapter: 13, ..Default::default() });
-            let at = m.portals.iter().find(|p| p.1 == Door::Region(11)).expect("the tale is at the desert").0;
+            for (chapter, door) in [(13, Door::Region(11)), (37, Door::Between)] {
+            raise_town_gates(&mut m, &Story { chapter, golden: 6, ..Default::default() });
+            let at = m.portals.iter().find(|p| p.1 == door).expect("it stands").0;
+            if seed < 3 { println!("{door:?} {at:?}"); }
             assert!(m.free(at + vec2(0.0, 44.0)) > 12.0 && m.free(at + vec2(0.0, 180.0)) > 20.0, "{seed}: {}", m.free(at + vec2(0.0, 44.0)));
             assert!(m.folk.iter().chain(&m.stones).all(|p| p.distance(at) > 190.0), "{seed}: too close to somebody");
+            }
         }
     }
 

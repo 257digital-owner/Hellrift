@@ -108,8 +108,6 @@ pub struct Game {
     pub square: crate::square::Square,
     /// The gate being stepped through.
     pub diving: Option<Door>,
-    /// The painted levels are played in 3D, and the one the hero is off to.
-    pub in_3d: bool,
     pub over_to: Option<Site>,
     /// Standing in a gate that will not open.
     pub at_gate: f32,
@@ -285,7 +283,6 @@ impl Game {
             online: None,
             square: Default::default(),
             diving: None,
-            in_3d: false,
             over_to: None,
             at_gate: 0.0,
             kills: 0,

@@ -83,7 +83,7 @@ mod tests {
         g.give_hint();
         assert_eq!(g.talk.as_ref().expect("he speaks").lines, first[1], "the next one when asked again");
         // With everything done there is nothing left to say.
-        g.story.chapter = 36;
+        g.story.chapter = 37;
         (g.story.golden, g.story.errand, g.story.storm, g.story.secrets, g.story.roads) = (6, 10, 6, 7, u32::MAX);
         (g.story.fifth_rift, g.depth, g.sites_won) = (true, 21, vec![1; crate::sites::Site::ALL.len()]);
         g.story.done = u32::MAX;
