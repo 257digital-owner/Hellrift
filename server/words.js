@@ -19,4 +19,6 @@ function text(v) {
   if (AWAY.test(s)) return '';
   return s.split(' ').map(w => foul(w) ? '****' : w).join(' ');
 }
-module.exports = { name, text, foul };
+// A line over somebody's head, for everybody in the lobby.
+const status = v => { const s = [...text(v)].slice(0, 18).join('').trim(); return foul(s) ? '' : s; };
+module.exports = { name, text, status, foul };

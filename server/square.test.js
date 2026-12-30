@@ -100,3 +100,14 @@ test('names and words are fit to be shown', () => {
   assert.deepEqual(['Bobby Joe', '  Zoë-7 ', 'Sh1tHead', 'F u c k', '<b>Ann</b>', 'Dick', 'Dickens', 'Cassandra', ''].map(w.name), ['Bobby Joe', 'Zoë-7', '', '', 'bAnnb', '', 'Dickens', 'Cassandra', '']);
   assert.equal(w.text('what the f**k'), 'what the f**k'); assert.equal(w.text('you SHIIIT now'), 'you **** now'); assert.equal(w.text('call 555 123 4567'), ''); assert.equal(w.text('wave 3 of 6'), 'wave 3 of 6'); assert.equal(w.text('x'.repeat(500)).length, 120);
 });
+
+test('a status is seen over a head in the lobby, and blows there are only shown', () => {
+  const s = new Squares(), come = (name, m = {}) => { const who = { match: null, soul: null, got: [], send: x => who.got.push(x) }; s.hello(who, m, { name, cls: 'Monk', level: 1 }); s.hear(who, { t: 'at', x: 0, y: 0 }); return who; };
+  const last = (w, t) => w.got.filter(m => m.t === t).pop(), a = come('A', { status: 'looking for co-op!' }), b = come('B');
+  assert.equal(last(b, 'crowd').who[0].status, 'looking for co-op!');
+  s.hear(a, { t: 'status', text: 'one two three four five six' }); assert.equal(last(a, 'status').text, 'one two three four'); assert.equal(last(b, 'crowd').who[0].status.length, 18);
+  s.hear(a, { t: 'status', text: 'discord.gg/abc' }); assert.equal(last(b, 'crowd').who[0].status, ''); s.hear(a, { t: 'status', text: 'sh1t' }); assert.ok(!last(a, 'status').text.includes('sh1t'));
+  s.hear(a, { t: 'at', x: 1, y: 2, s: 0.4, n: 2, b: 1, c: 3 }); s.step(2); let p = last(b, 'sq').p.find(q => q.x === 1); assert.deepEqual([p.s, p.n, p.b, p.k], [0.4, 2, 1, 3]);
+  s.hear(a, { t: 'at', x: 1, y: 2, s: 9, n: 'x', c: 99 }); s.step(2); p = last(b, 'sq').p.find(q => q.x === 1); assert.deepEqual([p.s, p.n, p.b, p.k], [1, 0, 0, 5]);
+  s.hear(a, { t: 'h', id: -2, p: 10 }); assert.ok(!('l' in p), 'nobody has a life to lose there');
+});

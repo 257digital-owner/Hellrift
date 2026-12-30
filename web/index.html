@@ -353,6 +353,7 @@
       // Discord, n their name in the game, t something to say to friends.
       var ASK = { p: ["discord", "Your Discord name, or an invite link to your server. Only your friends in Hellrift see it.", "name or discord.gg/...", 80, "SAVE"],
         n: ["named", "What shall the others call you? Do not use your real full name.", "your name in Hellrift", 16, "SAVE"],
+        h: ["mood", "Your status, over your head in the lobby. Everybody there sees it.", "up to 18 letters", 18, "SAVE"],
         t: ["typed", "Say something. Only your friends here see it.", "", 120, "SEND"] };
       var discord = function (what, text) {
         if (what === "o") { if (/^https:\/\/discord\.(gg|com)\//.test(text)) { window.open(text, "_blank", "noopener"); } return; }

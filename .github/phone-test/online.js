@@ -74,6 +74,12 @@ const rest = (page, ms, n = 14) => Promise.all([page.waitForTimeout(ms), drawn(p
       await tap(a, 178, 130); await shot(a.p, 'lobby-chat'); await tap(a, sw / 2 - 272, sh / 2 + 32); await until('the phrase was not heard', () => b.told.phrase);
       await tap(a, 178, 130); await tap(a, sw / 2 - 254, sh / 2 + 183); await a.p.locator('#hr-ask input').fill('meet me at the fountain').catch(() => problems.push('the lobby: nothing to write in')); await a.p.locator('#hr-ask button').first().click().catch(() => { });
       await until('the words did not arrive', () => b.told.say && b.told.say.text === 'meet me at the fountain'); await rest(b.p, 1200, 12); await shot(b.p, 'lobby-words'); await tap(a, sw / 2 + 299, sh / 2 - 183);
+      // A status over the head, and a spell that the other sees.
+      await tap(b, 178, 130); await tap(b, sw / 2 - 34, sh / 2 + 183); await b.p.locator('#hr-ask input').fill('ready for a duel').catch(() => problems.push('the lobby: no status can be written')); await b.p.locator('#hr-ask button').first().click().catch(() => { });
+      await until('the status is not seen', () => a.told.crowd.who.some(w => w.status === 'ready for a duel')); await tap(b, sw / 2 + 299, sh / 2 - 183);
+      let spell = 0; const watch = setInterval(() => { if (a.told.sq && a.told.sq.p.some(p => p.k > 0)) spell += 1; }, 20);
+      for (let i = 0; i < 4 && !spell; i++) { await tap(b, sw - 280, sh - 112); await tap(b, sw - 112, sh - 112); }
+      clearInterval(watch); if (!spell) problems.push('the lobby: a spell was not seen'); await shot(a.p, 'lobby-spell');
       await tap(a, 46, 130); await shot(a.p, 'lobby-friends'); await tap(a, sw / 2 + 270, sh / 2 - 121); await shot(a.p, 'lobby-invite'); await tap(a, sw / 2, sh / 2 + 42);
       await until('the friend was not called', () => b.told.call); await rest(b.p, 1000, 10); await shot(b.p, 'lobby-called');
       await tap(b, sw / 2 - 116, 158); await until('the call did not lead into the room', () => a.told.you && b.told.you && a.told.you.room === b.told.you.room);

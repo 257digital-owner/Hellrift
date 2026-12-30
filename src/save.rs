@@ -93,6 +93,9 @@ pub struct Save {
     pub named: bool,
     #[serde(default)]
     pub blocked: Vec<crate::square::Friend>,
+    /// The line over their head in the lobby.
+    #[serde(default)]
+    pub status: String,
 }
 
 impl Save {
@@ -210,7 +213,7 @@ mod tests {
             seen: 0,
             held: vec![crate::boons::Blessing::Wrath, crate::boons::Blessing::Storms],
         };
-        let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1, wide_camera: true, no_subtitles: true, soul: "0f".to_owned(), friends: vec![crate::square::Friend { soul: "ab".to_owned(), name: "Joe".to_owned() }], discord: "bobby".to_owned(), voice: true, name: "Bobby".to_owned(), named: true, blocked: Vec::new() };
+        let save = Save { heroes: vec![hero], graphics: 2, still: true, sound: 1, wide_camera: true, no_subtitles: true, soul: "0f".to_owned(), friends: vec![crate::square::Friend { soul: "ab".to_owned(), name: "Joe".to_owned() }], discord: "bobby".to_owned(), voice: true, name: "Bobby".to_owned(), named: true, blocked: Vec::new(), status: "ready".to_owned() };
         let text = serde_json::to_string(&save).unwrap();
         assert_eq!(serde_json::from_str::<Save>(&text).unwrap(), save);
     }

@@ -30,8 +30,8 @@ class Squares {
     // The same player from somewhere else: only the last of them is there.
     if (old && old.who !== who) { this.gone(old.who); old.who.send({ t: 'twin' }); }
     if (who.soul && who.soul.id !== id) this.gone(who);
-    const soul = who.soul || { who, id, n: ++this.count, square: null, x: 0, y: 0, fx: 0, fy: 1, r: 0, was: '', stirred: true, asks: new Set(), refused: new Set(), asked: 0, called: new Map(), reports: 0, spoke: 0, words: [] };
-    Object.assign(soul, card, { friends, blocked, discord: discord(m.discord) });
+    const soul = who.soul || { who, id, n: ++this.count, square: null, x: 0, y: 0, fx: 0, fy: 1, r: 0, s: 0, k: 0, b: 0, c: 0, was: '', stirred: true, asks: new Set(), refused: new Set(), asked: 0, called: new Map(), reports: 0, spoke: 0, words: [] };
+    Object.assign(soul, card, { friends, blocked, discord: discord(m.discord), status: words.status(m.status) });
     who.soul = soul;
     this.souls.set(id, soul);
     who.send({ t: 'soul', soul: id, key, name: words.name(m.name) });
@@ -74,7 +74,7 @@ class Squares {
   }
   crowd(square) {
     square.fresh = true;
-    for (const s of square) s.who.send({ t: 'crowd', id: s.n, who: [...square].filter(o => !this.hides(s, o)).map(o => ({ id: o.n, ...this.face(o) })) });
+    for (const s of square) s.who.send({ t: 'crowd', id: s.n, who: [...square].filter(o => !this.hides(s, o)).map(o => ({ id: o.n, ...this.face(o), status: o.status })) });
   }
 
   hear(who, m) {
@@ -85,7 +85,11 @@ class Squares {
       if (who.match && who.match.phase !== 'wait') return;
       if (!soul.square) this.into(soul);
       [soul.x, soul.y, soul.fx, soul.fy] = [round(number(m.x, 20000), 10), round(number(m.y, 20000), 10), round(number(m.fx, 1), 100), round(number(m.fy, 1), 100)];
+      // What they do is shown to the others, and does nothing to anybody: a blow, which of the three, a block, a spell.
       if (m.r) soul.r = 1;
+      const did = (v, most) => Math.max(0, Math.min(most, Math.floor(Number(v)) || 0));
+      soul.s = round(Math.max(0, number(m.s, 1)), 100); soul.k = did(m.n, 2); soul.b = m.b ? 1 : 0;
+      if (m.c) soul.c = did(m.c, 5);
       soul.square.fresh = true;
     } else if (m.t === 'out') this.out(soul);
     else if (m.t === 'say' || m.t === 'phrase') {
@@ -106,7 +110,7 @@ class Squares {
       who.send({ t: 'said', text, n: heard.length });
     } else if (m.t === 'block' || m.t === 'report') {
       if (!/^[0-9a-f]{12}$/.test(m.soul) || m.soul === soul.id) return;
-      if (m.t === 'report' && target && ++soul.reports <= REPORTS) this.note('REPORT ' + JSON.stringify({ why: WHY[m.why] || 'other', of: target.id, name: target.name, by: soul.id, said: target.words, at: new Date(this.now()).toISOString() }));
+      if (m.t === 'report' && target && ++soul.reports <= REPORTS) this.note('REPORT ' + JSON.stringify({ why: WHY[m.why] || 'other', of: target.id, name: target.name, status: target.status, by: soul.id, said: target.words, at: new Date(this.now()).toISOString() }));
       if (target) this.stir(soul);
       if (soul.blocked.size < FRIENDS) soul.blocked.add(m.soul);
       soul.friends.delete(m.soul); soul.asks.delete(m.soul); soul.stirred = true;
@@ -114,6 +118,7 @@ class Squares {
       if (soul.square) this.crowd(soul.square);
     } else if (m.t === 'unblock') { soul.blocked.delete(m.soul); if (soul.square) this.crowd(soul.square); }
     else if (m.t === 'voice') who.voice = !!m.on;
+    else if (m.t === 'status') { soul.status = words.status(m.text); who.send({ t: 'status', text: soul.status }); if (soul.square) this.crowd(soul.square); }
     else if (m.t === 'discord') { soul.discord = discord(m.name); this.stir(soul); }
     else if (m.t === 'ask') {
       if (!other || other === soul || other.square !== soul.square || !soul.square || this.friends(soul, other)) return;
@@ -160,8 +165,8 @@ class Squares {
       for (const s of [...square]) if (s.who.match && s.who.match.phase !== 'wait') this.out(s);
       if (!square.fresh || square.size < 2) continue;
       square.fresh = false;
-      const p = new Map([...square].map(s => [s, { id: s.n, x: s.x, y: s.y, fx: s.fx, fy: s.fy, r: s.r }]));
-      for (const s of square) { s.r = 0; s.who.send({ t: 'sq', p: [...p].filter(([o]) => !this.hides(s, o)).map(([, q]) => q) }); }
+      const p = new Map([...square].map(s => [s, { id: s.n, x: s.x, y: s.y, fx: s.fx, fy: s.fy, r: s.r, s: s.s, n: s.k, b: s.b, k: s.c }]));
+      for (const s of square) { s.r = s.c = 0; s.who.send({ t: 'sq', p: [...p].filter(([o]) => !this.hides(s, o)).map(([, q]) => q) }); }
     }
     if (beat % 6) return;
     for (const soul of this.souls.values()) { const at = this.where(soul); if (at !== soul.was) { soul.was = at; this.stir(soul); } }

@@ -113,6 +113,8 @@ pub struct Named {
     pub at: String,
     /// What a friend goes by on Discord, or an invitation to their server there.
     pub discord: String,
+    /// The line over their head in the lobby.
+    pub status: String,
 }
 
 /// How one of them did, for the board at the end.
@@ -145,12 +147,12 @@ pub struct There {
     pub y: f32,
     pub fx: f32,
     pub fy: f32,
-    s: f32,
-    n: u8,
-    b: u8,
+    pub s: f32,
+    pub n: u8,
+    pub b: u8,
     pub r: u8,
     l: f32,
-    k: u8,
+    pub k: u8,
     d: u32,
     f: u32,
     w: u32,
@@ -636,11 +638,8 @@ impl Game {
             let Some(q) = o.peers.iter_mut().find(|q| q.id == p.id) else { continue };
             q.heard(at, gap, vec2(p.fx, p.fy), p.r > 0);
             (q.away, q.lift) = (p.a > 0, p.h);
-            (q.step, q.blocking, q.life) = (p.n.min(2), p.b > 0, p.l);
-            // A swing seen part way through goes on by itself until the next word of it.
-            if p.s > 0.0 && (q.swing <= 0.0 || p.s < q.swing - 0.4 || p.s > q.swing) {
-                q.swing = p.s;
-            }
+            q.act(p.s, p.n, p.b > 0);
+            q.life = p.l;
             if p.up == 0 {
                 q.fallen = q.fallen.max(0.01);
             } else {
@@ -1043,6 +1042,14 @@ impl Peer {
         (self.to, self.since, self.facing) = (at, 0.0, facing);
         if rolls && self.roll <= 0.0 {
             self.roll = ROLL;
+        }
+    }
+    /// Shows a blow or a block of theirs.
+    pub fn act(&mut self, swing: f32, step: u8, blocking: bool) {
+        (self.step, self.blocking) = (step.min(2), blocking);
+        // A swing seen part way through goes on by itself until the next word of it.
+        if swing > 0.0 && (self.swing <= 0.0 || swing < self.swing - 0.4 || swing > self.swing) {
+            self.swing = swing;
         }
     }
     /// Moves them between one word and the next.

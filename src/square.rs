@@ -8,8 +8,10 @@ use serde::{Deserialize, Serialize};
 use crate::art::{alpha, centered_text, draw_rectangle, mix, GOLD};
 use crate::bag::button;
 use crate::dungeon::View;
+use crate::fx::{burst, Effect, Shape};
 use crate::game::Game;
 use crate::hud::{panel, BRONZE};
+use crate::player::Class;
 use crate::online::{introduced, Mode, Named, Peer, Told, SERVER};
 use crate::save::Save;
 use crate::sound::Sfx;
@@ -98,6 +100,12 @@ pub struct Square {
     discord: String,
     pub name: String,
     named: bool,
+    status: String,
+    /// How long each skill and the Ultimate had to wait when last looked at, to see when one is cast.
+    waits: [f32; 5],
+    cast: u8,
+    swung: bool,
+    blocked_last: bool,
     blocked: Vec<Friend>,
     /// The latest last.
     talk: Vec<Said>,
@@ -242,11 +250,11 @@ impl Square {
     /// Takes over what the save knows, for a hero who has just woken; and gives the save what is new.
     pub fn keep(&mut self, save: &mut Save) {
         if std::mem::take(&mut self.changed) {
-            (save.name, save.named, save.blocked) = (self.name.clone(), self.named, self.blocked.clone());
+            (save.name, save.named, save.blocked, save.status) = (self.name.clone(), self.named, self.blocked.clone(), self.status.clone());
             (save.soul, save.friends, save.discord, save.voice) = (self.key.clone(), self.friends.clone(), self.discord.clone(), self.speaks);
             save.write();
         } else if !self.read {
-            (self.name, self.named, self.blocked) = (save.name.clone(), save.named, save.blocked.clone());
+            (self.name, self.named, self.blocked, self.status) = (save.name.clone(), save.named, save.blocked.clone(), save.status.clone());
             (self.key, self.friends, self.discord, self.speaks) = (save.soul.clone(), save.friends.clone(), save.discord.clone(), save.voice);
         }
         self.read = true;
@@ -363,8 +371,8 @@ impl Game {
         let blocked = self.square.blocked.iter().filter(|f| plain(&f.soul)).map(|f| format!("\"{}\"", f.soul)).collect::<Vec<_>>().join(",");
         let key = if plain(&self.square.key) { self.square.key.as_str() } else { "" };
         tell(&format!(
-            "{{\"t\":\"hello\",\"key\":\"{key}\",\"name\":{},\"cls\":\"{:?}\",\"level\":{},\"friends\":[{friends}],\"blocked\":[{blocked}],\"discord\":{}}}",
-            self.called_online(), self.player.class, self.player.level, quoted(&self.square.discord)
+            "{{\"t\":\"hello\",\"key\":\"{key}\",\"name\":{},\"cls\":\"{:?}\",\"level\":{},\"friends\":[{friends}],\"blocked\":[{blocked}],\"discord\":{},\"status\":{}}}",
+            self.called_online(), self.player.class, self.player.level, quoted(&self.square.discord), quoted(&self.square.status)
         ));
         (self.square.line, self.square.known, self.square.here) = (true, false, false);
     }
@@ -374,7 +382,15 @@ impl Game {
         let here = self.in_lobby();
         let past_gate = here || self.in_match();
         let (at, look, rolling) = (self.player.pos, self.player.facing, self.player.roll > 0.0);
+        let p = &self.player;
+        let swing = if p.swing > 0.0 { (1.0 - p.swing / p.swing_len.max(0.01)).clamp(0.01, 1.0) } else { 0.0 };
+        let (step, block) = (p.step, p.guard.up);
+        let waits = [p.skill_cds[0], p.skill_cds[1], p.skill_cds[2], p.skill_cds[3], p.ult_timer];
         let q = &mut self.square;
+        if let Some(i) = (0..5).find(|&i| waits[i] > q.waits[i] + 0.2) {
+            q.cast = i as u8 + 1;
+        }
+        q.waits = waits;
         q.rest -= dt;
         for n in &mut q.notices {
             n.age += dt;
@@ -417,10 +433,13 @@ impl Game {
         }
         q.rolled |= rolling;
         q.beat -= dt;
-        if here && q.beat <= 0.0 && (!q.here || q.said != (at, look)) {
+        if here && q.beat <= 0.0 && (!q.here || q.said != (at, look) || swing > 0.0 || block != q.blocked_last || q.cast > 0 || q.swung) {
             (q.beat, q.here, q.said) = (BEAT, true, (at, look));
             let roll = u8::from(std::mem::take(&mut q.rolled));
-            tell(&format!("{{\"t\":\"at\",\"x\":{:.1},\"y\":{:.1},\"fx\":{:.2},\"fy\":{:.2},\"r\":{roll}}}", at.x, at.y, look.x, look.y));
+            let cast = std::mem::take(&mut q.cast);
+            // Once more after a blow, to say that it is over.
+            (q.blocked_last, q.swung) = (block, swing > 0.0);
+            tell(&format!("{{\"t\":\"at\",\"x\":{:.1},\"y\":{:.1},\"fx\":{:.2},\"fy\":{:.2},\"r\":{roll},\"s\":{swing:.2},\"n\":{step},\"b\":{},\"c\":{cast}}}", at.x, at.y, look.x, look.y, u8::from(block)));
         }
     }
 
@@ -456,6 +475,20 @@ impl Game {
                 // Still on the same line, and in the same place.
                 self.square.known = true;
             }
+            // The line over the hero's head; and then as the server lets it stand.
+            "mood" => {
+                q.status = m.name.chars().take(18).collect();
+                q.changed = true;
+                tell(&format!("{{\"t\":\"status\",\"text\":{}}}", quoted(&q.status)));
+            }
+            "status" => {
+                if m.text != q.status {
+                    self.banner = if m.text.is_empty() { "THAT STATUS CANNOT BE SHOWN" } else { "YOUR STATUS WAS SHORTENED" }.to_owned();
+                    self.banner_timer = 2.5;
+                    q.status.clone_from(&m.text);
+                    q.changed = true;
+                }
+            }
             "typed" => {
                 if !m.name.is_empty() {
                     tell(&format!("{{\"t\":\"say\",\"text\":{}}}", quoted(&m.name)));
@@ -488,6 +521,7 @@ impl Game {
                 q.peers.retain(|p| m.who.iter().any(|w| w.id == p.id()));
             }
             "sq" => {
+                let mut shown = Vec::new();
                 for p in m.p.iter().filter(|p| p.id != q.me) {
                     let at = vec2(p.x, p.y);
                     let Some(who) = q.crowd.iter().find(|w| w.id == p.id) else { continue };
@@ -495,7 +529,16 @@ impl Game {
                         q.peers.push(Peer::new(who, at));
                         q.peers.len() - 1
                     });
-                    q.peers[i].heard(at, BEAT + 0.02, vec2(p.fx, p.fy), p.r > 0);
+                    let o = &mut q.peers[i];
+                    o.heard(at, BEAT + 0.02, vec2(p.fx, p.fy), p.r > 0);
+                    o.act(p.s, p.n, p.b > 0);
+                    // A spell of theirs is light and nothing else: it is never among what this hero can hit or be hit by.
+                    if p.k > 0 {
+                        shown.push((o.class(), usize::from(p.k) - 1, o.pos, vec2(p.fx, p.fy)));
+                    }
+                }
+                for (class, slot, at, way) in shown {
+                    self.show_spell(class, slot, at, way);
                 }
             }
             "pals" => {
@@ -565,6 +608,27 @@ impl Game {
             _ => return false,
         }
         true
+    }
+
+    /// The light of somebody else's spell in the lobby, in the colour of their class. It hurts nobody.
+    fn show_spell(&mut self, class: Class, slot: usize, at: Vec2, way: Vec2) {
+        use crate::skills::Kind;
+        let c = crate::player::class_def(class).color;
+        let ahead = at + way.normalize_or_zero() * 110.0;
+        let (shape, place) = match crate::skills::skills(class).get(slot).map(|s| s.kind) {
+            // The Ultimate.
+            None => {
+                self.effects.push(Effect::new(Shape::Nova { radius: 230.0 }, at, GOLD));
+                (Shape::Pillar, at)
+            }
+            Some(Kind::Nova { .. }) => (Shape::Nova { radius: 150.0 }, at),
+            Some(Kind::Slam { .. } | Kind::Whirl { .. }) => (Shape::Slam { radius: 130.0 }, at),
+            Some(Kind::Ward { .. } | Kind::Summon { .. }) => (Shape::Pillar, at),
+            Some(Kind::Beam { .. }) => (Shape::Bolt { to: at + way.normalize_or_zero() * 260.0 }, at),
+            Some(_) => (Shape::Blast { radius: 90.0 }, ahead),
+        };
+        self.effects.push(Effect::new(shape, place, c));
+        burst(&mut self.particles, place, c, 26, 220.0);
     }
 
     /// The question or call on the screen, if there is one and nothing else is.
@@ -723,6 +787,9 @@ impl Game {
                     None
                 } else if on(own_rect(0)) {
                     crate::phone::net("dt");
+                    Some(Sheet::Chat)
+                } else if on(own_rect(1)) {
+                    crate::phone::net(&format!("dh{}", self.square.status));
                     Some(Sheet::Chat)
                 } else if back || on(close_rect()) {
                     None
@@ -959,6 +1026,7 @@ impl Game {
                     button(phrase_rect(i), text, true);
                 }
                 button(own_rect(0), "WRITE", true);
+                button(own_rect(1), &if q.status.is_empty() { "SET A STATUS".to_owned() } else { format!("STATUS: {}", q.status) }, true);
             }
             Sheet::Block(_, name) => {
                 centered_text(&format!("BLOCK {}?", name.to_uppercase()), mid, r.y + 60.0, 32.0, GOLD);
@@ -987,12 +1055,26 @@ impl Game {
 
     /// The names of the others in the lobby, over their heads.
     pub fn draw_square_names(&self, view: &View) {
+        // The hero's own, as the others see it.
+        if self.in_lobby() && !self.square.status.is_empty() {
+            let at = overhead(view, self.player.pos, 6.0);
+            centered_text(&self.square.status, at.x, at.y, 17.0, GOLD);
+        }
         for p in self.square.peers.iter().filter(|p| self.in_lobby() && view.sees(p.pos, 200.0)) {
-            let at = view.screen(p.pos) - vec2(0.0, 112.0);
+            let at = overhead(view, p.pos, 0.0);
             let friend = self.square.crowd.iter().any(|w| w.id == p.id() && self.square.is_friend(&w.soul));
             centered_text(&p.title(), at.x, at.y, 19.0, if friend { GREEN } else { WHITE });
+            if let Some(w) = self.square.crowd.iter().find(|w| w.id == p.id() && !w.status.is_empty()) {
+                centered_text(&w.status, at.x, at.y - 21.0, 17.0, GOLD);
+            }
         }
     }
+}
+
+/// A place on the screen just over the head of a hero who stands at `p`, near or far.
+fn overhead(view: &View, p: Vec2, more: f32) -> Vec2 {
+    let feet = view.screen(p);
+    feet - vec2(0.0, (116.0 + more) * crate::art::depth().size(feet.y))
 }
 
 /// A text in up to two rows of about `most` letters, broken between words.
@@ -1028,7 +1110,6 @@ fn draw_text_fit(text: &str, x: f32, y: f32, size: f32, most: f32, c: Color) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player::Class;
 
     /// A word of the server's, as it would be read.
     fn heard(g: &mut Game, t: &str, say: impl FnOnce(&mut Told)) {
@@ -1037,7 +1118,7 @@ mod tests {
         assert!(g.told_square(&m), "{t}");
     }
     fn one(id: i64, soul: &str, name: &str, cls: &str) -> Named {
-        Named { id, soul: soul.to_owned(), name: name.to_owned(), cls: cls.to_owned(), level: 3, at: "match".to_owned(), discord: "joe_31".to_owned() }
+        Named { id, soul: soul.to_owned(), name: name.to_owned(), cls: cls.to_owned(), level: 3, at: "match".to_owned(), discord: "joe_31".to_owned(), status: String::new() }
     }
     fn joe(m: &mut Told) {
         (m.soul, m.name, m.cls, m.level) = (JOE.to_owned(), "Joe".to_owned(), "Monk".to_owned(), 3);
@@ -1132,6 +1213,30 @@ mod tests {
         assert!(g.square.name == "Bobby Joe" && g.square.named && g.square.known);
         heard(&mut g, "soul", |m| m.key = "0f".to_owned());
         assert!(g.square.name.is_empty(), "the server would not have it");
+        // A status, and blows and spells that are seen and hurt nobody.
+        heard(&mut g, "mood", |m| m.name = "looking for a co-op game".to_owned());
+        assert_eq!(g.square.status, "looking for a co-o");
+        heard(&mut g, "status", |m| m.text = String::new());
+        assert!(g.square.status.is_empty());
+        heard(&mut g, "crowd", |m| (m.id, m.who) = (1, vec![one(1, "aaaaaaaaaaaa", "Bobby", "Druid"), one(2, JOE, "Joe", "Monk")]));
+        let (life, effects) = (g.player.hp, g.effects.len());
+        for k in 1..=5 {
+            let here = g.player.pos;
+            heard(&mut g, "sq", |m| {
+                m.p.push(Default::default());
+                if let Some(p) = m.p.last_mut() {
+                    (p.id, p.x, p.y, p.fx, p.s, p.n, p.b, p.k) = (2, here.x, here.y, 1.0, 0.3, 1, 1, k);
+                }
+            });
+        }
+        assert!(g.effects.len() >= effects + 5 && g.player.hp == life && g.enemies.is_empty());
+        g.floor_new = false;
+        for slot in 0..4 {
+            g.cast_skill(slot, g.player.pos);
+        }
+        g.update_square(0.001);
+        assert!(g.square.cast > 0 || g.square.waits.iter().any(|w| *w > 0.0), "the hero's own spells are told");
+        assert!(g.enemies.is_empty() && g.dangers.is_empty() && g.player.hp == life);
         // Blocked: gone from the friends, from the lobby and from the talk, until they are let back in.
         heard(&mut g, "crowd", |m| (m.id, m.who) = (1, vec![one(1, "aaaaaaaaaaaa", "Bobby", "Druid"), one(2, JOE, "Joe", "Monk")]));
         g.square.sheet = Some(Sheet::List(Tab::Here, 0));
