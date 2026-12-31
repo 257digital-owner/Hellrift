@@ -1,6 +1,6 @@
-//! The painted places, laid out from their plans: the way in to the south, the Guardian's
-//! circle in the middle, a place to fight on each side, the treasure to the north, and a walk
-//! round the outside so the circle can be left for last.
+//! The painted places, laid out from their plans: the Guardian's circle in the middle, the way in
+//! somewhere along the south, a place to fight to the west and to the east, and the treasure to the
+//! north. Each level joins them up in its own way: see `SHAPES`.
 
 use macroquad::prelude::*;
 
@@ -33,30 +33,77 @@ fn at(x: f32, z: f32) -> Vec2 {
     MIDDLE + vec2(snap(x * METRE), snap(z * METRE))
 }
 
+/// Each level's own shape, on three rows of three places: `s` the way in, `c` the circle, `w`, `e` and `n` the halls,
+/// `o` a turn of the walk and `.` nothing, with `-` and `|` for the ways between.
+const SHAPES: [(Site, [&str; 5]); 23] = [
+    (Site::Cathedral, ["o-n-o", "| | |", "w-c-e", "| | |", "o-s-o"]),
+    (Site::Forge, ["n-o .", "  |  ", ". c .", "  |  ", "w-s-e"]),
+    (Site::Temple, ["n . .", "|    ", "w-c-o", "|   |", "s . e"]),
+    (Site::Ruins, ["w-n-e", "  | |", ". c-o", "    |", ". . s"]),
+    (Site::Catacombs, [". n-e", "  |  ", "w-c .", "| |  ", "s-o ."]),
+    (Site::Nest, ["w-o-n", "    |", "o-c-o", "| |  ", "s o-e"]),
+    (Site::Coast, [". . n", "    |", "w-c e", "  | |", ". s-o"]),
+    (Site::Crater, ["w-n .", "| |  ", "o-c-e", "  |  ", ". s ."]),
+    (Site::Moor, [". n-o", "    |", ". c-e", "  |  ", "w-o-s"]),
+    (Site::Glass, ["n-o e", "| | |", "o-c o", "|   |", "w-o-s"]),
+    (Site::Sky, ["n-o-o", "| | |", "w c e", "|    ", "s . ."]),
+    (Site::Candlewax, ["w . n", "|   |", "o-c-e", "| | |", "o-o s"]),
+    (Site::Gallows, ["n-o-e", "|    ", "w-c .", "  |  ", ". o-s"]),
+    (Site::Foundry, [". o-n", "  |  ", "o-c-e", "|   |", "w . s"]),
+    (Site::Maw, ["o-o n", "| | |", "w c-o", "  | |", "s-o e"]),
+    (Site::Fen, ["w o-n", "| |  ", "o-c .", "|    ", "o-s-e"]),
+    (Site::Ironroot, ["w-n .", "  |  ", ". c-e", "    |", "s-o-o"]),
+    (Site::Ashfall, [". n .", "  |  ", "o-c-o", "| | |", "w-s-e"]),
+    (Site::Dock, ["n-o-e", "|   |", "o-c-o", "  |  ", "w-s ."]),
+    (Site::Observatory, ["w n-o", "| | |", "o-c-o", "    |", "s-o-e"]),
+    (Site::Below, ["n-o-o", "  | |", "w-c o", "    |", ". s-e"]),
+    (Site::Chapel, ["w o-n", "| | |", "o-c e", "  | |", ". o-s"]),
+    (Site::Throne, ["n o-e", "| |  ", "w-c-o", "| | |", "s-o-o"]),
+];
+
 fn plan(site: Site, rng: &mut Rng) -> (Vec<Room>, Vec<Passage>) {
     let zone = site.zone();
     let mut room = |x: f32, z: f32, w: f32, h: f32, form, role| {
         let half = vec2(snap(w * METRE / 2.0), snap(h * METRE / 2.0));
         Room { mid: at(x, z), half, inner: vec2(0.0, 2.0) * SLAB, form, role, zone, salt: rng.below(500) as i32 }
     };
-    let rooms = vec![
-        room(0.0, 34.0, 24.0, 18.0, Form::Cut, Role::Start),
-        room(0.0, 0.0, 32.0, 32.0, Form::Round, Role::Arena),
-        room(-38.0, -8.0, 28.0, 24.0, Form::Cut, Role::Fight),
-        room(38.0, -8.0, 28.0, 24.0, Form::Cut, Role::Fight),
-        room(0.0, -34.0, 30.0, 20.0, Form::Hall, Role::Shrine),
-        // The turns of the outer walk.
-        room(-38.0, 34.0, 11.0, 11.0, Form::Round, Role::Way),
-        room(38.0, 34.0, 11.0, 11.0, Form::Round, Role::Way),
-        room(-38.0, -34.0, 11.0, 11.0, Form::Round, Role::Way),
-        room(38.0, -34.0, 11.0, 11.0, Form::Round, Role::Way),
-    ];
-    // Four ways from the circle, then the walk round: the pairs share a line across or down.
-    let ways = [
-        (ENTRY, CIRCLE, 4.0), (CIRCLE, WEST, 4.0), (CIRCLE, EAST, 4.0), (NORTH, CIRCLE, 4.0),
-        (ENTRY, 5, 3.5), (ENTRY, 6, 3.5), (5, WEST, 3.5), (6, EAST, 3.5),
-        (WEST, 7, 3.5), (EAST, 8, 3.5), (7, NORTH, 3.5), (8, NORTH, 3.5),
-    ];
+    let shape = &SHAPES.iter().find(|s| s.0 == site).expect("every level has a shape").1;
+    let mark = |row: usize, col: usize| shape[row * 2].as_bytes()[col * 2];
+    // Where a mark lies, in metres from the circle.
+    let spot = |row: usize, col: usize| ((col as f32 - 1.0) * 38.0, (row as f32 - 1.0) * 34.0);
+    let cells = || (0..3).flat_map(|row| (0..3).map(move |col| (row, col)));
+    // The five halls first, always in this order, and after them the turns of the walk.
+    let mut rooms = Vec::new();
+    let mut held = [[None; 3]; 3];
+    for (letter, w, h, form, role) in [
+        (b's', 24.0, 18.0, Form::Cut, Role::Start),
+        (b'c', 32.0, 32.0, Form::Round, Role::Arena),
+        (b'w', 28.0, 24.0, Form::Cut, Role::Fight),
+        (b'e', 28.0, 24.0, Form::Cut, Role::Fight),
+        (b'n', 30.0, 20.0, Form::Hall, Role::Shrine),
+        (b'o', 11.0, 11.0, Form::Round, Role::Way),
+    ] {
+        for (row, col) in cells().filter(|&(row, col)| mark(row, col) == letter) {
+            held[row][col] = Some(rooms.len());
+            let (x, z) = spot(row, col);
+            rooms.push(room(x, z, w, h, form, role));
+        }
+    }
+    let mut ways = Vec::new();
+    for (row, col) in cells() {
+        let mut link = |there: Option<usize>| {
+            if let (Some(i), Some(j)) = (held[row][col], there) {
+                let half = if i == CIRCLE || j == CIRCLE { 4.0 } else { 3.5 };
+                ways.push((i, j, half));
+            }
+        };
+        if col < 2 && shape[row * 2].as_bytes()[col * 2 + 1] == b'-' {
+            link(held[row][col + 1]);
+        }
+        if row < 2 && shape[row * 2 + 1].as_bytes()[col * 2] == b'|' {
+            link(held[row + 1][col]);
+        }
+    }
     let passages = ways
         .into_iter()
         .map(|(i, j, half)| {
@@ -283,6 +330,16 @@ mod tests {
                 for p in &map.packs {
                     assert!(map.free(p.pos) > 20.0, "{site:?} {seed}: a pack in the wall");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn no_two_levels_have_the_same_shape() {
+        for (i, &site) in Site::ALL.iter().enumerate() {
+            let shape = SHAPES.iter().find(|s| s.0 == site).expect("a shape").1;
+            for &other in &Site::ALL[..i] {
+                assert!(SHAPES.iter().all(|s| s.0 != other || s.1 != shape), "{site:?} is shaped like {other:?}");
             }
         }
     }

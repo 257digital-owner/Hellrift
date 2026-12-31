@@ -30,3 +30,5 @@ The packs for the other maps are not started. The handoff file lists them: 7 map
 4. The 41 remaining map packs.
 5. Screenshots for each map, with a prompt for each.
 6. El Figre's model was built from one front view, so his back is made up. Side and back views would improve him in a remaster.
+
+- Campaign levels: each has its own floor plan (`SHAPES` in src/map_sites.rs, a 3x3 grid; Cathedral keeps the first shape). Art unchanged. Quests still revisit realm maps.
