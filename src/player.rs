@@ -147,7 +147,7 @@ pub fn class_def(c: Class) -> ClassDef {
             attacks_per_sec: 1.35, melee: true, color: Color::new(1.00, 0.50, 0.16, 1.0),
         },
         Class::Figre => ClassDef {
-            name: "El Figre", hp: 165.0, speed: 228.0, damage: 24.0, range: 106.0,
+            name: "Father Annunaki", hp: 165.0, speed: 228.0, damage: 24.0, range: 106.0,
             attacks_per_sec: 1.35, melee: true, color: Color::new(1.00, 0.60, 0.20, 1.0),
         },
         Class::Dea => ClassDef {
@@ -249,7 +249,7 @@ pub struct Player {
 impl Player {
     pub fn new(class: Class) -> Self {
         let d = class_def(class);
-        Self {
+        let mut p = Self {
             class,
             pos: Vec2::ZERO,
             vel: Vec2::ZERO,
@@ -302,7 +302,9 @@ impl Player {
             step: 0,
             blow: crate::blows::Blow::Cut,
             combo_timer: 0.0,
-        }
+        };
+        p.ascend();
+        p
     }
     /// A saved hero, back at full health.
     pub fn from_save(h: &Hero) -> Self {
@@ -328,6 +330,7 @@ impl Player {
         p.sockets = h.sockets;
         p.refresh();
         p.hp = p.max_hp;
+        p.ascend();
         p
     }
     /// Works out life and bonuses again after a level or a change of gear.

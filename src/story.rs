@@ -236,7 +236,7 @@ impl Who {
             Who::Mask => "The Golden Mask",
             Who::Dea => "Dea O'Duble, Great Stormcaller",
             Who::Duce => "Duce The Maker",
-            Who::Figre => "El Figre The Annunaki",
+            Who::Figre => "Father Annunaki (The God)",
         }
     }
 }
@@ -287,7 +287,7 @@ pub const DEA_JOINS: &[Line] = &[
 /// What is said the first time El Figre steps out of the Star Rift.
 pub const FIGRE_ARRIVES: &[Line] = &[
     (Who::Tale, "Over Lastlight the air tears open, full of stars. Wings come through it first."),
-    (Who::Figre, "I am El Figre, of the Annunaki. You went through the Golden Gate, and the Star Rift opened behind you."),
+    (Who::Figre, "I am Father Annunaki, of the Annunaki. You went through the Golden Gate, and the Star Rift opened behind you."),
 ];
 
 /// What El Figre says while the Oblivion Gate is not yet finished.
@@ -296,7 +296,7 @@ pub const FIGRE_WAITS: &[Line] = &[(Who::Figre, "Finish what waits behind the Ob
 /// What El Figre says once it is.
 pub const FIGRE_JOINS: &[Line] = &[
     (Who::Figre, "Malachor has fallen. You have finished the Oblivion."),
-    (Who::Figre, "I am with you now. You can play as me: EL FIGRE is on the last page of the hero screen."),
+    (Who::Figre, "I am with you now. You can play as me: FATHER ANNUNAKI is on the last page of the hero screen."),
 ];
 
 /// What is said when Malachor, at the end of the Oblivion Gate, has fallen for the first time.
@@ -304,7 +304,7 @@ pub const MALACHOR_FELL: &[Line] = &[
     (Who::Tale, "The fire goes out of Malachor from the horns down. There is nothing left behind the eight nails to hold."),
     (Who::Tale, "Far above, the sky over Lastlight clears for the first time since the Warden left."),
     (Who::Tale, "In Lastlight a gold face with nothing written on it is waiting. You may wear it now: THE GOLDEN MASK is yours to play."),
-    (Who::Tale, "And EL FIGRE will fight as you: both wait on the hero screen."),
+    (Who::Tale, "And FATHER ANNUNAKI will fight as you: both wait on the hero screen."),
 ];
 
 /// The named foes that hold the seals.
