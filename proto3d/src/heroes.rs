@@ -211,7 +211,7 @@ pub static HEROES: [Hero; 15] = [
     Hero { class: "Dea", name: "Dea O'Duble", model: "dea", life: 125.0, speed: 228.0, damage: 22.0, range: 470.0, rate: 1.9, melee: false, hue: Hue::Violet, combo: [Shot, Twin, Great], skills: [
         Skill("Rime Ring", 6.0, 2.0, Nova { radius: 190.0, slow: 3.0 }), Skill("Blink Step", 4.5, 1.0, Dash { reach: 320.0, width: 60.0 }),
         Skill("Prism Ray", 9.0, 0.65, Beam { length: 520.0, secs: 2.0 }), Skill("Sky Ember", 12.0, 4.0, Slam { radius: 165.0 })] },
-    Hero { class: "Figre", name: "El Figre", model: "figre", life: 165.0, speed: 228.0, damage: 24.0, range: 106.0, rate: 1.35, melee: true, hue: Hue::Gold, combo: [Cut, Thrust, Smash], skills: [
+    Hero { class: "Figre", name: "Father Annunaki", model: "figre", life: 165.0, speed: 228.0, damage: 24.0, range: 106.0, rate: 1.35, melee: true, hue: Hue::Gold, combo: [Cut, Thrust, Smash], skills: [
         Skill("Holy Ground", 10.0, 0.55, Storm { radius: 165.0, secs: 4.0, heal: 1.2 }), Skill("Lancer Rush", 5.5, 1.8, Dash { reach: 270.0, width: 85.0 }),
         Skill("Judging Mauls", 8.0, 1.4, Volley { shots: 7 }), Skill("Heaven Blade", 12.0, 3.8, Slam { radius: 160.0 })] },
 ];

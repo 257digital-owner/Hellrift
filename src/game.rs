@@ -402,6 +402,10 @@ impl Game {
 
     pub fn gain_xp(&mut self, amount: f32) {
         self.player.xp += amount;
+        if self.player.class.earned() {
+            // A God has no higher to climb.
+            self.player.xp = 0.0;
+        }
         while self.player.xp >= self.player.xp_next {
             self.player.xp -= self.player.xp_next;
             self.player.level += 1;

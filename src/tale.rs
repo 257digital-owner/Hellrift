@@ -76,7 +76,7 @@ fn kept(who: Who, words: String) -> &'static [Line] {
 impl Game {
     /// Shows a numbered scene: its film where there is one and the page can play it.
     pub fn play_scene(&mut self, scene: u8) {
-        let name = self.player.look.name();
+        let name = self.player.name();
         self.save_wanted = true;
         self.player.move_target = None;
         self.player.vel = Vec2::ZERO;
@@ -94,7 +94,7 @@ impl Game {
 
     /// Maera greets the hero by name; later, she says what the last scene of theirs had her say.
     pub fn meet_maera(&mut self) {
-        let name = self.player.look.name();
+        let name = self.player.name();
         let greeting = format!("{name}. The bell rang your name before you reached my gate. Eight nails hold the Rift shut. Tonight, they are listening.");
         if !self.story.name_heard {
             self.story.name_heard = true;
@@ -174,7 +174,7 @@ impl Game {
             self.story.whisper = 1;
             self.play_scene(2);
         }
-        let name = self.player.look.name();
+        let name = self.player.name();
         let throne = self.place == Place::Rift(Door::Map(Site::Throne)) && self.story.maera_name_given;
         let Some(boss) = self.enemies.iter_mut().find(|e| e.boss && e.awake && e.hp > 0.0) else {
             self.hailed = false;

@@ -908,7 +908,7 @@ impl Game {
             Place::Rift(Door::Shadow) => "THE HIDDEN GATE".to_owned(),
             Place::Rift(Door::Pilgrim) => "THE PILGRIM'S GATE".to_owned(),
             Place::Rift(Door::Golden) => "THE GOLDEN GATE".to_owned(),
-            Place::Rift(Door::Region(n)) => self.errand_title().unwrap_or_else(|| crate::map::lands::called(n).to_uppercase()),
+            Place::Rift(Door::Region(n)) => self.errand_place().map(str::to_uppercase).or_else(|| self.errand_title()).unwrap_or_else(|| crate::map::lands::called(n).to_uppercase()),
             Place::Rift(Door::Between) => "THE INTER-DIMENSIONAL PLANE".to_owned(),
             Place::Rift(Door::Oblivion) => "THE OBLIVION GATE".to_owned(),
             Place::Rift(Door::Companions | Door::Match(_) | Door::Home) => "THE LOBBY".to_owned(),

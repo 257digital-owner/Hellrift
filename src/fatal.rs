@@ -21,6 +21,8 @@ const BANK: f32 = 9.0;
 /// How far away it can find its mark, and how far around the mark it reaches.
 const SEEK: f32 = 360.0;
 const REACH: f32 = 170.0;
+/// How far Skyfall and the Last Silence are felt.
+const SKY: f32 = 760.0;
 /// The share of full life it takes from an elite and from a Guardian.
 const ELITE: f32 = 0.40;
 const GUARDIAN: f32 = 0.07;
@@ -142,8 +144,11 @@ impl Game {
     /// The moment it comes down.
     pub fn land_fatal(&mut self, at: Vec2, dmg: f32) {
         let color = mix(self.player.color(), BLOOD, 0.45);
+        let class = self.player.class;
+        // Skyfall finds every monster on the screen.
+        let far = if class == Class::Dea { SKY } else { REACH };
         let mut felled = 0;
-        for e in self.enemies.iter_mut().filter(|e| e.pos.distance(at) < REACH + e.radius) {
+        for e in self.enemies.iter_mut().filter(|e| e.pos.distance(at) < far + e.radius) {
             e.shield.0 = 0.0;
             let share = if e.boss { GUARDIAN } else if e.elite { ELITE } else { 1.3 };
             // It always strikes true, which doubles it.
@@ -153,6 +158,9 @@ impl Game {
             if !e.boss {
                 e.stagger = e.stagger.max(0.9);
             }
+            if class == Class::Dea {
+                self.effects.push(Effect::new(Shape::Bolt { to: e.pos }, e.pos - vec2(50.0, 420.0), self.player.color()));
+            }
             self.effects.push(Effect::new(Shape::Impact { heavy: true }, e.pos, color));
         }
         if self.player.class == Class::Figre {
@@ -161,6 +169,28 @@ impl Game {
             self.effects.push(Effect::new(Shape::Crash { radius: REACH, class: self.player.class }, at, color));
         }
         self.effects.push(Effect::new(Shape::Slam { radius: REACH * 1.15 }, at, BLOOD));
+        match class {
+            // A sunburst, and after it not a sound: whatever lives stands still.
+            Class::Mask => {
+                for k in 1..=3 {
+                    self.effects.push(Effect::new(Shape::Nova { radius: REACH * k as f32 }, at, GOLD));
+                }
+                self.effects.push(Effect::new(Shape::Pillar, at, GOLD));
+                for e in self.enemies.iter_mut().filter(|e| !e.boss && e.pos.distance(at) < SKY) {
+                    e.stagger = e.stagger.max(3.0);
+                }
+            }
+            // A ring of fire that gives him back his strength.
+            Class::Duce => {
+                let fire = Color::new(1.0, 0.50, 0.16, 1.0);
+                for k in 0..10 {
+                    let a = k as f32 * std::f32::consts::TAU / 10.0;
+                    self.effects.push(Effect::new(Shape::Blast { radius: 80.0 }, at + vec2(a.cos(), a.sin()) * REACH, fire));
+                }
+                self.player.heal(35.0);
+            }
+            _ => {}
+        }
         burst(&mut self.particles, at, color, 46, 460.0);
         self.feel.stop(0.16);
         self.feel.quake(17.0);
@@ -168,7 +198,13 @@ impl Game {
         self.sfx.push(Sfx::Crunch);
         self.player.charge_ult(5.0);
         self.smash(|p| p.distance(at) < REACH);
-        let name = if self.player.class == Class::Figre { "STAR BOMB" } else { "FATAL BLOW" };
+        let name = match class {
+            Class::Figre => "STAR BOMB",
+            Class::Mask => "THE LAST SILENCE",
+            Class::Duce => "LIGHT FROM THE DARK",
+            Class::Dea => "SKYFALL",
+            _ => "FATAL BLOW",
+        };
         let word = if felled > 1 { format!("{name}  x{felled}") } else { name.to_owned() };
         self.texts.push(FloatText { pos: at + vec2(0.0, -118.0), text: word, life: 1.3, color: BLOOD });
     }

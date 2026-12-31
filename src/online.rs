@@ -375,7 +375,7 @@ impl Game {
         if !self.square.name.is_empty() {
             return crate::square::quoted(&self.square.name);
         }
-        let look = self.player.look.name();
+        let look = self.player.name();
         serde_json::to_string(&if look == "Nameless" { crate::player::class_def(self.player.class).name } else { look }).unwrap_or_default()
     }
     /// Whom the room now being opened is for.

@@ -117,7 +117,7 @@ impl Game {
         art::patch(art::SOLID, [vec2(0.0, sh * 0.58), vec2(sw, sh * 0.58), vec2(sw, sh * 0.80), vec2(0.0, sh * 0.80)], [alpha(ink, 0.0), alpha(ink, 0.0), ink, ink], 0.0, 0.0);
         draw_rectangle(0.0, sh * 0.80, sw, sh * 0.20 + 1.0, ink);
         centered_text(if a.land > SHARED { "BEYOND THE GATES" } else if a.land > MAPS { "THE TALE OF THE NAILS" } else if a.land > WORLD { "THE OBLIVION GATE" } else if a.land == 0 { "THE GOLDEN GATE" } else { "THE COMPANION'S GATE" }, sw / 2.0, sh * 0.82, 26.0, alpha(WHITE, k));
-        let name = if a.land == 0 { "THE LOBBY".to_owned() } else if let Some(title) = self.errand_title() { title } else { called(a.land - 1).to_uppercase() };
+        let name = if a.land == 0 { "THE LOBBY".to_owned() } else if let Some(place) = self.errand_place() { place.to_uppercase() } else if let Some(title) = self.errand_title() { title } else { called(a.land - 1).to_uppercase() };
         centered_text(&name, sw / 2.0, sh * 0.92, 50.0, alpha(GOLD, k));
     }
 
