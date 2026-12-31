@@ -33,3 +33,4 @@ The packs for the other maps are not started. The handoff file lists them: 7 map
 
 - Earned heroes (Mask, Duce, Dea, Figre, shown as Father Annunaki) are level-40 Gods (`Player::ascend`, evolve.rs): own look, no LOOK tab, own four skills and Fatal Blow. New skill kinds: Hush, Pull, Chain, Rain.
 - Quests on realm maps give the map a second name, another way in and a coloured light (`again` in errands.rs).
+- Campaign levels: each has its own floor plan (`SHAPES` in src/map_sites.rs, a 3x3 grid; Cathedral keeps the first shape). Art unchanged. Quests still revisit realm maps.
