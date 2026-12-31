@@ -35,3 +35,4 @@ The packs for the other maps are not started. The handoff file lists them: 7 map
 - Quests on realm maps give the map a second name, another way in and a coloured light (`again` in errands.rs).
 
 - Weapons temper to +20 (other gear +10). Six earned powers in src/powers.rs, listed on the bag POWERS tab; nothing new is saved.
+- Campaign levels: each has its own floor plan (`SHAPES` in src/map_sites.rs, a 3x3 grid; Cathedral keeps the first shape). Art unchanged. Quests still revisit realm maps.
