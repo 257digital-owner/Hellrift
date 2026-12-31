@@ -40,3 +40,5 @@ Find the void's cause in the draw order / lighting, then carry on with pass 2.
 
 - Earned heroes (Mask, Duce, Dea, Figre, shown as Father Annunaki) are level-40 Gods (`Player::ascend`, evolve.rs): own look, no LOOK tab, own four skills and Fatal Blow. New skill kinds: Hush, Pull, Chain, Rain.
 - Quests on realm maps give the map a second name, another way in and a coloured light (`again` in errands.rs).
+
+- Weapons temper to +20 (other gear +10). Six earned powers in src/powers.rs, listed on the bag POWERS tab; nothing new is saved.

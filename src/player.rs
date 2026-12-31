@@ -183,6 +183,8 @@ pub struct Player {
     pub wardrobe: [Option<Look>; 3],
     /// Points spent, in `Attr` order.
     pub attrs: [u32; 4],
+    /// The powers earned by deeds, a bit to each: see `powers.rs`.
+    pub powers: u8,
     /// Powers chosen, one per evolution.
     pub perks: Vec<Perk>,
     /// Boons taken at gates; the same one can be held more than once.
@@ -261,6 +263,7 @@ impl Player {
             look: Look::default(),
             wardrobe: [None; 3],
             attrs: [0; 4],
+            powers: 0,
             perks: Vec::new(),
             boons: Vec::new(),
             blessings: [0.0; 5],
@@ -368,7 +371,8 @@ impl Player {
     /// A cooldown after the bonus from gear.
     pub fn cooldown(&self, secs: f32) -> f32 {
         let perk = if self.has(Perk::SwiftMind) { 0.88 } else { 1.0 };
-        secs * perk * (1.0 - 0.06 * self.boonf(Boon::QuickHands)) * (1.0 - ((self.stats.cooldown + self.attr(Attr::Focus)) / 100.0).min(0.5))
+        let earned = if self.power(crate::powers::Power::ClockworkHeart) { 0.9 } else { 1.0 };
+        secs * perk * earned * (1.0 - 0.06 * self.boonf(Boon::QuickHands)) * (1.0 - ((self.stats.cooldown + self.attr(Attr::Focus)) / 100.0).min(0.5))
     }
     /// Charge from an attack, skill or kill. Nothing charges while it is running.
     pub fn charge_ult(&mut self, amount: f32) {
@@ -391,9 +395,10 @@ impl Player {
         let base = (class_def(self.class).damage + self.stats.damage) * (1.0 + self.stats.more_damage / 100.0)
             * (1.0 + self.attr(Attr::Might) * 0.025 + self.form() as f32 * 0.06);
         let level_mult = 1.0 + (self.level as f32 - 1.0) * 0.12;
+        let earned = 1.0 + if self.power(crate::powers::Power::HuntersOath) { 0.10 } else { 0.0 } + if self.power(crate::powers::Power::TitansGrip) { 0.15 } else { 0.0 };
         let ult_mult = if self.ult_timer > 0.0 { 2.0 } else { 1.0 };
         let boons = 1.0 + 0.10 * self.boonf(Boon::KeenFang) + if self.blessed(Blessing::Wrath) { 0.35 } else { 0.0 }
             + if self.dance > 0.0 { self.stone(Stone::DancersPearl).unwrap_or(0.0) / 100.0 } else { 0.0 };
-        base * level_mult * ult_mult * boons
+        base * level_mult * ult_mult * boons * earned
     }
 }

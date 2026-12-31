@@ -155,7 +155,7 @@ impl Game {
             self.sfx.push(Sfx::Click);
             return;
         }
-        for (i, tab) in [Tab::Gear, Tab::Growth, Tab::Look].into_iter().enumerate().filter(|t| t.1 != Tab::Look || !self.player.class.earned()) {
+        for (i, tab) in [Tab::Gear, Tab::Growth, Tab::Powers, Tab::Look].into_iter().enumerate().filter(|t| t.1 != Tab::Look || !self.player.class.earned()) {
             if tab_rect(i).contains(at) {
                 self.tab = tab;
                 self.sfx.push(Sfx::Click);
@@ -165,6 +165,7 @@ impl Game {
         match self.tab {
             Tab::Gear => self.click_gear(at),
             Tab::Growth => self.click_growth(at),
+            Tab::Powers => {}
             Tab::Look => self.click_look(at),
         }
     }
@@ -278,7 +279,7 @@ impl Game {
         if !self.fresh {
             button(close_rect(), "X", true);
         }
-        for (i, (tab, text)) in [(Tab::Gear, "GEAR"), (Tab::Growth, "GROWTH"), (Tab::Look, "LOOK")].into_iter().enumerate() {
+        for (i, (tab, text)) in [(Tab::Gear, "GEAR"), (Tab::Growth, "GROWTH"), (Tab::Powers, "POWERS"), (Tab::Look, "LOOK")].into_iter().enumerate() {
             if tab == Tab::Look && p.class.earned() {
                 continue;
             }
@@ -291,6 +292,7 @@ impl Game {
         match self.tab {
             Tab::Gear => self.draw_gear(),
             Tab::Growth => self.draw_growth(),
+            Tab::Powers => self.draw_earned(),
             Tab::Look => {}
         }
     }

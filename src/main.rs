@@ -64,6 +64,7 @@ mod site_scene;
 mod sites;
 mod solid;
 mod player;
+mod powers;
 mod props;
 mod realm;
 mod realm_ui;
