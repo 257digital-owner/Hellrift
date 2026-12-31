@@ -309,7 +309,7 @@ impl Game {
                 Door::Between => "The Inter-Dimensional Gate".to_owned(),
                 Door::Oblivion if self.on_the_road() => "Lastlight".to_owned(),
                 Door::Oblivion => "The Oblivion Gate".to_owned(),
-                Door::Region(n) => crate::map::lands::title(n).map_or_else(|| format!("Map {}", crate::map::lands::number(n).0), str::to_owned),
+                Door::Region(n) => crate::map::lands::title(n).map_or_else(|| format!("Realm {}", crate::map::lands::number(n).0), str::to_owned),
                 Door::Match(mode) => mode.sign().to_owned(),
                 Door::Home => "Lastlight".to_owned(),
             };

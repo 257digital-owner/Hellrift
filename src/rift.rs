@@ -377,7 +377,7 @@ impl Game {
                 "THE ISLE OF RUINS IS CLEARED - ITS SECRET IS YOURS".to_owned()
             } else if crate::map::lands::title(n).is_some() {
                 format!("{} IS CLEARED - STORY LANDS {} OF 5", crate::map::lands::called(n).to_uppercase(), crate::journey::story_lands(&self.story))
-            } else { format!("MAP {} IS CLEARED", crate::map::lands::number(n).0) });
+            } else { format!("REALM {} IS CLEARED", crate::map::lands::number(n).0) });
             self.banner_timer = 3.0;
             self.sfx.push(Sfx::Level);
             self.feel.quake(7.0);
