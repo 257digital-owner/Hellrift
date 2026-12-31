@@ -2,6 +2,11 @@
 
 Plan: owner's "overall game enhancement" master prompt (skill hellrift-overall-enhancement). Next phase after it: sound effect remastering.
 
+## Done, 30 Dec 2026 (new quest lands, Dea playable)
+- Lands 17-19 (`PINES`, `SALTWATCH`, `DROWNED`) are the last Golden, storm and Duce quest. `SHARED` is what co-op and `server/lands.json` cover; `EVERY` is all lands.
+- Class::Dea: unlocked by `journey::dea_earned` (all storm quests). Stormcaller's skills; the townsfolk figure; 3D entry in proto3d/src/heroes.rs.
+- Stand-in bosses: RiftBrute (Ancient Treant), Valkyrie (cliffs, unnamed), Vesskar (The Drowned King).
+
 ## Done, 30 Dec 2026 (first slice, test route A)
 - Grotto floor: inlaid border tiles replaced by plain stone (they read as seam lines). Files: assets/tiles/grotto*.jpg
 - Grotto colour: greyer floor, less green ambient and lamp light (zones.rs, dungeon.rs)

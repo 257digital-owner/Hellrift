@@ -375,6 +375,8 @@ impl Game {
             }
             self.banner = self.map.region().map_or_else(|| "THE GATE IS OPEN".to_owned(), |n| if n == crate::map::lands::FORTRESS { "MALACHOR IS DOWN - THE GOLDEN MASK IS UNLOCKED, AND A SECRET GATE HAS RISEN".to_owned() } else if n == crate::map::lands::ISLE {
                 "THE ISLE OF RUINS IS CLEARED - ITS SECRET IS YOURS".to_owned()
+            } else if n >= crate::map::lands::SHARED {
+                format!("{} IS CLEARED", crate::map::lands::called(n).to_uppercase())
             } else if crate::map::lands::title(n).is_some() {
                 format!("{} IS CLEARED - STORY LANDS {} OF 5", crate::map::lands::called(n).to_uppercase(), crate::journey::story_lands(&self.story))
             } else { format!("REALM {} IS CLEARED", crate::map::lands::number(n).0) });

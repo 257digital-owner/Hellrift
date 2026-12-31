@@ -269,8 +269,14 @@ pub const DUCE_LESSON: &[Line] = &[
 
 /// What is said when the last of his quests is done.
 pub const DUCE_JOINS: &[Line] = &[
-    (Who::Duce, "Five out of five. You did everything I asked."),
+    (Who::Duce, "Three out of three. You did everything I asked."),
     (Who::Duce, "I am with you now. You can play as me: DUCE THE MAKER is on the last page of the hero screen."),
+];
+
+/// What Dea O'Duble says when the last of his storm quests is done.
+pub const DEA_JOINS: &[Line] = &[
+    (Who::Dea, "Every storm stilled. You did everything I asked."),
+    (Who::Dea, "I am with you now. You can play as me: DEA O'DUBLE is on the last page of the hero screen."),
 ];
 
 /// What is said when Malachor, at the end of the Oblivion Gate, has fallen for the first time.

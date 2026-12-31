@@ -538,7 +538,11 @@ mod tests {
             g.enemies.clear();
             g.raise_warden();
             let e = g.enemies.iter().find(|e| e.boss).expect("it wakes once the halls are clear");
-            assert!(e.kind == guardian(land) && e.name == keeper(land) && (land == ISLE || e.name == Some(e.kind.title())));
+            assert!(e.kind == guardian(land) && e.name == keeper(land) && (land >= ISLE || e.name == Some(e.kind.title())));
+            // The cliffs' guardian has no name of its own, and no rites.
+            if keeper(land).is_none() {
+                continue;
+            }
             faces.push(e.kind as usize);
             g.sealed = true;
             for turn in 0..60 {
@@ -555,7 +559,7 @@ mod tests {
             }
         }
         faces.dedup();
-        assert_eq!(faces.len(), 6);
+        assert_eq!(faces.len(), 8);
     }
 
     #[test]

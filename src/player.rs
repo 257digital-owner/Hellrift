@@ -45,8 +45,10 @@ pub enum Class {
     Assassin,
     /// The Golden Mask, for whoever has finished everything there is to finish.
     Mask,
-    /// Duce The Maker, for whoever has done all five of his quests.
+    /// Duce The Maker, for whoever has done all of his quests.
     Duce,
+    /// Dea O'Duble, the Great Stormcaller, for whoever has done all of his storm quests.
+    Dea,
 }
 
 impl Class {
@@ -55,7 +57,7 @@ impl Class {
     pub fn kin(self) -> Class {
         match self {
             Class::Druid | Class::Duce => Class::Barbarian,
-            Class::Sorceress | Class::Mask => Class::Wizard,
+            Class::Sorceress | Class::Mask | Class::Dea => Class::Wizard,
             Class::Paladin => Class::Crusader,
             Class::Hexer => Class::Necromancer,
             Class::Huntress | Class::Assassin => Class::DemonHunter,
@@ -142,17 +144,21 @@ pub fn class_def(c: Class) -> ClassDef {
             name: "Duce The Maker", hp: 170.0, speed: 218.0, damage: 25.0, range: 104.0,
             attacks_per_sec: 1.35, melee: true, color: Color::new(1.00, 0.50, 0.16, 1.0),
         },
+        Class::Dea => ClassDef {
+            name: "Dea O'Duble", hp: 125.0, speed: 228.0, damage: 22.0, range: 470.0,
+            attacks_per_sec: 1.9, melee: false, color: Color::new(0.74, 0.46, 1.0, 1.0),
+        },
     }
 }
 
 /// How many heroes there are to choose from.
-pub const HEROES: usize = 14;
+pub const HEROES: usize = 15;
 pub const CLASSES: [Class; HEROES] = [
     Class::Barbarian, Class::Wizard, Class::Monk,
     Class::Necromancer, Class::DemonHunter, Class::Crusader,
     Class::Druid, Class::Sorceress, Class::Paladin,
     Class::Hexer, Class::Huntress, Class::Assassin,
-    Class::Mask, Class::Duce,
+    Class::Mask, Class::Duce, Class::Dea,
 ];
 
 // ---------------------------------------------------------------- player

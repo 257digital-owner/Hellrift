@@ -77,7 +77,7 @@ pub fn whole(heroes: &[Hero]) -> Vec<Part> {
         }
     }
     let mut all = parts(&story, &sites, depth);
-    // The Golden Mask is what all of it is for, and not part of it; nor is Duce The Maker, whose quests are.
+    // The Golden Mask is what all of it is for, and not part of it; nor are Duce The Maker and Dea O'Duble, whose quests are.
     let classes = &crate::player::CLASSES[..12];
     let raised = classes.iter().filter(|&&c| heroes.iter().any(|h| h.class == c && h.level >= RAISED)).count();
     all.push(("Heroes", raised as u32, classes.len() as u32, 4.0));
@@ -89,7 +89,12 @@ pub fn mask_earned(heroes: &[Hero]) -> bool {
     heroes.iter().any(|h| h.class == crate::player::Class::Mask) || heroes.iter().any(|h| h.story.isle_open())
 }
 
-/// Whether Duce The Maker may be played: once any hero has done all five of his quests.
+/// Whether Dea O'Duble may be played: once any hero has done all of his storm quests.
+pub fn dea_earned(heroes: &[Hero]) -> bool {
+    heroes.iter().any(|h| h.class == crate::player::Class::Dea || u32::from(h.story.storm) >= crate::errands::STORMS)
+}
+
+/// Whether Duce The Maker may be played: once any hero has done all of his quests.
 pub fn duce_earned(heroes: &[Hero]) -> bool {
     heroes.iter().any(|h| h.class == crate::player::Class::Duce || u32::from(h.story.duce) >= crate::errands::DUCES)
 }
