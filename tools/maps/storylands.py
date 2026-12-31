@@ -25,6 +25,15 @@ L=[
  dict(n='isle',zone='Isle',dot=8.0,wonders='Spires 700 90;Spires 500 110;Tree 130 330;Spires 1220 640',
   halls='S 160 612 75 48;F 368 562 82 52;F 573 632 84 54;F 780 590 82 52;F 1005 634 86 56;V 1207 537 72 46;F 1022 425 82 54;F 755 392 84 54;F 502 390 82 54;H 238 385 72 46;F 364 212 80 52;F 614 176 80 50;A 1010 174 122 82',
   roads='0-1 1-2 2-3 3-4 4-5 4-6 6-7 7-8 8-1 8-9 8-10 10-11 11-12 3-7',gates='118,520 1238,272',lakes='215,258,52,34;665,284,58,34;872,302,52,32;1184,402,46,32;655,498,58,42;888,500,48,34'),
+dict(n='pines',zone='Heath',dot=7.5,wonders='Spires 1000 120;Tree 240 380;Mound 700 620;Tree 1400 300',
+  halls="S 459 217 66 40;F 656 321 80 50;F 328 282 74 45;F 551 112 70 38;F 771 151 74 42;F 1050 164 80 46;F 866 374 80 42;H 997 486 86 50;V 472 630 90 50;F 755 499 80 48;A 571 525 135 78;F 287 558 78 46;W 560 360 40 30",
+  roads='0-1 0-2 0-3 3-4 4-5 1-6 6-7 6-9 9-10 10-11 9-8 8-11 4-6 7-9 2-11',gates='45,310 500,700',lakes='120,330,50,24'),
+ dict(n='saltwatch',zone='Coast',dot=7.5,wonders='Spires 620 60;Ribs 1100 120;Mound 430 520;Spires 1300 600',
+  halls="S 466 262 66 40;F 499 210 72 42;F 226 197 72 42;H 141 361 66 40;F 413 374 80 48;F 751 328 74 44;F 905 420 80 46;W 951 515 40 30;F 1023 561 76 42;F 853 561 76 42;V 873 640 84 48;V 735 220 66 40;F 748 125 70 40;A 722 459 135 80",
+  roads='0-1 1-2 2-3 0-4 4-3 0-5 5-11 11-12 5-6 6-7 7-8 7-9 9-10 8-10 0-13 13-9',gates='39,125 1000,660',lakes='300,520,40,18;960,600,46,22'),
+ dict(n='drowned',zone='Grotto',dot=8.0,wonders='Ribs 300 60;Spires 1100 250;Mound 260 450;Ribs 1200 640',
+  halls="S 581 187 66 40;F 420 125 80 46;F 440 236 74 44;F 239 249 74 44;F 722 302 80 46;F 650 420 84 50;F 197 387 80 46;F 164 420 80 46;H 446 499 80 46;V 984 512 84 46;F 951 374 74 44;F 931 282 74 44;F 833 453 80 46;A 794 538 140 88",
+  roads='0-1 0-2 2-3 2-4 4-5 4-11 11-10 10-9 5-6 6-7 7-8 5-8 8-12 12-13 9-10 10-12',gates='581,20 760,600',lakes='150,520,46,22;350,470,40,18'),
 ]
 D=lambda s,t=float,q=',':[[t(v) for v in p.split(q)] for p in s.split(';')]
 ROLE=dict(S='Start',F='Fight',H='Shrine',V='Vault',W='Way',A='Arena'); k=lambda r:cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(2*r+1,2*r+1)); out=[]; pv=[]
@@ -73,12 +82,12 @@ open(f'{R}/src/map_storylands.rs','w').write('''//! The five lands of the tale, 
 
 use super::*;
 
-pub static STORYLANDS: [Canvas; 6] = [
+pub static STORYLANDS: [Canvas; 9] = [
 '''+''.join(out)+'''];
 
 /// What lies open between their halls, moving sand, sea, tar, flood and pits: the middle and half the width and height of
 /// each, in dots.
-pub static HOLLOWS: [&[(f32, f32, f32, f32)]; 6] = [
+pub static HOLLOWS: [&[(f32, f32, f32, f32)]; 9] = [
 '''+''.join('    &['+', '.join('('+', '.join(f'{v:.1f}' for v in p)+')' for p in q['lk'])+'],\n' for q in L)+'''];
 ''')
 pv.append(pv[0]*0); cv2.imwrite(sys.argv[1],np.vstack([np.hstack(pv[i:i+2]) for i in range(0,len(pv)-1,2)]),[1,85])
