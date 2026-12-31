@@ -45,9 +45,9 @@ pub fn parts(story: &Story, sites: &[u32], depth: u32) -> Vec<Part> {
         ("Gate maps", roads, ROADS, 12.0),
         ("Rift Guardians", guardians, GUARDIANS, 8.0),
         ("Golden Mask", mask, u32::from(crate::gold::GRANTED), 6.0),
-        ("Golden Quests", quests, crate::errands::COUNT, 10.0),
-        ("Storm Quests", u32::from(story.storm).min(crate::errands::STORMS), crate::errands::STORMS, 6.0),
-        ("Duce's Quests", u32::from(story.duce).min(crate::errands::DUCES), crate::errands::DUCES, 5.0),
+        ("Golden Quests", quests, crate::errands::COUNT, 5.0),
+        ("Storm Quests", u32::from(story.storm).min(crate::errands::STORMS), crate::errands::STORMS, 3.0),
+        ("Duce's Quests", u32::from(story.duce).min(crate::errands::DUCES), crate::errands::DUCES, 2.0),
         // Its altars, vaults and waystones.
         ("The Reach", altars + vaults + stones, ALTARS + VAULTS + WAYSTONES, 7.0),
         ("Secrets", doors, crate::secrets::DOORS.len() as u32 + 1, 4.0),
