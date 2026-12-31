@@ -77,6 +77,10 @@ impl Game {
         self.wave = self.tier(Zone::Hall);
         self.map = Map::world(self.story.seed);
         self.clear_floor();
+        // Back from the last of his storm quests, which is the one to the cliffs.
+        if from == Some(Door::Region(crate::map::lands::SALTWATCH)) && self.storms_done() {
+            self.pending_talk = Some((0.8, crate::story::DEA_JOINS));
+        }
         self.map.recall(self.story.found);
         self.map.leave_open(self.story.secrets);
         self.props = self.map.clutter(&mut self.rng);
@@ -94,6 +98,7 @@ impl Game {
         let from = from.map(|d| match d {
             Door::Map(_) | Door::Maps => banner,
             Door::Region(crate::map::lands::ISLE) => d,
+            Door::Region(n) if n >= crate::map::lands::SHARED => Door::Companions,
             Door::Region(n) if crate::map::lands::title(n).is_some() => self.story.tale_land().map_or(Door::Oblivion, Door::Region),
             Door::Region(n) if n >= crate::map::lands::WORLD => Door::Oblivion,
             Door::Region(_) => Door::Companions,
@@ -133,6 +138,8 @@ impl Game {
             Door::Map(site) => self.depth.max(1) + site.level() as u32,
             Door::Maps | Door::Shadow | Door::Pilgrim | Door::Golden | Door::Companions | Door::Match(_) | Door::Oblivion | Door::Between | Door::Home => self.depth.max(1),
             Door::Furnace => self.tier(Zone::Forge),
+            // The side quests' own lands are as hard as the last realm of a gate.
+            Door::Region(n) if n >= crate::map::lands::SHARED => self.depth.max(1) + u32::from(crate::map::lands::WORLD - 1),
             // Each map is a little harder than the one before it.
             Door::Region(n) if crate::map::lands::title(n).is_some() => self.depth.max(1) + 1 + u32::from(n - crate::map::lands::MAPS),
             Door::Region(n) => self.depth.max(1) + u32::from(crate::map::lands::number(n).0 - 1),

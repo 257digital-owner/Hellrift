@@ -168,7 +168,7 @@ use Beat::{Back, Cut, Fan as Spread, Great, Shot, Smash, Spin, Thrust, Twin};
 use Kind::*;
 
 #[rustfmt::skip]
-pub static HEROES: [Hero; 13] = [
+pub static HEROES: [Hero; 14] = [
     Hero { class: "Barbarian", name: "Ravager", model: "ravager", life: 150.0, speed: 235.0, damage: 22.0, range: 95.0, rate: 1.6, melee: true, hue: Hue::Fire, combo: [Cut, Back, Smash], skills: [
         Skill("Iron Gale", 8.0, 0.65, Whirl { radius: 140.0, secs: 2.5 }), Skill("Boar Charge", 5.0, 1.8, Dash { reach: 290.0, width: 85.0 }),
         Skill("Axe Wheel", 8.0, 1.2, Volley { shots: 8 }), Skill("Quake Blow", 12.0, 3.8, Slam { radius: 170.0 })] },
@@ -208,6 +208,9 @@ pub static HEROES: [Hero; 13] = [
     Hero { class: "Duce", name: "Duce The Maker", model: "duce", life: 170.0, speed: 218.0, damage: 25.0, range: 104.0, rate: 1.35, melee: true, hue: Hue::Fire, combo: [Cut, Back, Smash], skills: [
         Skill("Hammer Spin", 8.0, 0.68, Whirl { radius: 145.0, secs: 2.5 }), Skill("Anvil Charge", 5.0, 1.9, Dash { reach: 280.0, width: 90.0 }),
         Skill("Forge Guard", 13.5, 0.0, Ward { heal: 20.0, secs: 4.5 }), Skill("Great Hammer", 11.5, 4.1, Slam { radius: 175.0 })] },
+    Hero { class: "Dea", name: "Dea O'Duble", model: "dea", life: 125.0, speed: 228.0, damage: 22.0, range: 470.0, rate: 1.9, melee: false, hue: Hue::Violet, combo: [Shot, Twin, Great], skills: [
+        Skill("Rime Ring", 6.0, 2.0, Nova { radius: 190.0, slow: 3.0 }), Skill("Blink Step", 4.5, 1.0, Dash { reach: 320.0, width: 60.0 }),
+        Skill("Prism Ray", 9.0, 0.65, Beam { length: 520.0, secs: 2.0 }), Skill("Sky Ember", 12.0, 4.0, Slam { radius: 165.0 })] },
 ];
 
 /// The Dawnsworn's place in the list: whoever comes without a hero of their own is them.

@@ -39,6 +39,8 @@ fn cloth(class: Class) -> Zone {
         Class::Mask => zone((70.0, 175.0), (0.20, 1.0), (0.04, 0.80), 0.40),
         // His cloak and leather. His plate is steel and keeps its colour.
         Class::Duce => zone((0.0, 60.0), (0.22, 0.80), (0.05, 0.60), 0.30),
+        // His violet robe.
+        Class::Dea => zone((230.0, 320.0), (0.12, 0.80), (0.05, 0.60), 0.30),
         Class::Assassin => zone((160.0, 206.0), (0.28, 1.0), (0.08, 0.90), 0.46),
     }
 }

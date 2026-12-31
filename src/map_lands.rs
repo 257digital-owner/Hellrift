@@ -19,8 +19,14 @@ pub const MAPS: u8 = REGIONS + 1;
 /// All of them, with the five lands the tale itself crosses, which are never numbered.
 /// And last a secret one, whose gate rises only once Malachor has fallen.
 pub const ISLE: u8 = MAPS + 5;
-pub const EVERY: u8 = ISLE + 1;
-const TALE_LANDS: [&str; 6] = ["The Buried Desert City", "The Storm Coast", "The Valley of the Dead Giant", "The Drowned Library", "The Crystal Mine", "Isle Of Ruins"];
+/// The lands that friends can walk together, which the server knows: every one up to the isle.
+pub const SHARED: u8 = ISLE + 1;
+/// And three after those, each the field of one side quest, walked alone.
+pub const PINES: u8 = SHARED;
+pub const SALTWATCH: u8 = SHARED + 1;
+pub const DROWNED: u8 = SHARED + 2;
+pub const EVERY: u8 = SHARED + 3;
+const TALE_LANDS: [&str; 9] = ["The Buried Desert City", "The Storm Coast", "The Valley of the Dead Giant", "The Drowned Library", "The Crystal Mine", "Isle Of Ruins", "The Whispering Pines", "The Saltwatch Cliffs", "The Drowned Depths"];
 
 /// The name of a land of the tale, if this is one.
 pub fn title(region: u8) -> Option<&'static str> {
@@ -29,6 +35,11 @@ pub fn title(region: u8) -> Option<&'static str> {
 
 /// Who waits in its circle, by the place alone.
 pub fn keeper(region: u8) -> Option<&'static str> {
+    match region {
+        PINES => return Some("The Ancient Treant"),
+        DROWNED => return Some("The Drowned King"),
+        _ => {}
+    }
     const OF: [&str; 6] = ["Skelezar the Undead", "Nathan the Shipwrecked", "Bloq the Bonecrusher", "Daom Dominion", "Odin Cristal", "Guardian of the Isle Of Ruins"];
     OF.get(usize::from(region.checked_sub(MAPS)?)).copied()
 }
@@ -57,6 +68,8 @@ const GUARDIANS: [Foe; EVERY as usize] = [
     Foe::Skelezar, Foe::Nathan, Foe::Bloq, Foe::Daom, Foe::Odin,
     // Until the isle has a boss of its own.
     Foe::Vharghul,
+    // The side quests' own, standing in until they have shapes of their own.
+    Foe::RiftBrute, Foe::Valkyrie, Foe::Vesskar,
 ];
 
 /// The Guardian of a map.
@@ -152,7 +165,7 @@ mod tests {
     #[test]
     fn the_server_walks_the_same_maps() {
         const CELL: f32 = 48.0;
-        let lands: Vec<String> = (0..EVERY).map(|n| {
+        let lands: Vec<String> = (0..SHARED).map(|n| {
             let m = Map::of_region(n, 1 + u64::from(n));
             let size = (m.extent() / CELL).floor();
             let (w, h) = (size.x as usize, size.y as usize);

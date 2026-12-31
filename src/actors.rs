@@ -372,6 +372,8 @@ fn ways(who: Person) -> &'static [Manner] {
 static MASK: &[u8] = figure!("golden_mask");
 /// So is Duce The Maker.
 static DUCE: &[u8] = figure!("duce");
+/// And Dea O'Duble.
+static DEA: &[u8] = figure!("dea");
 /// The solid models: heroes in the order of their classes, then monsters in the order of their kinds,
 /// then the townsfolk in the order of `FOLK`.
 pub static MODELS: [(&str, &[u8], Fight); HEROES + Foe::KINDS + FOLK.len()] = [
@@ -389,6 +391,7 @@ pub static MODELS: [(&str, &[u8], Fight); HEROES + Foe::KINDS + FOLK.len()] = [
     ("assassin", figure!("assassin"), Fight::Strike),
     ("golden_mask", MASK, Fight::Cast),
     ("duce", DUCE, Fight::Strike),
+    ("dea", DEA, Fight::Cast),
     ("imp", figure!("imp"), Fight::Strike),
     ("spider", figure!("spider"), Fight::Bite),
     ("bonewarrior", figure!("bonewarrior"), Fight::Strike),
@@ -446,7 +449,7 @@ pub static MODELS: [(&str, &[u8], Fight); HEROES + Foe::KINDS + FOLK.len()] = [
     ("mort", figure!("mort"), Fight::Cast),
     ("golden_mask", MASK, Fight::Cast),
     ("duce", DUCE, Fight::Strike),
-    ("dea", figure!("dea"), Fight::Cast),
+    ("dea", DEA, Fight::Cast),
 ];
 /// The Companion's Gate and the Oblivion Gate, which stand like figures so that others pass before and behind them.
 pub static GATES: [&[u8]; 2] = [figure!("gate_companions"), figure!("gate_oblivion")];
@@ -760,9 +763,14 @@ impl Stage<'_> {
     #[allow(clippy::too_many_arguments)]
     fn painted(&mut self, cast: &Cast, i: usize, feet: Vec2, size: Vec2, flip: bool, tint: Color, time: f32) {
         if i >= 12 {
-            let Some(album) = (if i == 12 { &cast.mask } else { &cast.duce }) else { return };
+            let (album, foot) = match i {
+                12 => (&cast.mask, 0.43),
+                13 => (&cast.duce, 0.43),
+                _ => (&cast.dea, 0.60),
+            };
+            let Some(album) = album else { return };
             let [x, y, w, h, ..] = album.boxes[0];
-            return self.breathing(&album.texture, [x, y, w, h], 0.43 * w, h * 0.985, feet, size * HERO_HIGH / h, flip, tint, time);
+            return self.breathing(&album.texture, [x, y, w, h], foot * w, h * 0.985, feet, size * HERO_HIGH / h, flip, tint, time);
         }
         let Some(album) = &cast.champions else { return };
         let [x, y, w, h, fx, fy] = album.boxes[i];

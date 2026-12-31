@@ -12,6 +12,7 @@ use crate::fx::{Effect, Shape};
 use crate::game::{Game, TAU};
 use crate::gold::{make_troll, open_place, Counter, GRANTED, READS, WAKES};
 use crate::loot::Rarity;
+use crate::map::lands::{DROWNED, PINES, SALTWATCH};
 use crate::map::{Flow, Role};
 use crate::rift::LEAVE;
 use crate::sound::Sfx;
@@ -58,29 +59,32 @@ struct Errand {
 }
 
 /// How many of his side quests there are.
-pub const COUNT: u32 = 5;
+pub const COUNT: u32 = 6;
 const ERRANDS: [Errand; COUNT as usize] = [
-    Errand { region: 0, task: Task::Coins(6), says: "Golden Quest 1 of 5. Six golden coins lie about the ruined village. Find them all." },
-    Errand { region: 2, task: Task::Riddle(0), says: "Golden Quest 2 of 5. A riddle waits by the church in the lake. You will have one answer." },
-    Errand { region: 4, task: Task::Guardian, says: "Golden Quest 3 of 5. A Guardian stands at the broken altar. Clear the halls, then put it down." },
-    Errand { region: 6, task: Task::Coins(8), says: "Golden Quest 4 of 5. Eight golden coins lie below the horned circle. Find them all." },
-    Errand { region: 8, task: Task::Fires(4), says: "Golden Quest 5 of 5. Four golden fires went out under the skull cliff. Light them all." },
+    Errand { region: 0, task: Task::Coins(6), says: "Golden Quest 1 of 6. Six golden coins lie about the ruined village. Find them all." },
+    Errand { region: 2, task: Task::Riddle(0), says: "Golden Quest 2 of 6. A riddle waits by the church in the lake. You will have one answer." },
+    Errand { region: 4, task: Task::Guardian, says: "Golden Quest 3 of 6. A Guardian stands at the broken altar. Clear the halls, then put it down." },
+    Errand { region: 6, task: Task::Coins(8), says: "Golden Quest 4 of 6. Eight golden coins lie below the horned circle. Find them all." },
+    Errand { region: 8, task: Task::Fires(4), says: "Golden Quest 5 of 6. Four golden fires went out under the skull cliff. Light them all." },
+    Errand { region: PINES, task: Task::Coins(8), says: "Golden Quest 6 of 6. Eight golden coins are lost among the Whispering Pines. Find them all." },
 ];
 
 /// Where Dea O'Duble stands: north-east of the circle, a little before the Oblivion Gate.
 pub const DEA: Vec2 = Vec2::new(830.0, -190.0);
 /// How many storm quests he has, and what they are.
-pub const STORMS: u32 = 3;
+pub const STORMS: u32 = 4;
 const STORM_QUESTS: [Errand; STORMS as usize] = [
-    Errand { region: 1, task: Task::Trolls(3), says: "Storm Quest 1 of 3. Three packs have fed on my lightning in the drowned towers. Put them down." },
-    Errand { region: 3, task: Task::Fires(3), says: "Storm Quest 2 of 3. Three braziers by the bridges have gone cold. Wake them with my lightning. Something will come for it." },
-    Errand { region: 5, task: Task::Ring(3), says: "Storm Quest 3 of 3. My lightning keeps striking one place in the burning marsh. Hold it against three waves." },
+    Errand { region: 1, task: Task::Trolls(3), says: "Storm Quest 1 of 4. Three packs have fed on my lightning in the drowned towers. Put them down." },
+    Errand { region: 3, task: Task::Fires(3), says: "Storm Quest 2 of 4. Three braziers by the bridges have gone cold. Wake them with my lightning. Something will come for it." },
+    Errand { region: 5, task: Task::Ring(3), says: "Storm Quest 3 of 4. My lightning keeps striking one place in the burning marsh. Hold it against three waves." },
+    Errand { region: SALTWATCH, task: Task::Fires(4), says: "Storm Quest 4 of 4. Four beacons on the Saltwatch Cliffs have gone dark. Wake them with my lightning." },
 ];
 /// How many quests Duce The Maker has, and what they are.
-pub const DUCES: u32 = 2;
+pub const DUCES: u32 = 3;
 const DUCE_QUESTS: [Errand; DUCES as usize] = [
-    Errand { region: 7, task: Task::Ring(4), says: "Duce's Quest 1 of 2. My anvil stood by the mound of skulls. Hold the place against four waves. Eat The Dark, Bring Forth The Light." },
-    Errand { region: 9, task: Task::Guardian, says: "Duce's Quest 2 of 2. Something strong waits at the black throne. Clear the halls, then bring it down. Eat The Dark, Bring Forth The Light." },
+    Errand { region: 7, task: Task::Ring(4), says: "Duce's Quest 1 of 3. My anvil stood by the mound of skulls. Hold the place against four waves. Eat The Dark, Bring Forth The Light." },
+    Errand { region: 9, task: Task::Guardian, says: "Duce's Quest 2 of 3. Something strong waits at the black throne. Clear the halls, then bring it down. Eat The Dark, Bring Forth The Light." },
+    Errand { region: DROWNED, task: Task::Guardian, says: "Duce's Quest 3 of 3. A drowned king will not lie still, down in the Drowned Depths. Clear the halls, then bring him down. Eat The Dark, Bring Forth The Light." },
 ];
 /// The orange of his forge.
 pub const FORGE: Color = Color::new(1.0, 0.50, 0.16, 1.0);
@@ -182,7 +186,7 @@ impl Game {
     }
     /// What Dea O'Duble says of his next quest.
     pub fn storm_says(&self) -> &'static str {
-        STORM_QUESTS.get(usize::from(self.story.storm)).map_or("Every storm is stilled. The sky owes you one, and so do I.", |e| e.says)
+        STORM_QUESTS.get(usize::from(self.story.storm)).map_or("Every storm is stilled. The sky owes you one, and so do I. You can play as me now.", |e| e.says)
     }
     /// The hero takes his next one up, and is sent there on a bolt of lightning.
     pub fn take_storm(&mut self) {
@@ -697,13 +701,13 @@ mod tests {
     fn there_is_one_for_every_new_map_and_all_of_them_can_be_done() {
         let mut maps: Vec<u8> = ERRANDS.iter().chain(STORM_QUESTS.iter()).chain(DUCE_QUESTS.iter()).map(|e| e.region).collect();
         maps.sort_unstable();
-        assert_eq!(maps, (0..REGIONS).collect::<Vec<_>>());
+        assert_eq!(maps, (0..REGIONS).chain([PINES, SALTWATCH, DROWNED]).collect::<Vec<_>>());
         let mut g = seasoned();
         for (i, e) in ERRANDS.iter().enumerate() {
-            assert!(e.says.starts_with(&format!("Golden Quest {} of 5.", i + 1)));
+            assert!(e.says.starts_with(&format!("Golden Quest {} of 6.", i + 1)));
             sent(&mut g);
             assert_eq!(g.place, Place::Rift(Door::Region(e.region)));
-            assert!(g.on_errand() && g.errand_line().is_some_and(|l| g.errand_title() == Some(format!("GOLDEN QUEST {} OF 5", i + 1)) && !l.0.contains("Quest")));
+            assert!(g.on_errand() && g.errand_line().is_some_and(|l| g.errand_title() == Some(format!("GOLDEN QUEST {} OF 6", i + 1)) && !l.0.contains("Quest")));
             // Every place it is about can be walked to, and no two are the same.
             let mut flow = Flow::default();
             g.map.lead(&mut flow, g.map.start);
@@ -783,7 +787,7 @@ mod tests {
             while g.departing(0.1) {}
             clear(&mut g);
             assert_eq!(g.place, Place::Rift(Door::Region(e.region)));
-            assert_eq!(g.errand_title(), Some(format!("STORM QUEST {} OF 3", i + 1)));
+            assert_eq!(g.errand_title(), Some(format!("STORM QUEST {} OF 4", i + 1)));
             for s in &mut g.hunt.job.spots {
                 s.step = Step::Done;
             }
@@ -798,7 +802,7 @@ mod tests {
             while g.departing(0.1) {}
             assert_eq!(g.place, Place::Reach, "back in town");
         }
-        assert!(g.storms_done());
+        assert!(g.storms_done() && g.pending_talk.is_some(), "he says that he can be played");
     }
 
     #[test]
@@ -817,7 +821,7 @@ mod tests {
         g.buy(2);
         assert!(g.shop.is_none() && g.talk.is_some(), "the lesson can be heard again");
         for (i, e) in DUCE_QUESTS.iter().enumerate() {
-            assert!(e.says.starts_with(&format!("Duce's Quest {} of 2.", i + 1)));
+            assert!(e.says.starts_with(&format!("Duce's Quest {} of 3.", i + 1)));
             clear(&mut g);
             assert!(!g.duces_done());
             g.walk_up_to(Who::Duce);
@@ -825,7 +829,7 @@ mod tests {
             while g.departing(0.1) {}
             clear(&mut g);
             assert_eq!(g.place, Place::Rift(Door::Region(e.region)));
-            assert_eq!(g.errand_title(), Some(format!("DUCE'S QUEST {} OF 2", i + 1)));
+            assert_eq!(g.errand_title(), Some(format!("DUCE'S QUEST {} OF 3", i + 1)));
             assert_eq!(g.errand_marks().count(), e.task.places());
             for s in &mut g.hunt.job.spots {
                 s.step = Step::Done;

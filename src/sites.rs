@@ -39,7 +39,7 @@ pub enum Site {
 /// A Guardian as it is spoken of: "the Root Warden", but simply "Malachor, Prince of the Rift".
 pub fn called(name: &str) -> String {
     // Those with names of their own, and those spoken of by what they are.
-    let named = (crate::map::lands::MAPS..crate::map::lands::ISLE).any(|n| crate::map::lands::keeper(n) == Some(name));
+    let named = (crate::map::lands::MAPS..crate::map::lands::ISLE).chain(crate::map::lands::SHARED..crate::map::lands::EVERY).any(|n| crate::map::lands::keeper(n) == Some(name));
     if named || name.contains(',') { name.to_owned() } else { format!("the {name}") }
 }
 
