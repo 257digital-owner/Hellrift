@@ -14,7 +14,7 @@ use crate::stones::Peril;
 use crate::story::{Door, Place};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Tab { Gear, Growth, Look }
+pub enum Tab { Gear, Growth, Powers, Look }
 
 /// What the pause menu was asked to do.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub enum Pause { Resume, Sound, Shake, Graphics, Peril, Save, Quit, World, Town,
 
 pub fn tab_rect(i: usize) -> Rect {
     let f = frame();
-    Rect::new(f.x + 478.0 + i as f32 * 138.0, f.y + 8.0, 130.0, 44.0)
+    Rect::new(f.x + 478.0 + i as f32 * 104.0, f.y + 8.0, 98.0, 44.0)
 }
 fn attr_rect(i: usize) -> Rect {
     let f = frame();
@@ -105,6 +105,22 @@ impl Game {
                 format!("Reach level {} to evolve and choose a power", EVOLVE_AT[stage - 1])
             };
             shadow_text(&line, r.x + 16.0, r.y + 48.0, 17.0, if reached { Color::new(0.62, 0.82, 1.0, 1.0) } else { DIM });
+        }
+    }
+
+    /// The powers to be earned, those the hero has lit.
+    pub fn draw_earned(&self) {
+        use crate::powers::Power;
+        let f = frame();
+        shadow_text("Powers earned by deeds. Each works by itself once it is yours.", f.x + 24.0, f.y + 88.0, 22.0, GOLD);
+        for (i, power) in Power::ALL.into_iter().enumerate() {
+            let r = Rect::new(f.x + 24.0 + (i % 2) as f32 * 462.0, f.y + 108.0 + (i / 2) as f32 * 126.0, 448.0, 112.0);
+            let held = self.player.power(power);
+            plate(r, if held { LIT } else { alpha(EDGE, 0.7) });
+            shadow_text(power.name(), r.x + 16.0, r.y + 30.0, 25.0, if held { GOLD } else { alpha(DIM, 0.85) });
+            shadow_text(power.does(), r.x + 16.0, r.y + 60.0, 18.0, if held { WHITE } else { DIM });
+            let how = if held { "Yours".to_owned() } else { format!("Locked: {}", power.deed().to_lowercase()) };
+            shadow_text(&how, r.x + 16.0, r.y + 90.0, 18.0, if held { Color::new(0.45, 0.95, 0.52, 1.0) } else { Color::new(0.62, 0.82, 1.0, 1.0) });
         }
     }
 

@@ -91,7 +91,7 @@ pub fn title(class: Class, form: usize) -> &'static str {
         Class::Mask => ["Golden Mask", "Keeper of Silence", "Keeper of Dawn", "Avatar of Gold"],
         Class::Duce => ["Duce The Maker", "Forgehand", "Hammer Lord", "Avatar of the Forge"],
         Class::Dea => ["Dea O'Duble", "Great Stormcaller", "Starcaller", "Avatar of Storms"],
-        Class::Figre => ["El Figre", "The Annunaki", "Winged Champion", "Avatar of Dawn"],
+        Class::Figre => ["Father Annunaki", "The Annunaki", "Winged Champion", "Avatar of Dawn"],
         Class::Crusader => ["Aegisborn", "Oathkeeper", "Winged Champion", "Avatar of Dawn"],
     };
     let last = match class {
@@ -106,15 +106,47 @@ pub fn title(class: Class, form: usize) -> &'static str {
         Class::Hexer => "Mire Ascendant",
         Class::Huntress => "Hunt Ascendant",
         Class::Assassin => "Veil Ascendant",
-        Class::Mask => "Golden Ascendant",
-        Class::Duce => "Forge Ascendant",
-        Class::Dea => "Storm Ascendant",
-        Class::Crusader | Class::Figre => "Dawn Ascendant",
+        Class::Mask => "God of the Silent Dawn",
+        Class::Duce => "God of the Forge",
+        Class::Dea => "God of Storms",
+        Class::Crusader => "Dawn Ascendant",
+        Class::Figre => "The God",
     };
     names.get(form).copied().unwrap_or(last)
 }
 
+/// The level the earned heroes are, and stay.
+pub const GOD_LEVEL: u32 = 40;
+
+impl Class {
+    /// Whether this is one of those who must be earned. They come as Gods, and are as they are.
+    pub fn earned(self) -> bool {
+        matches!(self, Class::Mask | Class::Duce | Class::Dea | Class::Figre)
+    }
+}
+
 impl Player {
+    /// What the hero is called: an earned one by who they are, and any other by the name chosen.
+    pub fn name(&self) -> &'static str {
+        if self.class.earned() { crate::player::class_def(self.class).name } else { self.look.name() }
+    }
+    /// Makes an earned hero the God they are: the last level, every form, and no other look than their own.
+    pub fn ascend(&mut self) {
+        if !self.class.earned() {
+            return;
+        }
+        (self.level, self.xp) = (GOD_LEVEL, 0.0);
+        self.xp_next = xp_for(GOD_LEVEL);
+        if self.perks.len() < EVOLVE_AT.len() {
+            self.perks = vec![Perk::WideReach, Perk::IronWill, Perk::Echo, Perk::Deathblow];
+        }
+        if self.attrs.iter().sum::<u32>() == 0 {
+            self.attrs = [10, 10, 10, 9];
+        }
+        (self.look, self.wardrobe) = (Default::default(), [None; 3]);
+        self.refresh();
+        self.hp = self.max_hp;
+    }
     /// How many times the hero has evolved.
     pub fn form(&self) -> usize {
         self.perks.len().min(EVOLVE_AT.len())
@@ -265,5 +297,59 @@ mod tests {
         assert_eq!(g.player.perks, [Perk::Bloodthirst, Perk::IronWill, Perk::StormHeart, Perk::Devout]);
         assert_eq!((title(Class::Hexer, 4), g.player.figure()), ("Mire Ascendant", 3));
         assert_eq!(g.player.held.len(), crate::blessings::CARRY);
+    }
+}
+
+#[cfg(test)]
+mod god_tests {
+    use super::*;
+    use crate::skills::{skills, Kind};
+
+    #[test]
+    fn the_earned_are_gods_at_forty_and_stay_as_they_are() {
+        for class in [Class::Mask, Class::Duce, Class::Dea, Class::Figre] {
+            let mut g = Game::new(class);
+            assert!(g.player.level == GOD_LEVEL && g.player.form() == 4 && !g.player.can_evolve(), "{class:?}");
+            g.gain_xp(1e9);
+            assert_eq!(g.player.level, GOD_LEVEL);
+            // A save from before, or one that has been given another look, comes back a God in their own.
+            let mut old = g.to_save();
+            (old.level, old.perks, old.attrs, old.look.name) = (3, Vec::new(), [0; 4], 4);
+            let p = Player::from_save(&old);
+            assert!(p.level == GOD_LEVEL && p.form() == 4 && p.look == Default::default(), "{class:?}");
+            assert_eq!(p.name(), crate::player::class_def(class).name);
+        }
+        assert_eq!(Game::new(Class::Monk).player.level, 1);
+    }
+
+    #[test]
+    fn no_two_gods_share_a_move_and_every_one_works() {
+        let mut seen: Vec<&str> = Vec::new();
+        for class in crate::player::CLASSES {
+            if !class.earned() {
+                seen.extend(skills(class).iter().map(|s| s.name));
+            }
+        }
+        for class in [Class::Mask, Class::Duce, Class::Dea, Class::Figre] {
+            for (slot, def) in skills(class).iter().enumerate() {
+                assert!(!seen.contains(&def.name), "{}", def.name);
+                seen.push(def.name);
+                let mut g = Game::new(class);
+                g.enemies.clear();
+                let i = g.spawn_at(g.player.pos + vec2(90.0, 0.0), false, false, 0);
+                (g.enemies[i].hp, g.enemies[i].max_hp) = (1e9, 1e9);
+                let at = g.enemies[i].pos;
+                g.cast_skill(slot, at);
+                for _ in 0..240 {
+                    g.update_works(1.0 / 60.0);
+                }
+                if matches!(def.kind, Kind::Fan { shots, .. } if g.projectiles.len() != shots as usize) {
+                    panic!("{} loosed nothing", def.name);
+                }
+                if !matches!(def.kind, Kind::Ward { .. } | Kind::Fan { .. }) {
+                    assert!(g.enemies[i].hp < 1e9, "{} hurt nothing", def.name);
+                }
+            }
+        }
     }
 }

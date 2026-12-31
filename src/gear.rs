@@ -70,6 +70,8 @@ pub struct Item {
 
 /// The most an item can be tempered.
 pub const MOST_PLUS: u32 = 10;
+/// A weapon can be taken twice as far.
+pub const MOST_WEAPON_PLUS: u32 = 20;
 
 impl Item {
     /// `base` is what a common item of this depth is worth.
@@ -125,7 +127,10 @@ impl Item {
     }
     /// What the next tempering costs, or nothing if it is as good as it gets.
     pub fn temper_cost(&self) -> Option<u32> {
-        (self.plus < MOST_PLUS).then(|| ((35.0 + self.power * 1.4) * 1.32f32.powi(self.plus as i32)) as u32)
+        let most = if self.slot == Slot::Weapon { MOST_WEAPON_PLUS } else { MOST_PLUS };
+        // Past the tenth the price climbs more gently, or nobody would ever pay it.
+        let (early, late) = (self.plus.min(MOST_PLUS) as i32, self.plus.saturating_sub(MOST_PLUS) as i32);
+        (self.plus < most).then(|| ((35.0 + self.power * 1.4) * 1.32f32.powi(early) * 1.18f32.powi(late)) as u32)
     }
     pub fn label(&self) -> String {
         if self.plus > 0 { format!("{} +{}", self.name, self.plus) } else { self.name.clone() }

@@ -40,6 +40,14 @@ pub enum Kind {
     Trap { count: u32, radius: f32 },
     /// A ray from the hero towards the nearest monster.
     Beam { length: f32, secs: f32 },
+    /// Everything near stands stock still; a Guardian is only slowed.
+    Hush { radius: f32, secs: f32 },
+    /// A wheel on a spot that drags monsters into its middle.
+    Pull { radius: f32, secs: f32 },
+    /// Lightning that leaps from one monster to the next, up to `jumps` of them.
+    Chain { jumps: usize, reach: f32 },
+    /// Blows that come down one after another on whoever is about the spot.
+    Rain { count: u32, radius: f32 },
     /// Heals, then halves damage taken.
     Ward { heal: f32, secs: f32 },
 }
@@ -48,7 +56,7 @@ impl Kind {
     /// Whether it matters where the skill is pointed.
     pub fn aimed(self) -> bool {
         match self {
-            Kind::Dash { .. } | Kind::Slam { .. } | Kind::Fan { .. } | Kind::Beam { .. } | Kind::Trap { .. } => true,
+            Kind::Dash { .. } | Kind::Slam { .. } | Kind::Fan { .. } | Kind::Beam { .. } | Kind::Trap { .. } | Kind::Pull { .. } | Kind::Chain { .. } | Kind::Rain { .. } => true,
             Kind::Storm { heal, .. } => heal == 0.0,
             _ => false,
         }
@@ -142,18 +150,30 @@ pub fn skills(class: Class) -> &'static [SkillDef; 4] {
         skill("Blade Gyre", 8.0, 0.62, Whirl { radius: 135.0, secs: 2.5 }),
         skill("Shadowfall", 11.5, 3.8, Slam { radius: 158.0 }),
     ];
-    // What his riddles were about: silence, dawn and friendship.
+    // The four who are earned are Gods, and each has moves nobody else has.
     static MASK: [SkillDef; 4] = [
-        skill("Silence", 6.0, 2.3, Nova { radius: 200.0, slow: 3.0 }),
-        skill("Golden Step", 4.0, 1.7, Dash { reach: 310.0, width: 78.0 }),
-        skill("Friendship", 13.0, 0.0, Ward { heal: 24.0, secs: 4.5 }),
-        skill("Dawn", 11.5, 4.1, Slam { radius: 172.0 }),
+        skill("Finger to Lips", 10.0, 2.0, Hush { radius: 230.0, secs: 2.5 }),
+        skill("Gilded Passage", 4.0, 1.7, Dash { reach: 310.0, width: 78.0 }),
+        skill("Coins of Heaven", 10.0, 1.6, Rain { count: 7, radius: 75.0 }),
+        skill("Daybreak Lance", 11.0, 0.75, Beam { length: 560.0, secs: 2.2 }),
     ];
     static DUCE: [SkillDef; 4] = [
-        skill("Hammer Spin", 8.0, 0.68, Whirl { radius: 145.0, secs: 2.5 }),
-        skill("Anvil Charge", 5.0, 1.9, Dash { reach: 280.0, width: 90.0 }),
-        skill("Forge Guard", 13.5, 0.0, Ward { heal: 20.0, secs: 4.5 }),
-        skill("Great Hammer", 11.5, 4.1, Slam { radius: 175.0 }),
+        skill("Falling Anvils", 10.0, 2.1, Rain { count: 5, radius: 90.0 }),
+        skill("Tongs Rush", 5.0, 1.9, Dash { reach: 280.0, width: 90.0 }),
+        skill("Bellows Draw", 10.0, 0.5, Pull { radius: 220.0, secs: 2.0 }),
+        skill("Tempered Skin", 13.5, 0.0, Ward { heal: 22.0, secs: 5.0 }),
+    ];
+    static DEA: [SkillDef; 4] = [
+        skill("Forked Oath", 6.0, 2.0, Chain { jumps: 6, reach: 260.0 }),
+        skill("Thunder Stride", 4.5, 1.2, Dash { reach: 330.0, width: 70.0 }),
+        skill("Eye of the Storm", 11.0, 0.55, Pull { radius: 200.0, secs: 3.0 }),
+        skill("Sky Splitter", 12.0, 1.5, Rain { count: 8, radius: 70.0 }),
+    ];
+    static FIGRE: [SkillDef; 4] = [
+        skill("Spear of Nine Suns", 6.0, 1.1, Fan { shots: 9, spread: 1.1 }),
+        skill("Wingfall", 5.0, 1.8, Dash { reach: 300.0, width: 90.0 }),
+        skill("Mouth of the Rift", 11.0, 0.6, Pull { radius: 240.0, secs: 2.5 }),
+        skill("Council of Stars", 12.0, 1.7, Rain { count: 9, radius: 80.0 }),
     ];
     match class {
         Class::Mask => &MASK,
@@ -165,11 +185,13 @@ pub fn skills(class: Class) -> &'static [SkillDef; 4] {
         Class::Huntress => &HUNTRESS,
         Class::Assassin => &ASSASSIN,
         Class::Barbarian => &BARBARIAN,
-        Class::Wizard | Class::Dea => &WIZARD,
+        Class::Wizard => &WIZARD,
+        Class::Dea => &DEA,
         Class::Monk => &MONK,
         Class::Necromancer => &NECROMANCER,
         Class::DemonHunter => &HUNTER,
-        Class::Crusader | Class::Figre => &CRUSADER,
+        Class::Crusader => &CRUSADER,
+        Class::Figre => &FIGRE,
     }
 }
 
@@ -215,6 +237,8 @@ pub struct Field {
     pub pos: Vec2,
     pub radius: f32,
     follows: bool,
+    /// Whether it drags monsters into its middle.
+    pull: bool,
     left: f32,
     tick: f32,
     heal: f32,
@@ -260,10 +284,10 @@ impl Game {
         let color = self.player.color();
         // Each kind of skill has a movement of its own.
         (self.player.blow, self.player.step) = match def.kind {
-            Kind::Nova { .. } | Kind::Summon { .. } | Kind::Storm { .. } | Kind::Ward { .. } => (Blow::Great, 2),
+            Kind::Nova { .. } | Kind::Summon { .. } | Kind::Storm { .. } | Kind::Ward { .. } | Kind::Hush { .. } | Kind::Pull { .. } | Kind::Rain { .. } => (Blow::Great, 2),
             Kind::Volley { .. } => (Blow::Spin, 2),
             Kind::Fan { .. } => (Blow::Fan, 0),
-            Kind::Dash { .. } | Kind::Beam { .. } => (Blow::Thrust, 1),
+            Kind::Dash { .. } | Kind::Beam { .. } | Kind::Chain { .. } => (Blow::Thrust, 1),
             Kind::Trap { .. } => (Blow::BackCut, 1),
             Kind::Slam { .. } | Kind::Whirl { .. } => (Blow::Smash, 2),
         };
@@ -349,7 +373,7 @@ impl Game {
             Kind::Whirl { radius, secs } => {
                 let radius = radius * area;
                 self.sfx.push(Sfx::Heavy);
-                self.works.fields.push(Field { pos: ppos, radius, follows: true, left: secs, tick: 0.0, heal: DRINK, mult: def.mult });
+                self.works.fields.push(Field { pos: ppos, radius, follows: true, pull: false, left: secs, tick: 0.0, heal: DRINK, mult: def.mult });
             }
             Kind::Storm { radius, secs, heal } => {
                 let radius = radius * area;
@@ -361,7 +385,7 @@ impl Game {
                 });
                 // Healing ground belongs under the hero, a storm on the monsters.
                 let pos = if heal > 0.0 { ppos } else { spot };
-                self.works.fields.push(Field { pos, radius, follows: false, left: secs, tick: 0.0, heal, mult: def.mult });
+                self.works.fields.push(Field { pos, radius, follows: false, pull: false, left: secs, tick: 0.0, heal, mult: def.mult });
             }
             Kind::Summon { count, secs } => {
                 self.sfx.push(Sfx::Bones);
@@ -389,6 +413,60 @@ impl Game {
             Kind::Beam { length, secs } => {
                 self.sfx.push(Sfx::Holy);
                 self.works.beam = Some(Beam { dir: ahead, length, left: secs, tick: 0.0, mult: def.mult });
+            }
+            Kind::Hush { radius, secs } => {
+                let radius = radius * area;
+                self.sfx.push(Sfx::Frost);
+                self.effects.push(Effect::new(Shape::Nova { radius }, ppos, color));
+                self.effects.push(Effect::new(Shape::Pillar, ppos, color));
+                for e in self.enemies.iter_mut().filter(|e| e.pos.distance(ppos) < radius + e.radius) {
+                    hurt_enemy(e, hit, crit, ppos, 20.0, &mut self.texts, &mut self.particles);
+                    if e.boss {
+                        e.slow = e.slow.max(secs);
+                    } else {
+                        e.stagger = e.stagger.max(secs);
+                    }
+                }
+                self.smash(|at| at.distance(ppos) < radius);
+            }
+            Kind::Pull { radius, secs } => {
+                self.sfx.push(Sfx::Heavy);
+                self.works.fields.push(Field { pos: spot, radius: radius * area, follows: false, pull: true, left: secs, tick: 0.0, heal: 0.0, mult: def.mult });
+            }
+            Kind::Chain { jumps, reach } => {
+                self.sfx.push(Sfx::Bolt);
+                let (mut from, mut struck) = (ppos, Vec::new());
+                let mut seek = spot;
+                for _ in 0..jumps {
+                    // The first is the one nearest to where it was pointed, and each after it the nearest to the last.
+                    let next = self.enemies.iter().enumerate()
+                        .filter(|(i, e)| !struck.contains(i) && e.pos.distance(from) < if struck.is_empty() { 560.0 } else { reach * area } + e.radius)
+                        .min_by(|a, b| a.1.pos.distance(seek).total_cmp(&b.1.pos.distance(seek)))
+                        .map(|(i, e)| (i, e.pos));
+                    let Some((i, at)) = next else { break };
+                    self.effects.push(Effect::new(Shape::Bolt { to: at }, from, color));
+                    hurt_enemy(&mut self.enemies[i], hit, crit, from, 60.0, &mut self.texts, &mut self.particles);
+                    struck.push(i);
+                    (from, seek) = (at, at);
+                }
+                if struck.is_empty() {
+                    self.effects.push(Effect::new(Shape::Bolt { to: spot }, ppos, color));
+                }
+            }
+            Kind::Rain { count, radius } => {
+                self.sfx.push(Sfx::Heavy);
+                // Onto the monsters about the spot, each in turn; with none there, all round it.
+                let prey: Vec<Vec2> = self.enemies.iter().map(|e| e.pos).filter(|p| p.distance(spot) < 320.0).collect();
+                for i in 0..count {
+                    let at = if prey.is_empty() {
+                        let a = TAU * i as f32 / count as f32;
+                        spot + vec2(a.cos(), a.sin()) * (60.0 + 120.0 * self.rng.range(0.0, 1.0))
+                    } else {
+                        prey[i as usize % prey.len()] + vec2(self.rng.range(-30.0, 30.0), self.rng.range(-30.0, 30.0))
+                    };
+                    let wait = delay(class) + i as f32 * 0.11;
+                    self.works.strikes.push(Strike { left: wait, spot: at, radius: radius * area, damage: hit, crit });
+                }
             }
             Kind::Ward { heal, secs } => {
                 self.sfx.push(Sfx::Bless);
@@ -460,6 +538,13 @@ impl Game {
                 self.player.blow = Blow::Spin;
                 self.player.swing_len = SWING;
                 self.player.swing = SWING * (0.84 - 0.60 * beat.fract());
+            }
+            if f.pull {
+                for e in self.enemies.iter_mut().filter(|e| !e.boss && e.pos.distance(f.pos) < f.radius + e.radius) {
+                    let to = f.pos - e.pos;
+                    let step = (260.0 * dt).min((to.length() - 20.0).max(0.0));
+                    e.pos = self.map.slide(e.pos + to.normalize_or_zero() * step, e.radius);
+                }
             }
             if f.tick <= 0.0 {
                 f.tick += TICK;
@@ -662,6 +747,19 @@ impl Works {
                     let lead = t * 13.0 + arm as f32 * TAU / 3.0;
                     sweep(s - vec2(0.0, 22.0), r, lead - 1.3, lead, 0.78, color, fade * 0.6);
                 }
+                continue;
+            }
+            if f.pull {
+                // Three arms wound inward.
+                for arm in 0..3 {
+                    for k in 0..14 {
+                        let near = 1.0 - (k as f32 / 14.0 + t * 0.9).fract();
+                        let a = arm as f32 * TAU / 3.0 + near * 4.5 - t * 3.0;
+                        let p = s + vec2(a.cos(), a.sin()) * r * near;
+                        stamp(EMBER, p, vec2(11.0, 11.0) * (0.4 + near), 0.0, alpha(color, fade), 1.0, 1.0);
+                    }
+                }
+                glow(s, 46.0, 30.0, alpha(color, 0.9 * fade));
                 continue;
             }
             if class.kin() == Class::Necromancer {

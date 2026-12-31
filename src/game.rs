@@ -179,6 +179,7 @@ pub struct Game {
     /// Second Wind has been used this Rift.
     pub wind_spent: bool,
     pub tab: Tab,
+    pub powers: crate::powers::Powers,
     /// A brand new hero, still being customised.
     pub fresh: bool,
     /// The hero's sprites need repainting.
@@ -339,6 +340,7 @@ impl Game {
             queued: None,
             wind_spent: false,
             tab: Tab::Gear,
+            powers: Default::default(),
             fresh: false,
             dress_wanted: true,
             evolve_wait: 0.0,
@@ -402,6 +404,10 @@ impl Game {
 
     pub fn gain_xp(&mut self, amount: f32) {
         self.player.xp += amount;
+        if self.player.class.earned() {
+            // A God has no higher to climb.
+            self.player.xp = 0.0;
+        }
         while self.player.xp >= self.player.xp_next {
             self.player.xp -= self.player.xp_next;
             self.player.level += 1;
@@ -791,6 +797,7 @@ impl Game {
             return;
         }
         self.update_boons(dt);
+        self.update_powers(dt);
         self.update_works(dt);
 
         // ---- projectiles

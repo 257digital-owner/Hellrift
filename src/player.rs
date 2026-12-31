@@ -147,7 +147,7 @@ pub fn class_def(c: Class) -> ClassDef {
             attacks_per_sec: 1.35, melee: true, color: Color::new(1.00, 0.50, 0.16, 1.0),
         },
         Class::Figre => ClassDef {
-            name: "El Figre", hp: 165.0, speed: 228.0, damage: 24.0, range: 106.0,
+            name: "Father Annunaki", hp: 165.0, speed: 228.0, damage: 24.0, range: 106.0,
             attacks_per_sec: 1.35, melee: true, color: Color::new(1.00, 0.60, 0.20, 1.0),
         },
         Class::Dea => ClassDef {
@@ -183,6 +183,8 @@ pub struct Player {
     pub wardrobe: [Option<Look>; 3],
     /// Points spent, in `Attr` order.
     pub attrs: [u32; 4],
+    /// The powers earned by deeds, a bit to each: see `powers.rs`.
+    pub powers: u8,
     /// Powers chosen, one per evolution.
     pub perks: Vec<Perk>,
     /// Boons taken at gates; the same one can be held more than once.
@@ -249,7 +251,7 @@ pub struct Player {
 impl Player {
     pub fn new(class: Class) -> Self {
         let d = class_def(class);
-        Self {
+        let mut p = Self {
             class,
             pos: Vec2::ZERO,
             vel: Vec2::ZERO,
@@ -261,6 +263,7 @@ impl Player {
             look: Look::default(),
             wardrobe: [None; 3],
             attrs: [0; 4],
+            powers: 0,
             perks: Vec::new(),
             boons: Vec::new(),
             blessings: [0.0; 5],
@@ -302,7 +305,9 @@ impl Player {
             step: 0,
             blow: crate::blows::Blow::Cut,
             combo_timer: 0.0,
-        }
+        };
+        p.ascend();
+        p
     }
     /// A saved hero, back at full health.
     pub fn from_save(h: &Hero) -> Self {
@@ -328,6 +333,7 @@ impl Player {
         p.sockets = h.sockets;
         p.refresh();
         p.hp = p.max_hp;
+        p.ascend();
         p
     }
     /// Works out life and bonuses again after a level or a change of gear.
@@ -365,7 +371,8 @@ impl Player {
     /// A cooldown after the bonus from gear.
     pub fn cooldown(&self, secs: f32) -> f32 {
         let perk = if self.has(Perk::SwiftMind) { 0.88 } else { 1.0 };
-        secs * perk * (1.0 - 0.06 * self.boonf(Boon::QuickHands)) * (1.0 - ((self.stats.cooldown + self.attr(Attr::Focus)) / 100.0).min(0.5))
+        let earned = if self.power(crate::powers::Power::ClockworkHeart) { 0.9 } else { 1.0 };
+        secs * perk * earned * (1.0 - 0.06 * self.boonf(Boon::QuickHands)) * (1.0 - ((self.stats.cooldown + self.attr(Attr::Focus)) / 100.0).min(0.5))
     }
     /// Charge from an attack, skill or kill. Nothing charges while it is running.
     pub fn charge_ult(&mut self, amount: f32) {
@@ -388,9 +395,10 @@ impl Player {
         let base = (class_def(self.class).damage + self.stats.damage) * (1.0 + self.stats.more_damage / 100.0)
             * (1.0 + self.attr(Attr::Might) * 0.025 + self.form() as f32 * 0.06);
         let level_mult = 1.0 + (self.level as f32 - 1.0) * 0.12;
+        let earned = 1.0 + if self.power(crate::powers::Power::HuntersOath) { 0.10 } else { 0.0 } + if self.power(crate::powers::Power::TitansGrip) { 0.15 } else { 0.0 };
         let ult_mult = if self.ult_timer > 0.0 { 2.0 } else { 1.0 };
         let boons = 1.0 + 0.10 * self.boonf(Boon::KeenFang) + if self.blessed(Blessing::Wrath) { 0.35 } else { 0.0 }
             + if self.dance > 0.0 { self.stone(Stone::DancersPearl).unwrap_or(0.0) / 100.0 } else { 0.0 };
-        base * level_mult * ult_mult * boons
+        base * level_mult * ult_mult * boons * earned
     }
 }

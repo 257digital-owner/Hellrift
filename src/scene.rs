@@ -278,6 +278,7 @@ impl Game {
         dungeon::front_walls(art, &self.map, view, lights, self.player.pos.y, true);
         self.draw_friend(art, view, lights);
         self.draw_errand(view);
+        self.draw_second_light();
         // The Golden Mask's light, pouring into the arrow he gave.
         if let (Some(g), Some((arrow, _))) = (self.gift(), self.arrow_at(view)) {
             let feet = view.screen(g.from) + vec2(0.0, 18.0);

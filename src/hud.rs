@@ -264,6 +264,12 @@ pub fn chart_rect(sw: f32) -> Rect {
     Rect::new(sw - 206.0, 12.0, 194.0, 142.0)
 }
 
+/// An earned hero's name and what god they are.
+fn god_name(class: crate::player::Class, title: &str) -> String {
+    let name = crate::player::class_def(class).name;
+    if class == crate::player::Class::Figre { format!("{name} ({title})") } else { format!("{name}, {title}") }
+}
+
 /// A hero's name with what they are called. One who has a name of his own already needs no "the".
 fn known_as(name: &str, title: &str) -> String {
     if !title.contains(" The ") {
@@ -508,7 +514,7 @@ impl Game {
         gauge(bar, share, self.ghost_hp, if danger { Color::new(1.0, 0.30, 0.26, 1.0) } else { Color::new(0.86, 0.07, 0.13, 1.0) });
         label(&format!("{:.0} / {:.0}", p.hp, p.max_hp), vec2(bar.x + bar.w / 2.0, bar.y + bar.h / 2.0), 19.0, WHITE);
         gauge(Rect::new(98.0, 48.0, 268.0, 5.0), p.xp / p.xp_next, 0.0, Color::new(0.68, 0.28, 0.98, 1.0));
-        shadow_text(&known_as(p.look.name(), title(p.class, p.form())), 98.0, 72.0, 17.0, Color::new(0.86, 0.82, 0.94, 1.0));
+        shadow_text(&if p.class.earned() { god_name(p.class, title(p.class, p.form())) } else { known_as(p.look.name(), title(p.class, p.form())) }, 98.0, 72.0, 17.0, Color::new(0.86, 0.82, 0.94, 1.0));
         draw_circle(105.0, 85.0, 6.5, Color::new(0.52, 0.32, 0.06, 1.0));
         draw_circle(105.0, 85.0, 4.8, Color::new(1.0, 0.82, 0.26, 1.0));
         shadow_text(&p.gold.to_string(), 117.0, 91.0, 18.0, GOLD);

@@ -31,4 +31,8 @@ The packs for the other maps are not started. The handoff file lists them: 7 map
 5. Screenshots for each map, with a prompt for each.
 6. El Figre's model was built from one front view, so his back is made up. Side and back views would improve him in a remaster.
 
+- Earned heroes (Mask, Duce, Dea, Figre, shown as Father Annunaki) are level-40 Gods (`Player::ascend`, evolve.rs): own look, no LOOK tab, own four skills and Fatal Blow. New skill kinds: Hush, Pull, Chain, Rain.
+- Quests on realm maps give the map a second name, another way in and a coloured light (`again` in errands.rs).
+
+- Weapons temper to +20 (other gear +10). Six earned powers in src/powers.rs, listed on the bag POWERS tab; nothing new is saved.
 - Campaign levels: each has its own floor plan (`SHAPES` in src/map_sites.rs, a 3x3 grid; Cathedral keeps the first shape). Art unchanged. Quests still revisit realm maps.

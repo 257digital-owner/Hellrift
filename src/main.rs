@@ -64,6 +64,7 @@ mod site_scene;
 mod sites;
 mod solid;
 mod player;
+mod powers;
 mod props;
 mod realm;
 mod realm_ui;
@@ -386,7 +387,7 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
             art::draw_rectangle(r.x + 70.0, y + 1.0, 96.0 * share.min(1.0), 7.0, mix(d.color, WHITE, 0.15));
         }
         let hero = save.hero(*class);
-        let line = hero.map_or_else(|| "New hero".to_owned(), |h| format!("Level {}   {}%", h.level, journey::percent(&journey::parts(&h.story, &h.sites, h.rift))));
+        let line = hero.map_or_else(|| if class.earned() { "Level 40 God".to_owned() } else { "New hero".to_owned() }, |h| format!("Level {}   {}%", if class.earned() { crate::evolve::GOD_LEVEL } else { h.level }, journey::percent(&journey::parts(&h.story, &h.sites, h.rift))));
         let (fill, metal) = if hero.is_some() { (Color::new(0.46, 0.28, 0.08, 1.0), chat_box::LEAF) } else { (mix(Color::new(0.09, 0.07, 0.06, 1.0), d.color, 0.16), Color::new(0.42, 0.35, 0.24, 1.0)) };
         menu_art::plate(Rect::new(r.x + 16.0, r.y + r.h - 31.0, r.w - 32.0, 22.0), fill, metal);
         centered_text(&line, r.x + r.w / 2.0, r.y + r.h - 13.0, 17.0, WHITE);
@@ -614,7 +615,10 @@ async fn main() {
                                 || {
                                     // A new hero starts in front of the mirror.
                                     let mut g = Game::new(class);
-                                    (g.bag_open, g.tab, g.fresh) = (true, Tab::Look, true);
+                                    // A God comes as they are.
+                                    if !class.earned() {
+                                        (g.bag_open, g.tab, g.fresh) = (true, Tab::Look, true);
+                                    }
                                     g
                                 },
                                 Game::resume,

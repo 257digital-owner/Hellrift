@@ -56,17 +56,20 @@ struct Errand {
     region: u8,
     task: Task,
     says: &'static str,
+    /// What the map goes by on a second visit, and the colour of the light over it then. `None` on a
+    /// land of the quest's own.
+    again: Option<(&'static str, [f32; 3])>,
 }
 
 /// How many of his side quests there are.
 pub const COUNT: u32 = 6;
 const ERRANDS: [Errand; COUNT as usize] = [
-    Errand { region: 0, task: Task::Coins(6), says: "Golden Quest 1 of 6. Six golden coins lie about the ruined village. Find them all." },
-    Errand { region: 2, task: Task::Riddle(0), says: "Golden Quest 2 of 6. A riddle waits by the church in the lake. You will have one answer." },
-    Errand { region: 4, task: Task::Guardian, says: "Golden Quest 3 of 6. A Guardian stands at the broken altar. Clear the halls, then put it down." },
-    Errand { region: 6, task: Task::Coins(8), says: "Golden Quest 4 of 6. Eight golden coins lie below the horned circle. Find them all." },
-    Errand { region: 8, task: Task::Fires(4), says: "Golden Quest 5 of 6. Four golden fires went out under the skull cliff. Light them all." },
-    Errand { region: PINES, task: Task::Coins(8), says: "Golden Quest 6 of 6. Eight golden coins are lost among the Whispering Pines. Find them all." },
+    Errand { region: 0, task: Task::Coins(6), says: "Golden Quest 1 of 6. Six golden coins lie about the ruined village. Find them all.", again: Some(("The Gilded Ruins", [1.00, 0.72, 0.20])) },
+    Errand { region: 2, task: Task::Riddle(0), says: "Golden Quest 2 of 6. A riddle waits by the church in the lake. You will have one answer.", again: Some(("The Chapel of Still Water", [0.20, 0.75, 0.70])) },
+    Errand { region: 4, task: Task::Guardian, says: "Golden Quest 3 of 6. A Guardian stands at the broken altar. Clear the halls, then put it down.", again: Some(("The Altar of Broken Oaths", [0.80, 0.18, 0.22])) },
+    Errand { region: 6, task: Task::Coins(8), says: "Golden Quest 4 of 6. Eight golden coins lie below the horned circle. Find them all.", again: Some(("The Horned Hollow", [0.42, 0.62, 0.20])) },
+    Errand { region: 8, task: Task::Fires(4), says: "Golden Quest 5 of 6. Four golden fires went out under the skull cliff. Light them all.", again: Some(("Skullfire Reach", [0.95, 0.42, 0.10])) },
+    Errand { region: PINES, task: Task::Coins(8), says: "Golden Quest 6 of 6. Eight golden coins are lost among the Whispering Pines. Find them all.", again: None },
 ];
 
 /// Where Dea O'Duble stands: north-east of the circle, a little before the Oblivion Gate.
@@ -74,17 +77,17 @@ pub const DEA: Vec2 = Vec2::new(830.0, -190.0);
 /// How many storm quests he has, and what they are.
 pub const STORMS: u32 = 4;
 const STORM_QUESTS: [Errand; STORMS as usize] = [
-    Errand { region: 1, task: Task::Trolls(3), says: "Storm Quest 1 of 4. Three packs have fed on my lightning in the drowned towers. Put them down." },
-    Errand { region: 3, task: Task::Fires(3), says: "Storm Quest 2 of 4. Three braziers by the bridges have gone cold. Wake them with my lightning. Something will come for it." },
-    Errand { region: 5, task: Task::Ring(3), says: "Storm Quest 3 of 4. My lightning keeps striking one place in the burning marsh. Hold it against three waves." },
-    Errand { region: SALTWATCH, task: Task::Fires(4), says: "Storm Quest 4 of 4. Four beacons on the Saltwatch Cliffs have gone dark. Wake them with my lightning." },
+    Errand { region: 1, task: Task::Trolls(3), says: "Storm Quest 1 of 4. Three packs have fed on my lightning in the drowned towers. Put them down.", again: Some(("The Thunderdrowned Spires", [0.30, 0.34, 0.95])) },
+    Errand { region: 3, task: Task::Fires(3), says: "Storm Quest 2 of 4. Three braziers by the bridges have gone cold. Wake them with my lightning. Something will come for it.", again: Some(("The Cold Brazier Crossing", [0.45, 0.70, 0.95])) },
+    Errand { region: 5, task: Task::Ring(3), says: "Storm Quest 3 of 4. My lightning keeps striking one place in the burning marsh. Hold it against three waves.", again: Some(("The Stormscar Marsh", [0.62, 0.28, 0.90])) },
+    Errand { region: SALTWATCH, task: Task::Fires(4), says: "Storm Quest 4 of 4. Four beacons on the Saltwatch Cliffs have gone dark. Wake them with my lightning.", again: None },
 ];
 /// How many quests Duce The Maker has, and what they are.
 pub const DUCES: u32 = 3;
 const DUCE_QUESTS: [Errand; DUCES as usize] = [
-    Errand { region: 7, task: Task::Ring(4), says: "Duce's Quest 1 of 3. My anvil stood by the mound of skulls. Hold the place against four waves. Eat The Dark, Bring Forth The Light." },
-    Errand { region: 9, task: Task::Guardian, says: "Duce's Quest 2 of 3. Something strong waits at the black throne. Clear the halls, then bring it down. Eat The Dark, Bring Forth The Light." },
-    Errand { region: DROWNED, task: Task::Guardian, says: "Duce's Quest 3 of 3. A drowned king will not lie still, down in the Drowned Depths. Clear the halls, then bring him down. Eat The Dark, Bring Forth The Light." },
+    Errand { region: 7, task: Task::Ring(4), says: "Duce's Quest 1 of 3. My anvil stood by the mound of skulls. Hold the place against four waves. Eat The Dark, Bring Forth The Light.", again: Some(("The Anvil Barrows", [0.95, 0.56, 0.18])) },
+    Errand { region: 9, task: Task::Guardian, says: "Duce's Quest 2 of 3. Something strong waits at the black throne. Clear the halls, then bring it down. Eat The Dark, Bring Forth The Light.", again: Some(("The Black Seat", [0.34, 0.10, 0.45])) },
+    Errand { region: DROWNED, task: Task::Guardian, says: "Duce's Quest 3 of 3. A drowned king will not lie still, down in the Drowned Depths. Clear the halls, then bring him down. Eat The Dark, Bring Forth The Light.", again: None },
 ];
 /// The orange of his forge.
 pub const FORGE: Color = Color::new(1.0, 0.50, 0.16, 1.0);
@@ -253,8 +256,11 @@ impl Game {
         let i = usize::from(i);
         self.hunt.job.giver = giver;
         let Some(e) = self.quests().get(i).filter(|e| on && self.online.is_none() && self.place == Place::Rift(Door::Region(e.region))) else { return };
-        let spots = self.errand_places(e.task.places());
         self.hunt.job.which = Some(i);
+        if e.again.is_some() {
+            self.come_in_elsewhere();
+        }
+        let spots = self.errand_places(e.task.places());
         self.hunt.job.spots = spots.into_iter().map(|pos| Spot { pos, step: Step::Waiting, waves: 0, held: 0.0 }).collect();
         if let Task::Trolls(_) = e.task {
             for k in 0..self.hunt.job.spots.len() {
@@ -268,11 +274,59 @@ impl Game {
                 }
             }
         }
-        self.banner = self.errand_title().unwrap_or_default();
+        self.banner = match self.errand_place() {
+            Some(place) => format!("{}  -  {}", place.to_uppercase(), self.errand_title().unwrap_or_default()),
+            None => self.errand_title().unwrap_or_default(),
+        };
         self.banner_timer = 4.0;
         // His light comes through the gate after them, and goes to the arrow.
         if let Some(gate) = self.map.portals.first().map(|p| p.0) {
             self.give_arrow(gate, 96.0);
+        }
+    }
+
+    /// What this map is called while the quest is on it, if it is one walked before.
+    pub fn errand_place(&self) -> Option<&'static str> {
+        self.errand().and_then(|e| e.again).map(|a| a.0)
+    }
+
+    /// A second visit starts at the far end of the map: the hero comes in there, and whoever was
+    /// waiting there waits by the old way in instead.
+    fn come_in_elsewhere(&mut self) {
+        let was = self.map.start;
+        let mut flow = Flow::default();
+        self.map.lead(&mut flow, was);
+        let far = (0..self.map.rooms.len())
+            .filter(|&i| self.map.rooms[i].role == Role::Fight)
+            .map(|i| open_place(&self.map, i, Vec2::ZERO))
+            .filter(|p| p.distance(self.map.arena) > 700.0)
+            .filter_map(|p| self.map.trek(&flow, p).map(|d| (d, p)))
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, now)) = far else { return };
+        for i in 0..self.map.packs.len() {
+            let pos = self.map.packs[i].pos;
+            if pos.distance(now) > 620.0 {
+                continue;
+            }
+            let to = self.map.slide(was + (pos - now).clamp_length_max(160.0), 40.0);
+            for e in self.enemies.iter_mut().filter(|e| e.pack == i && !e.boss) {
+                e.pos = self.map.slide(to + (e.pos - pos), e.radius);
+            }
+            self.map.packs[i].pos = to;
+        }
+        self.map.start = now;
+        self.set_down(now);
+    }
+
+    /// The light of a second visit: a wash of its colour, and motes of it on the air.
+    pub fn draw_second_light(&self) {
+        let Some((_, [r, g, b])) = self.errand().and_then(|e| e.again) else { return };
+        let (sw, sh) = (screen_width(), screen_height());
+        draw_rectangle(0.0, 0.0, sw, sh, Color::new(r, g, b, 0.13));
+        for i in 0..36 {
+            let u = |n| unit(crate::art::hash(i, 77), n);
+            let p = vec2((u(1) * sw + self.time * (8.0 + u(2) * 22.0)) % sw, sh - (u(3) * sh + self.time * (14.0 + u(4) * 30.0)) % sh);
+            glow(p, 7.0 + u(5) * 9.0, 7.0 + u(5) * 9.0, Color::new(r, g, b, 0.55));
         }
     }
 
@@ -875,5 +929,39 @@ mod tests {
         assert!(!g.on_errand(), "another map");
         g.enter_rift(Door::Region(0));
         assert!(g.on_errand(), "taken up, it waits there however the hero comes");
+    }
+}
+
+#[cfg(test)]
+mod second_visit_tests {
+    use super::*;
+    use crate::player::Class;
+
+    #[test]
+    fn a_map_walked_again_has_another_name_and_another_way_in() {
+        let mut names: Vec<&str> = Vec::new();
+        for (e, giver) in ERRANDS.iter().map(|e| (e, 0)).chain(STORM_QUESTS.iter().map(|e| (e, 1))).chain(DUCE_QUESTS.iter().map(|e| (e, 2))) {
+            assert_eq!(e.again.is_some(), e.region < 10, "region {}", e.region);
+            let Some((name, _)) = e.again else { continue };
+            assert!(!names.contains(&name), "{name}");
+            names.push(name);
+            let i = match giver { 0 => ERRANDS.iter().position(|x| x.region == e.region), 1 => STORM_QUESTS.iter().position(|x| x.region == e.region), _ => DUCE_QUESTS.iter().position(|x| x.region == e.region) }.expect("its place") as u8;
+            let mut g = Game::new(Class::Barbarian);
+            match giver {
+                0 => (g.story.errand, g.story.errand_on) = (i, true),
+                1 => (g.story.storm, g.story.storm_on) = (i, true),
+                _ => (g.story.duce, g.story.duce_on) = (i, true),
+            }
+            g.enter_reach(None);
+            g.enter_rift(Door::Region(e.region));
+            let plain = crate::map::Map::of_region(e.region, g.floor_seed);
+            assert_eq!(g.errand_place(), Some(name));
+            assert!(g.map.start.distance(plain.start) > 700.0 && g.player.pos.distance(g.map.start) < 80.0, "{name}: the same way in");
+            let mut flow = Flow::default();
+            g.map.lead(&mut flow, g.map.start);
+            assert!(g.map.trek(&flow, g.map.arena).is_some(), "{name}");
+            assert!(g.enemies.iter().all(|m| m.pos.distance(g.player.pos) > 330.0), "{name}: ambushed");
+        }
+        assert_eq!(names.len(), 10);
     }
 }
