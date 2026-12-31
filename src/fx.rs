@@ -129,6 +129,10 @@ pub enum Shape {
     Bottle { to: Vec2, hand: f32 },
     /// What is left of it: glass, froth and a puddle.
     Suds,
+    /// El Figre's star on its way down to where it will burst.
+    StarFall,
+    /// His Fatal Blow: the star going off.
+    StarBomb { radius: f32 },
 }
 
 /// A short-lived visual. It has no effect on play.
@@ -163,6 +167,9 @@ impl Effect {
             // Its owner says how long it is held.
             Shape::Bottle { .. } => 0.70,
             Shape::Suds => 1.10,
+            // Its owner says how long it takes to come down.
+            Shape::StarFall => 0.40,
+            Shape::StarBomb { .. } => 1.10,
         };
         Self { shape, pos, color, age: 0.0, life }
     }
@@ -182,6 +189,8 @@ impl Effect {
             Shape::Nova { radius } => Some((scale(c, 0.22), radius * 1.4)),
             Shape::Slam { radius } => Some((scale(c, 0.35), radius * 1.8)),
             Shape::Pillar => Some((c, 260.0)),
+            Shape::StarFall => Some((self.color, 220.0)),
+            Shape::StarBomb { radius } => Some((c, radius * 2.6)),
             Shape::Crash { radius, .. } => Some((scale(c, 0.45), radius * 2.0)),
             Shape::Smash { reach, .. } => Some((scale(c, 0.30), reach * 2.0)),
             Shape::Frost { radius } | Shape::Gale { radius } => Some((scale(c, 0.25), radius * 1.5)),
@@ -221,6 +230,14 @@ impl Effect {
                 decal(GLOW, s, flat(90.0), 0.0, alpha(c, 0.7 * k), 1.0, 0.0);
             }
             Shape::Suds => blows::suds_floor(s, t, c),
+            // The mark under it closes as it comes.
+            Shape::StarFall => decal(RING, s, flat(150.0 - 100.0 * t), t * 2.0, alpha(c, 0.4 + 0.5 * t), 1.0, 0.5),
+            Shape::StarBomb { radius } => {
+                decal(SCORCH, s, flat(radius), 0.0, alpha(WHITE, 0.8 * k.sqrt()), 0.0, 0.0);
+                decal(RAYS, s, flat(radius * (0.6 + 0.8 * out)), t * 1.2, alpha(c, 0.7 * k), 1.0, 0.6);
+                decal(RING, s, flat(radius * (0.2 + 1.1 * out) / 0.86), 0.0, alpha(c, k), 1.0, 0.8);
+                decal(RING, s, flat(radius * (0.1 + 0.8 * out) / 0.86), 1.0, alpha(WHITE, 0.6 * k), 1.0, 0.6);
+            }
             Shape::Smash { dir, reach } => blows::smash_floor(view, self.pos, dir, reach, t, c),
             Shape::Crash { radius, class } => blows::crash_floor(view, self.pos, radius, class, t, c),
             Shape::Frost { radius } | Shape::Gale { radius } => {
@@ -243,6 +260,38 @@ impl Effect {
             Shape::Thrust { dir, reach } => blows::thrust(view, self.pos, dir, reach, t, c),
             Shape::Bottle { to, hand } => blows::bottle(s, view.screen(to), hand, t),
             Shape::Suds => blows::suds(s, t, seed),
+            Shape::StarFall => {
+                // Faster as it nears the ground, with a tail back to where it came from.
+                let high = vec2(190.0, -520.0) * (1.0 - t * t);
+                let p = s + high - vec2(0.0, 24.0);
+                for i in 1..10 {
+                    let q = i as f32 / 10.0;
+                    glow(p + vec2(190.0, -520.0) * q * 0.22, 34.0 * (1.0 - q), 34.0 * (1.0 - q), alpha(c, 0.7 * (1.0 - q)));
+                }
+                glow(p, 62.0, 62.0, alpha(c, 0.85));
+                stamp(STAR, p, vec2(58.0, 58.0), t * 9.0, alpha(c, 1.0), 1.0, 1.0);
+                stamp(STAR, p, vec2(34.0, 34.0), -t * 7.0, WHITE, 1.0, 1.0);
+            }
+            Shape::StarBomb { radius } => {
+                let out = 1.0 - k * k * k;
+                let mid = s - vec2(0.0, 46.0);
+                // The flash at its heart.
+                let flash = (1.0 - t / 0.35).max(0.0);
+                glow(mid, radius * 1.3 * flash + 10.0, radius * flash + 8.0, alpha(WHITE, 0.85 * flash));
+                stamp(STAR, mid, vec2(radius, radius) * (0.35 + 0.75 * out), t * 1.5, alpha(c, k), 1.0, 1.0);
+                stamp(STAR, mid, vec2(radius, radius) * (0.25 + 0.55 * out), -t * 2.0, alpha(WHITE, k * k), 1.0, 1.0);
+                stamp(blast(t), s - vec2(0.0, radius * 0.3), vec2(radius, radius) * 0.85, unit(seed, 2) * TAU, alpha(c, 0.6 * k.sqrt()), 0.6, 0.6);
+                // Little stars thrown every way, arcing up and coming down.
+                for i in 0..22u32 {
+                    let a = unit(seed, 60 + i) * TAU;
+                    let far = radius * (0.45 + 0.75 * unit(seed, 90 + i));
+                    let lift = (40.0 + 150.0 * unit(seed, 120 + i)) * 4.0 * t * (1.0 - t);
+                    let p = s + vec2(a.cos(), a.sin() * SQUASH) * far * out - vec2(0.0, 20.0 + lift);
+                    let size = (9.0 + 13.0 * unit(seed, 150 + i)) * k.sqrt();
+                    glow(p, size * 1.4, size * 1.4, alpha(c, 0.5 * k));
+                    stamp(STAR, p, vec2(size, size), a + t * 8.0, alpha(if i % 3 == 0 { WHITE } else { c }, k), 1.0, 1.0);
+                }
+            }
             Shape::Smash { dir, reach } => blows::smash(view, self.pos, dir, reach, t, c),
             Shape::Spin { dir, reach } => blows::spin(view, self.pos, dir, reach, t, c),
             Shape::Crash { radius, class } => blows::crash(view, self.pos, radius, class, t, c),

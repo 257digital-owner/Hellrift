@@ -81,6 +81,13 @@ impl Game {
         if from == Some(Door::Region(crate::map::lands::SALTWATCH)) && self.storms_done() {
             self.pending_talk = Some((0.8, crate::story::DEA_JOINS));
         }
+        // The first time home after the Golden Gate, the Star Rift opens and he steps out of it.
+        if self.story.golden >= crate::gold::GRANTED && !self.story.figre_came && self.pending_talk.is_none() {
+            self.story.figre_came = true;
+            self.figre_came_at = Some(self.time);
+            self.pending_talk = Some((2.4, crate::story::FIGRE_ARRIVES));
+            self.save_wanted = true;
+        }
         self.map.recall(self.story.found);
         self.map.leave_open(self.story.secrets);
         self.props = self.map.clutter(&mut self.rng);
@@ -343,6 +350,10 @@ impl Game {
         if self.story.now().goal == Goal::Meet(who) {
             self.story.storm_met |= who == Who::Dea;
             self.open_talk(self.story.now().after, true);
+            return;
+        }
+        if who == Who::Figre {
+            self.open_talk(if self.story.isle_open() { crate::story::FIGRE_JOINS } else { crate::story::FIGRE_WAITS }, false);
             return;
         }
         if who == Who::Maera {

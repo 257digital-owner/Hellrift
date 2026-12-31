@@ -147,6 +147,9 @@ pub fn riddle_place(map: &Map, n: usize) -> Vec2 {
     open_place(map, room, vec2(0.0, 130.0))
 }
 
+/// Where El Figre stands in town, from its middle, in front of the Star Rift.
+pub const FIGRE: Vec2 = Vec2::new(90.0, -430.0);
+
 /// Stands the quest's gates. The Golden Gate waits west of town while it is sought. Ever after it stands in town where
 /// the Golden Mask stood, and leads to the lobby, where he is now; and the Companion's Gate opens on its own maps.
 pub fn raise_gates(map: &mut Map, story: &Story) {
@@ -156,6 +159,11 @@ pub fn raise_gates(map: &mut Map, story: &Story) {
 /// As `raise_gates`, before the floor has been told of them.
 pub fn stand_gates(map: &mut Map, story: &Story) {
     map.portals.retain(|p| p.1 != Door::Golden);
+    // El Figre stands by the Star Rift from the time the Golden Gate has been entered.
+    if story.golden >= GRANTED && !map.who.contains(&Who::Figre) {
+        map.who.push(Who::Figre);
+        map.folk.push(map.rooms[WEST_ROOM + 1].mid + FIGRE);
+    }
     if story.golden == GATE {
         let at = open_place(map, WEST_ROOM, Vec2::ZERO);
         map.portals.push((at, Door::Golden));

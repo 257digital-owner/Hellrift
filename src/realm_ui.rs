@@ -281,6 +281,10 @@ impl Game {
                 centered_text(called, at.x, at.y, 14.0, mix(GOLD, WHITE, 0.55));
             }
             named.push((at, crate::art::text_width(name, 19.0) / 2.0));
+            // The Star Rift behind him is shut to everybody, until it is settled what opens it.
+            if who == Who::Figre {
+                centered_text("The Star Rift: locked", at.x, at.y - 24.0, 15.0, Color::new(0.78, 0.70, 1.0, 1.0));
+            }
             // The tale waits on Maera until a hero has met her.
             if who == Who::Maren && self.story.now().goal == Goal::Speak || who == Who::Maera && !self.story.name_heard || who == Who::Mask && (self.story.golden == 0 || self.errands_open()) || who == Who::Dea && !self.storms_done() || who == Who::Duce && !self.duces_done() {
                 let bob = (self.time * 4.0).sin() * 4.0;
@@ -334,6 +338,41 @@ impl Game {
         }
     }
 
+    /// A tear in the air full of stars, `high` pixels of figure tall and centred on `mid`.
+    fn star_rift(&self, mid: Vec2, high: f32) {
+        if high <= 1.0 {
+            return;
+        }
+        let beat = 1.0 + 0.05 * (self.time * 2.2).sin();
+        let (w, h) = (high * 0.58 * beat, high * 0.86 * beat);
+        let violet = Color::new(0.62, 0.42, 1.0, 1.0);
+        glow(mid, w * 1.9, h * 1.5, alpha(violet, 0.9));
+        // The night inside it, darkest at the heart.
+        for (size, c) in [(1.0, Color::new(0.10, 0.06, 0.26, 0.96)), (0.74, Color::new(0.05, 0.03, 0.16, 0.96)), (0.44, Color::new(0.01, 0.01, 0.07, 0.98))] {
+            art::draw_ellipse(mid.x, mid.y, w * size, h * size, 0.0, c);
+        }
+        for (size, spin) in [(1.0, 0.5), (0.66, -0.8)] {
+            let a: f32 = self.time * spin;
+            let at = |x: f32, y: f32| mid + vec2(x * a.cos() - y * a.sin(), x * a.sin() + y * a.cos()) * vec2(w, h) * size;
+            art::patch(RUNE, [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)], [alpha(violet, 0.6); 4], 1.0, 0.6);
+        }
+        // Stars turning slowly inside it, each twinkling in its own time.
+        for n in 0..22 {
+            let n = n as f32;
+            let (a, out) = (n * 2.4 + self.time * (0.12 + 0.01 * n), ((n + 1.0) / 23.0).sqrt());
+            let p = mid + vec2(a.cos() * w * 0.82 * out, a.sin() * h * 0.82 * out);
+            let shine = 0.35 + 0.65 * (self.time * 2.0 + n * 1.7).sin().abs();
+            stamp(STAR, p, vec2(5.0, 5.0) * (0.6 + shine), 0.0, alpha(if n as u32 % 3 == 0 { GOLD } else { WHITE }, shine), 1.0, 1.0);
+        }
+        // Its bright lips.
+        for n in 0..28 {
+            let a = n as f32 / 28.0 * std::f32::consts::TAU + self.time * 0.6;
+            let p = mid + vec2(a.cos() * w, a.sin() * h);
+            glow(p, 16.0, 20.0, alpha(Color::new(0.78, 0.66, 1.0, 1.0), 0.80 + 0.20 * (self.time * 5.0 + n as f32).sin()));
+            stamp(STAR, p, vec2(6.0, 6.0), a, alpha(WHITE, 0.8), 1.0, 1.0);
+        }
+    }
+
     /// They turn to a hero who comes near.
     /// One of the townsfolk, breathing, and turned towards a hero who is near.
     pub fn draw_folk(&self, stage: &mut Stage, art: &Art, view: &View, lights: &Lights, i: usize) {
@@ -346,6 +385,18 @@ impl Game {
         let off = (crate::gait::heading(gap) - idle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         let yaw = idle + off * near;
         let high = FOLK_HIGH * view.depth().size(feet.y);
+        let mut feet = feet;
+        if who == Who::Figre {
+            // The first time, the rift opens and then he comes down out of it.
+            let since = self.figre_came_at.map_or(f32::MAX, |t| self.time - t);
+            stage.flush();
+            self.star_rift(feet - vec2(0.0, high * 0.95), high * (since / 0.9).clamp(0.0, 1.0));
+            let down = ((since - 0.9) / 1.3).clamp(0.0, 1.0);
+            if down <= 0.0 {
+                return;
+            }
+            feet.y -= (1.0 - down * down * (3.0 - 2.0 * down)) * high * 0.8;
+        }
         let golden = who == Who::Mask;
         if golden {
             stage.flush();

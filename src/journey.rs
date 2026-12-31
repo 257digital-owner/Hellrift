@@ -89,6 +89,11 @@ pub fn mask_earned(heroes: &[Hero]) -> bool {
     heroes.iter().any(|h| h.class == crate::player::Class::Mask) || heroes.iter().any(|h| h.story.isle_open())
 }
 
+/// Whether El Figre may be played: once any hero has finished the Oblivion Gate, by felling Malachor at its end.
+pub fn figre_earned(heroes: &[Hero]) -> bool {
+    heroes.iter().any(|h| h.class == crate::player::Class::Figre || h.story.isle_open())
+}
+
 /// Whether Dea O'Duble may be played: once any hero has done all of his storm quests.
 pub fn dea_earned(heroes: &[Hero]) -> bool {
     heroes.iter().any(|h| h.class == crate::player::Class::Dea || u32::from(h.story.storm) >= crate::errands::STORMS)
@@ -111,6 +116,7 @@ pub fn percent(parts: &[Part]) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use macroquad::prelude::vec2;
     use super::*;
 
     #[test]
@@ -146,5 +152,23 @@ mod tests {
         // One level, or one Guardian, short is not yet the whole.
         assert!(percent(&parts(&done, &all[1..], 21)) < 100);
         assert!(percent(&parts(&done, &all, 20)) < 100);
+    }
+
+    #[test]
+    fn el_figre_steps_out_after_the_golden_gate_and_is_earned_by_the_oblivion() {
+        use crate::story::Who;
+        let mut g = crate::game::Game::new(crate::player::Class::Monk);
+        g.enter_reach(None);
+        assert!(!g.map.who.contains(&Who::Figre) && !g.story.figre_came && !figre_earned(&[]));
+        g.story.golden = crate::gold::GRANTED;
+        g.enter_reach(None);
+        assert!(g.story.figre_came && g.pending_talk.is_some_and(|t| t.1 == crate::story::FIGRE_ARRIVES));
+        let at = g.map.folk[g.map.who.iter().position(|&w| w == Who::Figre).expect("he is in town")];
+        assert!(g.map.free(at + vec2(0.0, 60.0)) > 30.0, "he can be walked up to");
+        assert!(g.map.portals.iter().all(|p| p.0.distance(at) > 140.0), "clear of every gate");
+        assert!(g.map.folk.iter().filter(|f| f.distance(at) < 120.0).count() == 1, "clear of the others");
+        assert!(!g.story.isle_open());
+        g.story.roads |= 1 << crate::map::lands::FORTRESS;
+        assert!(g.story.isle_open() && figre_earned(&[g.to_save()]) );
     }
 }

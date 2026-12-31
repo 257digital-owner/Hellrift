@@ -1,12 +1,14 @@
 # HELLRIFT: remaster prep
 
-Status as of 30 December 2026. Nothing in the assets has been changed or removed. This document is a snapshot to start the remaster from.
+Status as of 31 December 2026. Nothing in the assets has been changed or removed. This document is a snapshot to start the remaster from.
 
 ## Where the code is
 
 - Repo: `257digital-owner/Hellrift`, on `main`.
 - The three new story lands are in play, each as the last side quest of one giver: The Whispering Pines (Golden Quest 6 of 6), The Saltwatch Cliffs (Storm Quest 4 of 4) and The Drowned Depths (Duce's Quest 3 of 3).
 - Dea O'Duble can be played once all four storm quests are done. He is the fifteenth hero.
+- El Figre The Annunaki is the sixteenth hero, playable once Malachor has fallen. He stands in town from the time the Golden Gate is entered. His Fatal Blow is the Star Bomb.
+- The Star Rift behind him is locked. What unlocks it, and what lies past it, are not decided.
 - The three new lands are walked alone: `server/lands.json` is unchanged, and online play still uses the original 17 lands (`SHARED` in `src/map_lands.rs`).
 - Last full test run: 156 passed, with 3 known local-only failures.
 
@@ -27,3 +29,4 @@ The packs for the other maps are not started. The handoff file lists them: 7 map
 3. Saltwatch Cliffs still needs a sea-mist atmosphere.
 4. The 41 remaining map packs.
 5. Screenshots for each map, with a prompt for each.
+6. El Figre's model was built from one front view, so his back is made up. Side and back views would improve him in a remaster.
