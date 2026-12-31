@@ -2,6 +2,12 @@
 
 Plan: owner's "overall game enhancement" master prompt (skill hellrift-overall-enhancement). Next phase after it: sound effect remastering.
 
+## Done, 31 Dec 2026 (El Figre The Annunaki)
+- Townsman `Who::Figre`: in town once `story.golden >= GRANTED` (Golden Gate entered), at `gold::FIGRE`; first time home he steps out of the Star Rift (`story.figre_came`, `realm_ui::star_rift`).
+- The Star Rift is scenery and says it is locked. The owner has not decided what unlocks it; do not invent it.
+- Class::Figre: unlocked by `journey::figre_earned` (Malachor felled). Aegisborn's skills; Fatal Blow is the Star Bomb (fatal.rs, fx.rs StarFall/StarBomb; same damage and reach as other Fatal Blows).
+- Model: tools/sculpt/figre.py, from the standing pose of the owner's sprite sheet (page made by enlarging it six times). The face is the painted figure's, not the portrait card's photo.
+
 ## Done, 30 Dec 2026 (new quest lands, Dea playable)
 - Lands 17-19 (`PINES`, `SALTWATCH`, `DROWNED`) are the last Golden, storm and Duce quest. `SHARED` is what co-op and `server/lands.json` cover; `EVERY` is all lands.
 - Class::Dea: unlocked by `journey::dea_earned` (all storm quests). Stormcaller's skills; the townsfolk figure; 3D entry in proto3d/src/heroes.rs.

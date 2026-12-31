@@ -98,6 +98,8 @@ pub struct Game {
     pub lock: crate::lock::Lock,
     /// When Duce The Maker was spoken to on this visit to the lobby: his aura is another from then on.
     pub duce_heard: Option<f32>,
+    /// When the Star Rift last opened to let El Figre through.
+    pub figre_came_at: Option<f32>,
     /// Seconds for which the hero still counts as fighting.
     pub fight: f32,
     /// Venom sacs lying about.
@@ -285,6 +287,7 @@ impl Game {
             near_folk: None,
             lock: crate::lock::Lock::default(),
             duce_heard: None,
+            figre_came_at: None,
             fight: 0.0,
             tokens: Vec::new(),
             lairs: Vec::new(),

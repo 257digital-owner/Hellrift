@@ -10,7 +10,7 @@ use crate::combat::{Pending, CONTACT};
 use crate::enemy::hurt_enemy;
 use crate::fx::{burst, Effect, FloatText, Shape};
 use crate::game::Game;
-use crate::player::class_def;
+use crate::player::{class_def, Class};
 use crate::sound::Sfx;
 
 /// Seconds without landing a blow that end the chain.
@@ -27,6 +27,8 @@ const GUARDIAN: f32 = 0.07;
 /// How long the strike takes from start to finish.
 const SWING: f32 = 0.80;
 const BLOOD: Color = Color::new(1.0, 0.24, 0.10, 1.0);
+/// The gold-white of El Figre's Star Bomb.
+const STARLIGHT: Color = Color::new(1.0, 0.82, 0.40, 1.0);
 
 #[derive(Default)]
 pub struct Fatal {
@@ -128,6 +130,11 @@ impl Game {
         let stride = if melee { (gap - wide - 46.0).max(0.0) } else { 0.0 };
         self.pending = Some(Pending::fatal(wait, aim, at, self.player.damage(), stride));
         self.feel.slow(0.34);
+        if self.player.class == Class::Figre {
+            let mut star = Effect::new(Shape::StarFall, at, STARLIGHT);
+            star.life = wait;
+            self.effects.push(star);
+        }
         self.sfx.push(Sfx::Ultimate);
         burst(&mut self.particles, from, BLOOD, 30, 300.0);
     }
@@ -148,7 +155,11 @@ impl Game {
             }
             self.effects.push(Effect::new(Shape::Impact { heavy: true }, e.pos, color));
         }
-        self.effects.push(Effect::new(Shape::Crash { radius: REACH, class: self.player.class }, at, color));
+        if self.player.class == Class::Figre {
+            self.effects.push(Effect::new(Shape::StarBomb { radius: REACH }, at, STARLIGHT));
+        } else {
+            self.effects.push(Effect::new(Shape::Crash { radius: REACH, class: self.player.class }, at, color));
+        }
         self.effects.push(Effect::new(Shape::Slam { radius: REACH * 1.15 }, at, BLOOD));
         burst(&mut self.particles, at, color, 46, 460.0);
         self.feel.stop(0.16);
@@ -157,7 +168,8 @@ impl Game {
         self.sfx.push(Sfx::Crunch);
         self.player.charge_ult(5.0);
         self.smash(|p| p.distance(at) < REACH);
-        let word = if felled > 1 { format!("FATAL BLOW  x{felled}") } else { "FATAL BLOW".to_owned() };
+        let name = if self.player.class == Class::Figre { "STAR BOMB" } else { "FATAL BLOW" };
+        let word = if felled > 1 { format!("{name}  x{felled}") } else { name.to_owned() };
         self.texts.push(FloatText { pos: at + vec2(0.0, -118.0), text: word, life: 1.3, color: BLOOD });
     }
 
@@ -217,5 +229,20 @@ mod tests {
             f.tick(1.0 / 60.0);
         }
         assert_eq!((f.chain, f.charge), (0, 100.0));
+    }
+
+    #[test]
+    fn el_figres_fatal_blow_is_a_star_that_falls_and_bursts() {
+        let mut g = Game::new(Class::Figre);
+        g.enter_rift(crate::story::Door::Deep);
+        let mut foe = g.enemies.swap_remove(0);
+        (foe.pos, foe.awake) = (g.player.pos + vec2(60.0, 0.0), true);
+        g.enemies = vec![foe];
+        g.fatal.charge = 100.0;
+        g.fatal_blow();
+        assert!(g.effects.iter().any(|e| matches!(e.shape, Shape::StarFall)), "the star is on its way");
+        g.land_fatal(g.player.pos + vec2(60.0, 0.0), g.player.damage());
+        assert!(g.effects.iter().any(|e| matches!(e.shape, Shape::StarBomb { .. })));
+        assert!(g.texts.iter().any(|t| t.text.starts_with("STAR BOMB")));
     }
 }

@@ -18,7 +18,7 @@ if (cd "$tools" && npm init -y >/dev/null && npm install --no-audit --no-fund --
     mv "$tools/small.wasm" "$out/hellrift3d_bg.wasm"
   fi
 fi
-for who in ravager stormcaller sunfist gravewright duskstalker aegisborn druid sorceress paladin hexer huntress assassin duce dea \
+for who in ravager stormcaller sunfist gravewright duskstalker aegisborn druid sorceress paladin hexer huntress assassin duce dea figre \
   hag riftbrute valkyrie furnace vharghul malachor chain skeleton; do
   python3 tools/feet.py "models/hd/$who.glb" "$out/assets/models/hd/$who.glb"
 done

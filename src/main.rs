@@ -332,7 +332,8 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
         let r = card_rect(i, of);
         let on = r.contains(mouse);
         let shut = *class == Class::Mask && !journey::mask_earned(&save.heroes) || *class == Class::Duce && !journey::duce_earned(&save.heroes)
-            || *class == Class::Dea && !journey::dea_earned(&save.heroes);
+            || *class == Class::Dea && !journey::dea_earned(&save.heroes)
+            || *class == Class::Figre && !journey::figre_earned(&save.heroes);
         let latest = save.latest() == Some(*class) && !(0..of).any(|i| card_rect(i, of).contains(mouse));
         menu_art::frame(r, d.color, on || latest);
         let stand = vec2(r.x + r.w / 2.0, r.y + 168.0);
@@ -368,6 +369,7 @@ fn draw_menu(art: &Art, hall: &menu_art::MenuArt, save: &Save, sure: &mut Option
             let how = match *class {
                 Class::Duce => ["Finish all of", "Duce's quests, given", "in the lobby"],
                 Class::Dea => ["Finish all of", "Dea's storm quests,", "given in town"],
+                Class::Figre => ["Finish the", "Oblivion Gate:", "fell Malachor"],
                 _ => ["Fell Malachor behind", "the Oblivion Gate", "to wear his face"],
             };
             for (n, line) in how.into_iter().enumerate() {

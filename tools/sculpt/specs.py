@@ -702,3 +702,5 @@ import giant
 S.update(giant.S)
 import keepers
 S.update(keepers.S)
+import figre
+S.update(figre.S)

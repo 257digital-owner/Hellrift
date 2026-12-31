@@ -169,7 +169,7 @@ pub fn skills(class: Class) -> &'static [SkillDef; 4] {
         Class::Monk => &MONK,
         Class::Necromancer => &NECROMANCER,
         Class::DemonHunter => &HUNTER,
-        Class::Crusader => &CRUSADER,
+        Class::Crusader | Class::Figre => &CRUSADER,
     }
 }
 
