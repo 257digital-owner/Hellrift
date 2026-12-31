@@ -20,3 +20,9 @@ Plan: owner's "overall game enhancement" master prompt (skill hellrift-overall-e
 
 ## Next step
 Find the void's cause in the draw order / lighting, then carry on with pass 2.
+
+## Menus slice (loading screen, world map)
+- Loading screen: `web/loading.jpg` replaced with the newest owner picture (the download page and the phone test read the same file).
+- World map: land not yet won is painted out of focus (averaged over a wider patch) and comes clear as its region is known. `paint` now calls `shade` per point; `known_slot` decides focus.
+- World map corners: the top-left ornament cut from the owner's world map mockup, drawn turned in all four corners (`assets/ui/world_corner.png`, `draw_corners`).
+- Not done: the title font (the picture has no font file; the game's Crimson Text stays), the rest of the frame (edges and the top rune band), and a screenshot check of the blurred map on a phone.

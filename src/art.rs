@@ -29,6 +29,8 @@ pub struct Art {
     pub chart: Option<Chart>,
     /// Pictures of every class's three blows and four skills: a row for each class.
     icons: Texture2D,
+    /// The corner ornament of the world map, cut from the painted map sheet.
+    pub world_corner: Texture2D,
 }
 
 /// The floor's map as a picture, filled in as the hero explores.
@@ -141,7 +143,10 @@ impl Art {
         let i = picture(include_bytes!("../assets/ui/icons.png"));
         let icons = Texture2D::from_rgba8(i.width, i.height, &i.bytes);
         icons.set_filter(FilterMode::Linear);
-        Self { cast: Cast::new(), gpu, tiles: [const { None }; ZONES.len()], site: None, land: None, wonders: crate::wonders::WonderArt::new(), great_gates: None, chart: None, world: None, icons }
+        let corner = picture(include_bytes!("../assets/ui/world_corner.png"));
+        let world_corner = Texture2D::from_rgba8(corner.width, corner.height, &corner.bytes);
+        world_corner.set_filter(FilterMode::Linear);
+        Self { cast: Cast::new(), gpu, tiles: [const { None }; ZONES.len()], site: None, land: None, wonders: crate::wonders::WonderArt::new(), great_gates: None, chart: None, world: None, icons, world_corner }
     }
 
     /// The picture of one of a class's attacks: 0 to 2 for the combo, 3 to 6 for the skills.

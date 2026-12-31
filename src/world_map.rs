@@ -49,6 +49,25 @@ impl Sheet {
     }
 }
 
+/// The ornate corners of the map sheet, one in each corner of the screen.
+fn draw_corners(art: &Art, sw: f32, sh: f32) {
+    let (cw, ch) = (124.0 * sw / 1344.0, 72.0 * sw / 1344.0);
+    let mut b = Batch::new(Ink::Plain, Some(art.world_corner.clone()));
+    let (x1, y1) = (sw, sh);
+    // Each corner is the same picture turned: the far edges are mirrored, not stretched.
+    let quads = [
+        [vec2(0.0, 0.0), vec2(cw, 0.0), vec2(cw, ch), vec2(0.0, ch)],
+        [vec2(x1, 0.0), vec2(x1 - cw, 0.0), vec2(x1 - cw, ch), vec2(x1, ch)],
+        [vec2(x1, y1), vec2(x1 - cw, y1), vec2(x1 - cw, y1 - ch), vec2(x1, y1 - ch)],
+        [vec2(0.0, y1), vec2(cw, y1), vec2(cw, y1 - ch), vec2(0.0, y1 - ch)],
+    ];
+    for q in quads {
+        b.quad(q, [WHITE; 4], (0.0, 0.0, 1.0, 1.0), [Vec4::ZERO; 4]);
+    }
+    art::flush();
+    b.flush();
+}
+
 impl Game {
     /// Walking the open land, rather than below ground.
     fn outdoors(&self) -> bool {
@@ -135,6 +154,7 @@ impl Game {
 
         centered_text("THE ASHEN REACH", sw / 2.0, 42.0, 36.0, GOLD);
         self.draw_notes(&s);
+        draw_corners(art, sw, sh);
     }
 
     /// Gates, waystones, the captain, the task, and anything hunting the hero.
@@ -273,41 +293,22 @@ fn slot_of(p: Vec2) -> (i32, i32) {
 pub fn paint(map: &Map, found: u64) -> Image {
     let size = (map.extent() / GRAIN).ceil();
     let (w, h) = (size.x as usize, size.y as usize);
-    let known = |s: (i32, i32)| region(s.0, s.1) == Zone::Hall || found & (1 << (s.1 * SIDE + s.0)) != 0;
     let mut bytes = Vec::with_capacity(w * h * 4);
     for y in 0..h {
         for x in 0..w {
             let p = (vec2(x as f32, y as f32) + vec2(0.5, 0.5)) * GRAIN;
-            let out = shore(map, p);
-            let c = if out > 0.0 {
-                // Shallows by the coast, and slow swells further out.
-                let swell = noise(p.x / 260.0, p.y / 60.0) * 0.35 + 0.80;
-                mix(scale(SEA, swell), rgb(0.12, 0.24, 0.32), (1.0 - out / 0.045).clamp(0.0, 1.0) * 0.75)
-            } else {
-                // Borders wander, and one land runs into the next over a little way.
-                let bend = vec2(noise(p.x / 300.0, p.y / 300.0) - 0.5, noise(p.x / 300.0 + 40.0, p.y / 300.0) - 0.5) * 520.0;
-                let (mut tint, mut seen) = (Color::new(0.0, 0.0, 0.0, 1.0), 0.0);
-                for (dx, dy) in [(-90.0, -90.0), (90.0, -90.0), (-90.0, 90.0), (90.0, 90.0)] {
-                    let s = slot_of(p + bend + vec2(dx, dy));
-                    let c = wash(region(s.0, s.1));
-                    (tint.r, tint.g, tint.b) = (tint.r + c.r * 0.25, tint.g + c.g * 0.25, tint.b + c.b * 0.25);
-                    seen += if known(s) { 0.25 } else { 0.0 };
+            let mut c = shade(map, found, p);
+            // Land not yet won is out of focus: it is averaged over a wider patch, and comes clear
+            // once the level beside it is cleared.
+            if shore(map, p) <= 0.0 && !known_slot(found, slot_of(p)) {
+                let (mut r, mut g, mut b) = (0.0f32, 0.0f32, 0.0f32);
+                for (dx, dy) in SOFT {
+                    let s = shade(map, found, p + vec2(dx, dy));
+                    (r, g, b) = (r + s.r, g + s.g, b + s.b);
                 }
-                let here = hill(p);
-                let slope = (here - hill(p - vec2(70.0, 90.0))) * 3.2;
-                let mut c = scale(tint, (0.52 + 0.30 * here + slope).clamp(0.22, 1.25));
-                let d = map.wall(p);
-                let seen = if d > -20.0 { f32::from(u8::from(known(slot_of(p)))) } else { seen };
-                // Halls and ways, with a dark bank round them.
-                let floor = ((d + 8.0) / 16.0).clamp(0.0, 1.0);
-                let bank = (1.0 - (d + 26.0).abs() / 26.0).clamp(0.0, 1.0);
-                let trod = if map.depth(p) > 0.0 { scale(theme(map.zone_at(p)).pool, 0.8) } else { mix(tint, rgb(0.86, 0.74, 0.54), 0.52) };
-                c = mix(scale(c, 1.0 - 0.6 * bank), trod, floor * (0.30 + 0.62 * seen));
-                let grey = c.r * 0.3 + c.g * 0.5 + c.b * 0.2;
-                c = mix(scale(mix(c, rgb(grey, grey, grey), 0.35), 0.62), c, seen);
-                // The coast itself.
-                mix(c, rgb(0.80, 0.70, 0.50), (1.0 + out / 0.007).clamp(0.0, 1.0) * 0.55)
-            };
+                let n = SOFT.len() as f32;
+                c = Color::new(r / n, g / n, b / n, 1.0);
+            }
             // Darker towards the edges, like something kept rolled up for years.
             let q = ((vec2(x as f32, y as f32) / size) * 2.0 - vec2(1.0, 1.0)).abs();
             let c = scale(c, 1.0 - 0.45 * q.x.max(q.y).powi(6));
@@ -315,6 +316,50 @@ pub fn paint(map: &Map, found: u64) -> Image {
         }
     }
     Image { bytes, width: w as u16, height: h as u16 }
+}
+
+/// Spread of the blur on land not yet won, in world units.
+const SOFT: [(f32, f32); 9] = [(-45.0, -45.0), (0.0, -45.0), (45.0, -45.0), (-45.0, 0.0), (0.0, 0.0), (45.0, 0.0), (-45.0, 45.0), (0.0, 45.0), (45.0, 45.0)];
+
+/// Whether a region has been won, or is the town.
+fn known_slot(found: u64, s: (i32, i32)) -> bool {
+    region(s.0, s.1) == Zone::Hall || found & (1 << (s.1 * SIDE + s.0)) != 0
+}
+
+/// The colour of one point of the painted land, before the edges are darkened.
+fn shade(map: &Map, found: u64, p: Vec2) -> Color {
+    let known = |s: (i32, i32)| known_slot(found, s);
+        let out = shore(map, p);
+    let c = if out > 0.0 {
+            // Shallows by the coast, and slow swells further out.
+            let swell = noise(p.x / 260.0, p.y / 60.0) * 0.35 + 0.80;
+            mix(scale(SEA, swell), rgb(0.12, 0.24, 0.32), (1.0 - out / 0.045).clamp(0.0, 1.0) * 0.75)
+        } else {
+            // Borders wander, and one land runs into the next over a little way.
+            let bend = vec2(noise(p.x / 300.0, p.y / 300.0) - 0.5, noise(p.x / 300.0 + 40.0, p.y / 300.0) - 0.5) * 520.0;
+            let (mut tint, mut seen) = (Color::new(0.0, 0.0, 0.0, 1.0), 0.0);
+            for (dx, dy) in [(-90.0, -90.0), (90.0, -90.0), (-90.0, 90.0), (90.0, 90.0)] {
+                let s = slot_of(p + bend + vec2(dx, dy));
+                let c = wash(region(s.0, s.1));
+                (tint.r, tint.g, tint.b) = (tint.r + c.r * 0.25, tint.g + c.g * 0.25, tint.b + c.b * 0.25);
+                seen += if known(s) { 0.25 } else { 0.0 };
+            }
+            let here = hill(p);
+            let slope = (here - hill(p - vec2(70.0, 90.0))) * 3.2;
+            let mut c = scale(tint, (0.52 + 0.30 * here + slope).clamp(0.22, 1.25));
+            let d = map.wall(p);
+            let seen = if d > -20.0 { f32::from(u8::from(known(slot_of(p)))) } else { seen };
+            // Halls and ways, with a dark bank round them.
+            let floor = ((d + 8.0) / 16.0).clamp(0.0, 1.0);
+            let bank = (1.0 - (d + 26.0).abs() / 26.0).clamp(0.0, 1.0);
+            let trod = if map.depth(p) > 0.0 { scale(theme(map.zone_at(p)).pool, 0.8) } else { mix(tint, rgb(0.86, 0.74, 0.54), 0.52) };
+            c = mix(scale(c, 1.0 - 0.6 * bank), trod, floor * (0.30 + 0.62 * seen));
+            let grey = c.r * 0.3 + c.g * 0.5 + c.b * 0.2;
+            c = mix(scale(mix(c, rgb(grey, grey, grey), 0.35), 0.62), c, seen);
+            // The coast itself.
+            mix(c, rgb(0.80, 0.70, 0.50), (1.0 + out / 0.007).clamp(0.0, 1.0) * 0.55)
+        };
+    c
 }
 
 /// Small drawings on the open ground: peaks in the Cinderlands, trees in the Rotwood, reeds in the
