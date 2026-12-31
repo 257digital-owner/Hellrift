@@ -35,7 +35,7 @@ pub fn keeper(region: u8) -> Option<&'static str> {
 
 /// What a map is called wherever it is spoken of.
 pub fn called(region: u8) -> String {
-    title(region).map_or_else(|| { let (n, of) = number(region); format!("Map {n} of {of}") }, str::to_owned)
+    title(region).map_or_else(|| { let (n, of) = number(region); format!("Realm {n} of {of}") }, str::to_owned)
 }
 
 /// What the Guardian of a map is called, if it has a name.

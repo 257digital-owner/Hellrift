@@ -42,7 +42,20 @@ const KEYS: [(KeyCode, &str); 48] = [
     (KeyCode::Insert, "INS"), (KeyCode::Delete, "DEL"), (KeyCode::PageUp, "PG UP"), (KeyCode::PageDown, "PG DN"),
 ];
 /// The controller's buttons, by their numbers.
-const BUTTONS: [&str; 16] = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "VIEW", "MENU", "L3", "R3", "UP", "DOWN", "LEFT", "RIGHT"];
+/// The names of the sixteen buttons on each kind of controller, in the order the browser numbers them.
+/// Browsers number the buttons of every pad the same way, so only the names change from one to the next.
+const XBOX: [&str; 16] = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "VIEW", "MENU", "L3", "R3", "UP", "DOWN", "LEFT", "RIGHT"];
+const PLAYSTATION: [&str; 16] = ["CROSS", "CIRCLE", "SQUARE", "TRIANGLE", "L1", "R1", "L2", "R2", "SHARE", "OPTIONS", "L3", "R3", "UP", "DOWN", "LEFT", "RIGHT"];
+const NUMBERED: [&str; 16] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"];
+/// The devices the page can be set for, with the names their buttons go by and a line on what to know.
+const DEVICES: [(&str, [&str; 16], &str); 6] = [
+    ("XBOX", XBOX, "Xbox names: A is the bottom button."),
+    ("PS", PLAYSTATION, "PlayStation names: Cross is the bottom button."),
+    ("STEAM DECK", XBOX, "Steam Deck buttons use the Xbox names by default."),
+    ("LEGION GO", XBOX, "Xbox names. Set the back paddles in Lenovo Legion Space."),
+    ("MOBILE", XBOX, "A phone uses the screen buttons. A paired controller uses these names."),
+    ("OTHER", NUMBERED, "Buttons are numbered as the browser numbers them."),
+];
 const NONE: u8 = 255;
 
 const SIZES: [(&str, f32); 3] = [("NORMAL", 1.0), ("LARGE", 1.09), ("SMALL", 0.88)];
@@ -54,6 +67,8 @@ struct Choice {
     pads: [u8; ACTS],
     size: u8,
     left_handed: bool,
+    /// Places in `DEVICES`: whose names the buttons are shown by.
+    device: u8,
 }
 
 impl Default for Choice {
@@ -65,7 +80,7 @@ impl Default for Choice {
             (Fatal, pad::RIGHT), (Blessing, pad::LEFT), (Map, pad::DOWN), (Bag, pad::VIEW), (Pause, pad::MENU), (Camera, pad::RIGHT_STICK), (Lock, pad::LEFT_STICK)] {
             pads[a as usize] = b as u8;
         }
-        Self { keys, pads, size: 0, left_handed: false }
+        Self { keys, pads, size: 0, left_handed: false, device: 0 }
     }
 }
 
@@ -83,11 +98,18 @@ impl Choice {
         if *self == Self::default() {
             return Vec::new();
         }
-        [self.size, u8::from(self.left_handed)].into_iter().chain(self.keys).chain(self.pads).collect()
+        let mut out: Vec<u8> = [self.size, u8::from(self.left_handed)].into_iter().chain(self.keys).chain(self.pads).collect();
+        // The device comes last, and only when it is not the first one, so an older save reads as it always did.
+        if self.device != 0 {
+            out.push(self.device);
+        }
+        out
     }
     /// Read back from a save; anything that makes no sense is as it was at first.
     fn read(from: &[u8]) -> Self {
         let first = Self::default();
+        let (full, older_len) = (2 + 2 * ACTS, 2 + 2 * (ACTS - 1));
+        let (from, device) = if from.len() == full + 1 || from.len() == older_len + 1 { (&from[..from.len() - 1], from[from.len() - 1]) } else { (from, 0) };
         // Written before one could lock on: that goes on a key and a button nothing else has.
         let older = from.len() == 2 + 2 * (ACTS - 1);
         if from.len() != 2 + 2 * ACTS && !older {
@@ -102,7 +124,7 @@ impl Choice {
         let twice = |all: &[u8; ACTS]| all.iter().enumerate().any(|(i, k)| *k != NONE && all[..i].contains(k));
         let sound = keys.iter().all(|&k| usize::from(k) < KEYS.len()) && !twice(&keys) && !twice(&pads)
             && pads.iter().zip(&first.pads).all(|(&b, &f)| if f == NONE { b == NONE } else { b < 16 });
-        if sound { Self { keys, pads, size: from[0] % 3, left_handed: from[1] == 1 } } else { first }
+        if sound { Self { keys, pads, size: from[0] % 3, left_handed: from[1] == 1, device: if usize::from(device) < DEVICES.len() { device } else { 0 } } } else { first }
     }
 }
 
@@ -125,8 +147,8 @@ pub fn sign(act: Act) -> &'static str {
 /// The controller's button for one of the touch buttons, and what is written on it.
 pub fn button_of(which: usize) -> Option<(u32, &'static str)> {
     let act = TOUCH.iter().position(|t| *t == Some(which))?;
-    let b = chosen(|c| c.pads[act]);
-    BUTTONS.get(usize::from(b)).map(|s| (u32::from(b), *s))
+    let (b, device) = chosen(|c| (c.pads[act], c.device));
+    DEVICES[usize::from(device)].1.get(usize::from(b)).map(|s| (u32::from(b), *s))
 }
 /// How much larger the touch buttons are, and whether they are on the left.
 pub fn hand() -> (f32, bool) {
@@ -146,7 +168,7 @@ pub fn way_in(lift: f32) -> Rect {
     Rect::new(screen_width() / 2.0 + 124.0, screen_height() / 2.0 - 200.0 - lift, 152.0, 42.0)
 }
 fn foot(i: usize) -> Rect {
-    Rect::new(screen_width() / 2.0 - 402.0 + 203.0 * i as f32, screen_height() / 2.0 + 214.0, 195.0, 46.0)
+    Rect::new(screen_width() / 2.0 - 402.0 + 163.0 * i as f32, screen_height() / 2.0 + 214.0, 152.0, 46.0)
 }
 const ROWS: usize = ACTS.div_ceil(2);
 /// The two things that can be tapped in a row: the key, then the button.
@@ -190,10 +212,11 @@ impl Game {
                 }
             }
         }
-        match (0..4).find(|&i| foot(i).contains(at)) {
+        match (0..5).find(|&i| foot(i).contains(at)) {
             Some(0) => chosen(|c| c.size = (c.size + 1) % 3),
             Some(1) => chosen(|c| c.left_handed = !c.left_handed),
-            Some(2) => chosen(|c| *c = Choice::default()),
+            Some(2) => chosen(|c| c.device = (c.device + 1) % DEVICES.len() as u8),
+            Some(3) => chosen(|c| *c = Choice::default()),
             Some(_) => {
                 self.controls = None;
                 return None;
@@ -225,15 +248,17 @@ impl Game {
                     continue;
                 }
                 let waits = page.waiting == Some((on_pad, act));
-                let text = if waits { "PRESS..." } else if on_pad { BUTTONS[usize::from(now.pads[act]) % 16] } else { KEYS[usize::from(now.keys[act])].1 };
+                let text = if waits { "PRESS..." } else if on_pad { DEVICES[usize::from(now.device)].1[usize::from(now.pads[act]) % 16] } else { KEYS[usize::from(now.keys[act])].1 };
                 tile(r, None, text, if waits { Kind::First } else { Kind::Plain });
             }
         }
         let size = format!("BUTTONS: {}", SIZES[usize::from(now.size)].0);
         let hand = if now.left_handed { "LEFT-HANDED: ON" } else { "LEFT-HANDED: OFF" };
-        for (i, text) in [&size, hand, "RESET ALL", "BACK"].into_iter().enumerate() {
-            tile(foot(i), None, text, if i == 3 { Kind::First } else { Kind::Plain });
+        let pad = format!("PAD: {}", DEVICES[usize::from(now.device)].0);
+        for (i, text) in [&size, hand, &pad, "RESET ALL", "BACK"].into_iter().enumerate() {
+            tile(foot(i), None, text, if i == 4 { Kind::First } else { Kind::Plain });
         }
+        centered_text(DEVICES[usize::from(now.device)].2, sw / 2.0, sh / 2.0 + 204.0, 15.0, DIM);
         let line = match page.waiting {
             Some((true, _)) => "Press the button on the controller. Tap anywhere to leave it as it is.",
             Some(_) => "Press the new key. Escape leaves it as it is.",
